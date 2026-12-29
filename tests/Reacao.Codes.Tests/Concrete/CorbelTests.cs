@@ -105,4 +105,16 @@ public class CorbelTests
         // Do eixo da suspensão à carga pode passar de d: quem limita é a inclinação da biela (22.3.1).
         Assert.False(Corbel.Gerber(50, 0, 0.25, 0.30, 0.20, 0.35, 0.30, 0.10, C30).AngleOk);
     }
+
+    [Fact]
+    public void Very_short_corbel_never_gets_less_tie_than_the_strut_model()
+    {
+        // El Debs, Concreto pré-moldado, 2000, 4.4.4, p. 142: a armadura do consolo muito curto não fica abaixo da do curto.
+        // Fd = 300 kN, Hd = 0,4·Fd: pelo atrito, 0,8·300/(434,8·1,4) + 120/434,8 = 6,70 cm²; a biela pede mais.
+        CorbelResult At(double a) => Corbel.Design(300, 120, a, 0.30, 0.50, 0.45, 0.15, C30, gammaN: 1);
+        var (below, above) = (At(0.2249), At(0.2251));
+        Assert.True(below.VeryShort && !above.VeryShort);
+        Assert.True(below.TieSteel > 0.8 * 300 / (500_000 / 1.15 * 1.4) + 120 / (500_000 / 1.15));
+        Assert.Equal(below.TieSteel, above.TieSteel, 6); // sem salto em a/d = 0,5
+    }
 }

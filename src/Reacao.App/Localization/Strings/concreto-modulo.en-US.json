@@ -295,7 +295,7 @@
   "concreteModule.rate.Fundações": "Foundations",
   "concreteModule.wall.heelTop": "at the top",
   "concreteModule.wall.heelBottom": "at the bottom",
-  "concreteModule.corbel.noHorizontal": "Hd = 0: no horizontal force was considered; check shrinkage, temperature and braking at the bearing.",
+  "concreteModule.corbel.noHorizontal": "Hd = 0 or below the minimum of NBR 9062 (7.3.9): 0.16·Fd on elastomer, 0.4·Fd concrete on steel plate, 0.5·Fd on mortar and 0.8·Fd on a dry joint.",
   "concreteModule.standard.title": "Standardize reinforcement by group (optional)",
   "concreteModule.standard.note": "Columns of the same storey and section, beams of the same section and length and equal foundations get the largest reinforcement of the group. Pieces with very different reinforcement stay in separate groups: the margin says how much a piece's steel may exceed the smallest of the group.",
   "concreteModule.standard.spread": "Margin (%)",

@@ -819,6 +819,21 @@ J. K. Wight e J. G. MacGregor, *Reinforced Concrete: Mechanics and Design*, 6ª 
 | 17-4, consolo: tirante | 587 kN | 573 kN | Com γn 1,2 (NBR 6118, 22.2) |
 | 17-6, dente Gerber: tirante | 342 kN | 383 kN | O γn 1,2 responde pela diferença |
 
+## Décima quinta rodada: fundações profundas e pré-moldado (29/12/2026)
+
+U. R. Alonso, *Dimensionamento de fundações profundas*, 1989 (teste `AlonsoTests`), e M. K. El Debs, *Concreto pré-moldado: fundamentos e aplicações*, 2000 (testes `ElDebsTests` e `CorbelTests`), lidos por inteiro.
+
+| Exemplo | Livro | Reação | Observação |
+|---|---|---|---|
+| Alonso 1.7, pares N e M da estaca Ø 60 cm | tabela da p. 27 | 3,5 % até 1.285 kN | Acima disso a tabela passa de 4 a 20 % do valor exato, que é o do Reação (integração em poucas faixas no livro) |
+| Alonso 2.2 e 2.6, bloco rígido com estacas inclinadas | cargas nas estacas | iguais | Modelo de barras |
+| Alonso 4.1 a 4.5, estaca com força horizontal | deslocamentos e momentos | 3 % | Molas lineares |
+| Alonso 4.4, topo engastado | 236 kN·m | 243,5 kN·m | A própria conta impressa dá 243,5 |
+| El Debs, Anexo C, viga com ligação deformável nas pontas | momentos de bloqueio | iguais | Molas diferentes em cada ponta |
+| El Debs, p. 142, consolo muito curto | o maior entre atrito-cisalhamento e bielas | igual | O Reação usava só o atrito e dava até uns 10 % menos aço com força horizontal alta. Corrigido |
+
+R. Eligehausen, R. Mallée e J. F. Silva, *Anchorage in Concrete Construction*, 2006, também lido por inteiro, não traz exemplo resolvido. A comparação dos modos de ruptura mostrou quatro que as bases não verificavam: arrancamento da cabeça do chumbador, rompimento lateral junto à borda, quebra da borda na frente do dente de cisalhamento e, nas bases de tubo, cantoneira e escada, quebra da borda pela cortante dos chumbadores. Entraram pelo ACI 318-19 (17.6.3, 17.6.4, 17.11.3, 17.7.2 e 17.8.3), com contas à mão em `ColumnBaseDesignTests`.
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.
