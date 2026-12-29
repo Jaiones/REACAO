@@ -13,5 +13,7 @@
   "stress.map.SyTop": "σy face +z",
   "results.map.SyBottom": "Map: σy face −z",
   "stress.map.SyBottom": "σy face −z",
+  "results.map.StressJump": "Map: stress jump (mesh)",
+  "stress.map.StressJump": "Stress jump",
   "stress.mapNote": "Elastic normal stress (tension +), not the code check"
 }
