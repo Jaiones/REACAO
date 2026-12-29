@@ -148,7 +148,8 @@ public static class MemberSheet
             {
                 h.Append("<p>").Append(E($"Viga {N(d.Width * 100, "0.#")} × {N(d.Height * 100, "0.#")} cm, cobrimento {N(d.Cover * 100, "0.#")} cm; armadura {origin}: "
                     + $"inferior {Bars(d.Bottom.Count, d.Bottom.Diameter)}" + (d.Top is { } t ? $", superior {Bars(t.Count, t.Diameter)}" : "")
-                    + $", estribos {Stirrups(d.Stirrups.Diameter, d.Stirrups.Spacing, d.Stirrups.Legs)}.")).Append("</p>");
+                    + $", estribos {Stirrups(d.Stirrups.Diameter, d.Stirrups.Spacing, d.Stirrups.Legs)}"
+                    + (Codes.Concrete.ConcreteMemberDesigner.BeamRebars(model, member.Id, forces)?.Bars.Where(b => b.Lap).Sum(b => b.Count) is > 0 and var laps ? $" (mais {laps} nas emendas)." : "."))).Append("</p>");
                 h.Append("<table><thead><tr><th>Posição</th><th>Face</th><th>Quant.</th><th>φ (mm)</th><th>Início (m)</th><th>Fim (m)</th><th>Comprimento (m)</th></tr></thead><tbody>");
                 foreach (var b in d.Result.Bars)
                     h.Append("<tr><td>").Append(E(b.Mark)).Append("</td><td>").Append(b.Bottom ? "inferior" : "superior").Append("</td><td>").Append(b.Quantity)

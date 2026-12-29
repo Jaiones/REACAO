@@ -40,6 +40,9 @@ public sealed record RebarPlacement(string Mark, RebarKind Kind, double Diameter
 
     /// <summary>Camada da barra longitudinal da viga: 1 junto à face, 2 a segunda e assim por diante; 0 nas demais.</summary>
     public int Layer { get; init; }
+
+    /// <summary>Estribo a mais da viga, nos terços extremos de uma emenda (NBR 6118, 9.5.2.4).</summary>
+    public bool Lap { get; init; }
 }
 
 /// <summary>Armadura de uma barra de concreto para levar a outro programa; cobrimento nominal em m.</summary>
@@ -563,13 +566,7 @@ public sealed partial class ConcreteMemberDesigner
         // Grampos do pilar de extremidade: em cima das camadas de baixo, com os ramos na prumada das barras de canto (que já
         // desviam das do pilar) e a volta encostada por dentro nos ganchos.
         // Conta a corrida toda, no x desta viga: a barra que passa ou chega ao apoio pode ser da vizinha.
-        var near = detail.Result.Hairpins.Count == 0 ? [] : RunMembers(model, m, anyWidth: true).Select(model.GetMember).SelectMany(o =>
-        {
-            var (start, side) = (Vector3.Dot(o.StartPoint - m.StartPoint, ex), o.LocalAxes()[1, 0] * ey.X + o.LocalAxes()[1, 1] * ey.Y + o.LocalAxes()[1, 2] * ey.Z);
-            var (along, wide, high) = (Vector3.Dot(o.EndPoint - o.StartPoint, ex) >= 0 ? 1 : -1, SavedBeamDetail(model, o.Id, forces)?.Width ?? b, SavedBeamDetail(model, o.Id, forces)?.Height ?? h);
-            return RunLayout(model, o, forces).Select(x => (x.Bottom, x.Phi, From: along > 0 ? start + x.From : start - x.To, To: along > 0 ? start + x.To : start - x.From,
-                HookFrom: along > 0 ? x.HookFrom : x.HookTo, HookTo: along > 0 ? x.HookTo : x.HookFrom, Y: b / 2 + Math.Sign(side) * (x.Y - wide / 2), Depth: x.Depth + (h - high) / 2));
-        }).ToList();
+        var near = detail.Result.Hairpins.Count == 0 ? [] : NearBars(model, m, detail, forces);
         foreach (var pin in detail.Result.Hairpins)
         {
             var hooked = near.Where(x => pin.AtStart ? x.HookFrom && Math.Abs(x.From) < 0.6 : x.HookTo && Math.Abs(x.To - m.Length) < 0.6).ToList();
@@ -917,6 +914,102 @@ public sealed partial class ConcreteMemberDesigner
         return list;
     }
 
+    // Barras de cima e de baixo da corrida, no x e na seção desta viga.
+    private static List<(bool Bottom, double Phi, double From, double To, bool HookFrom, bool HookTo, double Y, double Depth)> NearBars(
+        StructuralModel model, Member m, ConcreteBeamDetail detail, IDesignForces forces)
+    {
+        var axes = m.LocalAxes();
+        var (ex, ey) = (new Vector3(axes[0, 0], axes[0, 1], axes[0, 2]), new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]));
+        return RunMembers(model, m, anyWidth: true).Select(model.GetMember).SelectMany(o =>
+        {
+            var (start, side) = (Vector3.Dot(o.StartPoint - m.StartPoint, ex), o.LocalAxes()[1, 0] * ey.X + o.LocalAxes()[1, 1] * ey.Y + o.LocalAxes()[1, 2] * ey.Z);
+            var saved = SavedBeamDetail(model, o.Id, forces);
+            var (along, wide, high) = (Vector3.Dot(o.EndPoint - o.StartPoint, ex) >= 0 ? 1 : -1, saved?.Width ?? detail.Width, saved?.Height ?? detail.Height);
+            return RunLayout(model, o, forces).Select(x => (x.Bottom, x.Phi, From: along > 0 ? start + x.From : start - x.To, To: along > 0 ? start + x.To : start - x.From,
+                HookFrom: along > 0 ? x.HookFrom : x.HookTo, HookTo: along > 0 ? x.HookTo : x.HookFrom, Y: detail.Width / 2 + Math.Sign(side) * (x.Y - wide / 2), Depth: x.Depth + (detail.Height - high) / 2));
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Estribos a mais nas emendas da viga (NBR 6118:2023, 9.5.2.4): em cada terço extremo do traspasse, os ramos deitados junto às
+    /// barras somam metade da força de uma barra emendada, na razão As,calc/As,ef do trecho, com passo de 15 cm no máximo. Entram
+    /// por igual entre os estribos que já estão lá, só entre as faces dos pilares: onde o terço entra no nó, vale a densidade.
+    /// </summary>
+    private static List<(double X0, int Count, double Spacing)> LapStirrups(StructuralModel model, Member m, ConcreteBeamDetail detail, IDesignForces forces,
+        IEnumerable<(double X0, int Count, double Spacing)> sets, ConcreteDesignParameters concrete)
+    {
+        var (b, h, t) = (detail.Width, detail.Height, detail.Stirrups.Diameter);
+        var at = sets.SelectMany(s => Enumerable.Range(0, s.Count).Select(i => s.X0 + i * s.Spacing)).Order().ToList();
+        var extra = new List<(double, int, double)>();
+        var stations = forces.Combinations.Where(c => c.Ultimate).SelectMany(c => forces.Stations(m.Id, c.Name)).ToList();
+        var thirds = new List<(double From, double To, int Needed)>();
+        foreach (var face in NearBars(model, m, detail, forces).GroupBy(x => x.Bottom))
+        {
+            var bars = face.ToList();
+            double Area(double x) => bars.Where(k => k.From < x && k.To > x).Sum(k => Math.PI * k.Phi * k.Phi / 4);
+            foreach (var p in bars)
+                foreach (var q in bars)
+                {
+                    var (phi, x0, x1) = (Math.Min(p.Phi, q.Phi), q.From, p.To);
+                    // A ponta reta de uma passa pela ponta reta da outra, a no máximo 4φ de face a face (9.5.2.1).
+                    if (p.HookTo || q.HookFrom || p.From >= q.From || p.To >= q.To || x1 - x0 < 15 * phi || x1 - x0 > LongestLap * phi || x1 <= 0 || x0 >= m.Length
+                        || Math.Sqrt(Math.Pow(p.Y - q.Y, 2) + Math.Pow(p.Depth - q.Depth, 2)) - (p.Phi + q.Phi) / 2 > 4 * phi + 1e-6)
+                        continue;
+                    var ratio = 1.0;
+                    try
+                    {
+                        var near = stations.Where(f => f.X >= x0 - detail.Result.Shift && f.X <= x1 + detail.Result.Shift).ToList();
+                        if (near.Count > 0)
+                            ratio = (near.Max(f => BeamBend(f, b, h, null, p.Depth, p.Depth, concrete) is var r && f.My >= 0 == p.Bottom ? r.AsRequired : r.AsCompression)
+                                + detail.Torsion.Face) / Math.Max(Math.Min(Area(x0 - 1e-6), Area(x1 + 1e-6)), 1e-9);
+                    }
+                    catch (ArgumentException) { } // seção que não fecha: a barra emenda inteira
+                    var needed = Math.Min(ratio, 1) * phi * phi / (2 * t * t);
+                    var third = (x1 - x0) / 3;
+                    foreach (var from in new[] { x0, x1 - third })
+                    {
+                        var (low, high) = (Math.Max(from, detail.Faces.Start), Math.Min(from + third, m.Length - detail.Faces.End));
+                        if (high - low > 1e-6)
+                            thirds.Add((low, high, (int)Math.Ceiling(needed * (high - low) / third - 1e-6)));
+                    }
+                }
+        }
+
+        foreach (var (from, to, needed) in thirds.Distinct().OrderByDescending(x => x.Needed / (x.To - x.From)))
+        {
+            var gaps = at.Zip(at.Skip(1)).Where(g => g.Second > from && g.First < to).ToList();
+            if (gaps.Count == 0)
+                continue;
+            bool Inside(double x) => x >= from - 1e-6 && x <= to + 1e-6;
+            List<double> Between(int j, int k) => [.. gaps.Select(g => g.First + (g.Second - g.First) * j / (k + 1)).Where(Inside)];
+            var widest = gaps.Max(g => g.Second - g.First);
+            // shortcut: passo abaixo de 3 cm não se monta; estribo fino com barra grossa fica com esse passo, sem aviso.
+            for (var k = 0; widest / (k + 1) >= 0.03; k++)
+            {
+                if (widest / (k + 1) > 0.15 + 1e-9 || at.Count(Inside) + Enumerable.Range(1, k).Sum(j => Between(j, k).Count) < needed && widest / (k + 2) >= 0.03)
+                    continue;
+                foreach (var row in Enumerable.Range(1, k).Select(j => Between(j, k)).ToList())
+                {
+                    for (var i = 0; i < row.Count;)
+                    {
+                        var (n, step) = (1, i + 1 < row.Count ? row[i + 1] - row[i] : widest);
+                        while (i + n < row.Count && Math.Abs(row[i + n] - row[i + n - 1] - step) < 1e-6)
+                            n++;
+                        extra.Add((row[i], n, step));
+                        i += n;
+                    }
+
+                    at.AddRange(row);
+                }
+
+                at.Sort();
+                break;
+            }
+        }
+
+        return extra;
+    }
+
     private static MemberRebars? NewBeamRebars(StructuralModel model, int memberId, IDesignForces forces)
     {
         if (CageOf(model, memberId, forces) is not { Detail: var detail } cage)
@@ -991,6 +1084,12 @@ public sealed partial class ConcreteMemberDesigner
                     [At(x0 + t, y0, e), At(x0 + t, y1, e), At(x0 + t, y1, h - e), At(x0 + t, y0, h - e)], 135, Math.Max(5 * t, 0.05),
                     (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex));
         }
+
+        if (Fck(m.Material) is { } strength)
+            foreach (var (x0, n, s) in LapStirrups(model, m, detail, forces, sets, new ConcreteDesignParameters(strength)))
+                list.Add(new RebarPlacement(mark, RebarKind.Stirrup, t,
+                    [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
+                    (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex) { Lap = true });
 
         // Uma marca, um tipo e uma bitola: a barra que virou uma só com a do vão vizinho pode ter ficado mais grossa que as outras da posição, e os
         // grampos e os estribos de dentro saem com o mesmo número. Quem sobra ganha o número seguinte ao dos porta-estribos.

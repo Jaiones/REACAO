@@ -451,8 +451,9 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Ancoragem da escada nas vigas de apoio (ℓb,mín exigido também com gancho, decisão do João), espera na viga de baixo e escada no quantitativo do concreto (29/12)
 - [x] Aviso de Blondel na escada, com a sugestão que atende (29/12, pedido do João; `StairStep`)
 - [x] Suspensão no apoio de viga em viga e tirante da viga-parede nas barras, com os exemplos de Wight e MacGregor do modelo às barras (29/12, `MacGregorTests`); falta a viga-parede contínua (exemplo 17-3)
-- [x] Leitura de Hsu e Mo e do Curso de Araújo inteiros (29/12): cortante limitada a 0,7·VRd2 em trecho curto com torção (17.5.1.2) e estribos a mais na emenda do pé dos pilares (9.5.2.4); falta a armadura transversal nas emendas das vigas
-- [x] Leitura dos outros livros de concreto (29/12: Araújo, Edifícios; Carvalho e Figueiredo Filho; Carvalho e Pinheiro, vol. 2; Kimura; Maekawa): sem falha nova nas fórmulas; falta a carga da vigota na viga paralela, o choque de veículo em pilar de garagem e a emenda das vigas
+- [x] Leitura de Hsu e Mo e do Curso de Araújo inteiros (29/12): cortante limitada a 0,7·VRd2 em trecho curto com torção (17.5.1.2) e estribos a mais na emenda do pé dos pilares (9.5.2.4)
+- [x] Leitura dos outros livros de concreto (29/12: Araújo, Edifícios; Carvalho e Figueiredo Filho; Carvalho e Pinheiro, vol. 2; Kimura; Maekawa): sem falha nova nas fórmulas
+- [x] Faltas achadas na leitura (29/12): aviso com a faixa de laje na viga paralela à vigota biapoiada, estribos nas emendas das vigas (9.5.2.4) e casos de choque de veículo em pilar (NBR 6120:2019, 6.6.1), pela tela e pelo assistente
 - [x] Leitura de Wight e MacGregor, capítulos 7 a 16 (29/12): α do gancho conforme o cobrimento lateral
 - [x] Fundações profundas de Alonso e ligação deformável de El Debs conferidas; consolo muito curto com o maior entre atrito-cisalhamento e bielas (29/12, `AlonsoTests`, `ElDebsTests`); cabeça do chumbador, rompimento lateral e borda do concreto pela cortante nas bases (ACI 318-19)
 - [x] Aviso da viga rotulada no eixo do pilar de concreto, com o momento que falta (29/12, Elliott 6.2.3; `ElliottTests`)
