@@ -57,12 +57,12 @@ public sealed class IndirectSupportTests
             Assert.InRange(x.Check.Utilization, 0, 1);
         });
 
-        // Estribos gravados em V1, φ8 c/10 com 2 ramos (10,05 cm²/m): a sobra sobre os da cortante numa faixa de
+        // Estribos gravados em V1, φ8 c/10 com 2 ramos (10,05 cm²/m): a sobra sobre os da cortante e da torção numa faixa de
         // 0,15 + 0,40 = 0,55 m leva a suspensão.
         model.Reinforcements = [new MemberReinforcement(1) { Stirrups = new StirrupSet(0.008, 0.10) }];
         var withStirrups = new ConcreteMemberDesigner().Check(model, new ResultDesignForces(set), cancellationToken: TestContext.Current.CancellationToken).Single(r => r.MemberId == 1);
         var susp = Assert.Single(withStirrups.Checks, c => c.Id == "ARMADURA_SUSPENSAO");
-        var need = withStirrups.Checks.Single(c => c.Id == "CORTANTE").Trail.Symbols.Single(x => x.Name == "Asw/s").Value / 1e4;
+        var need = (Value(withStirrups.Checks.Single(c => c.Id == "CORTANTE"), "Asw,calc/s") + 2 * Value(withStirrups.Checks.Single(c => c.Id == "TORCAO"), "A90/s")) / 1e4;
         Assert.Equal(rd * 0.8 / (500_000 / 1.15) / ((2 * Math.PI * 0.008 * 0.008 / 4 / 0.10 - need) * 0.55), susp.Utilization, 6);
         Assert.True(susp.Utilization < 1);
 
@@ -118,7 +118,7 @@ public sealed class IndirectSupportTests
     [Fact]
     public void Hanger_steel_goes_to_the_beam_that_supports_even_when_the_other_one_passes()
     {
-        // A borda passa pela ponta do balanço, mas é ela que se apoia: Rd = 1,4·25 = 35 kN, h1 = h2, As,susp = 35/43,48 = 0,80 cm².
+        // A borda passa pela ponta do balanço, mas é ela que se apoia: Rd = 1,4·25 = 35 kN, h1 = h2, As,susp = 35/43,48 = 0,805 cm².
         var (model, forces) = Balcony(propped: false);
         var checks = new ConcreteMemberDesigner().Check(model, forces, cancellationToken: TestContext.Current.CancellationToken);
         var hangers = Hangers(checks);
@@ -126,7 +126,7 @@ public sealed class IndirectSupportTests
         Assert.All(hangers, x =>
         {
             Assert.Equal(35, Value(x.Check, "Rd"), 1);
-            Assert.Equal(0.80, Value(x.Check, "As,susp"), 2);
+            Assert.Equal(0.805, Value(x.Check, "As,susp"), 0.001);
             Assert.InRange(x.Check.Utilization, 0, 1);
         });
     }
