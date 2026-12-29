@@ -21,6 +21,9 @@ public sealed record FoundationLoad(string Combination, bool Ultimate, double N,
     /// </summary>
     public double SoilFactor { get; init; } = 1;
 
+    /// <summary>Combinação quase permanente: a da flecha da viga alavanca (NBR 6118, Tabela 13.3). Sem nenhuma marcada, valem todas as de serviço.</summary>
+    public bool QuasiPermanent { get; init; }
+
     /// <summary>
     /// Peso do pilarete sobre a fundação, kN (característico; fora de <see cref="N"/>). Entra no peso da fundação, em
     /// serviço e como favorável (÷ 1,2) no tombamento, no deslizamento e no arrancamento, e com 1,4 em N nas bielas.
@@ -529,7 +532,7 @@ public static partial class FoundationDesigner
             "Estacas a {0:0.##} m entre eixos, menos que {1:0.##} vezes o diâmetro ({2:0.##} m), o mínimo das configurações do concreto: afaste as estacas.", nearest, ratio, ratio * diameter));
     }
 
-    // shortcut: sem μ na fundação (formato 42), e na divisa, associada e bloco, o deslizamento (NBR 6122) fica como nota; virar verificação quando essas fachadas usarem μ.
+    // shortcut: sem μ na fundação (formato 42), e no bloco sobre estacas, o deslizamento (NBR 6122) fica como nota; o esforço lateral nas estacas pede verificação própria.
     // O tombamento já aparece: TOMBAMENTO na sapata isolada; nas outras, resultante fora da base dá aproveitamento infinito.
     internal static MemberCheckResult WithSliding(MemberCheckResult r, IReadOnlyList<FoundationLoad> loads) =>
         r.Notes.Any(n => n.Id == "DESLIZAMENTO") || r.Checks.Any(k => k.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
@@ -542,7 +545,7 @@ public static partial class FoundationDesigner
     /// Hb de cálculo, Nd já de cálculo (sem outro coeficiente), o peso da sapata e do aterro minorado por γm = 1,2 e a
     /// resistência do solo por γm = 1,4. Nulo sem força horizontal; base tracionada dá aproveitamento infinito.
     /// </summary>
-    internal static MemberCheck? Sliding(IReadOnlyList<FoundationLoad> loads, double weight, double mu)
+    internal static MemberCheck? Sliding(IReadOnlyList<FoundationLoad> loads, double weight, double mu, string axial = "força normal de cálculo")
     {
         var pushed = loads.Where(l => l.Ultimate && Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).ToList();
         if (pushed.Count == 0)
@@ -554,7 +557,7 @@ public static partial class FoundationDesigner
             var u = resist > 0 ? h / resist : double.PositiveInfinity;
             return new MemberCheck("DESLIZAMENTO", "Deslizamento da base", Geotechnical with { Item = "6.2.1.1.2" }, l.Combination, 0, u,
                 Step("DESLIZAMENTO", "Deslizamento da base", "Hd ≤ μ·(Nd + W/1,2)/1,4", u,
-                    Sym("Hd", h, "kN", "força horizontal de cálculo"), Sym("Nd", l.N, "kN", "força normal de cálculo"),
+                    Sym("Hd", h, "kN", "força horizontal de cálculo"), Sym("Nd", l.N, "kN", axial),
                     Sym("W", weight, "kN", "peso da sapata e do aterro"), Sym("μ", mu, "", "atrito base–solo"),
                     Sym("γm,peso", 1 / FavorableWeight, "", "minoração do peso favorável"), Sym("γm,solo", SoilResistanceFactor, "", "minoração da resistência do solo"),
                     Sym("Rd", resist, "kN", "resistência ao deslizamento")));

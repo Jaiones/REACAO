@@ -188,6 +188,13 @@ public static class FoundationChecks
         return wind > 0 && wind >= other - 1e-9 ? 1 + increase : 1;
     }
 
+    /// <summary>Combinação de serviço quase permanente, a da flecha da viga alavanca.</summary>
+    public static bool IsQuasiPermanent(StructuralModel model, string combination)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        return model.Combinations.Any(c => c.Name == combination && c.Kind == CombinationKind.ServiceQuasiPermanent);
+    }
+
     /// <summary>
     /// Momentos (eixos X e Y do modelo) no centro da sapata isolada deslocada, a partir dos do nó do apoio: o cálculo já põe o
     /// apoio no centro (<c>AnalysisModel</c>) e nada muda; se o cálculo é de antes do deslocamento, entra N·e. Nas demais
@@ -230,7 +237,7 @@ public static class FoundationChecks
                 var (ma, mb) = AtCenter(f, node, model.FindNode(node) is { } at ? (at.X, at.Y) : (0, 0), set.Model, r.Fz, -r.My, r.Mx);
                 double ha = -r.Fx, hb = -r.Fy;
                 loads.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos,
-                    ha * cos + hb * sin, -ha * sin + hb * cos) { SoilFactor = c.Ultimate ? 1 : SoilFactor(model, c.Name, increase) });
+                    ha * cos + hb * sin, -ha * sin + hb * cos) { SoilFactor = c.Ultimate ? 1 : SoilFactor(model, c.Name, increase), QuasiPermanent = IsQuasiPermanent(model, c.Name) });
             }
 
             return loads;

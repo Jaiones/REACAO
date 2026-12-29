@@ -789,6 +789,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 // Acréscimo do solo com vento principal (NBR 6122:2019, 6.3.2) pela combinação de mesmo nome do último cálculo.
                 SoilFactor = row.Ultimate || _results().Model is not { } calc ? 1
                     : Reacao.Editor.Results.FoundationChecks.SoilFactor(calc, row.Name, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).WindSoilIncrease),
+                QuasiPermanent = !row.Ultimate && _results().Model is { } solved && Reacao.Editor.Results.FoundationChecks.IsQuasiPermanent(solved, row.Name),
             });
         }
 

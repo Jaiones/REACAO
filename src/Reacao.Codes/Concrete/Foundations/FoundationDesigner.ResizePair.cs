@@ -74,15 +74,15 @@ public static partial class FoundationDesigner
                 var check = Verify(g);
                 if (last is null)
                     last = (g, check, volume);
-                // Solo e lado mínimo pedem base maior; o resto, altura (a da viga tem a busca dela).
-                if (check.Checks.Any(c => c.Id is "SOLO" or "DIMENSAO_MINIMA" && c.Utilization > 1))
+                // Solo, deslizamento (peso do aterro) e lado mínimo pedem base maior; o resto, altura (a da viga tem a busca dela).
+                if (check.Checks.Any(c => c.Id is "SOLO" or "DESLIZAMENTO" or "DIMENSAO_MINIMA" && c.Utilization > 1))
                 {
                     width = Side(Math.Round(width + 0.05, 6), office);
                     h = Math.Max(h, Lowest(width));
                     continue;
                 }
 
-                if (Dense(check, length, width) || check.Checks.Any(c => c.Id is not ("ARMADURA_ADOTADA" or "VIGA_ALAVANCA_SECAO" or "VIGA_ALAVANCA_BARRAS") && !(c.Utilization <= 1)))
+                if (Dense(check, length, width) || check.Checks.Any(c => c.Id is not ("ARMADURA_ADOTADA" or "VIGA_ALAVANCA_SECAO" or "VIGA_ALAVANCA_BARRAS" or "VIGA_ALAVANCA_FLECHA") && !(c.Utilization <= 1)))
                 {
                     h = Math.Round(h + 0.05, 6);
                     continue;
@@ -195,7 +195,7 @@ public static partial class FoundationDesigner
                     if (section.Utilization > 1 || LeverBars(tried, check, office.Aggregate) is not { Count: > 0 } bars)
                         continue;
                     var full = tried with { Bars = [.. tried.Bars ?? [], .. bars] };
-                    if (Verify(full).Checks.All(c => c.Id != "VIGA_ALAVANCA_BARRAS" || c.Utilization <= 1 + 1e-9))
+                    if (Verify(full).Checks.All(c => c.Id is not ("VIGA_ALAVANCA_BARRAS" or "VIGA_ALAVANCA_FLECHA") || c.Utilization <= 1 + 1e-9))
                         return full;
                 }
             }
