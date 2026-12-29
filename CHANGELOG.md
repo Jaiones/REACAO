@@ -129,6 +129,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 115. #1621: Vigas e lajes de concreto com TRRF definido no critério: verifique o incêndio de novo e, com 90 min ou mais, refaça as barras das vigas (na NBR 15200:2024 a sobra de aço não reduz mais o c1 da viga, até 7 mm a menos de exigência; e com 90 min ou mais as negativas da viga contínua ficam mais longas, e a laje contínua ou lisa sem negativa longa usa uma tabela mais exigente).
 116. #1624: Pilares circulares de concreto sobre fundação ou em laje sem vigas: verifique de novo a punção, as sapatas e os blocos (o pilar entrava como quadrado de lado igual ao diâmetro, com 27 % a mais de perímetro e de área: a tensão junto ao pilar saía até 22 % menor, e a punção em C', uns 10 %).
 117. #1624: Lajes nervuradas em duas direções: verifique de novo e refaça as barras onde a armadura mudar (a laje equivalente tinha o efeito de Poisson de uma maciça, que as nervuras não têm, e a flecha elástica saía uns 15 % menor que a da grelha das nervuras; em painel retangular o momento do vão menor também saía uns 6 % menor, com lados 1:1,5, e o do vão maior, a mais).
+118. #1623: Lajes nervuradas, treliçadas e de vigota contínua: verifique de novo e refaça as barras (nas nervuras em uma direção a cortante saía cerca de um terço menor, sem a parte da capa; a malha da mesa ficava abaixo de 0,9 cm²/m; com entre-eixo acima de 65 cm a mesa não era verificada; e barras de baixo podiam sair sobrepostas em nervura estreita).
 
 ### Aço e estabilidade (v0.4)
 

@@ -47,6 +47,7 @@
   "slab.status.compression": "Flexão: o momento pede armadura de compressão (14.6.4.3). Aumente a espessura.",
   "slab.status.mesh": "Malha gravada menor que a necessária: aproveitamento {0}.",
   "slab.status.solidShear": "Cortante da laje sem estribos (19.4.1)",
+  "slab.status.flange": "A mesa não atende à flexão entre as nervuras (13.2.4.2): aumente a capa ou reduza o entre-eixo.",
   "slab.status.shear": "Cortante da nervura não atende.",
   "slab.status.deflection": "Flecha acima do limite.",
   "slab.status.crack": "Abertura de fissura acima do limite."

@@ -31,7 +31,7 @@ public class RibbedRebarsTests
     {
         // 1,4 cm² por nervura: φ8 pede 3 barras (0,50 cm² cada), φ10 duas (1,57 cm²). Em y (4,8 m) cabem 8 nervuras de x,
         // no meio dos entre-eixos (0,30 a 4,50 m); em x (6 m), 10 nervuras de y.
-        Assert.Equal((0.0125, 1), ConcreteMemberDesigner.RibBars(1.1e-4)); // 1,23 cm², e não 2 φ10 (1,57)
+        Assert.Equal((0.0125, 1, true), ConcreteMemberDesigner.RibBars(1.1e-4, 0.08, 0.019)); // 1,23 cm², e não 2 φ10 (1,57)
         var r = ConcreteMemberDesigner.RibbedRebars(Model(), 1, 1.4e-4, 1.0e-4, 10e-4)!;
         var n1 = r.Bars.Where(b => b.Mark == "N1").ToList();
         Assert.Equal(2, n1.Count);

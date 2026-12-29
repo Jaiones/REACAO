@@ -273,8 +273,11 @@ public sealed partial class ConcreteMemberDesigner
                 var (lo, hi) = parallelToY
                     ? (Math.Min(rect.X0, otherRect.X0) + cover + phi / 2, Math.Max(rect.X1, otherRect.X1) - cover - phi / 2)
                     : (Math.Min(rect.Y0, otherRect.Y0) + cover + phi / 2, Math.Max(rect.Y1, otherRect.Y1) - cover - phi / 2);
-                list.Add(Bar("N3", phi, parallelToY, Math.Max(lo, line - Math.Max(reach, Diagram(parallelToY, line, o0, o1, -1, phi, rect, otherRect))),
-                    Math.Min(hi, line + Math.Max(reach, Diagram(parallelToY, line, o0, o1, 1, phi, rect, otherRect))), o0 + cover + phi / 2, z, n, layer.Spacing));
+                // Balanço: até a ponta, também sem o diagrama (a nervurada não o traz, e a barra parava a 1,5 m num balanço de 2 m).
+                bool Free(double edge) => anyHeld && !Held(parallelToY, edge, false) && others0.Append(rect).Count(o => Math.Abs((parallelToY ? o.X0 : o.Y0) - edge) < 0.02 || Math.Abs((parallelToY ? o.X1 : o.Y1) - edge) < 0.02) == 1;
+                var (far0, far1) = parallelToY ? (Math.Min(rect.X0, otherRect.X0), Math.Max(rect.X1, otherRect.X1)) : (Math.Min(rect.Y0, otherRect.Y0), Math.Max(rect.Y1, otherRect.Y1));
+                list.Add(Bar("N3", phi, parallelToY, Free(far0) ? lo : Math.Max(lo, line - Math.Max(reach, Diagram(parallelToY, line, o0, o1, -1, phi, rect, otherRect))),
+                    Free(far1) ? hi : Math.Min(hi, line + Math.Max(reach, Diagram(parallelToY, line, o0, o1, 1, phi, rect, otherRect))), o0 + cover + phi / 2, z, n, layer.Spacing));
             }
 
             if (anyHeld && !Held(parallelToY, line))
@@ -303,6 +306,38 @@ public sealed partial class ConcreteMemberDesigner
                 var hookAt = inward > 0 ? bar.Points[0] : bar.Points[1];
                 var free = inward > 0 ? bar.Points[1] : bar.Points[0];
                 list.Add(bar with { Points = [hookAt - ez * leg, hookAt, free] });
+            }
+        }
+
+        // Viga que cruza a laje por dentro (placa única sobre vários vãos ou com balanço): negativo para os dois lados, até a borda
+        // livre quando depois dela não há outro apoio. Antes só as bordas do contorno recebiam negativo.
+        foreach (var parallelToY in new[] { true, false })
+        {
+            if ((parallelToY ? tx : ty) is not { } layer)
+                continue;
+            var (lo, hi) = parallelToY ? (rect.X0, rect.X1) : (rect.Y0, rect.Y1);
+            (double Line, double From, double To) Placed(Member m) => (Local(frame, m.StartPoint), Local(frame, m.EndPoint)) is var (a, b) && parallelToY
+                ? ((a.X + b.X) / 2, Math.Max(Math.Min(a.Y, b.Y), rect.Y0), Math.Min(Math.Max(a.Y, b.Y), rect.Y1)) : ((a.Y + b.Y) / 2, Math.Max(Math.Min(a.X, b.X), rect.X0), Math.Min(Math.Max(a.X, b.X), rect.X1));
+            var inner = model.Members.Where(m => IsConcrete(m.Material) && model.EffectiveDesign(m).Role != MemberRole.Column
+                    && Math.Abs(Vector3.Dot(m.StartPoint - origin, ez)) < 1.0 && Math.Abs(Vector3.Dot(m.EndPoint - origin, ez)) < 1.0
+                    && Math.Abs(Vector3.Dot((m.EndPoint - m.StartPoint).Normalized(), parallelToY ? ey : ex)) > 0.999)
+                .Select(Placed).Where(b => b.Line > lo + 0.3 && b.Line < hi - 0.3 && b.To - b.From > 0.1).OrderBy(b => b.Line).ThenBy(b => b.From).ToList();
+            var runs = new List<(double Line, double From, double To)>();
+            foreach (var b in inner)
+            {
+                if (runs.Count > 0 && Math.Abs(runs[^1].Line - b.Line) < 0.02 && b.From <= runs[^1].To + 0.02)
+                    runs[^1] = runs[^1] with { To = Math.Max(runs[^1].To, b.To) };
+                else
+                    runs.Add(b);
+            }
+
+            var phi = layer.Diameter;
+            var z = parallelToY ? top - phi / 2 : top - (tx?.Diameter ?? 0) - phi / 2;
+            foreach (var (line, s0, s1) in runs)
+            {
+                double End(double edge, double side) => !Held(parallelToY, edge) && !runs.Any(r => side * (r.Line - line) > 0.02) ? edge - side * (cover + phi / 2)
+                    : side * Math.Min(side * (edge - side * (cover + phi / 2)), side * line + Math.Max(criteria.SlabNegativeReach * lx, Diagram(parallelToY, line, s0, s1, side, phi, rect)));
+                list.Add(Bar("N3", phi, parallelToY, End(lo, -1), End(hi, 1), s0 + cover + phi / 2, z, (int)Math.Floor((s1 - s0 - 2 * cover - phi) / layer.Spacing + 1e-9) + 1, layer.Spacing));
             }
         }
 

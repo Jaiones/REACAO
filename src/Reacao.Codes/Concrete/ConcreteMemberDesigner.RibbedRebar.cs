@@ -1,4 +1,5 @@
 using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Concrete.Slabs;
 using Reacao.Core.Model;
 
 namespace Reacao.Codes.Concrete;
@@ -10,12 +11,52 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Barras de baixo de uma nervura: uma ou duas, com a menor área que cobre a pedida até φ12,5 (uma φ12,5 no lugar de duas φ10
-    /// para 1,1 cm²); acima disso, a menor bitola que cabe em duas, porque a fissura cresce com o diâmetro (17.3.3.2).
+    /// para 1,1 cm²); acima disso, a menor bitola que cabe em duas, porque a fissura cresce com o diâmetro (17.3.3.2). Só entram
+    /// as que cabem lado a lado em <paramref name="room"/> com o espaço livre de 18.3.2.2; <c>Fits</c> falso quando nenhuma cabe.
     /// </summary>
-    public static (double Phi, int N) RibBars(double area)
+    /// <param name="area">Área pedida por nervura, m².</param>
+    /// <param name="room">Largura da nervura menos os dois cobrimentos, m.</param>
+    /// <param name="aggregate">Diâmetro máximo do agregado, m.</param>
+    public static (double Phi, int N, bool Fits) RibBars(double area, double room, double aggregate)
     {
-        var fits = RibDiameters.Select(d => (Phi: d, N: Math.Max((int)Math.Ceiling(area / (Math.PI * d * d / 4) - 1e-9), 1))).Where(x => x.N <= 2).ToList();
-        return fits.Where(x => x.Phi <= 0.0125).OrderBy(x => x.N * x.Phi * x.Phi).Concat(fits).Append((Phi: RibDiameters[^1], N: 2)).First();
+        var bars = RibDiameters.Select(d => (Phi: d, N: Math.Max((int)Math.Ceiling(area / (Math.PI * d * d / 4) - 1e-9), 1))).Where(x => x.N <= 2)
+            .Select(x => (x.Phi, x.N, Fits: (x.N == 1 ? x.Phi : x.Phi + BeamDetailing.LayerPitch(x.Phi, aggregate)) <= room + 1e-9)).ToList();
+        var fits = bars.Any(x => x.Fits) ? bars.Where(x => x.Fits).ToList() : bars;
+        return fits.Where(x => x.Phi <= 0.0125).OrderBy(x => x.N * x.Phi * x.Phi).Concat(fits).Append((Phi: RibDiameters[^1], N: 2, Fits: false)).First();
+    }
+
+    /// <summary><see cref="RibBars(double, double, double)"/> com a nervura, o cobrimento e o agregado da laje.</summary>
+    public static (double Phi, int N, bool Fits) RibBars(StructuralModel model, Plate plate, double area) => ConcreteCriteria.ForSlab(model, plate) is var criteria
+        ? RibBars(area, (plate.System?.RibWidth ?? 0) - 2 * criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab), criteria.Aggregate) : default;
+
+    /// <summary>
+    /// Flexão da mesa entre as nervuras, exigida com entre-eixo acima de 65 cm (13.2.4.2 b e c); nulo até ali. Faixa de 1 m
+    /// engastada nas nervuras, q·ℓ0²/12 em cima e embaixo com ℓ0 = s − bw, com a carga por área da pior combinação última e uma
+    /// malha só no meio da mesa (d = hf/2), nunca abaixo de 0,15 % (Tabela 19.1) e de 0,9 cm²/m (20.1). Acima de 110 cm a mesa é
+    /// laje maciça (13.2.4.2 c), com pelo menos 7 cm (13.2.4.1).
+    /// shortcut: a mesa apoiada nos quatro lados fletiria menos; parede e carga concentrada na mesa ficam fora (pendência de quem chama).
+    /// </summary>
+    public static (double Md, double As, bool Ok)? RibbedFlange(StructuralModel model, Plate plate)
+    {
+        if (plate.System is not { Type: SlabType.Ribbed, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } || !(bw < s) || Fck(plate.Material) is not { } fck
+            || !SlabGeometry.Ribbed(s, bw, hf).FlangeBendingRequired)
+            return null;
+        var q = model.Combinations.Where(c => c.Kind is CombinationKind.User or CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional
+                && !(c.Kind == CombinationKind.User && c.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase)))
+            .Select(c => Math.Abs(c.Terms.Sum(t => t.Factor * ((t.Case.IncludeSelfWeight ? -t.Case.SelfWeightFactor * plate.Material.UnitWeight * hf : 0)
+                + t.Case.PlatePressures.Where(p => p.Plate == plate.Id).Sum(p => p.Value))))).DefaultIfEmpty(0).Max();
+        var md = q * (s - bw) * (s - bw) / 12;
+        var minimum = Math.Max(0.0015 * hf, SecondaryMinimum);
+        var thick = !SlabGeometry.Ribbed(s, bw, hf).FlangeAsSolidSlab || hf >= 0.07 - 1e-9;
+        try
+        {
+            var flexure = Beams.RectangularBeamFlexure.Design(1, hf, hf / 2, hf / 4, md, new ConcreteDesignParameters(fck));
+            return (md, Math.Max(flexure.As, minimum), thick && !flexure.ExceedsMaximum && !flexure.DoubleReinforced);
+        }
+        catch (ArgumentException)
+        {
+            return (md, minimum, false);
+        }
     }
 
     /// <summary>
@@ -23,10 +64,10 @@ public sealed partial class ConcreteMemberDesigner
     /// das nervuras, conjuntos com o entre-eixo como espaçamento):
     /// <list type="bullet">
     /// <item>N1/N2: barras de baixo das nervuras (N2 só na nervurada em duas direções, por cima da N1), uma ou duas por
-    /// nervura (<see cref="RibBars"/>) que cobrem <paramref name="asPerRib"/>, 4 cm além do contorno (20.1). Nervuras no meio de
+    /// nervura (<see cref="RibBars(double, double, double)"/>) que cobrem <paramref name="asPerRib"/>, 4 cm além do contorno (20.1). Nervuras no meio de
     /// cada entre-eixo a partir da borda.</item>
     /// <item>N3/N4: negativos de <see cref="SlabRebars"/> com <paramref name="asTopPerRib"/> por entre-eixo, na capa.</item>
-    /// <item>N5/N6: malha da mesa no meio da capa, a mínima de distribuição da biblioteca (prática de projeto).</item>
+    /// <item>N5/N6: malha da mesa no meio da capa: 0,9 cm²/m (20.1) ou, com entre-eixo acima de 65 cm, a de <see cref="RibbedFlange"/>.</item>
     /// <item>N7/N8: superior de cada região maciça (<see cref="SlabRegionKind.Solid"/>) nas duas direções, com
     /// <paramref name="solidTopPerMeter"/>, do contorno da região.</item>
     /// </list>
@@ -78,9 +119,9 @@ public sealed partial class ConcreteMemberDesigner
 
         // Barras de baixo: uma ou duas por nervura, conjunto com uma barra em cada nervura.
         var bottom = -h / 2 + cover;
-        void Ribs(string mark, bool alongX, (double Phi, int N) bars, double z)
+        void Ribs(string mark, bool alongX, (double Phi, int N, bool Fits) bars, double z)
         {
-            var (phi, n) = bars;
+            var (phi, n, _) = bars;
             var (from, to, a0, a1) = alongX ? (rect.X0, rect.X1, rect.Y0, rect.Y1) : (rect.Y0, rect.Y1, rect.X0, rect.X1);
             var count = (int)Math.Floor((a1 - a0) / s + 1e-9);
             if (count < 1) return;
@@ -90,14 +131,14 @@ public sealed partial class ConcreteMemberDesigner
                 list.Add(Bar(mark, phi, alongX, from - SlabDetailing.SupportExtension, to + SlabDetailing.SupportExtension, first + side * offset, z, count, s));
         }
 
-        var (main, other) = (RibBars(asPerRib), RibBars(across));
+        var (main, other) = (RibBars(model, plate, asPerRib), RibBars(model, plate, across));
         var crossBelow = system.TwoWay && across > asPerRib;
         Ribs("N1", true, main, bottom + (crossBelow ? other.Phi : 0) + main.Phi / 2);
         if (system.TwoWay)
             Ribs("N2", false, other, bottom + (crossBelow ? 0 : main.Phi) + other.Phi / 2);
 
         // Malha da mesa, no meio da capa.
-        if (ChooseLayer(criteria, 0, hf, main: false) is { } mesh)
+        if (ChooseLayer(criteria, RibbedFlange(model, plate)?.As ?? SecondaryMinimum, hf, main: false) is { } mesh)
         {
             var z = h / 2 - hf / 2;
             var nx = (int)Math.Floor((rect.Y1 - rect.Y0 - 2 * cover) / mesh.Spacing + 1e-9) + 1;
