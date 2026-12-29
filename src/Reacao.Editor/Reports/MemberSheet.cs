@@ -139,7 +139,9 @@ public static class MemberSheet
             if (Codes.Concrete.ConcreteMemberDesigner.DetailColumn(model, member.Id, forces, A(saved?.Longitudinal), stirrups) is { } c)
             {
                 h.Append("<p>").Append(E($"Pilar {N(c.Width * 100, "0.#")} × {N(c.Height * 100, "0.#")} cm, cobrimento {N(c.Cover * 100, "0.#")} cm; armadura {origin}: "
-                    + $"{Bars(c.Bars.Count, c.Bars.Diameter)} no contorno (As,nec = {N(c.RequiredArea * 1e4)} cm²), estribos {Stirrups(c.Stirrups.Diameter, c.Stirrups.Spacing, c.Stirrups.Legs)}.")).Append("</p>");
+                    + $"{Bars(c.Bars.Count, c.Bars.Diameter)} no contorno (As,nec = {N(c.RequiredArea * 1e4)} cm²), estribos {Stirrups(c.Stirrups.Diameter, c.Stirrups.Spacing, c.Stirrups.Legs)}"
+                    + (Codes.Concrete.ConcreteMemberDesigner.ColumnRebars(model, member.Id, forces) is { } rebars && Codes.Concrete.ConcreteMemberDesigner.LapSpacing(rebars.Bars) is { } lap
+                        ? $" (c/ {N(lap * 100, "0.#")} cm nos terços extremos da emenda do pé)." : "."))).Append("</p>");
                 checks = c.Checks;
             }
             else if (Codes.Concrete.ConcreteMemberDesigner.DetailBeam(model, member.Id, forces, A(saved?.Bottom), A(saved?.Top), stirrups) is { } d)

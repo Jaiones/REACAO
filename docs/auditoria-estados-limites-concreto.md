@@ -27,7 +27,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Força cortante, modelo I | 17.4.2.2 | verificado (`CORTANTE`); Vc = 0 na seção toda tracionada **(corrigido)** |
 | Ligação entre a mesa e a alma | 18.3.7 | verificado (`LIGACAO_MESA_ALMA`) na T e na L com a mesa comprimida; a armadura pedida não é comparada com a da laje (pendência com o mesmo nome) **(corrigido)** |
 | Alternância da sobrecarga | 14.6.6.3 | pendência `SOBRECARGA_SEM_ALTERNANCIA` na viga contínua acima do limite de dispensa **(corrigido)**: não havia aviso |
-| Torção com cortante | 17.5.1, 17.7.2.2 | verificado (`TORCAO`), com c1 no centro da barra do canto |
+| Torção com cortante | 17.5.1, 17.7.2.2 | verificado (`TORCAO`), com c1 no centro da barra do canto; em trecho de até 2h, VSd ≤ 0,7·VRd2 (`TORCAO_TRECHO_CURTO`, 17.5.1.2) |
 | Armadura de suspensão (apoio indireto) | 18.3.6 | verificado (`ARMADURA_SUSPENSAO`) na viga que recebe a carga (pelo sentido da força no nó), com os estribos no detalhamento |
 | Armadura de pele | 17.3.5.2.3 | detalhada automaticamente (h > 60 cm) |
 | Flecha | 17.3.2.1, Tabela 13.3 | verificado (`FLECHA`), Branson e fluência; depois da parede (`FLECHA_PAREDE`) quando o critério traz o limite; sem combinação quase permanente, erro `SEM_QUASE_PERMANENTE` |
@@ -52,9 +52,10 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Efeitos locais de 2ª ordem | 15.8 | verificado (pilar-padrão e método geral acima de λ = 90); λ > 200 dá erro `PILAR_ESBELTO` e carga acima da crítica, `PILAR_INSTAVEL` (15.8.4) |
 | Dimensão mínima | 13.2.3 | γn aplicado (nota `GAMA_N`); abaixo de 14 cm, erro `PILAR_FINO` |
 | Pilar-parede | 15.9 | verificado (`PILAR_PAREDE`, faixa mais comprimida) |
-| Torção com cortante | 17.5.1, 17.7 | verificado no retangular (`TORCAO`), com o estribo e as barras; no circular, pendência `TORCAO_PILAR_NAO_VERIFICADA` |
+| Torção com cortante | 17.5.1, 17.7 | verificado no retangular (`TORCAO`), com o estribo e as barras e, em trecho de até 2h, `TORCAO_TRECHO_CURTO`; no circular, pendência `TORCAO_PILAR_NAO_VERIFICADA` |
 | Força cortante | 17.4 | verificado no retangular, com os estribos no detalhamento **(corrigido)**; no circular, pendência `CORTANTE_PILAR_CIRCULAR` |
 | Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |
+| Armadura transversal na emenda | 9.5.2.4 | estribos a mais nos terços extremos da emenda do pé, somados no detalhamento |
 | Pilar sobre viga | — | pendência `PILAR_SOBRE_VIGA` |
 | Fissuração e flecha | 17.3 | não se aplica: peça comprimida; o deslocamento horizontal da estrutura é conferido no resultado do Motor |
 | Fogo | NBR 15200:2024, 8.2, 8.3.2 e Anexo E | verificado com o TRRF no critério (`INCENDIO`); fora do método, pendência `INCENDIO_NAO_VERIFICADO` |
