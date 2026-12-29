@@ -1102,6 +1102,56 @@ public class ConcreteBeamDetailTests
         Assert.Contains(Top(), b => Length(b) > 12);
     }
 
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.40)]
+    public void Lapped_beam_bars_over_the_support_get_closer_stirrups_in_the_outer_thirds(double column)
+    {
+        // Dois vãos de 6 m, 20 × 50, q = 20 kN/m: −90 kN·m no apoio do meio (Martha, 2. ed., 2017). Bitolas diferentes em cima (φ20 e
+        // φ16) não viram barra única: emendam sobre o apoio. NBR 6118:2023, 9.5.2.4: em cada terço extremo os ramos junto às barras
+        // somam metade da força de uma barra emendada, a 15 cm no máximo.
+        var m = new Reacao.Core.Model.StructuralModel();
+        for (var i = 0; i < 3; i++) m.AddNode(i + 1, 6 * i, 0, 3);
+        var c30 = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        for (var i = 1; i <= 2; i++)
+            m.AddMember(new(i, m.GetNode(i), m.GetNode(i + 1), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50)), c30)
+                { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Beam } });
+        if (column > 0)
+        {
+            m.AddNode(4, 6, 0, 0);
+            m.AddMember(new(3, m.GetNode(4), m.GetNode(2), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(column, column)), c30)
+                { Design = new Reacao.Core.Model.MemberDesign { Role = Reacao.Core.Model.MemberRole.Column } });
+        }
+
+        m.Reinforcements = [new(1) { Bottom = new(2, 0.016), Top = new(2, 0.020), Stirrups = new(0.005, 0.20) }, new(2) { Bottom = new(2, 0.016), Top = new(3, 0.016), Stirrups = new(0.005, 0.20) }];
+        var forces = new SpanForces((id, x) => id == 1 ? (45 - 20 * x, 45 * x - 10 * x * x) : (75 - 20 * x, 45 * (6 - x) - 10 * (6 - x) * (6 - x)));
+        var bars = new[] { 1, 2 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars).ToList();
+        var hoops = bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Stirrup).ToList();
+        var top = bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Longitudinal && b.Points.Max(p => p.X) - b.Points.Min(p => p.X) > 1 && Seat(b).Z > 3).ToList();
+        var x0 = top.Where(b => b.Diameter < 0.018).Min(b => b.Points.Min(p => p.X));
+        var x1 = top.Where(b => b.Diameter > 0.018).Max(b => b.Points.Max(p => p.X));
+        Assert.True(x0 < 6 - column / 2 && x1 > 6 + column / 2, $"{x0} {x1}");
+        var x = hoops.SelectMany(b => Enumerable.Range(0, b.Count).Select(i => b.Points[0].X + i * b.Spacing)).Order().ToList();
+        // As,calc do apoio (90 kN·m) sobre a menor das duas (3 φ16).
+        var d = 0.50 - 0.03 - 0.005 - 0.010;
+        var ratio = Math.Min(1, RectangularBeamFlexure.Design(0.20, 0.50, d, 0.045, 90, new ConcreteDesignParameters(30)).AsRequired / (3 * Math.PI * 0.016 * 0.016 / 4));
+        var half = ratio * 0.016 * 0.016 / 2;
+        var third = (x1 - x0) / 3;
+        foreach (var (from, to) in new[] { (x0, Math.Min(x0 + third, 6 - column / 2)), (Math.Max(x1 - third, 6 + column / 2), x1) })
+        {
+            var inside = x.Where(v => v >= from - 1e-6 && v <= to + 1e-6).ToList();
+            Assert.True(inside.Count * 0.005 * 0.005 >= half * (to - from) / third * 0.98, $"{inside.Count} em {from:0.00}–{to:0.00}");
+            Assert.All(inside.Zip(inside.Skip(1)), p => Assert.True(p.Second - p.First <= 0.15 + 1e-6));
+        }
+
+        Assert.All(x.Zip(x.Skip(1)), p => Assert.True(p.Second - p.First > 0.025));
+        Assert.All(x, v => Assert.False(Math.Abs(v - 6) < column / 2 - 1e-6));
+        // O meio do vão continua com o passo gravado, e os a mais têm a marca dos outros: a lista de ferros os soma.
+        Assert.All(x.Zip(x.Skip(1)).Where(p => p.First > 1.5 && p.Second < 4), p => Assert.Equal(0.20, p.Second - p.First, 6));
+        Assert.Contains(hoops, b => b.Lap);
+        Assert.Single(ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Stirrup).Select(b => b.Mark).Distinct());
+    }
+
     [Fact]
     public void ContinuousBeamBarsPassTheInnerSupportAndDeepBeamGetsSkinBars()
     {

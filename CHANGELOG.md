@@ -147,6 +147,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 133. #1634: Vigas e pilares curtos de concreto (até duas vezes a altura) com torção: verifique de novo (nesse trecho a NBR 6118, 17.5.1.2, limita a cortante a 70 % da resistência das bielas, e o limite não era verificado).
 134. #1634: Pilares de concreto com emenda no pé: refaça as barras e as folhas de pilar (faltavam os estribos a mais nos terços extremos da emenda, NBR 6118, 9.5.2.4: os ramos somam ali a força de uma barra emendada).
 135. #1633: Pilares de concreto que recebem viga rotulada: verifique de novo (a reação entrava no eixo do pilar, sem o momento da excentricidade do apoio e sem aviso).
+136. #1638: Vigas contínuas de concreto com barras emendadas: refaça as barras e as folhas de viga (faltavam os estribos a mais nos terços extremos das emendas, NBR 6118, 9.5.2.4).
+137. #1638: Vigas de concreto paralelas a vigotas biapoiadas: verifique de novo e some a faixa de laje da nota (a parte da carga que a capa leva a elas, uns 12 % da laje por viga no painel quadrado, ficava fora sem aviso).
 
 ### Aço e estabilidade (v0.4)
 
@@ -304,6 +306,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Choque de veículo em pilar de garagem ou ao lado de via (NBR 6120:2019, 6.6.1): os pilares selecionados ganham os casos excepcionais das Tabelas 13 e 14, em Cargas > Choque de veículo ou pelo assistente.
 - Estribos de suspensão no apoio de viga em viga e armadura da viga-parede (tirante inteiro até os apoios e malha das duas faces) saem no detalhamento, na lista de ferros e nas folhas; antes só um aviso dizia para fazer à mão
 - Barras automáticas de viga estreita: menos camadas quando nenhuma bitola cabe nas do critério, e a compressão e os estribos cobrem o que a altura útil dessas camadas pede.
 - Flecha de viga medida e limitada pelo vão entre os apoios, mesmo com a viga dividida em várias barras; pilar que nasce na viga deixa de contar como apoio dela.

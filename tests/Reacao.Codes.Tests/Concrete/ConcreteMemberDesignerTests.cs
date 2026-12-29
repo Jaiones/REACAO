@@ -165,6 +165,34 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_paralela_a_vigota_biapoiada_avisa_a_faixa_de_laje_que_falta()
+    {
+        // Carvalho e Figueiredo Filho, Cálculo e detalhamento de estruturas usuais de concreto armado, 3. ed., cap. 2: as duas vigas
+        // paralelas às vigotas levam (42 − 17λ) % da carga, λ = largura/vão até 2. Laje de 6 (vão) × 6 m: 25 %, 12,5 % por viga = 0,75 m
+        // de faixa; 6 × 12 m: 8 %, 0,48 m; com laje dos dois lados as faixas somam.
+        var forces = new Forces([new(0, 0, 0, 30, 0, 0, 0), new(3, 0, 0, 0, 0, 45, 0), new(6, 0, 0, -30, 0, 0, 0)]);
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(25).ToCoreMaterial();
+        Plate Slab(int id, double width, Vector3 direction, bool pinned) => new(id, [new(0, 0, 0), new(6, 0, 0), new(6, width, 0), new(0, width, 0)], 0.16, concrete, 0.25)
+        {
+            System = new SlabSystem(SlabType.Lattice) { Product = "TR 12645", PinnedRibs = pinned, Direction = direction, RibSpacing = 0.42, RibWidth = 0.10, TotalHeight = 0.16, Topping = 0.04 },
+        };
+        string? Note(params Plate[] plates)
+        {
+            var model = Model(0.20, 0.50, MemberRole.Beam, 6);
+            foreach (var p in plates) model.SetPlate(p);
+            return new ConcreteMemberDesigner().Check(model, forces).Single().Notes.SingleOrDefault(n => n.Id == "VIGA_PARALELA_VIGOTA" && PendingChecks.IsPending(n))?.Message;
+        }
+
+        var (along, across) = (new Vector3(1, 0, 0), new Vector3(0, 1, 0));
+        Assert.Contains("0,75 m", Note(Slab(1, 6, along, true)));
+        Assert.Contains("0,48 m", Note(Slab(1, 12, along, true)));
+        Assert.Contains("1,23 m", Note(Slab(1, 6, along, true), Slab(2, -12, along, true)));
+        Assert.Null(Note(Slab(1, 6, across, true))); // apoia as vigotas: já recebe a carga toda
+        Assert.Null(Note(Slab(1, 6, along, false))); // capa contínua: a parte dela está no cálculo
+        Assert.Null(Note());
+    }
+
+    [Fact]
     public void BeamMatchesFlexureAndShear()
     {
         // Viga 20 × 50, C30, CAA II: cobrimento 3 cm (Tabela 7.2) + 1,5 cm → d = 0,455 m.
