@@ -23,6 +23,24 @@ public class AssociatedFootingsTests
     /// zero, e = 0,525 e o vão de 4,20 m dá a mesma reação. V1L = 410,3 kN, V2L = 78,6 kN, x = 1,181 m e Mmáx = 242,34 kN·m.
     /// </summary>
     [Fact]
+    public void LeverBeamDisplacementsMatchTheClosedForm()
+    {
+        // Pilar quase pontual (1 cm) na divisa, sapata a = 2 m, ℓ = 5 m. Integrais dos momentos (trabalho virtual), EI = 1, com
+        // c = a/2, L' = ℓ − e, ΔN = R1 − N1 e q = R1/a: giro no centro θ = ΔN·L'²/3 − q·(c³/6 − c⁴/(24·L')) e, no balanço,
+        // N1·e³/3 − q/2·(e⁴/4 + 2·x0·e³/3 + x0²·e²/2), com x0 do eixo do pilar à divisa.
+        const double n = 100, span = 5, a = 2, side = 0.01, x0 = side / 2, c = a / 2, e = c - x0, l = span - e;
+        var (dn, q) = (n * span / l - n, n * span / l / a);
+        var turn = dn * l * l / 3 - q * (c * c * c / 6 - c * c * c * c / (24 * l));
+        var tip = turn * e + n * e * e * e / 3 - q / 2 * (Math.Pow(e, 4) / 4 + 2 * x0 * e * e * e / 3 + x0 * x0 * e * e / 2);
+        Assert.Equal(1, AssociatedFootings.LeverBending(n, 0, span, a, side, 0).Tip / tip, 4);
+
+        // Só o momento num pilar no centro de uma sapata curta: viga biapoiada com M numa ponta, flecha M·ℓ²/(9·√3) a 0,42·ℓ.
+        var r = AssociatedFootings.LeverBending(1e-9, 100, 10, 0.02, 0.02, 0);
+        Assert.Equal(1, r.Rise / (100 * 100 / (9 * Math.Sqrt(3))), 2);
+        Assert.Equal(0, r.Tip, 6);
+    }
+
+    [Fact]
     public void LeverBeamForcesAlongTheFooting()
     {
         var r = AssociatedFootings.LeverForces(550, 0, 4.2, 1.35, 0.30, 0);

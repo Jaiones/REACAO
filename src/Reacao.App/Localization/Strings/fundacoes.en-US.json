@@ -90,7 +90,7 @@
   "foundations.fillWeight": "Fill unit weight (kN/m³)",
   "foundations.optional": "optional",
   "foundations.soilFriction": "Base–soil friction μ = tan δ",
-  "foundations.soilFriction.hint": "With μ, the footing is checked against sliding in service (FS 1.5). Empty: no check.",
+  "foundations.soilFriction.hint": "With μ, the footing is checked against sliding at the ULS, with friction divided by 1.4 and its weight and the fill by 1.2 (NBR 6122, 6.2.1.1.2). Empty: no check.",
   "foundations.resize": "Optimize the footings",
   "foundations.resize.hint": "Finds the most economical footing that passes (isolated, edge with its strap beam, or combined) for each saved one, with the reactions of the last analysis: failing footings grow and oversized ones shrink. Nothing is saved until Apply. Footings you made equal on purpose may come out with different sizes.",
   "foundations.resize.row": "Footing {0}: {1} → {2}",

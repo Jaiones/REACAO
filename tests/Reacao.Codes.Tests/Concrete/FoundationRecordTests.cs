@@ -207,6 +207,49 @@ public class FoundationRecordTests
     }
 
     [Fact]
+    public void EdgeAndCombinedFootingsAreCheckedAgainstSliding()
+    {
+        // ABNT NBR 6122:2019, 6.2.1.1.2, com μ = 0,5. Divisa: Hd = √(60² + 80²) = 100 kN e a menor reação do solo,
+        // (1120·5 − 41,5)/4,15 = 1339,4 kN (My no plano da viga, com H·h: 5,5 + 60·0,6 = 41,5), mais 45/1,2 do peso.
+        FoundationLoad[] edge = [new("ELS", false, 800), new("ELU", true, 1120, Ma: 5.5, Ha: 60, Hb: 80)];
+        var r = FoundationDesigner.Check(Strap with { SoilFriction = 0.5 }, _ => edge, At);
+        Assert.Equal(1.4 * 100 / (0.5 * ((1120 * 5 - 41.5) / 4.15 + 45 / 1.2)), r.Checks.Single(k => k.Id == "DESLIZAMENTO").Utilization, 9);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "DESLIZAMENTO");
+        Assert.Contains(FoundationDesigner.Check(Strap, _ => edge, At).Notes, n => n.Id == "DESLIZAMENTO");
+
+        // Associada: 30 kN e 50 kN no mesmo sentido somam, contra 840 + 560 kN e W = 25·6·1·0,8 = 120 kN.
+        FoundationLoad[] Pair(int n) => [new("ELS", false, n == 1 ? 600 : 400), new("ELU", true, n == 1 ? 840 : 560, Ha: n == 1 ? 30 : 50)];
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1, 0.8, 0.05, 30_000)
+        { SoilPressure = 300, OffsetX = 1.6, FillHeight = 0, SoilFriction = 0.5 };
+        Assert.Equal(1.4 * 80 / (0.5 * (1400 + 120 / 1.2)), FoundationDesigner.Check(f, Pair, At).Checks.Single(k => k.Id == "DESLIZAMENTO").Utilization, 9);
+        // Empuxos opostos de pórtico se anulam na base: nem verificação nem nota. Sem μ, a nota traz a soma.
+        FoundationLoad[] Thrust(int n) => [.. Pair(n).Select(l => l with { Ha = l.Ultimate ? n == 1 ? 30 : -30 : 0 })];
+        var balanced = FoundationDesigner.Check(f, Thrust, At);
+        Assert.DoesNotContain(balanced.Checks, k => k.Id == "DESLIZAMENTO");
+        Assert.DoesNotContain(balanced.Notes, n => n.Id == "DESLIZAMENTO");
+        Assert.Contains("80 kN", Assert.Single(FoundationDesigner.Check(f with { SoilFriction = null }, Pair, At).Notes, n => n.Id == "DESLIZAMENTO").Message);
+    }
+
+    [Fact]
+    public void LeverBeamDeflectionUsesTheQuasiPermanentWithCrackingAndCreep()
+    {
+        var f = Strap with { LeverBeam = new(0.40, 1.00) };
+        FoundationLoad[] Loads(int n) => [new("RARA", false, 800), new("QP", false, 600) { QuasiPermanent = true }, new("ELU", true, 1120)];
+        var check = FoundationDesigner.Check(f, Loads, At).Checks.Single(k => k.Id == "VIGA_ALAVANCA_FLECHA");
+        Assert.Equal("QP", check.Combination);
+        double Sym(string n) => check.Trail.Symbols.Single(x => x.Name == n).Value;
+        // Ma = 600·(1,66 − 0,15) − 361,4·1,66²/2 = 408 kN·m passa de Mr = 0,25·b·h²·fct,m = 289,6 kN·m (17.3.1): fissurada.
+        Assert.Equal(408.0, Sym("Ma"), 0.05);
+        Assert.Equal(289.6, Sym("Mr"), 0.1);
+        var (_, tip, rise) = AssociatedFootings.LeverBending(600, 0, 5, 2, 0.3, 0);
+        var af = Reacao.Codes.Concrete.ConcreteCriteria.Default.Creep;
+        Assert.Equal(tip * (1 + af) / Sym("(EI)eq"), Sym("δ,divisa"), 9);
+        Assert.Equal(Math.Max(Sym("δ,divisa") / (2 * 0.85 / 250), rise * (1 + af) / Sym("(EI)eq") / (4.15 / 250)), check.Utilization, 9);
+        // Sem quase permanente marcada valem todas as de serviço, e governa a maior.
+        Assert.Equal("RARA", FoundationDesigner.Check(f, n => [.. Loads(n).Select(l => l with { QuasiPermanent = false })], At).Checks.Single(k => k.Id == "VIGA_ALAVANCA_FLECHA").Combination);
+    }
+
+    [Fact]
     public void EdgeFootingIsSizedWithItsLeverBeam()
     {
         // Parte da sapata pequena demais, com a divisa a 0,05 m da face do pilar.

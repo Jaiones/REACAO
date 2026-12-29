@@ -92,12 +92,12 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Estado-limite | Item | Situação |
 |---|---|---|
 | Tensão no solo e área comprimida | NBR 6122 7.6.2 | verificado (`SOLO`, `AREA_COMPRIMIDA`) |
-| Tombamento e deslizamento | NBR 6122 | verificado (`TOMBAMENTO`, `DESLIZAMENTO`) |
+| Tombamento e deslizamento | NBR 6122 | verificado (`TOMBAMENTO`; `DESLIZAMENTO` na isolada, na de divisa e na associada, com o μ na fundação) |
 | Bielas e tirantes (rígida) | 22.6.2.2, 22.6.3 | verificado (`BIELA_PILAR`, `BIELA_TRACAO`) |
 | Sapata flexível | 22.6.2.3 | erro `SAPATA_FLEXIVEL`: não é dimensionada |
 | Malha gravada | 22.6.4.1.1 | verificado (`ARMADURA_ADOTADA`) |
 | Cobrimento | 7.4.7.2, Tabela 7.2 | verificado (`COBRIMENTO`), pilar sob aterro pendente `COBRIMENTO_PILAR_SOLO` |
-| Divisa, associada, viga alavanca | 22.6 | verificado (`VIGA_ASSOCIADA`, `VIGA_ALAVANCA_SECAO` e `VIGA_ALAVANCA_BARRAS`; sem seção ou barras gravadas, pendente `VIGA_ALAVANCA`) |
+| Divisa, associada, viga alavanca | 22.6 | verificado (`VIGA_ASSOCIADA`, `VIGA_ALAVANCA_SECAO`, `VIGA_ALAVANCA_BARRAS` e `VIGA_ALAVANCA_FLECHA`; sem seção ou barras gravadas, pendente `VIGA_ALAVANCA`) |
 | Arrancamento dos chumbadores (cone) | ACI 318-19 17.6.2 | frente Ligações |
 
 ## Bloco sobre estacas

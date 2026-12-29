@@ -68,7 +68,18 @@ public static partial class FoundationDesigner
             result = result with { Notes = [.. result.Notes, wind] };
         if (f.Columns.Count > 0)
             result = WithPedestal(f, result, pedestal, [.. centered(f.Columns[0].Node).Select(l => l with { Ma = l.Ma + oa * l.N, Mb = l.Mb + ob * l.N })]);
-        return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, loadsAt(f.Columns[0].Node)) : result);
+        return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, OnBase(f, loadsAt)) : result);
+    }
+
+    /// <summary>N, Ha e Hb na base: na associada, a soma dos dois pilares na mesma combinação; nas outras, os do pilar.</summary>
+    private static IReadOnlyList<FoundationLoad> OnBase(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt)
+    {
+        var loads = loadsAt(f.Columns[0].Node);
+        if (f.Kind != FoundationKind.CombinedFooting)
+            return loads;
+        var second = loadsAt(f.Columns[1].Node);
+        return [.. loads.Select(l => second.FirstOrDefault(x => x.Ultimate == l.Ultimate && x.Combination == l.Combination) is { } o
+            ? l with { N = l.N + o.N, Ha = l.Ha + o.Ha, Hb = l.Hb + o.Hb } : l)];
     }
 
     /// <summary>
@@ -316,6 +327,10 @@ public static partial class FoundationDesigner
                 {
                     var (own, pending) = LeverChecks(f, levers, criteria.Aggregate);
                     edgeChecks.AddRange(own);
+                    var lasting = service.Where(l => l.QuasiPermanent).ToList();
+                    if (LeverDeflection(f, own[0], (lasting.Count > 0 ? lasting : service).Select(l => (l.Combination, l.N, Math.Abs(Moments(l).Along))),
+                            span, length, side, Math.Max(gap, 0), criteria.Creep) is { } deflection)
+                        edgeChecks.Add(deflection);
                     if (pending is not null)
                         edgeNotes.Add(pending);
                 }
@@ -325,6 +340,10 @@ public static partial class FoundationDesigner
                         + $"e {levers.Max(l => l.SpanShear).ToString("0.0", pt)} kN da sapata ao pilar interno; a fundação está sem a seção dela: informe a largura e a altura e grave.", Norm with { Item = "22.6" }));
             }
 
+            // Na base entra a menor reação do solo, com o momento do pilar tirando compressão; toda a horizontal fica nesta
+            // sapata, sem a parte que a viga alavanca levaria à do pilar interno.
+            if (f.SoilFriction is { } friction && Sliding([.. loads.Select(l => l with { N = e < span ? (l.N * span - Math.Abs(Moments(l).Along)) / (span - e) : 0 })], weight, friction, "menor reação do solo sem o peso, (N1d·ℓ − |M|)/(ℓ − e)") is { } edgeSliding)
+                edgeChecks.Add(edgeSliding);
             return new(node, null, edgeChecks, [.. edgeNotes, .. Across()]);
         }
 
@@ -364,6 +383,9 @@ public static partial class FoundationDesigner
                     m1b + m2b + p.L1.N * p1b + p.L2.N * p2b, f.A, f.B)?.ContactRatio ?? 0 : 0);
             })) is { } contact)
             checks.Add(contact);
+        // Só com os dois pilares na combinação; a torção em planta das horizontais não entra.
+        if (f.SoilFriction is { } mu && Sliding([.. OnBase(f, loadsAt).Where(l => loads2.Any(x => x.Ultimate == l.Ultimate && x.Combination == l.Combination))], weight, mu, "N1d + N2d") is { } sliding)
+            checks.Add(sliding);
         // ELU como viga invertida ao longo dos pilares (AssociatedFootings.CombinedUltimate), com a largura toda: flexão
         // nas duas faces (17.2.2), cortante com estribos pelo modelo I, dispensados até VRd1 só com a largura de 5d ou mais (19.4.1), bielas
         // junto a cada pilar (22.6.2.2, sem desconto da reação sob o pilar) e tirante transversal de cada pilar (22.6.3).

@@ -53,6 +53,7 @@ public static partial class AssistantReports
                     return new FoundationLoad(x.c.Name, x.c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos, ha * cos + hb * sin, -ha * sin + hb * cos)
                     {
                         SoilFactor = x.c.Ultimate ? 1 : FoundationChecks.SoilFactor(set!.Model!, x.c.Name, FoundationChecks.Criteria(document.DesignCriteria).WindSoilIncrease),
+                        QuasiPermanent = FoundationChecks.IsQuasiPermanent(set!.Model!, x.c.Name),
                     };
                 })];
             var result = FoundationDesigner.Check(f, LoadsAt, n => document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0),

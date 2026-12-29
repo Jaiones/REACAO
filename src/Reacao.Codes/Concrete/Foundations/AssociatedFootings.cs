@@ -134,4 +134,47 @@ public static class AssociatedFootings
         var x = Math.Clamp(n1 * length / most, gap + columnSide, length);
         return (Math.Max(n1 - least / length * (gap + columnSide), most - n1), most - n1, n1 * (x - axis) - most / length * x * x / 2 + m, x);
     }
+
+    /// <summary>
+    /// Flexão de serviço da viga alavanca, com os carregamentos de <see cref="LeverForces"/>: o maior momento (kN·m) e, para EI = 1 constante,
+    /// os deslocamentos (kN·m³) em relação à reta entre o centro da sapata e o eixo do pilar interno, para baixo no eixo do
+    /// pilar de divisa (Tip) e o maior para cima entre os dois pontos (Rise).
+    /// </summary>
+    public static (double Moment, double Tip, double Rise) LeverBending(double n1, double m, double span, double length, double columnSide, double gap)
+    {
+        var moment = LeverForces(n1, m, span, length, columnSide, gap).Moment;
+        var (axis, inner) = (gap + columnSide / 2, gap + columnSide / 2 + span);
+        var center = length / 2;
+        var q = (n1 * span + m) / (span - (center - axis)) / length;
+        // Momento em x a partir da divisa, tração em cima positiva.
+        double Moment(double x)
+        {
+            var on = Math.Clamp(x - gap, 0, columnSide);
+            var soil = Math.Min(x, length);
+            return n1 * on / columnSide * (x - gap - on / 2) + (x >= axis ? m : 0) - q * soil * (x - soil / 2);
+        }
+
+        // Deslocamento para baixo v com v'' = M, partindo de v = v' = 0 no centro da sapata.
+        const int steps = 2000;
+        List<double> Integrate(double to)
+        {
+            var dx = (to - center) / steps;
+            var (v, slope, path) = (0.0, 0.0, new List<double>(steps + 1) { 0 });
+            for (var i = 0; i < steps; i++)
+            {
+                var bend = Moment(center + (i + 0.5) * dx);
+                v += slope * dx + bend * dx * dx / 2;
+                slope += bend * dx;
+                path.Add(v);
+            }
+
+            return path;
+        }
+
+        var right = Integrate(inner);
+        // O giro no centro é o que leva o pilar interno de volta à reta.
+        var turn = right[^1] / (inner - center);
+        var rise = right.Select((v, i) => turn * (inner - center) * i / steps - v).Max();
+        return (moment, Integrate(axis)[^1] + turn * (center - axis), rise);
+    }
 }

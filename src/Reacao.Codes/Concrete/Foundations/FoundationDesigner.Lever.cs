@@ -124,6 +124,43 @@ public static partial class FoundationDesigner
         return Math.Abs(oa) >= Math.Abs(ob) ? (f.A, f.Columns[0].Ap) : (f.B, f.Columns[0].Bp);
     }
 
+    /// <summary>
+    /// Flecha total da viga alavanca (17.3.2.1), com a rigidez de Branson da seção mais solicitada e a fluência, medida da reta entre o
+    /// centro da sapata e o eixo do pilar interno: a ponta desce no pilar de divisa (vão equivalente 2e, balanço da Tabela 13.3) e o vão
+    /// sobe (ℓ − e). Nula sem seção que passe em <paramref name="section"/>.
+    /// shortcut: não conta a rigidez da sapata nem o recalque, e usa ℓ/250 porque a fundação não tem limite próprio de flecha.
+    /// </summary>
+    internal static MemberCheck? LeverDeflection(Foundation f, MemberCheck section, IEnumerable<(string Combination, double N, double M)> loads,
+        double span, double length, double side, double gap, double creep)
+    {
+        double Of(string name) => section.Trail.Symbols.First(x => x.Name == name).Value;
+        var (s, d) = (f.LeverBeam!, Of("d"));
+        var steel = f.Bars?.FirstOrDefault(b => b.Position.Trim().Equals(LeverPositions.Top, StringComparison.OrdinalIgnoreCase)) is { } top ? top.Count * Area(top.Diameter) : Of("As,viga") / 1e4;
+        if (!double.IsFinite(section.Utilization) || !(steel > 0))
+            return null;
+        var e = length / 2 - gap - side / 2;
+        var concrete = new ConcreteDesignParameters(f.Fck / 1000);
+        var ecs = Reacao.Catalogs.Materials.Concrete.FromFck(f.Fck / 1000).SecantModulus;
+        var (tipLimit, spanLimit) = (2 * e / 250, (span - e) / 250);
+        return Worst(loads.Select(l =>
+        {
+            var (moment, tip, rise) = AssociatedFootings.LeverBending(l.N, l.M, span, length, side, gap);
+            var stiffness = BeamDeflection.Stiffness(s.Width, s.Height, d, steel, moment, concrete, ecs);
+            var (down, up) = (tip / stiffness.EI * (1 + creep), rise / stiffness.EI * (1 + creep));
+            // Pilar no centro da sapata: não há balanço.
+            var u = Math.Max(e > 1e-6 ? down / tipLimit : 0, up / spanLimit);
+            return new MemberCheck("VIGA_ALAVANCA_FLECHA", "Viga alavanca: flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, l.Combination, 0, u,
+                Step("VIGA_ALAVANCA_FLECHA", "Flecha total com fissuração e fluência", "δ = ∬M/(EI)eq·(1 + αf) ≤ δlim", u,
+                    Sym("N1", l.N, "kN", "força normal de serviço do pilar de divisa"), Sym("M", l.M, "kN·m", "momento do pilar no plano da viga"),
+                    Sym("Ma", moment, "kN·m", "maior momento de serviço, tração em cima"), Sym("Mr", stiffness.Mr, "kN·m", "momento de fissuração"),
+                    Sym("As,viga", steel * 1e4, "cm²", "armadura de cima, a gravada ou, sem ela, a pedida"),
+                    Sym("(EI)eq", stiffness.EI, "kN·m²", "rigidez de Branson na viga toda"), Sym("αf", creep, "", "fator da flecha diferida"),
+                    Sym("δ,divisa", down, "m", "descida no eixo do pilar de divisa, em relação à reta entre o centro da sapata e o pilar interno"),
+                    Sym("δlim,divisa", tipLimit, "m", "2·e/250, balanço"), Sym("δ,vão", up, "m", "subida entre o centro da sapata e o pilar interno"),
+                    Sym("δlim,vão", spanLimit, "m", "(ℓ − e)/250")));
+        }));
+    }
+
     /// <summary>Verificação da seção da viga alavanca e, com as barras gravadas, delas; os esforços são os máximos de cada um entre as combinações.</summary>
     internal static (IReadOnlyList<MemberCheck> Checks, CriteriaIssue? Pending) LeverChecks(Foundation f, IReadOnlyList<LeverLoad> loads, double aggregate)
     {

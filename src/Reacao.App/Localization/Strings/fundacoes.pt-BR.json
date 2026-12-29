@@ -90,7 +90,7 @@
   "foundations.fillWeight": "Peso do aterro (kN/m³)",
   "foundations.optional": "opcional",
   "foundations.soilFriction": "Atrito base–solo μ = tg δ",
-  "foundations.soilFriction.hint": "Com μ informado, a sapata é verificada ao deslizamento em serviço (FS 1,5). Vazio: sem verificação.",
+  "foundations.soilFriction.hint": "Com μ informado, a sapata é verificada ao deslizamento no ELU, com o atrito dividido por 1,4 e o peso dela e do aterro por 1,2 (NBR 6122, 6.2.1.1.2). Vazio: sem verificação.",
   "foundations.resize": "Otimizar as sapatas",
   "foundations.resize.hint": "Procura a sapata mais econômica que atende (isolada, de divisa com a viga alavanca ou associada), em cada uma das gravadas, com as reações do último cálculo: a que não atende cresce e a que tem folga diminui. Nada é gravado até Aplicar. Sapatas que você igualou de propósito podem sair com medidas diferentes.",
   "foundations.resize.row": "Sapata {0}: {1} → {2}",
