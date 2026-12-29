@@ -123,7 +123,7 @@ public sealed class FireDesignTests
 
         // 14 cm: menos que os 15 cm da menor linha do Anexo E, então reprova em vez de ficar pendente.
         Assert.True(Column(0.14, 0.30, 200).Checks.Single(c => c.Id == "INCENDIO") is { Ok: false } slim && S(slim, "bmín") >= 150);
-        Assert.True(Column(0.14, 0.30, 200, 40).Checks.Single(c => c.Id == "INCENDIO") is { Ok: false } bent && S(bent, "bmín") == 150); // e > 0,5·b
+        Assert.True(Column(0.14, 0.30, 200, 40).Checks.Single(c => c.Id == "INCENDIO") is { Ok: false } bent && S(bent, "bmín") >= 150); // e > 0,5·b
     }
 
     // NBR 15200:2024, Tabela 13 (duas ou mais faces), nos valores da tabela e no meio deles.

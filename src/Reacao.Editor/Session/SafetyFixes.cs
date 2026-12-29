@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Core.Diagnostics;
@@ -178,6 +179,7 @@ public static class SafetyFixes
         new(1596, 59, m => m.Foundations.Where(f => f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "sapatas de divisa e associadas: verifique de novo e refaça as barras (a armadura era a da combinação com a biela ou a cortante mais carregada, e não a maior entre as combinações: podia faltar aço, quase 10 % na face de cima de uma associada; agora cada armadura sai pela pior combinação dela)"),
         new(1597, 59, PlacedUnderSlabs, "vigas sob laje com \"Considerar no cálculo\" ligado na disposição da seção: calcule e verifique de novo e refaça as barras (com o topo da viga no nó, a laje virava mesa da viga: parte do momento saía como tração na capa, que ninguém arma, e a viga pedia menos aço; no P-Delta, com vigotas, o cálculo parava)"),
         new(1599, 59, m => m.Foundations.Where(f => f.Kind == FoundationKind.CombinedFooting).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "sapatas associadas: verifique de novo e refaça as barras (com largura menor que cinco vezes a altura útil ela é viga e pede ao menos o estribo mínimo, que não era pedido com cortante baixa; e a altura útil não descontava o estribo nem a segunda camada da malha, até uns 10 % menos aço em sapata baixa; agora as barras de cima e os estribos entram na lista de ferros e no desenho)"),
+        new(1621, 61, CheckedForFire, "vigas e lajes de concreto com TRRF definido no critério: verifique o incêndio de novo e, com 90 min ou mais, refaça as barras das vigas (na NBR 15200:2024 a sobra de aço não reduz mais o c1 da viga, até 7 mm a menos de exigência; e com 90 min ou mais as negativas da viga contínua ficam mais longas, e a laje contínua ou lisa sem negativa longa usa uma tabela mais exigente)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -283,6 +285,11 @@ public static class SafetyFixes
         var l = axis.Length;
         return l > 0 && new[] { x.OffsetAtStart, x.OffsetAtEnd }.Any(o => (o - axis * (Vector3.Dot(o, axis) / (l * l))).Length > 1e-3);
     }).Select(x => new EntityRef(EntityKind.Member, x.Id));
+
+    // Vigas com TRRF no critério e lajes com TRRF de 90 min ou mais (8.2.1 a 8.2.3 da NBR 15200:2024).
+    private static IEnumerable<EntityRef> CheckedForFire(StructuralModel m) => m.Members
+        .Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role != MemberRole.Column && ConcreteCriteria.For(m, x).FireMinutes is not null).Select(x => new EntityRef(EntityKind.Member, x.Id))
+        .Concat(m.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material) && ConcreteCriteria.ForSlab(m, p).FireMinutes >= 90).Select(p => new EntityRef(EntityKind.Plate, p.Id)));
 
     // Apoios do primeiro andar acima da base mais funda (StoreyBuilder cortava o primeiro andar só na cota dela).
     private static IEnumerable<EntityRef> BasesAtDifferentLevels(StructuralModel m)
