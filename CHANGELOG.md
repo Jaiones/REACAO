@@ -142,6 +142,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 128. #1630: Barras tracionadas de madeira: verifique de novo (a esbeltez máxima da peça tracionada, comprimento até 50 vezes a dimensão da seção, NBR 7190-1:2022, 9.3, não era verificada).
 129. #1628: Consolos muito curtos (carga a até metade da altura útil da face) com força horizontal: verifique de novo (o tirante podia sair até uns 10 % menor que o do modelo de bielas).
 130. #1628: Bases de aço com chumbador tracionado ou levando a cortante, ou com dente de cisalhamento, e a fundação no modelo: verifique de novo (a cabeça do chumbador, o rompimento lateral junto à borda e a quebra da borda do concreto pela cortante, do dente ou dos chumbadores, não eram verificados).
+131. #1631: Vigas e pilares curtos de concreto (até duas vezes a altura) com torção: verifique de novo (nesse trecho a NBR 6118, 17.5.1.2, limita a cortante a 70 % da resistência das bielas, e o limite não era verificado).
+132. #1631: Pilares de concreto com emenda no pé: refaça as barras e as folhas de pilar (faltavam os estribos a mais nos terços extremos da emenda, NBR 6118, 9.5.2.4: os ramos somam ali a força de uma barra emendada).
 
 ### Aço e estabilidade (v0.4)
 

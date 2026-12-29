@@ -186,6 +186,65 @@ public sealed partial class ConcreteMemberDesigner
         }
     }
 
+    /// <summary>Passo dos estribos do pilar nos terços extremos da emenda do pé (9.5.2.4), m; nulo quando são só os do lance.</summary>
+    public static double? LapSpacing(IReadOnlyList<RebarPlacement> column)
+    {
+        var hoops = column.Where(b => b.Kind == RebarKind.Stirrup).ToList();
+        return hoops.Count < 2 ? null : hoops.Skip(1).Min(b =>
+        {
+            var steps = Vector3.Dot(b.Points[0] - hoops[0].Points[0], b.Direction) / b.Spacing;
+            return (steps - Math.Floor(steps)) * b.Spacing;
+        });
+    }
+
+    // Traspasse no pé do pilar: as barras do lance de baixo ou as esperas da fundação; zero onde a barra não emenda.
+    private static double FootLap(StructuralModel model, ColumnGeometry frame, IDesignForces forces)
+    {
+        var m = frame.Member;
+        var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
+        if (model.Members.Where(o => o.Id != m.Id && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column
+                && (o.Start.Id == foot.Id || o.End.Id == foot.Id)).FirstOrDefault(o => Above(model, o)?.Id == m.Id) is { } below)
+            return ColumnFrame(model, below.Id, forces)?.Detail.Lap ?? 0;
+        return model.Foundations.Any(f => f.Columns.Any(c => c.Node == foot.Id)) || model.Supports.Any(s => s.Node.Id == foot.Id)
+            ? UpperLap(model, frame, forces, frame.Detail.Bars.Diameter, 1, frame.Detail.Bars.Area) : 0;
+    }
+
+    /// <summary>
+    /// Estribos a mais na emenda do pé do pilar (NBR 6118:2023, 9.5.2.4): no pilar todas as barras emendam na mesma seção, então em
+    /// cada terço extremo os ramos somam metade da força de uma barra emendada, a 15 cm no máximo, e há um estribo até 4φ além da
+    /// ponta de cima. Entram entre os do lance, na malha s/(k+1), em conjuntos de passo s: distância ao primeiro deles e quantidade.
+    /// </summary>
+    // shortcut: a ponta de baixo da emenda cai no nó ou na fundação, sem o estribo 4φ além dela; pôr quando o nó tiver estribos.
+    private static IEnumerable<(double Offset, int Count)> LapStirrups(StructuralModel model, ColumnGeometry frame, IDesignForces forces, double first)
+    {
+        var (d, m) = (frame.Detail, frame.Member);
+        if (d.Stirrups.Spacing <= 0 || Fck(m.Material) is not { } fck || FootLap(model, frame, forces) is not (> 0 and var lap))
+            return [];
+        var (phi, t, s) = (d.Bars.Diameter, d.Stirrups.Diameter, d.Stirrups.Spacing);
+        var ratio = Math.Min(1, Math.Max(double.IsFinite(d.RequiredArea) ? d.RequiredArea / d.Bars.Area : 1,
+            FootTension(frame, forces, new ConcreteDesignParameters(fck))));
+        var needed = (int)Math.Ceiling(ratio * phi * phi / (2 * t * t) - 1e-6);
+        var (low, high) = (d.Cover + t / 2, Math.Min(lap + 4 * phi, m.Length - d.Cover - t / 2));
+        // Pé e topo de cada terço; o de cima vai até o estribo além da ponta.
+        (double From, double To)[] thirds = [(low, lap / 3), (2 * lap / 3, high)];
+        for (var k = 0; k < 50; k++)
+        {
+            var pitch = s / (k + 1);
+            int Within(double from, double to) => Math.Max(0, (int)Math.Floor((to - first) / pitch + 1e-6) - (int)Math.Ceiling((from - first) / pitch - 1e-6) + 1);
+            if (pitch > 0.15 + 1e-9 || Within(low, lap / 3) < needed || Within(2 * lap / 3, Math.Min(lap, high)) < needed || (lap < high && Within(lap, high) < 1))
+                continue;
+            return [.. from range in thirds
+                    from j in Enumerable.Range(1, k)
+                    let start = first + j * pitch
+                    let i0 = (int)Math.Ceiling((range.From - start) / s - 1e-6)
+                    let count = (int)Math.Floor((range.To - start) / s + 1e-6) - i0 + 1
+                    where count > 0
+                    select (j * pitch + i0 * s, count)];
+        }
+
+        return [];
+    }
+
     // O pilar de concreto que sai do nó de cima e sobe (o lance de cima).
     private static Member? Above(StructuralModel model, Member m)
     {
@@ -353,6 +412,11 @@ public sealed partial class ConcreteMemberDesigner
             ? new RebarPlacement("N2", RebarKind.Stirrup, t, [At(first, b / 2, b / 2)], 135, hook, pin, count, stirrups.Spacing, ex, b / 2 - e)
             : new RebarPlacement("N2", RebarKind.Stirrup, t, [At(first, e, e), At(first, b - e, e), At(first, b - e, h - e), At(first, e, h - e)],
                 135, hook, pin, count, stirrups.Spacing, ex));
+
+        // Emenda com o lance de baixo ou com as esperas: mais estribos nos terços extremos dela, na mesma malha dos outros.
+        var regular = list[^1];
+        foreach (var (offset, n) in LapStirrups(model, frame, forces, Vector3.Dot(first - bottom, ex)))
+            list.Add(regular with { Points = [.. regular.Points.Select(v => v + ex * offset)], Count = n });
 
         // Grampos de 18.2.4: reto de um lado do estribo ao outro, pela barra desprotegida, ganchos envolvendo as duas.
         if (!detail.Circle)
