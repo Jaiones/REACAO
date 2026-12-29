@@ -51,12 +51,13 @@ public static class ColumnDetailing
     /// inteiros que atende 18.4.3 (200 mm, menor dimensão e 12φℓ do CA-50). No pilar-parede com <paramref name="count"/>
     /// barras, sobe φt e depois aperta o espaçamento até a armadura horizontal de 18.5 (<see cref="WallHorizontalSteel"/>),
     /// e do mesmo jeito em qualquer pilar até um ramo cobrir <paramref name="leg"/> (m²/m, torção com cortante, 17.7.2.3).
+    /// <paramref name="most"/>: o passo máximo das vigas, m, no pilar com cortante ou torção a resistir (18.4.3).
     /// </summary>
-    public static AdoptedStirrups AutoStirrups(double b, double h, double diameter, double criterionStirrup, int count = 0, SpacingRule? spacing = null, bool longFaces = false, double leg = 0)
+    public static AdoptedStirrups AutoStirrups(double b, double h, double diameter, double criterionStirrup, int count = 0, SpacingRule? spacing = null, bool longFaces = false, double leg = 0, double most = double.PositiveInfinity)
     {
         double[] series = [0.005, 0.0063, 0.008, 0.010, 0.0125];
         var phiT = series.FirstOrDefault(d => d >= Math.Max(criterionStirrup, diameter / 4) - 1e-9);
-        var s = (spacing ?? new()).Round(Math.Min(Math.Min(0.200, Math.Min(b, h)), 12 * diameter));
+        var s = (spacing ?? new()).Round(Math.Min(most, Math.Min(Math.Min(0.200, Math.Min(b, h)), 12 * diameter)));
         var auto = new AdoptedStirrups(phiT > 0 ? phiT : diameter / 4, s);
         var need = Math.Max(leg, count < 4 ? 0 : WallHorizontalSteel(b, h, new AdoptedBars(count, diameter), longFaces) ?? 0);
         if (need <= 0)

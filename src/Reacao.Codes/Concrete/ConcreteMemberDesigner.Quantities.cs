@@ -193,7 +193,15 @@ public sealed partial class ConcreteMemberDesigner
         var leg = result.Checks.FirstOrDefault(c => c.Id == "TORCAO")?.Trail.Symbols.First(s => s.Name == "Aramo/s").Value / 1e4 ?? 0;
         // 17.4.2.2: a cortante sozinha, nos dois ramos do estribo de fora.
         var shearLeg = result.Checks.Where(c => c.Id == "CORTANTE").Select(c => c.Trail.Symbols.First(s => s.Name == "Asw/s").Value / 2e4).DefaultIfEmpty(0).Max();
-        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, Math.Max(leg, shearLeg));
+        // 18.4.3: onde a cortante passa de Vc vale também o passo máximo dos estribos de viga (18.3.3.2), com a altura útil dessa direção;
+        // com torção, com a da maior, como na viga de mesma seção.
+        var directions = result.Checks.Where(c => c.Id == "CORTANTE").Select(c =>
+        {
+            double At(string name) => c.Trail.Symbols.First(s => s.Name == name).Value;
+            return (D: At("d"), Shear: At("VSd") > At("Vc"), Step: BeamDetailing.MaxSpacing(At("d"), At("VSd"), At("VRd2")));
+        }).OrderByDescending(x => x.D).ToList();
+        var shearStep = directions.Where((x, i) => x.Shear || leg > 0 && i == 0).Select(x => x.Step).DefaultIfEmpty(double.PositiveInfinity).Min();
+        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, Math.Max(leg, shearLeg), shearStep);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         try
         {
@@ -231,6 +239,8 @@ public sealed partial class ConcreteMemberDesigner
             var ram = Math.PI * stirrups.Diameter * stirrups.Diameter / 4 / stirrups.Spacing;
             if (shearLeg > 0)
                 checks = [.. checks, new DetailingCheck("ESTRIBO_CORTANTE", "Um ramo do estribo cobre metade da cortante, com a mínima", "17.4.2.2 e 17.4.1.1.1", shearLeg * 1e4, ram * 1e4, "cm²/m", ram >= shearLeg - 1e-12)];
+            if (double.IsFinite(shearStep))
+                checks = [.. checks, new DetailingCheck("ESPACAMENTO_ESTRIBO_CORTANTE", "Espaçamento dos estribos ≤ o das vigas, com a cortante acima de Vc ou torção", "18.4.3 e 18.3.3.2", shearStep, stirrups.Spacing, "m", stirrups.Spacing <= shearStep + 1e-9)];
             if (leg > 0)
                 checks = [.. checks, new DetailingCheck("ESTRIBO_TORCAO", "Um ramo do estribo cobre a torção e metade da cortante", "17.7.2.3", leg * 1e4, ram * 1e4, "cm²/m", ram >= leg - 1e-12)];
             checks = [.. checks, .. ColumnAnchorage(model, m, circle, b, h, cover, stirrups.Diameter, bars, required, last: lap <= 0)];
@@ -252,14 +262,14 @@ public sealed partial class ConcreteMemberDesigner
         // ancoragem conta da face de baixo da viga mais funda, onde a seção do pilar ainda pede o aço todo.
         if (last && !circle && Fck(m.Material) is { } fckTop)
         {
-            var concrete = new ConcreteDesignParameters(fckTop);
-            var lbNec = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area);
-            var lbHook = Anchorage.Necessary(bars.Diameter, concrete, asCalc, bars.Area, AnchorageEnd.Hook,
-                hookAlpha: Anchorage.HookAlpha(bars.Diameter, cover + stirrup, bars.Count, 4));
-            if (TopAnchor(model, m, b, h, cover, stirrup, bars.Diameter, lbNec) is { } t)
+            if (TopAnchor(model, m, b, h, cover, stirrup, bars, asCalc, new ConcreteDesignParameters(fckTop)) is var (t, lbNec, lbHook))
+            {
                 yield return new DetailingCheck("ANCORAGEM_TOPO_PILAR", "Ancoragem das barras no topo do último lance (sobem pela viga e dobram para dentro)",
                     "9.4.2.1 e 9.4.2.5", lbNec, t.Far ? t.Leg : Math.Max(t.Straight + t.Leg, t.Straight * lbNec / lbHook), "m",
                     t.Far ? t.Leg >= lbNec - 1e-9 : t.Straight >= lbHook - 1e-9 || t.Straight + t.Leg >= lbNec - 1e-9);
+                if (t.Bend > BeamDetailing.MandrelDiameter(bars.Diameter) + 1e-9)
+                    yield return new DetailingCheck("DOBRA_NO_PORTICO", "Diâmetro do pino da barra que dobra tracionada no topo do último lance", "18.2.2", t.Bend, t.Bend, "m", true);
+            }
         }
 
         // Primeiro lance: a fundação precisa de altura para ancorar as esperas (22.6.4.1.2 e 22.7.4.1.4). Barra comprimida
@@ -374,13 +384,17 @@ public sealed partial class ConcreteMemberDesigner
     // Shift: deslocamento em planta que leva uma barra do pilar para dentro da largura de alguma viga do topo (zero se
     // já está dentro); o pilar mais largo que a viga desvia as barras de fora a 1:6 antes da face de baixo dela.
     // Far: alguma barra de canto fica longe demais da viga para desviar (MaxColumnBarOffset) e para sem entrar nela.
+    // Bend: pino da dobra, o do gancho quando o trecho reto já ancora como gancho e o de 18.2.2 quando a perna entra na conta.
     // LegAlong: direção da perna de cima que não sai da faixa da viga em que a barra está (para dentro; se sair, ao longo da viga).
     internal readonly record struct ColumnTop(double Rise, double Straight, double Leg, double Lower, Func<Vector3, Vector3> Shift, bool Far,
-        Func<Vector3, Vector3, double, Vector3> LegAlong);
+        Func<Vector3, Vector3, double, Vector3> LegAlong, double Bend);
 
     // shortcut: estribo da viga de 5 mm e uma camada de barras de cima de até 25 mm acima da perna (mais 35 mm onde vigas se cruzam); vigas com o z local vertical.
-    private static ColumnTop? TopAnchor(StructuralModel model, Member m, double b, double h, double cover, double stirrup, double phi, double lbNec)
+    private static (ColumnTop Top, double Needed, double Hooked)? TopAnchor(StructuralModel model, Member m, double b, double h, double cover, double stirrup, AdoptedBars bars, double asCalc, ConcreteDesignParameters concrete)
     {
+        var phi = bars.Diameter;
+        var lbNec = Anchorage.Necessary(phi, concrete, asCalc, bars.Area);
+        var lbHook = Anchorage.Necessary(phi, concrete, asCalc, bars.Area, AnchorageEnd.Hook, hookAlpha: Anchorage.HookAlpha(phi, cover + stirrup, bars.Count, 4));
         var top = m.End.Z >= m.Start.Z ? m.End : m.Start;
         var (offS, offE) = AxisOffsets(m);
         var topZ = (top == m.End ? m.EndPoint + offE : m.StartPoint + offS).Z;
@@ -395,7 +409,6 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         var (upper, lower) = (beams.Max(o => AxisZ(o) + o.Section.Bounds!.ZMax), beams.Min(o => AxisZ(o) + o.Section.Bounds!.ZMin));
-        var bend = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2;
         var tip = upper - cover - 0.005 - 0.025 - phi / 2;
         // Viga de Y cruzada por uma de X na corrida: as barras de cima dela já descem o φ das de X e o passo do traspasse delas (CrossOffsets); a perna desce junto.
         if (beams.Any(o => Inner(o) && RunNodes(model, o) is var nodes && model.Members.Any(k => (nodes.Contains(k.Start) || nodes.Contains(k.End))
@@ -404,7 +417,6 @@ public sealed partial class ConcreteMemberDesigner
         if (tip - topZ <= 1e-3)
             return null;
         var core = Math.Min(b, h) - 2 * (cover + stirrup) - phi;
-        var straight = tip - phi - bend - lower; // pela perna de baixo: as de lados opostos ficam um φ abaixo (ColumnRebars)
         // Faixa de cada viga em planta: eixo e meia largura menos o cobrimento e o estribo dela (5 mm) e meia barra.
         var strips = beams.Select(o =>
         {
@@ -449,8 +461,12 @@ public sealed partial class ConcreteMemberDesigner
         // (a perna para dentro só cruza essas barras).
         if (corners.Any(q => new Vector3(at.X - q.X, at.Y - q.Y, 0) is var v && v.Length > 1e-9
                 && Vector3.Dot(LegAlong(q + Shift(q), v.Normalized(), core), v.Normalized()) < 1 - 1e-6))
-            (tip, straight) = (tip - 0.025, straight - 0.025);
-        return new(tip - topZ, straight, Math.Clamp(lbNec - straight, 8 * phi, Math.Max(core - bend, 8 * phi)), lower - topZ, Shift, far, LegAlong);
+            tip -= 0.025;
+        // Pela perna de baixo: as de lados opostos ficam um φ abaixo (ColumnRebars). Com o pino maior de 18.2.2 o trecho reto encurta, mas o
+        // arco, que não entra na conta, cresce mais: vale o trecho com o pino do gancho.
+        var straight = tip - phi - (BeamDetailing.MandrelDiameter(phi) + phi) / 2 - lower;
+        var pin = far || straight < lbHook - 1e-9 ? BeamDetailing.FrameBend(phi, asCalc / bars.Area) : BeamDetailing.MandrelDiameter(phi);
+        return (new(tip - topZ, straight, Math.Clamp(lbNec - straight, 8 * phi, Math.Max(core - (pin + phi) / 2, 8 * phi)), lower - topZ, Shift, far, LegAlong, pin), lbNec, lbHook);
     }
 
     // Área das esperas do pilar retangular, uma por barra do lance de cima. A barra de baixo mais fina serve de espera enquanto

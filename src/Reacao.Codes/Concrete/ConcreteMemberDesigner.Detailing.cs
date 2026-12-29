@@ -165,7 +165,7 @@ public sealed partial class ConcreteMemberDesigner
             var dt = h - cover - t - 0.01 - Math.Max(cross.Bottom, cross.Top);
             var vMax = envelope.Max(p => Math.Abs(p.V));
             var shear = BeamShear.Design(b, dt, vMax, concrete, criteria.StrutAngle, envelope.Max(p => p.VPulled));
-            var sMax = vMax <= 0.67 * shear.VRd2 ? Math.Min(0.6 * dt, 0.300) : Math.Min(0.3 * dt, 0.200);
+            var sMax = BeamDetailing.MaxSpacing(dt, vMax, shear.VRd2);
             return Math.Min(sMax, legs * Math.PI * t * t / 4 / Hoops(shear, legs));
         }
 
