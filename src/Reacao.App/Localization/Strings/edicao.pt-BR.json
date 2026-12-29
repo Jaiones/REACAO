@@ -446,7 +446,7 @@
   "role.Beam.text": "Flexão e cortante: flambagem lateral com torção pelas mesas travadas (aba Flambagem lateral) e flecha limite (aba Flecha).",
   "role.Brace.text": "Esforço normal: tração e, se comprimir, flambagem e esbeltez da barra comprimida (NBR 8800, 5.3.4). Para a diagonal que só trabalha tracionada, escolha Tirante.",
   "role.Purlin.text": "Flexão nos dois eixos (terças e longarinas de fechamento), com os travamentos das correntes (Flambagem lateral) e a flecha da cobertura.",
-  "role.Tie.text": "Só tração, como o tirante do CYPE 3D: ao aplicar, a barra vira treliça só de tração também na análise. Sem flambagem; confere a resistência à tração e a esbeltez de barra tracionada (NBR 8800, 5.2.8). Use barra redonda com esticador, cantoneira ou chapa.",
+  "role.Tie.text": "Só tração, como o tirante do CYPE 3D: ao aplicar, a barra vira treliça só de tração também na análise. Sem flambagem; confere a resistência à tração e a esbeltez de barra tracionada (NBR 8800, 5.2.8). Use barra redonda com esticador, cantoneira ou chapa. Em cabo de aço, informe no material o módulo de elasticidade do fabricante: ele é menor que o do aço maciço (cerca de 140 GPa, contra 200).",
   "releases.legend": "Quadrado: rígida · bolinha: rótula (My e Mz livres) · zigue-zague: mola · meia bolinha: outra liberação. Cada linha abaixo: rígido, livre ou mola.",
   "releases.pinStart": "Rótula no início",
   "releases.pinEnd": "Rótula no fim",

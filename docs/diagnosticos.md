@@ -54,6 +54,7 @@ confere que todo código usado no núcleo e no solver está aqui e que todo cód
 | `NO_SOLTO` | `NO_SOLTO` | — | Node | O nó não está ligado a nenhuma barra nem casca. | The node is not connected to any member or shell. |
 | `BARRAS_SOBREPOSTAS` | `BARRAS_SOBREPOSTAS` | — | Node, Node | Há mais de uma barra entre os nós. | There is more than one member between the nodes. |
 | `NO_SOBRE_BARRA` | `BARRAS_SOBREPOSTAS` | — | Node, Member | O nó está sobre a barra, mas a barra não passa por ele: os dois não se ligam no cálculo. | The node lies on the member, but the member does not pass through it: they are not connected in the analysis. |
+| `BARRAS_COMPOSTAS_POUCO_DIVIDIDAS` | `BARRAS_COMPOSTAS_POUCO_DIVIDIDAS` | `trechos` | Member (até 20) | As barras trabalham coladas, em eixos diferentes, com {trechos} trecho(s) no vão: a flecha sai exagerada e o esforço normal, baixo. Divida o vão em pelo menos 8 trechos, com nós comuns a todas elas. | The members act together on different axes with {trechos} piece(s) in the span: the deflection comes out too large and the axial force too small. Divide the span into at least 8 pieces with nodes shared by all of them. |
 | `CASCA_EM_MODELO_PLANO` | `CASCA_INVALIDA` | — | Shell | A casca está num modelo plano: cascas só entram no modelo espacial. | The shell is in a plane model: shells are only allowed in the space model. |
 | `CASCA_ESPESSURA` | `CASCA_INVALIDA` | — | Shell | A casca precisa de espessura positiva. | The shell needs a positive thickness. |
 | `CASCA_ESPESSURA_E_G` | `CASCA_INVALIDA` | — | Shell | A casca precisa de espessura, E e G positivos. | The shell needs positive thickness, E and G. |
@@ -146,6 +147,7 @@ Valores de argumentos que são palavras:
 | `MODAL_POUCOS_MODOS` | `modos` | — | O modelo só tem {modos} modo(s) com massa. | The model has only {modos} mode(s) with mass. |
 | `FLAMBAGEM_SEM_MEMBRANA` | — | — | Nenhuma barra ou casca tem esforço de membrana neste caso de carga: não há flambagem a calcular. | No member or shell has membrane force in this load case: there is no buckling to compute. |
 | `FLAMBAGEM_SEM_FATOR_POSITIVO` | — | — | Nenhum fator de flambagem positivo: os esforços deste caso não flambam a estrutura. A flambagem lateral de uma viga só aparece com a barra dividida em dois ou mais trechos. | No positive buckling factor: the forces of this case do not buckle the structure. Lateral-torsional buckling of a beam only shows with the member split into two or more segments. |
+| `FLAMBAGEM_FATOR_NAO_CONFIRMADO` | — | — | Existe um fator de flambagem menor que o primeiro achado: a busca não chegou a ele neste modelo. Não use o fator desta análise; peça mais modos ou divida o modelo. | There is a buckling factor lower than the first one found: the search did not reach it in this model. Do not use the factor of this analysis; ask for more modes or split the model. |
 | `FLAMBAGEM_FATOR_NAO_SIMETRICO` | `modo`, `assimetria`, `simetrizado`, `fator` | — | Modo {modo}: a rigidez da pressão seguidora não é simétrica ({assimetria}); fator recalculado com a matriz completa: {simetrizado} → {fator}. | Mode {modo}: the follower-pressure stiffness is not symmetric ({assimetria}); factor recomputed with the full matrix: {simetrizado} → {fator}. |
 | `FLAMBAGEM_FLUTTER` | `modo`, `simetrizado` | — | Modo {modo}: com a rigidez completa não há autovalor real perto de {simetrizado}; a instabilidade é dinâmica (flutter) e o fator é só indicativo. | Mode {modo}: with the full stiffness there is no real eigenvalue near {simetrizado}; the instability is dynamic (flutter) and the factor is only indicative. |
 
@@ -231,7 +233,7 @@ erro da análise.
 | `NOS_COINCIDENTES` | Nós coincidentes | Coincident nodes | modelo | `NOS_COINCIDENTES` |
 | `NOS_SOLTOS` | Nós sem elemento | Nodes without elements | modelo | `NO_SOLTO` |
 | `MODELO_PLANO` | Nós, barras e apoios no plano do modelo plano | Nodes, members and supports in the plane of a plane model | modelo | `FORA_DO_PLANO` |
-| `GEOMETRIA_DAS_BARRAS` | Comprimento e sobreposição das barras | Member length and overlap | modelo | `BARRA_COMPRIMENTO_NULO`, `BARRAS_SOBREPOSTAS`, `NO_SOBRE_BARRA` |
+| `GEOMETRIA_DAS_BARRAS` | Comprimento e sobreposição das barras | Member length and overlap | modelo | `BARRA_COMPRIMENTO_NULO`, `BARRAS_SOBREPOSTAS`, `NO_SOBRE_BARRA`, `BARRAS_COMPOSTAS_POUCO_DIVIDIDAS` |
 | `PROPRIEDADES_DAS_BARRAS` | Seção, material e base elástica das barras | Member section, material and elastic foundation | modelo | `PROPRIEDADE_INVALIDA`, `COMBINACAO_NAO_SUPORTADA` |
 | `LIGACOES_DAS_BARRAS` | Ligações e liberações das barras | Member end connections and releases | modelo | `LIGACAO_INVALIDA`, `LIBERACAO_NAS_DUAS_PONTAS`, `LIBERACOES_INSTAVEIS` |
 | `CASCAS` | Cascas | Shells | modelo | `CASCA_INVALIDA`, `CASCA_EMPENADA` |
@@ -249,7 +251,7 @@ erro da análise.
 
 Códigos de sempre, mantidos para quem já filtra por eles; cada um reúne vários diagnósticos da tabela de
 verificação: `MODELO_VAZIO`, `SEM_APOIOS`, `PARTE_SEM_APOIO`, `NO_INVALIDO`, `FORA_DO_PLANO`, `NOS_COINCIDENTES`, `NO_SOLTO`,
-`BARRAS_SOBREPOSTAS`, `CASCA_INVALIDA`, `CASCA_EMPENADA`, `SOLIDO_INVALIDO`, `RESTRICAO_INVALIDA`,
+`BARRAS_SOBREPOSTAS`, `BARRAS_COMPOSTAS_POUCO_DIVIDIDAS`, `CASCA_INVALIDA`, `CASCA_EMPENADA`, `SOLIDO_INVALIDO`, `RESTRICAO_INVALIDA`,
 `DIAFRAGMA_INVALIDO`, `BARRA_COMPRIMENTO_NULO`, `PROPRIEDADE_INVALIDA`, `LIGACAO_INVALIDA`,
 `COMBINACAO_NAO_SUPORTADA`, `LIBERACAO_NAS_DUAS_PONTAS`, `LIBERACOES_INSTAVEIS`, `EIXOS_DE_APOIO_INVALIDOS`,
 `CARGA_FORA_DO_MODELO`, `CARGA_NAO_FINITA`, `CARGA_FORA_DO_PLANO`, `CASO_FORA_DAS_COMBINACOES`.

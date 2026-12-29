@@ -209,6 +209,48 @@ public sealed class OtherAnalysesTests
     }
 
     /// <summary>
+    /// O fator linear da casca curva é o da forma perfeita, e o ensaio fica bem abaixo dele (Cook, 3ª ed., cap. 14;
+    /// Farshad, Design and Analysis of Shell Structures, cap. 13): a tela avisa na casca curva, não na placa plana nem na
+    /// dobra em ângulo reto.
+    /// </summary>
+    [Theory]
+    [InlineData("curva", true)]
+    [InlineData("plana", false)]
+    [InlineData("dobrada", false)]
+    public void Buckling_warns_that_a_curved_shell_is_sensitive_to_imperfections(string shape, bool warns)
+    {
+        const int n = 8;
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 200e6 / 2.6);
+        Node At(int i, int row)
+        {
+            var t = Math.PI / 2 * i / n;
+            var (x, y) = shape switch
+            {
+                "curva" => (Math.Sin(t), Math.Cos(t)),
+                "plana" => (t, 0.0),
+                _ => i <= n / 2 ? (t, 0.0) : (Math.PI / 4, t - (Math.PI / 4)),
+            };
+            return m.AddNode((row * 100) + i + 1, x, y, row);
+        }
+
+        var low = Enumerable.Range(0, n + 1).Select(i => At(i, 0)).ToArray();
+        var high = Enumerable.Range(0, n + 1).Select(i => At(i, 1)).ToArray();
+        var load = m.AddLoadCase(new LoadCase("N"));
+        for (var i = 0; i < n; i++)
+            m.AddShell(new ShellElement(i + 1, low[i], low[i + 1], high[i + 1], high[i], 0.005, steel));
+        foreach (var node in low)
+            m.AddSupport(Support.Fixed(node));
+        foreach (var node in high)
+            load.Add(new NodalLoad(node, Fz: -1));
+
+        var set = AnalysisRunner.RunBuckling(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+
+        Assert.False(set.HasErrors, string.Join("; ", set.Messages.Select(x => x.Text)));
+        Assert.Equal(warns, set.Messages.Any(x => x.Code == "FLAMBAGEM_CASCA_CURVA" && x.Severity == MessageSeverity.Warning));
+    }
+
+    /// <summary>
     /// Pilar em balanço de 4 m numa barra só (I = 0,9·10⁻⁶ m⁴), com P = 0,8·P_cr e H = 1 kN no topo. Deslocamento exato
     /// do topo: δ = H·(tan kL − kL)/(P·k), k = √(P/EI) (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., art.
     /// 1.11). Na 2ª ordem a barra vai sozinha em 2 trechos, que ficam a menos de 1%; o documento não muda.
