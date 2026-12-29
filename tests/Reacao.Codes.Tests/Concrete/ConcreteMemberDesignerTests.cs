@@ -424,6 +424,24 @@ public class ConcreteMemberDesignerTests
         Assert.DoesNotContain(r.Notes, n => n.Id == "TORCAO");
     }
 
+    [Theory]
+    [InlineData(MemberRole.Beam, 1.0, true)]
+    [InlineData(MemberRole.Beam, 1.01, false)]
+    [InlineData(MemberRole.Column, 1.0, true)]
+    [InlineData(MemberRole.Column, 1.01, false)]
+    public void ShortMemberWithTorsionKeepsTheShearBelowSeventyPercentOfTheStruts(MemberRole role, double length, bool limited)
+    {
+        // NBR 6118:2023, 17.5.1.2: em trecho de até 2h com torção, VSd ≤ 0,7·VRd2, também com a torção pequena que o aço
+        // dispensaria. 20 × 50 de C30, VSd = 200 kN e TSd = 0,5 kN·m; sem torção o limite não vale.
+        MemberCheckResult Check(double t) => new ConcreteMemberDesigner().Check(Model(0.20, 0.50, role, length),
+            new Forces([new(0, role == MemberRole.Column ? -300 : 0, 0, 200, t, 0, 0), new(length, role == MemberRole.Column ? -300 : 0, 0, 200, t, 10, 0)])).Single();
+        var r = Check(0.5);
+        Assert.Equal(limited, r.Checks.Any(k => k.Id == "TORCAO_TRECHO_CURTO"));
+        Assert.DoesNotContain(Check(0).Checks, k => k.Id == "TORCAO_TRECHO_CURTO");
+        if (limited)
+            Assert.Equal(r.Checks.First(k => k.Id == "CORTANTE").Utilization / 0.7, r.Checks.Single(k => k.Id == "TORCAO_TRECHO_CURTO").Utilization, 9);
+    }
+
     [Fact]
     public void ColumnFindsTheSteelThatBalancesTheTotalMoment()
     {

@@ -84,6 +84,50 @@ public class ColumnRebarsTests
         });
     }
 
+    [Theory]
+    [InlineData(800, 0.012, 0.15)]
+    [InlineData(1900, 0.016, 0.19)]
+    [InlineData(3200, 0.020, 0.20)]
+    public void Lapped_bars_at_the_foot_get_closer_stirrups_in_the_outer_thirds(double load, double phi, double spacing)
+    {
+        // NBR 6118:2023, 9.5.2.4: ramos somando metade da força de uma barra em cada terço extremo do traspasse, a 15 cm no
+        // máximo, e um estribo até 4φ além da ponta de cima. As 8 barras do lance de baixo sobem o traspasse no de cima.
+        var forces = new Compression(load);
+        var model = Model(new RectangleSection(0.30, 0.30).ToCoreSection());
+        model.AddNode(3, 2, 5, 6);
+        model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), model.GetMember(1).Section, model.GetMember(1).Material) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.Reinforcements = [.. new[] { 1, 2 }.Select(id => new MemberReinforcement(id) { Longitudinal = new BarSet(8, phi), Stirrups = new StirrupSet(0.005, spacing) })];
+
+        var lap = ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars.Where(b => b.Mark == "N1").Max(b => b.Points[^1].Z) - 3;
+        var detail = ConcreteMemberDesigner.DetailColumn(model, 2, forces, new Reacao.Codes.Concrete.Detailing.AdoptedBars(8, phi), new Reacao.Codes.Concrete.Detailing.AdoptedStirrups(0.005, spacing, 2))!;
+        var ratio = double.IsFinite(detail.RequiredArea) ? Math.Min(1, detail.RequiredArea / detail.Bars.Area) : 1; // a barra que não atende emenda inteira
+        var upper = ConcreteMemberDesigner.ColumnRebars(model, 2, forces)!;
+        var hoops = upper.Bars.Where(b => b.Kind == RebarKind.Stirrup).ToList();
+        var z = hoops.SelectMany(b => Enumerable.Range(0, b.Count).Select(i => b.Points[0].Z + i * b.Spacing - 3)).Order().ToList();
+
+        double Force(double from, double to) => z.Count(v => v >= from - 1e-6 && v <= to + 1e-6) * Math.PI * 0.005 * 0.005 / 4;
+        var half = ratio * Math.PI * phi * phi / 4 / 2;
+        Assert.True(Force(0, lap / 3) >= half - 1e-9, $"{Force(0, lap / 3)} < {half}");
+        Assert.True(Force(2 * lap / 3, lap) >= half - 1e-9);
+        Assert.Contains(z, v => v >= lap && v <= lap + 4 * phi + 1e-6);
+        Assert.All(z.Zip(z.Skip(1)).Where(p => p.Second <= lap / 3 || p.First >= 2 * lap / 3 && p.Second <= lap), p => Assert.True(p.Second - p.First <= 0.15 + 1e-9));
+        Assert.All(z.Zip(z.Skip(1)), p => Assert.True(p.Second - p.First > 0.015)); // nenhum em cima do outro
+        Assert.True(z[0] >= upper.Cover && z[^1] <= 3 - upper.Cover);
+        // Os do lance seguem os mesmos, primeiro na lista, e o lance de baixo, sem emenda no pé, não muda.
+        Assert.Equal(spacing, hoops[0].Spacing);
+        Assert.Single(ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars, b => b.Kind == RebarKind.Stirrup);
+        Assert.True(hoops.Count > 1);
+        Assert.Equal(z.Zip(z.Skip(1)).Min(p => p.Second - p.First), ConcreteMemberDesigner.LapSpacing(upper.Bars)!.Value, 6);
+        Assert.Null(ConcreteMemberDesigner.LapSpacing(ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars));
+    }
+
+    private sealed class Compression(double load) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [new SectionForces(0, -load, 0, 0, 0, 0, 0), new SectionForces(3, -load, 0, 0, 0, 0, 0)];
+    }
+
     [Fact]
     public void Circular_column_hoop_and_bars_on_circle()
     {
@@ -349,7 +393,7 @@ public class ColumnRebarsTests
 
         // Estribos: 20 por lance, de 7,5 cm a 2,925 m; o do lance de cima começa em 3,075 m (nenhum no nó).
         var s1 = lower.Bars.Single(b => b.Kind == RebarKind.Stirrup);
-        var s2 = upper.Bars.Single(b => b.Kind == RebarKind.Stirrup);
+        var s2 = upper.Bars.First(b => b.Kind == RebarKind.Stirrup); // os da emenda vêm depois
         Assert.Equal(2.925, s1.Points[0].Z + (s1.Count - 1) * s1.Spacing, 9);
         Assert.Equal(3.075, s2.Points[0].Z, 9);
 

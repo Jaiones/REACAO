@@ -59,6 +59,7 @@ public static class PendingReasons
         ["ARMADURA_SUSPENSAO"] = D("Detalhe os estribos de suspensão do apoio indireto."),
         ["LIGACAO_MESA_ALMA"] = D("Confira se as barras da laje que cruzam a viga cobrem a armadura transversal pedida na mesa; se não, acrescente."),
         ["SOBRECARGA_SEM_ALTERNANCIA"] = U("Alterne a sobrecarga entre os vãos e calcule de novo."),
+        ["VIGA_ROTULADA_NO_EIXO"] = U("Leve a rótula da viga até o ponto de apoio pela excentricidade da ponta da barra, considerada no cálculo, ou digite o momento no nó, e calcule de novo."),
         ["COMPOSTA_PRESILHAS_DIMENSIONAMENTO"] = U("Dimensione as presilhas e suas ligações à mão."),
         ["COMPOSTA_FLUXO_CISALHAMENTO"] = U("Confira o fluxo de cisalhamento nas presilhas ou na solda intermitente."),
         ["MADEIRA_LIGACAO_ESPACAMENTOS"] = D("Informe espaçamentos e bordas dos pinos da ligação de madeira."),

@@ -198,6 +198,9 @@ public static class SafetyFixes
         new(1628, 61, m => m.Connections.Where(c => m.Foundations.Any(f => f.Columns.Any(x => x.Node == c.Node))).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "bases de aço com chumbador tracionado ou levando a cortante, ou com dente de cisalhamento, e a fundação no modelo: verifique de novo (a cabeça do chumbador, o rompimento lateral junto à borda e a quebra da borda do concreto pela cortante, do dente ou dos chumbadores, não eram verificados)"),
         new(1629, 61, m => m.Members.Where(x => x.OffsetAtStart.Length > 1e-3 || x.OffsetAtEnd.Length > 1e-3).Select(x => new EntityRef(EntityKind.Member, x.Id)), "barras com trecho rígido na ponta: refaça a flambagem e o P-Delta (o trecho rígido entrava sem o momento de 2ª ordem do esforço normal, e a carga crítica saía até 6 % alta)"),
         new(1631, 61, m => m.Members.Where(x => x.Behavior == MemberBehavior.Frame).Select(x => new EntityRef(EntityKind.Member, x.Id)), "flambagem do modelo inteiro com barras: refaça a análise (o fator de carga crítica só via o esforço normal, e a flambagem lateral e a torção das barras ficavam de fora; sem os travamentos no modelo ele pode cair muito)"),
+        new(1634, 61, m => Members(m, IsConcrete), "vigas e pilares curtos de concreto (até duas vezes a altura) com torção: verifique de novo (nesse trecho a NBR 6118, 17.5.1.2, limita a cortante a 70 % da resistência das bielas, e o limite não era verificado)"),
+        new(1634, 61, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "pilares de concreto com emenda no pé: refaça as barras e as folhas de pilar (faltavam os estribos a mais nos terços extremos da emenda, NBR 6118, 9.5.2.4: os ramos somam ali a força de uma barra emendada)"),
+        new(1633, 61, ColumnsWithPinnedBeams, "pilares de concreto que recebem viga rotulada: verifique de novo (a reação entrava no eixo do pilar, sem o momento da excentricidade do apoio e sem aviso)"),
         new(1632, 61, m => m.Connections.Where(c => c.SupportingMember != 0).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "ligações com força de cálculo abaixo de 45 kN: verifique de novo (a força mínima da NBR 8800:2024, 6.1.5.2, não era aplicada; agora a ligação é verificada para 45 kN, menos na terça, no tirante redondo, no nó de treliça soldado barra com barra e na mão-francesa; os dois últimos só avisam)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
@@ -263,6 +266,15 @@ public static class SafetyFixes
         var tops = m.Members.Where(x => IsConcrete(x.Material) && Vertical(x) && (x.End.Z >= x.Start.Z ? x.End : x.Start) is var top && beamNodes.Contains(top.Id)
             && !m.Members.Any(o => o.Id != x.Id && IsConcrete(o.Material) && Vertical(o) && ((o.Start.Id == top.Id && o.End.Z > top.Z) || (o.End.Id == top.Id && o.Start.Z > top.Z))));
         return beams.Concat(tops).Select(x => new EntityRef(EntityKind.Member, x.Id));
+    }
+
+    // Pilar de concreto com a ponta de uma viga rotulada num dos nós.
+    private static IEnumerable<EntityRef> ColumnsWithPinnedBeams(StructuralModel m)
+    {
+        var pinned = m.Members.Where(x => m.EffectiveDesign(x).Role != MemberRole.Column)
+            .SelectMany(x => new[] { (Node: x.Start.Id, x.ConnectionAtStart.My), (Node: x.End.Id, x.ConnectionAtEnd.My) }).Where(p => p.My == 0).Select(p => p.Node).ToHashSet();
+        return m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column && (pinned.Contains(x.Start.Id) || pinned.Contains(x.End.Id)))
+            .Select(x => new EntityRef(EntityKind.Member, x.Id));
     }
 
     // Viga de concreto que termina num nó sem pilar por onde outra passa.
