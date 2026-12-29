@@ -142,6 +142,7 @@ Torção do perfil I laminado: EL DARWISH, I. A.; JOHNSTON, B. G. Torsion of str
 | EL DEBS, M. K. *Concreto Pré-moldado: Fundamentos e Aplicações*. EESC-USP, 2000. | 2–4 (situações transitórias, ligações, seção composta), Anexos | Concreto, Motor |
 | ELLIOTT, K. S. *Precast Concrete Structures*. Butterworth-Heinemann, 2002. | 4–9 (lajes, vigas, pilares, paredes, diafragma, ligações) | Concreto |
 | ELIGEHAUSEN, R.; MALLÉE, R.; SILVA, J. F. *Anchorage in Concrete Construction*. Ernst & Sohn, 2006. | 4 (modos de ruptura), 14 (dimensionamento) | Ligações |
+| BENTUR, A.; MINDESS, S. *Fibre Reinforced Cementitious Composites*. 2ª ed. Taylor & Francis, 2007. | 4 (comportamento), 7 (aço), 14 (dimensionamento, piso sobre o solo) | Concreto com fibras (não há no programa) |
 
 ## Referências da rodada de limitações (ADR 0012)
 
