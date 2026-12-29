@@ -88,7 +88,7 @@ public sealed partial class ConcreteModuleViewModel
                 N(r.StrutStress / 1000, "0.#"), N(r.StrutLimit / 1000, "0.#"), Verdict(r.StrutOk),
                 N(r.TieSteel * 1e4), N(r.Stitching * 1e4), N(r.Suspension * 1e4))
                 + (r.VeryShort ? " " + _l["concreteModule.corbel.veryShort"] : "")
-                + (hd == 0 ? " " + _l["concreteModule.corbel.noHorizontal"] : "");
+                + (hd < Corbel.MinimumHorizontal(fd, CorbelSupport.Elastomer) ? " " + _l["concreteModule.corbel.noHorizontal"] : "");
         }
         catch (ArgumentException) when (Read(CorbelA) > Read(CorbelD))
         {

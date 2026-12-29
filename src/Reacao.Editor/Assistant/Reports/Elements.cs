@@ -89,8 +89,8 @@ public static partial class AssistantReports
         if (r.VeryShort)
             checks.Add(new("Consolo muito curto: τwd contra τwu (NBR 9062, 7.3.4.2), aproveitamento", R(r.ShearStress / r.ShearLimit), r.ShearStress <= r.ShearLimit));
         var outside = new List<string> { "ancoragem do tirante (22.5.1.4.1 e 22.5.2.4.3)", "aparelho de apoio" };
-        if (hd == 0)
-            outside.Insert(0, "Hd = 0: a força horizontal mínima no topo (NBR 9062, 7.3.9: 0,16·Fd no elastômero a 0,8·Fd na junta a seco) não foi considerada; informe hd");
+        if (hd < Corbel.MinimumHorizontal(fd, CorbelSupport.Elastomer))
+            outside.Insert(0, "Hd = 0 ou abaixo de 0,16·Fd: a força horizontal mínima no topo (NBR 9062, 7.3.9: 0,16·Fd no elastômero a 0,8·Fd na junta a seco) não foi considerada; informe hd");
         if (gn < Corbel.AdditionalFactor)
             outside.Insert(0, $"γn = {R(gn)}, abaixo do mínimo de 1,2 da NBR 6118 (22.2): só vale se as cargas já o trazem ou no pré-moldado da NBR 9062 (7.3.1.1)");
         return Element(name, checks,

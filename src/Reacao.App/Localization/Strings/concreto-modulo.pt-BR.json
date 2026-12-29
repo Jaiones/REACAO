@@ -295,7 +295,7 @@
   "concreteModule.rate.Fundações": "Fundações",
   "concreteModule.wall.heelTop": "em cima",
   "concreteModule.wall.heelBottom": "embaixo",
-  "concreteModule.corbel.noHorizontal": "Hd = 0: nenhuma força horizontal foi considerada; confira retração, temperatura e frenagem no apoio.",
+  "concreteModule.corbel.noHorizontal": "Hd = 0 ou abaixo do mínimo da NBR 9062 (7.3.9): 0,16·Fd sobre elastômero, 0,4·Fd concreto sobre chapa, 0,5·Fd com argamassa e 0,8·Fd a seco.",
   "concreteModule.standard.title": "Padronizar armaduras por grupo (opcional)",
   "concreteModule.standard.note": "Pilares do mesmo lance e seção, vigas de mesma seção e comprimento e fundações iguais recebem a maior armadura do grupo. Peças com armaduras muito diferentes ficam em grupos separados: a folga diz quanto a armadura de uma peça pode passar da menor do grupo.",
   "concreteModule.standard.spread": "Folga (%)",
