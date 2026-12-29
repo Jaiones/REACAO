@@ -1,5 +1,5 @@
 {
-  "tip.results.maps": "Colours shells, slabs (already meshed) and the outer faces of solids by the result of the chosen state: displacement |u|, shell forces per metre in local axes or von Mises stress of solids. The menu picks the quantity; the button toggles it.",
+  "tip.results.maps": "Colours shells, slabs (already meshed) and the outer faces of solids by the result of the chosen state: displacement |u|, shell forces per metre in local axes or von Mises stress of solids. The stress jump shows where the mesh is too coarse: refine where it is large. The menu picks the quantity; the button toggles it.",
   "results.bar.map": "Shell colour map",
   "results.map.None": "No map",
   "results.map.Displacement": "Map: |u|",

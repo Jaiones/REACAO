@@ -13,5 +13,7 @@
   "stress.map.SyTop": "σy face +z",
   "results.map.SyBottom": "Mapa: σy face −z",
   "stress.map.SyBottom": "σy face −z",
+  "results.map.StressJump": "Mapa: salto de tensão (malha)",
+  "stress.map.StressJump": "Salto de tensão",
   "stress.mapNote": "Tensão normal elástica (tração +), não é a verificação da norma"
 }

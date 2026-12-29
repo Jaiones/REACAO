@@ -10,6 +10,42 @@ namespace Reacao.Editor.Tests;
 // face de cima (+z) é tracionada. A escala é simétrica em torno de zero.
 public sealed class ShellStressMapsTests
 {
+    /// <summary>
+    /// Salto de tensão da faixa em balanço: no centro dos elementos M = P·(L − x)/b, então entre vizinhos o salto é
+    /// h/(L − h/2) da maior tensão: 1/3,5 = 28,6 % com 4 elementos e 0,5/3,75 = 13,3 % com 8. Cai com a malha. Uma casca
+    /// com a normal virada não muda o resultado.
+    /// </summary>
+    [Theory]
+    [InlineData(4, false, 100 / 3.5)]
+    [InlineData(8, false, 50 / 3.75)]
+    [InlineData(4, true, 100 / 3.5)]
+    public void Stress_jump_between_neighbours_falls_with_the_mesh(int n, bool flipped, double expected)
+    {
+        var m = new StructuralModel();
+        var material = new Material("ν = 0", 27e6, 0, 13.5e6);
+        for (var i = 0; i <= n; i++)
+        {
+            m.AddNode(2 * i + 1, 4.0 * i / n, 0, 0);
+            m.AddNode(2 * i + 2, 4.0 * i / n, 1, 0);
+        }
+
+        for (var i = 0; i < n; i++)
+        {
+            Node a = m.GetNode(2 * i + 1), b = m.GetNode(2 * i + 3), c = m.GetNode(2 * i + 4), d = m.GetNode(2 * i + 2);
+            m.AddShell(flipped && i == 1 ? new ShellElement(i + 1, a, d, c, b, 0.2, material) : new ShellElement(i + 1, a, b, c, d, 0.2, material));
+        }
+
+        m.AddSupport(Support.Fixed(m.GetNode(1)));
+        m.AddSupport(Support.Fixed(m.GetNode(2)));
+        var lc = m.AddLoadCase(new LoadCase("P").Add(new NodalLoad(m.GetNode(2 * n + 1), Fz: -5)).Add(new NodalLoad(m.GetNode(2 * n + 2), Fz: -5)));
+
+        var map = ShellMaps.Build(m, new ResultState("P", ResultKind.Case, LinearStaticAnalysis.Run(m, lc)), ShellMapQuantity.StressJump)!;
+
+        Assert.Equal(expected, map.Max, 0.01 * expected);
+        Assert.Equal(expected, map.Min, 0.01 * expected);
+        Assert.Equal("%", ShellMaps.Unit(ShellMapQuantity.StressJump));
+    }
+
     [Fact]
     public void Face_stresses_follow_the_cantilever_and_the_scale_is_symmetric()
     {
