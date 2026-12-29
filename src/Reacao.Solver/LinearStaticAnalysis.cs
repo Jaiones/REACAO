@@ -555,7 +555,7 @@ public static class LinearStaticAnalysis
             _geometricGlobal = new Lazy<double[,]>(() => MemberMatrices.ToGlobal(NodeToLocal, GeometricLocal));
         }
 
-        /// <summary>Parcela geométrica dos trechos rígidos para esforço normal unitário (<see cref="MemberMatrices.LinkGeometric"/>).</summary>
+        /// <summary>Parcela geométrica dos trechos rígidos para esforço normal unitário (<see cref="MemberMatrices.LinkGeometric(Member)"/>).</summary>
         public double[,]? LinkGeometric { get; }
 
         private readonly Lazy<double[,]> _geometricLocal;
@@ -748,6 +748,12 @@ public static class LinearStaticAnalysis
         /// rigidez: é o que a análise de flambagem precisa.
         /// </summary>
         public bool SeparateGeometric { get; init; }
+
+        /// <summary>
+        /// Flambagem: resultado linear de onde saem cortante, momentos e torção das barras para a rigidez geométrica
+        /// (<see cref="MemberMatrices.MomentGeometric"/>); com ele a rigidez ganha a parcela de empenamento.
+        /// </summary>
+        public AnalysisResult? MemberState { get; init; }
 
         /// <summary>Monta a matriz de massa em <see cref="Snapshot.ReducedExtra"/>.</summary>
         public MassFormulation? Mass { get; init; }
@@ -1161,6 +1167,22 @@ public static class LinearStaticAnalysis
                 }
             }
 
+            if (options.MemberState is { } state && !inactive && m.Behavior != MemberBehavior.Truss)
+            {
+                var section = m.IsPrismatic ? m.Section : m.SectionAt(stiffness.L / 2);
+                var moment = MemberMatrices.MomentGeometric(
+                    stiffness.L, options.AxialForces?.GetValueOrDefault(m.Id) ?? 0,
+                    section.Area > 0 ? (section.InertiaY + section.InertiaZ) / section.Area : 0, x => state.InternalForcesAt(m.Id, x));
+                extraLocal ??= new double[MemberMatrices.Size, MemberMatrices.Size];
+                for (var i = 0; i < MemberMatrices.Size; i++)
+                {
+                    for (var j = 0; j < MemberMatrices.Size; j++)
+                    {
+                        extraLocal[i, j] += moment[i, j];
+                    }
+                }
+            }
+
             if (options.Mass is { } formulation && options.MaterialMass && !inactive && m.Material.MassDensity > 0)
             {
                 // Seção variável: massa pela média das propriedades ao longo da barra (trapézios entre as seções
@@ -1273,7 +1295,21 @@ public static class LinearStaticAnalysis
                 }
             }
 
-            if (cache.LinkGeometric is { } link && !inactive && options.AxialForces?.GetValueOrDefault(m.Id) is { } n && n != 0)
+            if (options.MemberState is { } linkState && !inactive && extra is not null
+                && MemberMatrices.LinkGeometric(m, linkState.MemberEnd(m.Id)) is { } fullLink)
+            {
+                for (var i = 0; i < MemberMatrices.Size; i++)
+                {
+                    for (var j = 0; j < MemberMatrices.Size; j++)
+                    {
+                        if (fullLink[i, j] != 0)
+                        {
+                            extra[map[i], map[j]] += fullLink[i, j];
+                        }
+                    }
+                }
+            }
+            else if (cache.LinkGeometric is { } link && !inactive && options.AxialForces?.GetValueOrDefault(m.Id) is { } n && n != 0)
             {
                 for (var i = 0; i < MemberMatrices.Size; i++)
                 {
@@ -1297,6 +1333,11 @@ public static class LinearStaticAnalysis
             }
 
             memberData[m.Id] = new ElementData(kc, fc, b, map, recover, recover0, foundation);
+        }
+
+        if (options.MemberState is not null)
+        {
+            AddWarping(model, off, index, k);
         }
 
         if (extra is not null && options.Mass is not null)
@@ -2932,6 +2973,65 @@ public static class LinearStaticAnalysis
             f[o] = tmp[0];
             f[o + 1] = tmp[1];
             f[o + 2] = tmp[2];
+        }
+    }
+
+    /// <summary>
+    /// Soma a <paramref name="k"/> a rigidez de empenamento (<see cref="MemberMatrices.WarpingStiffness"/>) de cada trecho de barras
+    /// de pórtico seguidas, alinhadas e de mesma seção com Cw. A barra com <see cref="Member.WarpingRestraint"/> já tem o
+    /// empenamento no fator de G·J e fica fora.
+    /// </summary>
+    private static void AddWarping(StructuralModel model, IReadOnlySet<int> off, Dictionary<int, int> index, SparseMatrix k)
+    {
+        bool Continuous(EndConnection c) => double.IsPositiveInfinity(c.Mx);
+        var candidates = model.Members.Where(m => m.Behavior != MemberBehavior.Truss && !off.Contains(m.Id) && m.IsPrismatic
+            && m.Section.WarpingConstant > 0 && m.WarpingRestraint == WarpingRestraint.None && MemberCache.Of(m).Stiffness.GJ > 0).ToList();
+        var next = new Dictionary<Member, Member>();
+        var followers = new HashSet<Member>();
+        var starting = candidates.ToLookup(m => m.Start.Id);
+        foreach (var m in candidates.Where(m => Continuous(m.ConnectionAtEnd)))
+        {
+            var axes = m.LocalAxes();
+            var follower = starting[m.End.Id].FirstOrDefault(o => !followers.Contains(o) && Continuous(o.ConnectionAtStart) && o.Section == m.Section
+                && o.LocalAxes() is var other && Enumerable.Range(0, 9).All(i => Math.Abs(other[i / 3, i % 3] - axes[i / 3, i % 3]) < 1e-6));
+            if (follower is not null)
+            {
+                next[m] = follower;
+                followers.Add(follower);
+            }
+        }
+
+        foreach (var first in candidates.Where(m => !followers.Contains(m)))
+        {
+            var chain = new List<Member>();
+            for (var m = first; m is not null; m = next.GetValueOrDefault(m))
+            {
+                chain.Add(m);
+            }
+
+            // Uma barra só, com as pontas livres para empenar, não ganha nada: φ′ se ajusta e sobra G·J/L.
+            if (chain.Count == 1)
+            {
+                continue;
+            }
+
+            var added = MemberMatrices.WarpingStiffness(chain.Select(m =>
+                (m.Length, MemberCache.Of(m).Stiffness.GJ, m.Material.ElasticModulus * m.Section.WarpingConstant * (m.Modifiers?.Torsion ?? 1))).ToList());
+            var nodes = chain.Select(m => m.Start.Id).Append(chain[^1].End.Id).Select(id => DofPerNode * index[id] + 3).ToArray();
+            var axis = first.LocalAxes();
+            for (var a = 0; a < nodes.Length; a++)
+            {
+                for (var b = 0; b < nodes.Length; b++)
+                {
+                    for (var i = 0; i < 9; i++)
+                    {
+                        if (added[a, b] * axis[0, i / 3] * axis[0, i % 3] is var value && value != 0)
+                        {
+                            k.Add(nodes[a] + i / 3, nodes[b] + i % 3, value);
+                        }
+                    }
+                }
+            }
         }
     }
 
