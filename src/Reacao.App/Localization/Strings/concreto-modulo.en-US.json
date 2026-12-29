@@ -27,6 +27,7 @@
   "concreteModule.hooks.start": "hook at start",
   "concreteModule.hooks.end": "hook at end",
   "concreteModule.hooks.none": "straight",
+  "concreteModule.stirrups.lap": " plus {0} at the laps",
   "concreteModule.stirrups": "{0}: {1} stirrups {2}, L = {3} m (135° hooks)",
   "concreteModule.total": "Total steel: {0} kg",
   "concreteModule.forces.beam": "ULS envelope: Md+ = {0} kN·m, Md− = {1} kN·m, Vd = {2} kN; shift aℓ = {3} cm",

@@ -805,9 +805,11 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         }
 
         // Lista de ferros das mesmas barras que vão para o Revit.
-        IReadOnlyList<BarMark> marks = ConcreteMemberDesigner.BeamRebars(model, item.Id, forces) is { } rebars ? ConcreteMemberDesigner.ScheduleOf(rebars) : [];
+        var rebars = ConcreteMemberDesigner.BeamRebars(model, item.Id, forces);
+        IReadOnlyList<BarMark> marks = rebars is not null ? ConcreteMemberDesigner.ScheduleOf(rebars) : [];
+        var laps = rebars?.Bars.Where(b => b.Lap).Sum(b => b.Count) ?? 0;
         StirrupText = _l.Format("concreteModule.stirrups", $"N{detail.Result.Bars.Count + 1}", detail.Result.StirrupCount, detail.Stirrups.ToString(),
-            Num(detail.Result.StirrupLength));
+            Num(detail.Result.StirrupLength)) + (laps > 0 ? _l.Format("concreteModule.stirrups.lap", laps) : "");
         foreach (var s in BarSchedule.Summary(marks))
             Summary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
         TotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));
