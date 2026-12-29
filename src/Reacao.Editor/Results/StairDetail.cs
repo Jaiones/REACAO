@@ -168,8 +168,8 @@ public sealed record StairDetail(StairRun Stair, IReadOnlyList<StairBar> Bars, I
         // Parte da barra em uso a x do eixo do apoio: M decalado de 1,5d (18.3.2.3.1) sobre z = 0,9d.
         double Used(double x, double reaction) => Math.Min(Math.Min(reaction * (x + 1.5 * d0), flight.Md) / (0.9 * d0 * Nbr6118.Fyd(500_000)) / provided, 1);
 
-        // Ponta da barra na viga: reta se couber; senão com gancho a 90° (para cima, ou para baixo quando a laje é fina). Longe da
-        // lateral da viga (7 cm ou mais no plano normal ao gancho), 18.3.2.4.1 dispensa o ℓb,mín do gancho e deixa r + 5,5φ e 6 cm.
+        // Ponta da barra na viga: reta se couber; senão com gancho a 90° (para cima, ou para baixo quando a laje é fina). O gancho
+        // também leva o ℓb,mín, como nas vigas: a dispensa de 18.3.2.4.1 não é usada.
         List<(double X, double Z)> Anchor(StairBeam beam, Func<double, double> height, double cos)
         {
             var phi = s.BarDiameter;
@@ -183,7 +183,7 @@ public sealed record StairDetail(StairRun Stair, IReadOnlyList<StairBar> Bars, I
             var leg = radius + 8.5 * phi;
             var up = z + leg <= beam.Top - Edge + 1e-9;
             var hook = inside && room < straight - 1e-9 && (up || z - leg >= beam.Bottom + Edge - 1e-9);
-            var need = hook ? Math.Max(Math.Max(0.7 * basic * used, radius + 5.5 * phi), 0.06) : straight;
+            var need = hook ? Math.Max(Math.Max(Anchorage.Necessary(phi, concrete, used, 1, AnchorageEnd.Hook), radius + 5.5 * phi), 0.06) : straight;
             anchorages.Add(new(beam.End, need, inside ? room : 0, hook));
             if (!anchorages[^1].Ok)
                 notes.Add($"A barra principal NÃO ANCORA no apoio de {(beam.End ? "cima" : "baixo")}: pede {need * 100:0.#} cm e cabem {anchorages[^1].Room * 100:0.#} cm. Use bitola menor ou viga mais larga ou mais alta.");
