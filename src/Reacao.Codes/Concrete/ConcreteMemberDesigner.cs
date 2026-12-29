@@ -304,6 +304,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         notes.AddRange(Suspension(model, m, h, forces, checks, legs => shear.Hoops(legs, a90)));
         notes.AddRange(UnpatternedLive(model, m, forces));
         notes.AddRange(CoarseSlabMesh(model, m));
+        notes.AddRange(BesidePinnedRibs(model, m));
         notes.AddRange(BeamProportions(model, m, b, h, flange));
         if (DeepBeam(model, m, h, d).Issue is { } deep)
             notes.Add(deep);
@@ -961,6 +962,32 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
                 $"As cascas lançadas sobre esta viga têm lado de {longest:0.##} m ao longo dela, acima de {fine:0.##} m, e não refinam junto aos pilares: parte da carga desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine as cascas junto aos pilares ou lance a laje como laje.");
         }
+    }
+
+    /// <summary>
+    /// Viga paralela às vigotas biapoiadas (<see cref="SlabSystem.PinnedRibs"/>, ADR 00200): a capa do cálculo não tem flexão e leva a
+    /// ela só a faixa vizinha. Carvalho e Figueiredo Filho (3. ed., cap. 2) dão às duas paralelas (42 − 17λ) % da carga da laje, com
+    /// λ = largura/vão das vigotas até 2: a nota diz a faixa de laje que cabe a esta viga.
+    /// </summary>
+    private static IEnumerable<CriteriaIssue> BesidePinnedRibs(StructuralModel model, Member m)
+    {
+        var (dir, middle) = ((m.EndPoint - m.StartPoint).Normalized(), (m.StartPoint + m.EndPoint) * 0.5);
+        var strips = new List<(int Plate, double Width)>();
+        foreach (var p in model.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { PinnedRibs: true, TwoWay: false }))
+        {
+            var ribs = (p.System!.Direction ?? (p.Outline[1] - p.Outline[0])).Normalized();
+            if (Math.Abs(Vector3.Dot(ribs, dir)) < 0.999 || !p.Outline.Select((a, i) => (A: a, B: p.Outline[(i + 1) % p.Outline.Count]))
+                    .Any(e => Math.Abs(Vector3.Dot((e.B - e.A).Normalized(), dir)) > 0.999 && PointToSegment(middle, e.A, e.B) < 0.01))
+                continue;
+            double Extent(Vector3 axis) => p.Outline.Max(o => Vector3.Dot(o, axis)) - p.Outline.Min(o => Vector3.Dot(o, axis));
+            var (span, width) = (Extent(ribs), Extent(Vector3.Cross(PlaneGeometry.Normal(p.Outline), ribs)));
+            strips.Add((p.Id, width * (0.42 - 0.17 * Math.Min(width / span, 2)) / 2));
+        }
+
+        if (strips.Count == 0)
+            yield break;
+        yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_PARALELA_VIGOTA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+            $"As vigotas biapoiadas da laje {string.Join(" e da ", strips.Select(s => s.Plate))} correm paralelas a esta viga, e o cálculo leva quase toda a carga às vigas em que elas se apoiam. A capa também apoia nesta viga: a parte dela é a carga de uma faixa de cerca de {strips.Sum(s => s.Width):0.00} m de laje. Se esta viga estiver perto do limite, some essa faixa como carga em linha."));
     }
 
     /// <summary>

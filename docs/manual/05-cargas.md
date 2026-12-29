@@ -49,6 +49,12 @@ Outras opções da mesma tela:
 - **Calculadoras**: muros e placas isoladas, mudança de rugosidade, desprendimento de vórtices e cabos, com o vento
   gravado no projeto.
 
+## Choque de veículo em pilar (NBR 6120)
+
+Selecione os pilares ao alcance dos veículos e abra **Cargas > Gerar > Choque de veículo**. Escolha a categoria da
+garagem (Tabela 13) ou a situação do pilar ao lado de via (Tabela 14) e a direção do fluxo. Cada pilar ganha quatro casos
+de ação excepcional; depois gere as combinações.
+
 ## Sismo (NBR 15421)
 
 **Cargas > Gerar > Sismo NBR 15421**: zona, classe do terreno, I, R e Cd, ou um espectro digitado. Os casos sísmicos

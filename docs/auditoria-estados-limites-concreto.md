@@ -55,7 +55,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Torção com cortante | 17.5.1, 17.7 | verificado no retangular (`TORCAO`), com o estribo e as barras e, em trecho de até 2h, `TORCAO_TRECHO_CURTO`; no circular, pendência `TORCAO_PILAR_NAO_VERIFICADA` |
 | Força cortante | 17.4 | verificado no retangular, com os estribos no detalhamento **(corrigido)**; no circular, pendência `CORTANTE_PILAR_CIRCULAR` |
 | Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |
-| Armadura transversal na emenda | 9.5.2.4 | estribos a mais nos terços extremos da emenda do pé, somados no detalhamento |
+| Armadura transversal na emenda | 9.5.2.4 | estribos a mais nos terços extremos da emenda do pé do pilar e das emendas da viga, somados no detalhamento |
 | Pilar sobre viga | — | pendência `PILAR_SOBRE_VIGA` |
 | Fissuração e flecha | 17.3 | não se aplica: peça comprimida; o deslocamento horizontal da estrutura é conferido no resultado do Motor |
 | Fogo | NBR 15200:2024, 8.2, 8.3.2 e Anexo E | verificado com o TRRF no critério (`INCENDIO`); fora do método, pendência `INCENDIO_NAO_VERIFICADO` |
