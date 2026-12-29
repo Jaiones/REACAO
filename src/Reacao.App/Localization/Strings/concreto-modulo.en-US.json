@@ -36,7 +36,7 @@
   "concreteModule.spacing.message": "{0} stretch(es) with bars closer than the minimum clear spacing; the first: {1} To fix it, in the reinforcement tab use a larger diameter with fewer bars or move bars to a second layer, or widen the member; where it crosses another member, shift the bars of one of them.",
   "concreteModule.fails": "Some check fails: increase the reinforcement or the stirrups.",
   "concreteModule.error.noResults": "Calculate the model (Analysis › Run, F5) to see the forces and the detailing.",
-  "concreteModule.error.beam": "This beam cannot be detailed: rectangular, T or L section in C20 to C90 concrete with forces in the ultimate combinations.",
+  "concreteModule.error.beam": "This beam cannot be detailed: rectangular, T or L section in C20 to C90 concrete with forces in the ultimate combinations. Continuous deep beams and short cantilevers cannot either (22.4 and 22.5): see the reason in the code check.",
   "concreteModule.error.column": "This column has no combined bending and compression check.",
   "concreteModule.error.bars.edit": "Type the count (2 or more) and φ in mm for each position, and the stirrup φ in mm and spacing in cm.",
   "concreteModule.error.number": "Type numbers in the settings fields.",

@@ -184,6 +184,8 @@ public static class SafetyFixes
         new(1624, 61, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas em duas direções: verifique de novo e refaça as barras onde a armadura mudar (a laje equivalente tinha o efeito de Poisson de uma maciça, que as nervuras não têm, e a flecha elástica saía uns 15 % menor que a da grelha das nervuras; em painel retangular o momento do vão menor também saía uns 6 % menor, com lados 1:1,5, e o do vão maior, a mais)"),
         new(1623, 61, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { Type: SlabType.Ribbed } or { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false })
             .Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas, treliçadas e de vigota contínua: verifique de novo e refaça as barras (nas nervuras em uma direção a cortante saía cerca de um terço menor, sem a parte da capa; a malha da mesa ficava abaixo de 0,9 cm²/m; com entre-eixo acima de 65 cm a mesa não era verificada; e barras de baixo podiam sair sobrepostas em nervura estreita)"),
+        new(1625, 61, ShortBeams, "vigas-parede de concreto (vão menor que duas ou três vezes a altura): verifique de novo e refaça as barras (as barras automáticas eram as de viga esbelta, até uns 20 % menos aço que o tirante da verificação, e a armadura gravada não era comparada com ele; agora o tirante vai inteiro aos apoios, com a malha das duas faces, e a viga-parede contínua, que o programa não calcula, sai sem barras)"),
+        new(1625, 61, BeamsMeetingOffColumns, "vigas de concreto que apoiam outras vigas fora dos pilares: verifique de novo e refaça as barras (os estribos automáticos não incluíam a suspensão, só avisada em nota, e com estribos gravados o aço da torção contava como sobra para ela; agora os estribos junto do apoio já saem com ela)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -212,6 +214,10 @@ public static class SafetyFixes
     // Viga de concreto com vão menor que duas vezes a altura (22.4.1).
     private static IEnumerable<EntityRef> DeepBeams(StructuralModel m) => m.Members.Where(x => IsConcrete(x.Material)
         && m.EffectiveDesign(x).Role != MemberRole.Column && x.Length < 2 * Side(x, larger: true)).Select(x => new EntityRef(EntityKind.Member, x.Id));
+
+    // Viga de concreto com vão menor que três vezes a altura (22.4.1, limite da contínua).
+    private static IEnumerable<EntityRef> ShortBeams(StructuralModel m) => m.Members.Where(x => IsConcrete(x.Material)
+        && m.EffectiveDesign(x).Role != MemberRole.Column && x.Length < 3 * Side(x, larger: true)).Select(x => new EntityRef(EntityKind.Member, x.Id));
 
     // Vigas de concreto que seguem alinhadas por cima de um apoio sem pilar (o vão inteiro muda; sinaliza as que o tocam).
     private static IEnumerable<EntityRef> ContinuousOnSimpleSupports(StructuralModel m)

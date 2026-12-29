@@ -648,7 +648,7 @@ public sealed partial class ConcreteMemberDesigner
         var cages = run.Select(o => CageOf(model, o.Id, forces)!).ToList();
         var (b, h, c, t) = (detail.Width, detail.Height, detail.Cover, cages.Max(x => x.Detail.Stirrups.Diameter));
         var criteria = ConcreteCriteria.For(model, m);
-        var (tall, torsion) = (h > criteria.SkinHeight + 1e-9, detail.Torsion.Side > 0);
+        var (tall, torsion) = (h > criteria.SkinHeight + 1e-9 || detail.DeepTie > 0, detail.Torsion.Side > 0);
         if (!tall && !torsion)
             return list;
 
@@ -688,7 +688,7 @@ public sealed partial class ConcreteMemberDesigner
         if (!torsion || z1 <= z0)
             (z0, z1) = (c + t + 0.02, h - c - t - 0.02);
         var pitch = tall ? Math.Min((h - c - t) / 3, 0.20) : 0.35;
-        var area = Math.Max(tall ? Math.Min(0.001 * b * h, 5e-4 * h) : 0, cages.Max(x => x.Detail.Torsion.Side));
+        var area = Math.Max(detail.DeepTie > 0 ? Beams.DeepBeam.MeshMinimumPerFace(b) * h : tall ? Math.Min(0.001 * b * h, 5e-4 * h) : 0, cages.Max(x => x.Detail.Torsion.Side));
         double Bend(double phi) => BeamDetailing.MandrelDiameter(phi) + phi;
         double Hook(double phi) => Bend(phi) / 2 + 8 * phi; // do vértice à ponta (9.4.2.3)
         var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
@@ -1076,6 +1076,8 @@ public sealed partial class ConcreteMemberDesigner
         var denser = detail.Envelope.Where(p => SpacingFor(p.V) < mid - 1e-9).ToList();
         var left = Math.Min(denser.Where(p => p.X < length / 2).Select(p => p.X + d).DefaultIfEmpty(0).Max(), length / 2);
         var right = Math.Max(denser.Where(p => p.X > length / 2).Select(p => p.X - d).DefaultIfEmpty(length).Min(), length / 2);
+        // A faixa da suspensão tem o passo da ponta, também onde a cortante não o pede.
+        (left, right) = (Math.Max(left, detail.HungZone.Start), Math.Min(right, length - detail.HungZone.End));
         // Nenhum ponto pede o passo da ponta (o d daqui não desconta as vigas cruzadas): fica o do detalhamento, com a
         // contagem dele; o passo do meio com a contagem da ponta punha o último estribo além do nó.
         if (left <= start + 1e-9 && right >= stop - 1e-9)

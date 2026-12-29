@@ -57,6 +57,13 @@ public sealed partial class ConcreteMemberDesigner
                 Compare(c, Cm2(c, "As"), Area(bottom ? saved.Bottom : saved.Top), bottom ? "inferior" : "superior");
                 Compare(c, Cm2(c, "As'"), Area(bottom ? saved.Top : saved.Bottom), bottom ? "superior (compressão)" : "inferior (compressão)");
             }
+            else if (c.Id == "VIGA_PAREDE")
+            {
+                double Raw(string name) => c.Trail.Symbols.First(s => s.Name == name).Value;
+                Compare(c, Raw("As"), Area(saved.Bottom), "inferior (tirante da viga-parede)");
+                if (saved.Stirrups is { } mesh)
+                    Compare(c, Raw("As,malha"), Math.PI * mesh.Diameter * mesh.Diameter / 4 / mesh.Spacing, "estribos (um ramo, por metro, na malha da viga-parede)");
+            }
             else if (c.Id == "CORTANTE" && saved.Stirrups is { } st)
                 Compare(c, Cm2(c, "Asw/s"), st.Legs * Math.PI * st.Diameter * st.Diameter / 4 / st.Spacing, "estribos (por metro)");
             else if (c.Id == "TORCAO" && saved.Stirrups is { } tie && Cm2(c, "Aramo/s") is var ram && double.IsFinite(ram))

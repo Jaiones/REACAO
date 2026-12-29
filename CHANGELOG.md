@@ -130,6 +130,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 116. #1624: Pilares circulares de concreto sobre fundação ou em laje sem vigas: verifique de novo a punção, as sapatas e os blocos (o pilar entrava como quadrado de lado igual ao diâmetro, com 27 % a mais de perímetro e de área: a tensão junto ao pilar saía até 22 % menor, e a punção em C', uns 10 %).
 117. #1624: Lajes nervuradas em duas direções: verifique de novo e refaça as barras onde a armadura mudar (a laje equivalente tinha o efeito de Poisson de uma maciça, que as nervuras não têm, e a flecha elástica saía uns 15 % menor que a da grelha das nervuras; em painel retangular o momento do vão menor também saía uns 6 % menor, com lados 1:1,5, e o do vão maior, a mais).
 118. #1623: Lajes nervuradas, treliçadas e de vigota contínua: verifique de novo e refaça as barras (nas nervuras em uma direção a cortante saía cerca de um terço menor, sem a parte da capa; a malha da mesa ficava abaixo de 0,9 cm²/m; com entre-eixo acima de 65 cm a mesa não era verificada; e barras de baixo podiam sair sobrepostas em nervura estreita).
+119. #1625: Vigas-parede de concreto (vão menor que duas ou três vezes a altura): verifique de novo e refaça as barras (as barras automáticas eram as de viga esbelta, até uns 20 % menos aço que o tirante da verificação, e a armadura gravada não era comparada com ele; agora o tirante vai inteiro aos apoios, com a malha das duas faces, e a viga-parede contínua, que o programa não calcula, sai sem barras).
+120. #1625: Vigas de concreto que apoiam outras vigas fora dos pilares: verifique de novo e refaça as barras (os estribos automáticos não incluíam a suspensão, só avisada em nota, e com estribos gravados o aço da torção contava como sobra para ela; agora os estribos junto do apoio já saem com ela).
 
 ### Aço e estabilidade (v0.4)
 
@@ -287,6 +289,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Estribos de suspensão no apoio de viga em viga e armadura da viga-parede (tirante inteiro até os apoios e malha das duas faces) saem no detalhamento, na lista de ferros e nas folhas; antes só um aviso dizia para fazer à mão
 - Barras automáticas de viga estreita: menos camadas quando nenhuma bitola cabe nas do critério, e a compressão e os estribos cobrem o que a altura útil dessas camadas pede.
 - Flecha de viga medida e limitada pelo vão entre os apoios, mesmo com a viga dividida em várias barras; pilar que nasce na viga deixa de contar como apoio dela.
 - Flecha da laje em duas verificações: em relação às vigas, com o vão dela, e do conjunto até os pilares, com a diagonal dos dois vãos.
