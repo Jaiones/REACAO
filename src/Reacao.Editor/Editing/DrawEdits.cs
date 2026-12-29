@@ -327,7 +327,7 @@ public static partial class DrawEdits
             var ids = NodesOf(d, selection);
             if ((ids.IsEmpty && !HasSurfaces(d, selection)) || delta.Length == 0)
                 return d;
-            d = MoveSurfaces(d, selection, delta);
+            d = MoveStairs(MoveSurfaces(d, selection, delta), selection, p => p + delta);
             var nodes = d.Nodes;
             foreach (var id in ids)
             {
@@ -440,6 +440,8 @@ public static partial class DrawEdits
             };
             result = CopyAttached(d, result, map, memberMap, v => transform(v, k) - transform(Vec3.Zero, k));
             result = CopySurfaces(d, result, selection, k, transform, map, memberMap);
+            var index = k;
+            result = CopyStairs(d, result, selection, p => transform(p, index));
         }
 
         return result;

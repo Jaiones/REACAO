@@ -48,7 +48,7 @@ public sealed partial class ViewDocumentViewModel
         {
             var (o, d) = camera.Ray(p, width, height);
             return mesh.Pick(o, d) is { } h
-                ? new PickHit(h.Kind switch { FaceKind.Member => PickKind.Member, FaceKind.Shell => PickKind.Shell, FaceKind.Slab => PickKind.Plate, _ => PickKind.Solid }, h.Id)
+                ? new PickHit(h.Kind switch { FaceKind.Member => PickKind.Member, FaceKind.Shell => PickKind.Shell, FaceKind.Slab => PickKind.Plate, FaceKind.Stair => PickKind.Stair, _ => PickKind.Solid }, h.Id)
                 : null;
         };
     }

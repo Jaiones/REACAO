@@ -20,7 +20,8 @@ das mais carregadas do pavimento.
   calculadas na análise, então mudar a espessura ou a viga muda a carga sem lançar de novo.
 - A permanente vai para o caso "Escadas", criado se não existir. A de uso vai para um caso variável que já existe, escolhido pelo usuário:
   num caso separado, as combinações tratariam a mesma sobrecarga como duas ações independentes.
-- Lançamento pela aba Escada do módulo Concreto (entre duas vigas paralelas) e pelo assistente (`escada` e `remover_escada`).
+- Lançamento pela aba Escada do módulo Concreto (entre duas vigas paralelas) e pelo assistente (`escada` e `remover_escada`). Desde 29/12, também
+  pela ferramenta Escada da aba Modelo (reta, em L e em U, por cliques), que grava os mesmos lances: o formato não mudou.
 
 ## Consequências
 

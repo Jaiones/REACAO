@@ -111,11 +111,11 @@ public sealed class SceneMesh
             b.End();
         }
 
-        foreach (var ff in scene.FoundationFaces.Concat(scene.StairFaces))
+        foreach (var (ff, kind) in scene.FoundationFaces.Select(f => (f, FaceKind.Foundation)).Concat(scene.StairFaces.Select(f => (f, FaceKind.Stair))))
         {
             if (!ff.Corners.Any(InRange))
                 continue;
-            b.Begin(FaceKind.Foundation, ff.SolidId, concrete: true);
+            b.Begin(kind, ff.SolidId, concrete: true);
             b.Polygon(ff.Corners);
             b.End();
         }

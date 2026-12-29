@@ -66,6 +66,9 @@ public enum ToolMode
 
     /// <summary>Cantos da abertura; fecha no primeiro ponto (ou Enter) e vaza a laje que a contém.</summary>
     Opening,
+
+    /// <summary>Escada: dois pontos na reta (saída e chegada), três em L ou U (saída, fim do patamar e chegada).</summary>
+    Stair,
 }
 
 /// <summary>
@@ -116,6 +119,9 @@ public sealed partial class InteractionState : ObservableObject
 
     /// <summary>Quem recebe os pontos das ferramentas, com o plano da vista onde foram dados.</summary>
     public Func<Vec3, WorkPlane, bool>? PlacePoint { get; set; }
+
+    /// <summary>Lances que a ferramenta Escada lançaria com o cursor no ponto (prévia da vista; o executor liga).</summary>
+    public Func<Vec3, IReadOnlyList<Reacao.Core.Model.StairRun>>? StairPreview { get; set; }
 
     /// <summary>Botão direito sem arrastar, como o Enter: conclui o contorno ou a etapa da ferramenta (o executor liga).</summary>
     public Action? Confirm { get; set; }

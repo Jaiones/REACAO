@@ -179,7 +179,10 @@ public sealed class SceneModel
     /// <summary>Faces das fundações gravadas (formato 24): caixa da sapata ou do bloco, abaixo do nó do pilar, e as estacas.</summary>
     public IReadOnlyList<SceneSolidFace> FoundationFaces { get; private init; } = [];
 
-    /// <summary>Faces das escadas, com os degraus, para fora. Só desenho.</summary>
+    /// <summary>Lances de escada do documento que dá para desenhar.</summary>
+    public IReadOnlyList<StairRun> Stairs { get; private init; } = [];
+
+    /// <summary>Faces das escadas, com os degraus, para fora.</summary>
     public IReadOnlyList<SceneSolidFace> StairFaces { get; private init; } = [];
 
     /// <summary>Cargas nodais do caso mostrado (vazio se nenhum caso foi pedido).</summary>
@@ -215,7 +218,7 @@ public sealed class SceneModel
         bool H(string k) => kinds.Contains(k);
         var noMembers = H("members");
         return new SceneModel(Nodes, noMembers ? [] : Members, H("supports") ? [] : Supports, H("shells") ? [] : Shells, NodalLoads,
-            MemberLoads.Where(l => l.Source is PlateLineLoad or StairLoad ? !H("plates") : !noMembers).ToList())
+            MemberLoads.Where(l => l.Source is PlateLineLoad ? !H("plates") : l.Source is StairLoad ? !H("stairs") : !noMembers).ToList())
         {
             MemberColors = MemberColors,
             GridAxes = GridAxes,
@@ -228,7 +231,8 @@ public sealed class SceneModel
             Imposed = noMembers ? Imposed.Where(i => i.MemberId is null).ToList() : Imposed,
             SolidFaces = H("solids") ? [] : SolidFaces,
             FoundationFaces = FoundationFaces,
-            StairFaces = H("plates") ? [] : StairFaces,
+            Stairs = H("stairs") ? [] : Stairs,
+            StairFaces = H("stairs") ? [] : StairFaces,
         };
     }
 
@@ -600,6 +604,7 @@ public sealed class SceneModel
             GridAxes = document.GridAxes, Levels = document.Levels, MemberColors = colors, PointLoads = points, Imposed = imposed,
             SolidFaces = SolidFacesOf(document),
             FoundationFaces = FoundationFacesOf(document),
+            Stairs = document.Stairs.Where(s => s.Validate().Count == 0).ToList(),
             StairFaces = StairFacesOf(document),
             PanelBeamLoads = PanelBeamLoadsOf(document, loadCaseKey, members),
             Panels = document.LoadPanels.Values.Select(p => new ScenePanel(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(),

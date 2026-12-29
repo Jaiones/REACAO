@@ -20,7 +20,8 @@ public static class LoadEdits
         || (ModelEdits.NodeOf(load) is { } n && selection.Nodes.Contains(n))
         || (load is PanelLoad p && selection.Panels.Contains(p.Panel))
         || (load is PlatePressure pp && selection.Plates.Contains(pp.Plate))
-        || (load is PlateLineLoad pl && selection.Plates.Contains(pl.Plate));
+        || (load is PlateLineLoad pl && selection.Plates.Contains(pl.Plate))
+        || (load is StairLoad st && selection.Stairs.Contains(st.Stair));
 
     /// <summary>Cargas nos elementos da seleção, num caso ou em todos (nulo).</summary>
     public static IReadOnlyList<LoadRef> On(ModelDocument d, SelectionSet selection, int? caseKey = null) =>

@@ -156,6 +156,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     public bool IsWallTool => Interaction.Tool == ToolMode.Wall;
 
+    public bool IsStairTool => Interaction.Tool == ToolMode.Stair;
+
     public bool IsPanelTool => Interaction.Tool == ToolMode.LoadPanel;
 
     [RelayCommand]
@@ -179,7 +181,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
         foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsSupportTool),
-                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool), nameof(IsWallTool) })
+                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool), nameof(IsWallTool), nameof(IsStairTool) })
             OnPropertyChanged(n);
     }
 
@@ -192,6 +194,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ToolMode.MemberLoad => "cmd.loads.member",
         ToolMode.Plate => "cmd.model.slab",
         ToolMode.Wall => "cmd.model.wall",
+        ToolMode.Stair => "cmd.model.stair",
         ToolMode.Opening => "cmd.model.opening",
         ToolMode.ShellLoad => "cmd.loads.surface",
         ToolMode.LoadPanel => "cmd.loads.panel",
@@ -274,6 +277,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
             : _selection.Shells.Count == 1 ? _l.Format("properties.shell", _selection.Shells.Min)
             : _selection.Loads.Count == 1 ? _l["properties.load"]
             : _selection.Solids.Count == 1 ? _l.Format("properties.solid", _selection.Solids.Min)
+            : _selection.Stairs.Count == 1 ? _l.Format("properties.stair", _selection.Stairs.Min)
             : _l.Format("properties.plate", _selection.Plates.Min)
             : _l.Format("properties.many", _selection.Count);
         // Camada em primeiro (avaliação de 06/12): é o que mais se troca ao organizar o modelo.
@@ -289,6 +293,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
             AddPanelFields();
         if (!_selection.Plates.IsEmpty)
             AddPlateFields();
+        if (!_selection.Stairs.IsEmpty)
+            AddStairFields();
         if (!_selection.Supports.IsEmpty)
             AddSupportFields();
         if (!_selection.Shells.IsEmpty)

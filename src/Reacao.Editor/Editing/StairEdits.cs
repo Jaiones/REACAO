@@ -53,6 +53,22 @@ public static class StairEdits
         };
     }, stair.Id);
 
+    /// <summary>Muda medidas de escadas já lançadas; as cargas seguem nos mesmos casos.</summary>
+    public static EditCommand Change(IReadOnlyCollection<int> ids, Func<StairRun, StairRun> change) => new("edit.setStair", d => d with
+    {
+        Stairs = d.Stairs.Select(s =>
+        {
+            if (!ids.Contains(s.Id))
+                return s;
+            var next = change(s);
+            return next.Validate() is [var error, ..] ? throw new InvalidOperationException(error) : next;
+        }).ToImmutableList(),
+    }, string.Join(", ", ids));
+
+    /// <summary>Caso que recebe a parte permanente (ou a de uso) da escada, ou nulo quando ela não está em nenhum.</summary>
+    public static string? CaseOf(ModelDocument d, int id, bool live) =>
+        d.LoadCases.FirstOrDefault(c => c.Loads.Any(l => l is StairLoad s && s.Stair == id && (live ? s.Live : s.Dead) != 0))?.Name;
+
     /// <summary>Apaga a escada e a carga dela em todos os casos.</summary>
     public static EditCommand Remove(int id) => new("edit.removeStair", d => d with
     {
