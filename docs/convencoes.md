@@ -97,6 +97,8 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 
 Forças e momentos positivos no sentido dos eixos locais (mão direita), atuando **sobre a barra**. Ordem: Fx, Fy, Fz, Mx, My, Mz na extremidade inicial e depois na final. Com trecho rígido, são os esforços no fim do trecho rígido, não no nó.
 
+Barra fora do plano dos nós (trecho rígido transversal, como nervura sob laje ou duas barras coladas): o esforço normal é constante em cada elemento e não acompanha o momento variável. A flecha sai exagerada e o normal, baixo; o erro cai com o quadrado do número de elementos. Use pelo menos 8 elementos por vão (Cook, 3. ed., p. 221; `Pag_221_barras_excentricas_pedem_malha`).
+
 ## Esforços internos (convenção de engenharia, Martha apêndice A)
 
 Obtidos pelo equilíbrio do trecho entre a extremidade inicial e a seção.

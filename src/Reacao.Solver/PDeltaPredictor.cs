@@ -369,6 +369,15 @@ internal sealed class PDeltaPredictor
             }
 
             var own = Gather(u, map, element);
+            if (cache.LinkGeometric is { } link)
+            {
+                var moments = MemberMatrices.Multiply(link, element);
+                for (var i = 0; i < moments.Length; i++)
+                {
+                    force[map[i]] -= n * moments[i];
+                }
+            }
+
             if (unit is not null)
             {
                 for (var i = 0; i < MemberMatrices.Size; i++)

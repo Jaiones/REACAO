@@ -175,7 +175,7 @@ public static class BucklingAnalysis
 
         if (result.Count == 0)
         {
-            notes.Add(new Diagnostic("FLAMBAGEM_SEM_FATOR_POSITIVO", "Nenhum fator de flambagem positivo: o carregamento não comprime a estrutura de modo a flambá-la."));
+            notes.Add(new Diagnostic("FLAMBAGEM_SEM_FATOR_POSITIVO", "Nenhum fator de flambagem positivo: os esforços normais não comprimem a estrutura de modo a flambá-la. A flambagem lateral com torção de barras fletidas não entra nesta análise."));
         }
         else if (snapshot.FollowerAsymmetry > 0.02)
         {

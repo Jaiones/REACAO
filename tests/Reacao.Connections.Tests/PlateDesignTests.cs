@@ -91,6 +91,15 @@ public class PlateDesignTests
         Assert.Equal(20 / plate.Value, plate.Verdict!.Utilization, 1e-9);
         Assert.Equal(0.22 * 0.012 * 250e3 / 1.10, plate.Value, 1e-6); // escoamento da bruta governa
         Assert.NotNull(Step(root, "Alma da viga à força normal, na altura da chapa").Verdict);
+        // Blocos na direção da viga (6.5.6): chapa pela borda livre (4 + 10 cm), alma pela ponta da viga (14 + 10 cm); a tração
+        // sai pelas bordas da chapa, 2·(5 − 0,814) cm, menor que entre as linhas, 2·(6 − 1,62) cm. Furo de 9/16" + 2 mm.
+        double Block(double along, double t) => Math.Min(0.6 * 40 * 2 * (along - 1.5 * 1.62875), 0.6 * 25 * 2 * along) * t / 1.35 + 40 * 2 * 4.185625 * t / 1.35;
+        Assert.Equal(Block(14, 1.2), Step(root, "Colapso por rasgamento da chapa, força normal").Value, 1e-6);
+        Assert.Equal(Block(24, 0.8), Step(root, "Colapso por rasgamento da alma da viga, força normal").Value, 1e-6);
+        // Na chapa, N soma à flexão na seção dos furos.
+        CalcStep Bending(CalcStep x) => Step(x, "Flexão da chapa na seção líquida");
+        Assert.Equal(20 / ((22 - 3 * 1.62875) * 1.2 * 25 / 1.10),
+            Bending(root).Verdict!.Utilization - Bending(ShearPlateDesign.Check(Pfeil356(), 0.008, "MR250", 39)).Verdict!.Utilization, 1e-9);
         var weld = Step(root, "Solda da chapa no apoio, por cordão");
         Assert.Equal(Math.Sqrt(39 * 39 + 20 * 20) / 2 / weld.Value, weld.Verdict!.Utilization, 1e-9);
         // Sem N, nada de tração na trilha.

@@ -65,6 +65,45 @@ public class TimberMemberDesignerTests
         Assert.Equal(c.E0ef, joined.E0ef, 6);
     }
 
+    /// <summary>
+    /// NBR 7190-1:2022, 9.3: peça tracionada com L_0 até 50 vezes a dimensão transversal. 6 × 12 cm: 3,00 m é o limite.
+    /// </summary>
+    [Theory]
+    [InlineData(2.99, true)]
+    [InlineData(3.6, false)]
+    public void Peca_tracionada_tem_esbeltez_maxima(double length, bool ok)
+    {
+        var r = Check(TimberClasses.C40, Rectangle(0.06, 0.12), length, new(0, 10, 0, 0, 0, 0, 0), new(length, 10, 0, 0, 0, 0, 0));
+        var c = r.Checks.Single(x => x.Id == "nbr7190.esbeltez-tracao");
+        Assert.Equal(length / (50 * 0.06), c.Utilization, 1e-9);
+        Assert.Equal(ok, c.Utilization <= 1);
+    }
+
+    [Fact]
+    public void Viga_a_flexao_com_tracao_residual_nao_e_peca_tracionada()
+    {
+        var r = Check(TimberClasses.C40, Rectangle(0.06, 0.12), 4, new(0, 1e-6, 0, 1, 0, 0, 0), new(2, 1e-6, 0, 0, 0, 1, 0));
+        Assert.DoesNotContain(r.Checks, x => x.Id == "nbr7190.esbeltez-tracao");
+    }
+
+    /// <summary>NBR 7190-1:2022, 9.2.1: 50 cm² e 5 cm na peça principal, 18 cm² e 2,5 cm na secundária.</summary>
+    [Theory]
+    [InlineData(0.05, 0.10, MemberRole.Beam, false)]
+    [InlineData(0.04, 0.15, MemberRole.Beam, true)]
+    [InlineData(0.06, 0.08, MemberRole.Beam, true)]
+    [InlineData(0.04, 0.05, MemberRole.Purlin, false)]
+    [InlineData(0.02, 0.10, MemberRole.Purlin, true)]
+    public void Secao_abaixo_do_minimo_sai_com_pendencia(double b, double h, MemberRole role, bool note)
+    {
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 1, 0, 0), Rectangle(b, h), TimberClasses.C40.ToCoreMaterial(TimberClasses.C40.E0Mean / 16))
+        {
+            Design = new MemberDesign { Role = role },
+        });
+        var r = Assert.Single(new TimberMemberDesigner().Check(model, new Forces([new(0, 0, 0, 0.1, 0, 0, 0), new(1, 0, 0, 0.1, 0, 0.05, 0)])));
+        Assert.Equal(note, r.Pending().Any(n => n.Id == "MADEIRA_SECAO_MINIMA"));
+    }
+
     [Fact]
     public void Pilar_de_D30_comprimido_com_estabilidade()
     {

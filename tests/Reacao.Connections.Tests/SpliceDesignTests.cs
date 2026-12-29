@@ -62,6 +62,40 @@ public class SpliceDesignTests
         Assert.Contains("perfis diferentes", SpliceDesign.Misaligned(With(3, other, 0), c));
     }
 
+    /// <summary>
+    /// Pfeil, 8. ed., problema resolvido 9.10.1 (p. 253-255): VS 600 × 95 em MR250, V_d = 168 kN, M_d = 328 kN·m, 8 parafusos
+    /// de 16 mm de cada lado em duas talas de 6,3 × 510 mm. O livro confere a flexão das talas com 66,1 kN·m, pelo módulo
+    /// plástico bruto (186 kN·m); aqui pelo elástico líquido, como nas outras chapas: 98,8 kN·m.
+    /// </summary>
+    [Fact]
+    public void Talas_da_alma_conferem_a_flexao_e_o_rasgamento_do_problema_9_10_1_de_Pfeil()
+    {
+        var steel = ConnectionMaterials.Steel("MR250");
+        CalcStep Run(double n) => SpliceDesign.Core(1, 0.6, 0.3, 0.0125, 0.008, steel,
+            new ConnectionPlate(0.0125, 0.44, 0.30, "MR250"), new BoltGroup(0.022, "ASTM F3125 A325", 2, 3, 0.150, 0.070, 0.075, 0.040),
+            new ConnectionPlate(0.0063, 0.26, 0.51, "MR250"), new BoltGroup(0.016, "ASTM F3125 A325", 4, 2, 0.150, 0.070, 0.030, 0.030), n, 168, 328);
+        var root = Run(0);
+        var moment = 328 * (46 / 6.0) / (37.5 + 46 / 6.0) + 168 * 0.065;
+        Assert.Equal(66.1, moment, 0.6);
+
+        // I_n = 2·0,63·[51³/12 − 2·2,0·(22,5² + 7,5²) − 4·2,0³/12] = 11 090 cm⁴; W_n = 434,9 cm³ (furo de 18 + 2 mm).
+        var bending = Step(root, "Flexão das talas da alma na seção líquida");
+        Assert.Equal(98.84, bending.Value, 0.05);
+        Assert.Equal(moment / 98.84, bending.Verdict!.Utilization, 1e-3);
+
+        // A_gv = 48·1,26; A_nv = (48 − 3,5·2,0)·1,26; A_nt = (10 − 1,5·2,0)·1,26 cm²; C_ts = 0,5: escoamento governa.
+        var block = Step(root, "Colapso por rasgamento das talas da alma");
+        Assert.Equal((0.6 * 25 * 48 + 0.5 * 40 * 7) * 1.26 / 1.35, block.Value, 0.1);
+
+        // N = 100 kN: A_w/A = 46/121 vai às talas e soma na mesma seção, com o bloco puxado para a junta.
+        var axial = 100 * 46 / 121.0;
+        var pulled = Run(100);
+        Assert.Equal(moment / 98.84 + axial / ((51 - 4 * 2.0) * 1.26 * 25 / 1.10), Step(pulled, "Flexão das talas da alma na seção líquida").Verdict!.Utilization, 1e-3);
+        var web = Step(pulled, "Colapso por rasgamento da alma da barra, força normal");
+        Assert.Equal(axial / web.Value, web.Verdict!.Utilization, 1e-9);
+        Assert.DoesNotContain(root.Steps, s => s.Title.EndsWith("força normal", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Momento_se_reparte_entre_mesas_e_alma()
     {

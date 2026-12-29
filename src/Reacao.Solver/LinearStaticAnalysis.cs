@@ -550,9 +550,13 @@ public static class LinearStaticAnalysis
             Axes = m.LocalAxes();
             NodeToLocal = MemberMatrices.NodeToLocal(m);
             Global = MemberMatrices.ToGlobal(NodeToLocal, Connected);
+            LinkGeometric = MemberMatrices.LinkGeometric(m);
             _geometricLocal = new Lazy<double[,]>(() => MemberMatrices.GeometricStiffness(Stiffness.L, 1));
             _geometricGlobal = new Lazy<double[,]>(() => MemberMatrices.ToGlobal(NodeToLocal, GeometricLocal));
         }
+
+        /// <summary>Parcela geométrica dos trechos rígidos para esforço normal unitário (<see cref="MemberMatrices.LinkGeometric"/>).</summary>
+        public double[,]? LinkGeometric { get; }
 
         private readonly Lazy<double[,]> _geometricLocal;
 
@@ -1265,6 +1269,29 @@ public static class LinearStaticAnalysis
                     for (var j = 0; j < MemberMatrices.Size; j++)
                     {
                         extra[map[i], map[j]] += eg[i, j];
+                    }
+                }
+            }
+
+            if (cache.LinkGeometric is { } link && !inactive && options.AxialForces?.GetValueOrDefault(m.Id) is { } n && n != 0)
+            {
+                for (var i = 0; i < MemberMatrices.Size; i++)
+                {
+                    for (var j = 0; j < MemberMatrices.Size; j++)
+                    {
+                        if (link[i, j] == 0)
+                        {
+                            continue;
+                        }
+
+                        if (!options.SeparateGeometric)
+                        {
+                            k.Add(map[i], map[j], n * link[i, j]);
+                        }
+                        else if (extra is not null)
+                        {
+                            extra[map[i], map[j]] += n * link[i, j];
+                        }
                     }
                 }
             }
@@ -2188,6 +2215,15 @@ public static class LinearStaticAnalysis
                 // Forças nodais da parcela geométrica: têm resultante de força nula e momento N·Δ. É o momento
                 // de 2ª ordem das cargas, que entra na verificação de equilíbrio feita na geometria indeformada.
                 var fgeo = MemberMatrices.TransposeMultiply(data.B, fgeoLocal);
+                if (MemberCache.Of(m).LinkGeometric is { } link)
+                {
+                    var moments = MemberMatrices.Multiply(link, ug);
+                    for (var i = 0; i < moments.Length; i++)
+                    {
+                        fgeo[i] += options.AxialForces![m.Id] * moments[i];
+                    }
+                }
+
                 secondOrder2.Add((m.Start, new[] { -fgeo[0], -fgeo[1], -fgeo[2] }, new[] { -fgeo[3], -fgeo[4], -fgeo[5] }));
                 secondOrder2.Add((m.End, new[] { -fgeo[6], -fgeo[7], -fgeo[8] }, new[] { -fgeo[9], -fgeo[10], -fgeo[11] }));
                 var memberEnds = ul;

@@ -29,6 +29,31 @@ public class FlyBraceTests
             memberId <= 2 ? [new(0, 0, 0, 0, 0, my, 0), new(2, 0, 0, 0, 0, my, 0), new(4, 0, 0, 0, 0, my, 0)] : [new(0, 0, 0, 0, 0, 0, 0), new(6, 0, 0, 0, 0, 0, 0)];
     }
 
+    /// <summary>M_y no nó 2 igual a −20 kN·m, com troca de sinal na barra 2.</summary>
+    private sealed class Inflection : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            memberId == 1 ? [new(0, 0, 0, 0, 0, -60, 0), new(4, 0, 0, 0, 0, -20, 0)] : [new(0, 0, 0, 0, 0, -20, 0), new(4, 0, 0, 0, 0, 20, 0)];
+    }
+
+    /// <summary>
+    /// NBR 8800:2024, 4.12.3.3: C_d = 2 na contenção junto do ponto de inflexão, mesmo com a inflexão na barra ao lado; rigidez
+    /// 10·γ_r·M·C_d/(L_bb·h_o) com γ_r = 1,35.
+    /// </summary>
+    [Fact]
+    public void Travamento_dobra_junto_do_ponto_de_inflexao()
+    {
+        var model = Shed();
+        Assert.Equal(("ELU", -20.0, 2.0), FlyBraceDesign.Hogging(model, new Inflection(), model.GetMember(1), 2));
+        Assert.Equal(("ELU", -20.0, 1.0), FlyBraceDesign.Hogging(model, new Hogging(-20), model.GetMember(1), 2));
+        var steps = FlyBraceDesign.Check(new FlyBraceLayout("L 50,80 x 4,76", 0.016), 0.5, 0.35, 0.246, 20, 4, 0.00225, "MR250", cd: 2).All().ToList();
+        Assert.Equal(2 * 0.02 * 20 / 0.246 * 0.5 / 0.35, steps.Single(s => s.Title == "Força do travamento nodal").Value, 1e-9);
+        var stiffness = steps.Single(s => s.Title == "Rigidez do travamento nodal");
+        Assert.Equal(10 * 1.35 * 20 * 2 / (4 * 0.246), stiffness.Value * stiffness.Verdict!.Utilization, 1e-6);
+    }
+
     internal static StructuralModel Shed()
     {
         var m = new StructuralModel();
