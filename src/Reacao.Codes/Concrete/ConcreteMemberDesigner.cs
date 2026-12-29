@@ -282,6 +282,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     // Asl repartida pelo perímetro ue: a face de cima e a de baixo levam cada uma a parte do lado horizontal de Ae.
                     Sym("Asl,face", steel.Face * 1e4, "cm²", "parte de Asl na face de cima e na de baixo"),
                     Sym("Asl,lado", steel.Side * 1e4, "cm²", "parte de Asl em cada lateral"))) { Forces = twistAt.F });
+            if (m.Length <= 2 * h)
+                checks.Add(ShortTwist(shearAt.Combination, shearAt.F, vd, vRd2, m.Length, h));
         }
 
         // ELS de flecha e de fissuras: sem a combinação de serviço, pendência declarada em vez de sumir.
@@ -313,6 +315,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 "Compressão acima de 10 % de fcd·Ac: a flexo-compressão, o momento mínimo e a 2ª ordem não foram verificados (barra não verificada). Marque a barra como pilar."));
         return new MemberCheckResult(m.Id, null, checks, notes);
     }
+
+    // Trecho de até 2h com torção, desprezada ou não: 17.5.1.2 limita também a cortante, para a peça poder torcer sem romper as bielas.
+    private static MemberCheck ShortTwist(string combination, SectionForces f, double vd, double vRd2, double length, double h) =>
+        new("TORCAO_TRECHO_CURTO", "Cortante em trecho curto com torção", Norm with { Item = "17.5.1.2" }, combination, f.X, vd / (0.7 * vRd2),
+            Step("TORCAO_TRECHO_CURTO", "Cortante com torção em trecho de até 2h", "VSd ≤ 0,7·VRd2", vd / (0.7 * vRd2),
+                Sym("VSd", vd, "kN", "cortante de cálculo"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
+                Sym("ℓ", length, "m", "comprimento da barra"), Sym("2h", 2 * h, "m", "comprimento até o qual o limite vale"))) { Forces = f };
 
     // Ligação mesa–alma (18.3.7), só no momento positivo: no negativo as barras de cima ficam na alma e a mesa não conta. A
     // norma não dá a fórmula: treliça no plano da mesa a 45° sem parcela do concreto, como na alma pelo modelo I
@@ -1540,6 +1549,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("A90/s", tw.Result.A90PerS * 1e4, "cm²/m", "estribo do maior TSd do lance, um ramo"),
                     Sym("Aramo/s", tw.Leg * 1e4, "cm²/m", "um ramo do estribo com a torção e metade da cortante calculada"),
                     Sym("Asl", tw.Result.Asl * 1e4, "cm²", "longitudinal do maior TSd do lance, já tirada das barras na flexo-compressão"))) { Forces = at.F });
+            if (m.Length <= 2 * Math.Max(b, h) && shears.MaxBy(x => x.Vd / x.Result.VRd2) is { Result: not null } worstShear)
+                checks.Add(ShortTwist(worstShear.At.Name, worstShear.At.F, worstShear.Vd, worstShear.Result.VRd2, m.Length, Math.Max(b, h)));
         }
 
         return new MemberCheckResult(m.Id, null, checks, notes);

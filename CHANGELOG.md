@@ -144,7 +144,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 130. #1628: Bases de aço com chumbador tracionado ou levando a cortante, ou com dente de cisalhamento, e a fundação no modelo: verifique de novo (a cabeça do chumbador, o rompimento lateral junto à borda e a quebra da borda do concreto pela cortante, do dente ou dos chumbadores, não eram verificados).
 131. #1629: Barras com trecho rígido na ponta: refaça a flambagem e o P-Delta (o trecho rígido entrava sem o momento de 2ª ordem do esforço normal, e a carga crítica saía até 6 % alta).
 132. #1631: Flambagem do modelo inteiro com barras: refaça a análise (o fator de carga crítica só via o esforço normal, e a flambagem lateral e a torção das barras ficavam de fora; sem os travamentos no modelo ele pode cair muito).
-133. #1633: Pilares de concreto que recebem viga rotulada: verifique de novo (a reação entrava no eixo do pilar, sem o momento da excentricidade do apoio e sem aviso).
+133. #1634: Vigas e pilares curtos de concreto (até duas vezes a altura) com torção: verifique de novo (nesse trecho a NBR 6118, 17.5.1.2, limita a cortante a 70 % da resistência das bielas, e o limite não era verificado).
+134. #1634: Pilares de concreto com emenda no pé: refaça as barras e as folhas de pilar (faltavam os estribos a mais nos terços extremos da emenda, NBR 6118, 9.5.2.4: os ramos somam ali a força de uma barra emendada).
+135. #1633: Pilares de concreto que recebem viga rotulada: verifique de novo (a reação entrava no eixo do pilar, sem o momento da excentricidade do apoio e sem aviso).
 
 ### Aço e estabilidade (v0.4)
 
