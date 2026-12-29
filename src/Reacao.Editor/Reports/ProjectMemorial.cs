@@ -468,6 +468,10 @@ public static partial class ProjectMemorial
                 {
                     Failing = checks.Select((c, i) => (c, i)).Where(t => !t.c.Ok).Select(t => t.i).ToHashSet(),
                 },
+                new MemorialTable("Barras (18.2.3 no canto reentrante, 20.1 e Tabela 19.1)",
+                    ["Escada", "Posição", "Quantidade", "φ (mm)", "Espaçamento (cm)", "Comprimento (cm)", "Massa (kg)"],
+                    checks.Select(StairDetail.Of).OfType<StairDetail>().SelectMany(d => d.Bars.Select(b => (IReadOnlyList<string>)
+                        [Name(d.Stair), b.Mark, b.Count.ToString(PtBr), N(b.Diameter * 1000, "0.0"), N(b.Spacing * 100, "0.#"), N(b.Length * 100, "0"), N(b.Mass, "0.0")])).ToList()),
             ])
         {
             Norms = [new NormReference("ABNT NBR 6118", "2023"), new NormReference("ABNT NBR 6120", "2019")],

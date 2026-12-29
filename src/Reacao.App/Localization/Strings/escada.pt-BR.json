@@ -54,5 +54,19 @@
   "properties.stair.check": "Dimensionamento",
   "properties.stair.checkOk": "atende",
   "properties.stair.checkFails": "não atende: aumente a espessura",
-  "properties.stair.checkValue": "As {0} cm²/m, distribuição {1} cm²/m, flecha {2} de {3} mm: {4}"
+  "properties.stair.checkValue": "As {0} cm²/m, distribuição {1} cm²/m, flecha {2} de {3} mm: {4}",
+  "stairDetail.empty": "Nenhuma escada no modelo. Use o botão Escada, na aba Modelo, e clique a saída e a chegada na planta ou no 3D.",
+  "stairDetail.item": "Escada {0}: {1} espelhos de {2} cm, piso de {3} cm, laje de {4} cm",
+  "stairDetail.ok": "Atende. Md = {0} kN·m/m, As pedida {1} e adotada {2} cm²/m. Vd = {3} de {4} kN/m. Flecha de {5} de {6} mm. Fissura de {7} de {8} mm.",
+  "stairDetail.fails": "NÃO ATENDE: aumente a espessura. Md = {0} kN·m/m, As pedida {1} e adotada {2} cm²/m. Vd = {3} de {4} kN/m. Flecha de {5} de {6} mm. Fissura de {7} de {8} mm.",
+  "stairDetail.quantity": "Concreto {0} m³, aço {1} kg ({2} kg/m³), com os degraus.",
+  "stairDetail.use.main": "principal",
+  "stairDetail.use.top": "negativa de borda",
+  "stairDetail.use.distribution": "distribuição",
+  "stairDetail.col.mark": "Pos.",
+  "stairDetail.col.count": "Qtd.",
+  "stairDetail.col.bar": "Bitola (mm, cm)",
+  "stairDetail.col.length": "C (cm)",
+  "stairDetail.col.mass": "kg",
+  "stairDetail.col.use": "Função"
 }
