@@ -33,4 +33,24 @@ public sealed class ShedLongBayWarningTests : IDisposable
         var warning = _s.L["gen.shed.warn.longBay"][..20];
         Assert.True(warned == g.Summary.Contains(warning), g.Summary);
     }
+
+    // NBR 6120:2019, 6.4: a partir de 5 % de inclinação o empoçamento do Anexo D está dispensado. Vão de 20 m.
+    [Theory]
+    [InlineData("6,4", false, true)]  // 4 % em duas águas
+    [InlineData("6,5", false, false)] // 5 %
+    [InlineData("6,8", true, true)]   // 4 % em uma água
+    [InlineData("7", true, false)]    // 5 %
+    public void Almost_flat_roof_asks_for_the_ponding_check(string ridge, bool mono, bool warned)
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        g.ShedMonoSlope = mono;
+        g.ShedSpanText = "20";
+        g.ShedEaveText = "6";
+        g.ShedRidgeText = ridge;
+        Assert.True(warned == g.Summary.Contains(_s.L.Format("gen.shed.warn.flatRoof", "4", "5")), g.Summary);
+    }
 }

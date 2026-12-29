@@ -1,4 +1,5 @@
 using Reacao.Core.Model;
+using Reacao.Core.Validation;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -148,5 +149,42 @@ public class CookExamplesTests(ITestOutputHelper output)
 
         double exact = q * Math.Pow(length, 4) / (8 * e * b * Math.Pow(2 * h, 3) / 12);
         TestModels.Near(1 + (1.0 / (n * n)), -r.Displacement(n + 1).Uz / exact, relative: 1e-6);
+
+        // O verificador avisa abaixo de 8 elementos no vão, e não chama de sobrepostas barras em eixos diferentes.
+        var issues = ModelValidator.Validate(m);
+        Assert.DoesNotContain(issues, i => i.Diagnostic.Code == "BARRAS_SOBREPOSTAS");
+        Assert.Equal(n < 8 ? 1 : 0, issues.Count(i => i.Diagnostic.Code == "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS"));
+    }
+
+    /// <summary>
+    /// Cada vão conta sozinho: dois vãos de 4 elementos separados por um pilar dão dois avisos, e não um conjunto de 8.
+    /// Barras no mesmo eixo continuam acusadas como sobrepostas.
+    /// </summary>
+    [Fact]
+    public void Barras_excentricas_contam_os_elementos_por_vao()
+    {
+        var m = new StructuralModel();
+        Node[] nodes = [.. Enumerable.Range(0, 9).Select(i => m.AddNode(i + 1, i, 0, 3))];
+        for (var i = 0; i < 8; i++)
+        {
+            m.AddMember(TestModels.Frame3((2 * i) + 1, nodes[i], nodes[i + 1]));
+            m.AddMember(new Member((2 * i) + 2, nodes[i], nodes[i + 1], TestModels.SpaceSection, TestModels.Steel3D)
+            {
+                OffsetAtStart = new(0, 0, -0.2),
+                OffsetAtEnd = new(0, 0, -0.2),
+            });
+        }
+
+        foreach (var (id, x) in new[] { (101, 0), (102, 4), (103, 8) })
+        {
+            var foot = m.AddNode(id, x, 0, 0);
+            m.AddSupport(Support.Fixed(foot));
+            m.AddMember(TestModels.Frame3(id, foot, nodes[x]));
+        }
+
+        Assert.Equal(2, ModelValidator.Validate(m).Count(i => i.Diagnostic.Code == "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS"));
+
+        m.AddMember(TestModels.Frame3(104, m.GetNode(101), nodes[0]));
+        Assert.Single(ModelValidator.Validate(m), i => i.Diagnostic.Code == "BARRAS_SOBREPOSTAS");
     }
 }

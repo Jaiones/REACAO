@@ -446,7 +446,7 @@
   "role.Beam.text": "Bending and shear: lateral-torsional buckling by the braced flanges (Lateral buckling tab) and the deflection limit (Deflection tab).",
   "role.Brace.text": "Axial force: tension and, if compressed, buckling and compression slenderness (NBR 8800, 5.3.4). For a diagonal that only works in tension, choose Tie.",
   "role.Purlin.text": "Bending about both axes (roof and wall purlins), with the sag-rod bracing (Lateral buckling) and the roof deflection.",
-  "role.Tie.text": "Tension only, like the CYPE 3D tie: on apply, the member becomes a tension-only truss in the analysis too. No buckling; checks tensile resistance and tension slenderness (NBR 8800, 5.2.8). Use a round bar with turnbuckle, an angle or a flat bar.",
+  "role.Tie.text": "Tension only, like the CYPE 3D tie: on apply, the member becomes a tension-only truss in the analysis too. No buckling; checks tensile resistance and tension slenderness (NBR 8800, 5.2.8). Use a round bar with turnbuckle, an angle or a flat bar. For a steel cable, give the material the manufacturer's elastic modulus: it is lower than that of solid steel (about 140 GPa against 200).",
   "releases.legend": "Square: rigid · circle: hinge (My and Mz free) · zigzag: spring · half circle: other release. Each row below: rigid, free or spring.",
   "releases.pinStart": "Hinge at start",
   "releases.pinEnd": "Hinge at end",

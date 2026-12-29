@@ -285,7 +285,7 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
         {
             var unit = Reacao.Editor.Results.ShellMaps.Unit(map.Quantity);
             var signed = Reacao.Editor.Results.ShellMaps.Signed(map.Quantity);
-            DrawLegend(ctx, unit == "" ? map.Quantity.ToString() : (signed ? l["stress.map." + map.Quantity] : map.Quantity.ToString()) + " (" + unit + ")",
+            DrawLegend(ctx, unit == "" ? map.Quantity.ToString() : (signed || map.Quantity == Reacao.Editor.Results.ShellMapQuantity.StressJump ? l["stress.map." + map.Quantity] : map.Quantity.ToString()) + " (" + unit + ")",
                 map.Min, map.Max, v => v.ToString("0.##", l.Culture), signed);
             if (signed) // tensão elástica, não a verificação da norma
             {

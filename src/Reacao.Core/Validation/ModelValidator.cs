@@ -232,7 +232,7 @@ public static partial class ModelValidator
         }
 
         var connected = new HashSet<int>();
-        var memberKeys = new HashSet<(int, int)>();
+        var memberKeys = new Dictionary<(int, int), List<Member>>();
         foreach (var m in model.Members)
         {
             connected.Add(m.Start.Id);
@@ -240,7 +240,13 @@ public static partial class ModelValidator
             ValidateMember(m, plane, issues);
 
             var key = m.Start.Id < m.End.Id ? (m.Start.Id, m.End.Id) : (m.End.Id, m.Start.Id);
-            if (!memberKeys.Add(key))
+            if (!memberKeys.TryGetValue(key, out var siblings))
+            {
+                memberKeys[key] = siblings = [];
+            }
+
+            siblings.Add(m);
+            if (siblings.Count > 1 && siblings.SkipLast(1).Any(o => !OnDifferentAxes(o, m)))
             {
                 issues.Add(Issue(IssueSeverity.Warning, "BARRAS_SOBREPOSTAS", "BARRAS_SOBREPOSTAS",
                     $"Há mais de uma barra entre os nós {key.Item1} e {key.Item2}.", EntityRef.Node(key.Item1), EntityRef.Node(key.Item2)));
@@ -261,6 +267,7 @@ public static partial class ModelValidator
         }
 
         ValidateConnectivity(model, connected, issues);
+        CoarseEccentricMembers(model, memberKeys, issues);
 
         foreach (var n in nodes.Where(n => !connected.Contains(n.Id) && !model.Plates.Any(p => OnPlate(p, n))))
         {

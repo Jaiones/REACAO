@@ -24,6 +24,11 @@ Sem o OpenSees, a linha dele é pulada (ou use `--sem-opensees`). O comando sai 
 | Viga com apoio deslizante | Hibbeler, 8ª ed., Exemplo 15.5, p. 441–443 | Flechas, rotação, reações em função de P e EI |
 | Pórtico de dois membros | Hibbeler, 8ª ed., Exemplo 16.1, p. 451–453 | Cinco deslocamentos e quatro reações |
 | Pórtico com membro inclinado | Hibbeler, 8ª ed., Exemplo 16.2, p. 453–456 | Deslocamentos, reações e esforços (ver nota) |
+| Viga contínua com mísulas parabólicas | Hibbeler, 8ª ed., Exemplo 13.1, p. 396–398 | Momentos em B e C: 241,35 e 98,00 kN·m contra 241,43 e 98,01 |
+| Treliça com rolo num plano a 45° | Hibbeler, 8ª ed., Exemplo 14.6, p. 419–421 | Deslocamentos e reações, iguais |
+| Barra feita curta demais | Hibbeler, 8ª ed., Exemplo 14.7, p. 423–424 | Deslocamentos e forças, iguais |
+| Diagonal aquecida em quadro hiperestático | Hibbeler, 8ª ed., Exemplo 14.8, p. 424–425 | Força na diagonal: −27,63 kN, igual à solução exata; o livro dá −27,09 porque arredonda 0,03536 para 0,035 |
+| Viga com a ponta presa a um cabo | Gere, Mecânica dos Materiais, 5ª ed., Exemplo 10.6, p. 530–531 | Força no cabo, igual à fórmula |
 | Eixos locais de barra no espaço | Logan, 4ª ed., Exemplo 5.7, p. 259–260 | Cossenos diretores de x, y e z locais |
 | Pórtico espacial de três barras | Logan, 4ª ed., Exemplo 5.8, p. 261–268 | Seis deslocamentos do nó livre e os 36 esforços locais de extremidade |
 | Treliça espacial de três barras | Logan, 4ª ed., Exemplo 3.8, p. 93–97 | Deslocamentos e tensões nas barras |
@@ -409,12 +414,18 @@ Fonte dos valores: *Autodesk Robot Structural Analysis Verification Manual — C
 | Idem, b/a = 5 | Idem | 141,60; 12,46; 3,75 | 140,53; 12,46; 3,77 | 140,77; 12,415; 3,759 |
 | SSLV07, prisma pendurado, peso próprio | Uz da ponta (m); σzz a meia altura (MPa); contração | −1,72·10⁻⁶; 0,1145; 0,17·10⁻⁶ | −1,72·10⁻⁶; 0,1147; 0,17·10⁻⁶ | −1,730·10⁻⁶; 0,1146; 0,167·10⁻⁶ |
 | SDLL05, viga biapoiada, sem e com compressão | Frequências (Hz) | 28,702; 114,807; 22,434; 109,080 | 28,694; 114,701; 22,428; 108,981 | 28,702; 114,809; 22,434; 109,082 |
+| SDLL09, balanço que afina nas duas dimensões, β = 4 | Cinco frequências (Hz) | 54,18; 171,94; 384,40; 697,24; 1112,28 | 54,19; 171,69; 383,05; 692,02; 1099,65 | 54,15; 171,81; 384,13; 696,68; 1111,27 |
+| SDLL09, β = 5 | Cinco frequências (Hz) | 56,55; 175,79; 389,01; 702,36; 1117,63 | 56,56; 175,57; 387,74; 697,21; 1105,51 | 56,51; 175,63; 388,63; 701,55; 1116,35 |
+| SDLL12, anel engastado em dois pontos | Sete frequências (Hz) | 235,3; 575,3; 1105,7; 1405,6; 1751,1; 2557,0; 2801,5 | 235,9; 577,1; 1109,3; 1410,0; 1755,5; 2558,5; 2765,5 | 235,3; 575,0; 1104,8; 1404,7; 1747,2; 2551,1; 2753,2 |
+| SDLL14, tubo em cotovelo, L = 0 | Quatro frequências (Hz) | 44,23; 119; 125; 227 | 44,18; 119,68; 126,06; 226,49 | 44,18; 119,69; 126,08; 226,56 |
+| SDLL14, L = 0,6 m | Quatro frequências (Hz) | 33,4; 94; 100; 180 | 33,24; 94,23; 98,96; 183,37 | 33,24; 94,23; 98,97; 183,36 |
+| SDLL14, L = 2 m | Quatro frequências (Hz) | 17,9; 24,8; 25,3; 27 | 17,66; 24,43; 24,95; 26,72 | 17,66; 24,43; 24,95; 26,73 |
 | SDLS01, placa quadrada em balanço | Seis frequências (Hz) | 8,7266; 21,3042; 53,5542; 68,2984; 77,7448; 136,0471 | 8,6655; 21,2450; 53,6890; 68,5652; 77,9989; 137,1204 | 8,68; 21,29; 53,67; 68,39; 77,97; 136,71 |
 | SDLS03, placa retangular apoiada | Seis frequências (Hz) | 35,63; 68,51; 109,62; 123,32; 142,51; 197,32 | 35,72; 68,84; 110,85; 124,63; 143,99; 199,84 | 35,71; 68,79; 110,81; 124,53; 143,82; 199,44 |
 
 No SSLP02 o valor do guia é o da placa infinita (Kirsch). Na chapa do caso, com furo de 20% da largura, o pico real é maior, e a malha fina mostra isso; com a chapa quatro vezes maior o Reação chega a 0,9% de Kirsch. A média dos elementos no nó e a recuperação por trechos dão o mesmo pico (8,421 e 8,415): junto a furos o que decide é a malha.
 
-Casos do manual que ficaram de fora porque o dado não pôde ser conferido pela solução fechada: SSLS01, 04, 05, 10, 11, 16, 17, 20 a 23, 26 e 27, SSLV01 e 02, SDLL03, 06 a 15, SDLX01 e 02, SDLS02, 04 a 06, HSLL01 e HSLS01. Entram quando o enunciado original da AFNOR estiver no acervo.
+Casos do manual que ficaram de fora porque o dado não pôde ser conferido pela solução fechada: SSLS01, 04, 05, 10, 11, 16, 17, 20 a 23, 26 e 27, SSLV01 e 02, SDLL03, 06 a 08, 10, 11, 13 e 15, SDLX01 e 02, SDLS02, 04 a 06, HSLL01 e HSLS01. Em SDLL09, 12 e 14 as medidas não estão no manual; foram aceitas porque todas as frequências do caso conferem ao mesmo tempo. Os outros entram quando o enunciado original da AFNOR estiver no acervo.
 
 ## Exemplos de outros programas
 

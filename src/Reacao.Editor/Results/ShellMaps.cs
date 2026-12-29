@@ -29,6 +29,9 @@ public enum ShellMapQuantity
     /// <summary>σy na face −z local: Ny/t + 6·My/t².</summary>
     SyBottom,
 
+    /// <summary>Maior salto de tensão entre a casca e as vizinhas, em % da maior tensão do modelo: diz onde refinar a malha.</summary>
+    StressJump,
+
     /// <summary>Tensão de von Mises dos sólidos (no centro do elemento).</summary>
     VonMises,
 
@@ -64,6 +67,7 @@ public static class ShellMaps
         if (quantity == ShellMapQuantity.None || model is null || model.Shells.Count + model.Solids.Count == 0 || state.State is not { } s)
             return null;
         var faces = new List<MapFace>(model.Shells.Count);
+        var jumps = quantity == ShellMapQuantity.StressJump ? StressJumps(model, s) : null;
         double U(Node n)
         {
             var u = s.Displacement(n.Id);
@@ -75,7 +79,7 @@ public static class ShellMaps
             double value;
             try
             {
-                value = quantity == ShellMapQuantity.Displacement ? sh.Nodes.Average(U)
+                value = jumps is not null ? jumps[sh.Id] : quantity == ShellMapQuantity.Displacement ? sh.Nodes.Average(U)
                     : Signed(quantity) ? FaceStress(s.Shell(sh.Id), sh.Thickness, quantity)
                     : Value(s.Shell(sh.Id), quantity);
             }
@@ -147,6 +151,75 @@ public static class ShellMaps
         _ => 0,
     };
 
+    /// <summary>
+    /// Salto de tensão de cada casca: a maior diferença entre o centro dela e o de cada vizinha de aresta, nas duas faces,
+    /// em % da maior tensão do modelo. A tensão exata é contínua, e o salto mostra o erro da malha (Cook, Malkus e
+    /// Plesha, 3ª ed., cap. 18; Logan, 4ª ed., cap. 7). Vizinha de outra espessura ou dobrada em mais de 35° não conta: ali
+    /// o salto é da estrutura.
+    /// </summary>
+    private static Dictionary<int, double> StressJumps(StructuralModel model, Reacao.Solver.IResultState s)
+    {
+        var faces = new Dictionary<int, (double[] Top, double[] Bottom)>();
+        var jumps = new Dictionary<int, double>();
+        var byEdge = new Dictionary<(int, int), List<ShellElement>>();
+        var folded = Math.Cos(35 * Math.PI / 180);
+        double largest = 0;
+        foreach (var sh in model.Shells)
+        {
+            Reacao.Solver.ShellForces f;
+            try
+            {
+                f = s.Shell(sh.Id);
+            }
+            catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+            {
+                continue; // casca sem resultado neste motor
+            }
+
+            // Tensor nos eixos globais: vizinhas podem ter eixos locais girados. A face é a do lado +z de cada uma.
+            var (x, y, _, _) = sh.LocalAxes();
+            double[] Tensor(double sx, double sy, double sxy)
+            {
+                double[] a = [x.X, x.Y, x.Z], b = [y.X, y.Y, y.Z];
+                var t = new double[9];
+                for (var i = 0; i < 3; i++)
+                    for (var j = 0; j < 3; j++)
+                        t[3 * i + j] = sx * a[i] * a[j] + sy * b[i] * b[j] + sxy * (a[i] * b[j] + b[i] * a[j]);
+                return t;
+            }
+
+            double h = sh.Thickness, w = 6 / (h * h);
+            var top = Tensor(f.Nx / h - w * f.Mx, f.Ny / h - w * f.My, f.Nxy / h - w * f.Mxy);
+            var bottom = Tensor(f.Nx / h + w * f.Mx, f.Ny / h + w * f.My, f.Nxy / h + w * f.Mxy);
+            faces[sh.Id] = (top, bottom);
+            jumps[sh.Id] = 0;
+            largest = Math.Max(largest, Math.Max(Norm(top), Norm(bottom)));
+            for (var i = 0; i < sh.Nodes.Count; i++)
+            {
+                int a = sh.Nodes[i].Id, b = sh.Nodes[(i + 1) % sh.Nodes.Count].Id;
+                var key = (Math.Min(a, b), Math.Max(a, b));
+                if (!byEdge.TryGetValue(key, out var sharing))
+                    byEdge[key] = sharing = [];
+                foreach (var other in sharing)
+                {
+                    var cos = Vector3.Dot(sh.LocalAxes().Z, other.LocalAxes().Z);
+                    if (Math.Abs(cos) < folded || Math.Abs(other.Thickness - h) > 1e-9 * h)
+                        continue;
+                    var (p, q) = cos > 0 ? faces[other.Id] : (faces[other.Id].Bottom, faces[other.Id].Top);
+                    var jump = Math.Max(Norm(top.Zip(p, (m, n) => m - n)), Norm(bottom.Zip(q, (m, n) => m - n)));
+                    jumps[sh.Id] = Math.Max(jumps[sh.Id], jump);
+                    jumps[other.Id] = Math.Max(jumps[other.Id], jump);
+                }
+
+                sharing.Add(sh);
+            }
+        }
+
+        return jumps.ToDictionary(j => j.Key, j => largest > 0 ? 100 * j.Value / largest : 0);
+
+        static double Norm(IEnumerable<double> t) => Math.Sqrt(t.Sum(v => v * v));
+    }
+
     private static string Key(SolidElement e, int[] face) => string.Join(",", face.Select(i => e.Nodes[i].Id).Order());
 
     /// <summary>Unidade do núcleo da grandeza.</summary>
@@ -157,6 +230,7 @@ public static class ShellMaps
         ShellMapQuantity.VonMises or ShellMapQuantity.SxTop or ShellMapQuantity.SxBottom or ShellMapQuantity.SyTop
             or ShellMapQuantity.SyBottom => "kPa",
         ShellMapQuantity.Cp => "",
+        ShellMapQuantity.StressJump => "%",
         _ => "kN/m",
     };
 }
