@@ -1089,7 +1089,7 @@ public sealed partial class ConcreteMemberDesigner
             foreach (var (x0, n, s) in LapStirrups(model, m, detail, forces, sets, new ConcreteDesignParameters(strength)))
                 list.Add(new RebarPlacement(mark, RebarKind.Stirrup, t,
                     [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
-                    (t <= 0.010 + 1e-9 ? 3 : 4) * t, n, s, ex) { Lap = true });
+                    BeamDetailing.StirrupMandrel(t), n, s, ex) { Lap = true });
 
         // Uma marca, um tipo e uma bitola: a barra que virou uma só com a do vão vizinho pode ter ficado mais grossa que as outras da posição, e os
         // grampos e os estribos de dentro saem com o mesmo número. Quem sobra ganha o número seguinte ao dos porta-estribos.
