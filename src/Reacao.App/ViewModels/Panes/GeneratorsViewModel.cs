@@ -6,6 +6,7 @@ using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Nbr;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
@@ -516,6 +517,7 @@ public sealed partial class GeneratorsViewModel : Document
             + (ShedGableEnds ? " " + L.Format("gen.shed.summary.posts", ShedLines.Count(l => l.Post)) : "")
             + (HasSagRods ? " " + L.Format("gen.shed.summary.sagRods", ShedLines.Count(l => l.SagRod)) : "")
             + (ShedLongBay() is { } bay ? " " + L.Format("gen.shed.warn.longBay", bay.ToString("0.##", L.Culture)) : "")
+            + (ShedFlatRoof() is { } slope ? " " + L.Format("gen.shed.warn.flatRoof", slope.ToString("0.##", L.Culture), Nbr6120.Edition2019.Rules.PondingCheckExemptSlope.ToString("0.##", L.Culture)) : "")
         : IsSteel ? L.Format("gen.steel.summary", Spans.Count, SpansY.Count, Heights.Count, SteelCount(), SteelInput!.Value.Secondaries,
             ((SteelInput.Value.Deck.FormHeight + SteelInput.Value.Deck.TopThickness) * 100).ToString("0.#", L.Culture))
         : IsSpace ? L.Format("gen.space.summary", Spans.Count, SpansY.Count, Heights.Count,
@@ -533,6 +535,14 @@ public sealed partial class GeneratorsViewModel : Document
     private double? ShedLongBay() =>
         ShedInput is { } i && i.Bays.Max() is var bay && bay > 6.5 && PurlinSection is { } p && Material is { ElasticModulus: > 0 } m
         && Math.PI * Math.PI * m.ElasticModulus * Math.Min(p.InertiaY, p.InertiaZ) / (bay * bay) < 25 ? bay : null;
+
+    /// <summary>
+    /// Inclinação do telhado (%) quando ela não dispensa a verificação de empoçamento (NBR 6120:2019, 6.4 e Anexo D); a
+    /// água acumulada na deformada pesa e deforma mais. Nula no telhado inclinado o bastante.
+    /// </summary>
+    private double? ShedFlatRoof() =>
+        ShedInput is { } i && 100 * (i.Ridge - i.Eave) / (ShedMonoSlope ? i.Span : i.Span / 2) is var slope
+        && slope < Nbr6120.Edition2019.Rules.PondingCheckExemptSlope - 1e-9 ? slope : null;
 
     public bool CanGenerate => Lines.Count > 0 && (IsTruss || IsSpaceTruss || ColumnSection is not null) && BeamSection is not null && Material is not null
         && (!IsShed || (PurlinSection is not null && BraceSection is not null && (!ShedCrane || CraneInput is not null))) && (!(IsTruss || IsTower || IsSpaceTruss) || BraceSection is not null)

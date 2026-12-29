@@ -1,4 +1,5 @@
 using Reacao.Core.Model;
+using Reacao.Solver.Linear;
 
 namespace Reacao.Solver.Tests;
 
@@ -197,5 +198,19 @@ public class MemberMomentBucklingTests
         var (m, n, _) = Line(new Section("cruciforme", 48, 1152, 1152, 16), 240, 4);
         var load = new LoadCase("P").Add(new NodalLoad(n[^1], Fx: -1));
         TestModels.Near(Math.PI * Math.PI * 29000 * 1152 / (240.0 * 240), BucklingAnalysis.RunAxialOnly(m, load).Modes[0].Factor, relative: 0.001);
+    }
+
+    /// <summary>
+    /// Conferência do primeiro fator por contagem de Sturm (McGuire, Gallagher e Ziemian, Matrix Structural Analysis,
+    /// 2ª ed., cap. 12): K = diag(2, 6, 5) e G = diag(−1, −2, +1) têm fatores 2 e 3 (e −5, de tração, que não conta).
+    /// Partindo do 3, a conferência acusa o 2; partindo do 2, não há menor.
+    /// </summary>
+    [Fact]
+    public void Sturm_acusa_o_modo_que_a_busca_pulou()
+    {
+        var k = SparseMatrix.FromDense(new double[,] { { 2, 0, 0 }, { 0, 6, 0 }, { 0, 0, 5 } });
+        var g = SparseMatrix.FromDense(new double[,] { { -1, 0, 0 }, { 0, -2, 0 }, { 0, 0, 1 } });
+        Assert.True(BucklingAnalysis.HasLowerFactor(k, g, 3));
+        Assert.False(BucklingAnalysis.HasLowerFactor(k, g, 2));
     }
 }
