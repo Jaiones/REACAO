@@ -121,6 +121,24 @@ public class PunchingTests
     }
 
     [Fact]
+    public void ReversedEdgeMomentAddsToTheContourEccentricity()
+    {
+        // Pilar 40 × 40 rente à borda, d = 17 cm, FSd = 150 kN, e o vento inverte o momento: 100 kN·m para fora da laje. O contorno
+        // reduzido supõe a excentricidade para dentro (EN 1992-1-1, 6.4.3(4)): vale o inteiro, a 2d.
+        // u = 2·0,40 + 0,40 + 2π·0,17 = 2,268 m; o centroide fica a (1,068·0,4165 + 0,40·0,54)/2,268 = 0,2913 m do centro do pilar.
+        // M1 = 100 + 150·0,2913 = 143,7 kN·m; ∫|e|dℓ em torno do centro = 2·0,2²·½·2 + 1,068·0,4165 + 0,40·0,54 = 0,7408 m²; K1 = 0,60.
+        // τSd = 150/(2,268·0,17) + 0,60·143,7/(0,7408·0,17) = 389,0 + 684,7 = 1073,7 kN/m².
+        var reversed = Punching.Edge(0.40, 0.40, 0.17, 0.17, 0.01, 0.01, 150, C30, msd1: -100);
+        Assert.Equal(1073.7, reversed.TauSdC1, 0);
+        // No sentido usual, os mesmos 100 kN·m descontam FSd·e*.
+        Assert.True(Punching.Edge(0.40, 0.40, 0.17, 0.17, 0.01, 0.01, 150, C30, msd1: 100).TauSdC1 < 0.8 * reversed.TauSdC1);
+        // Invertido tendendo a zero, nunca abaixo do contorno reduzido sem momento.
+        Assert.True(Punching.Edge(0.40, 0.40, 0.17, 0.17, 0.01, 0.01, 150, C30, msd1: -1e-9).TauSdC1 >= Punching.Edge(0.40, 0.40, 0.17, 0.17, 0.01, 0.01, 150, C30).TauSdC1);
+        // Canto: idem, com o contorno inteiro de duas bordas.
+        Assert.True(Punching.Corner(0.40, 0.40, 0.17, 0.17, 0.01, 0.01, 80, C30, msd1: -40).TauSdC1 > Punching.Corner(0.40, 0.40, 0.17, 0.17, 0.01, 0.01, 80, C30, msd1: 40).TauSdC1);
+    }
+
+    [Fact]
     public void CornerColumnReducedPerimeter()
     {
         // Pilar 40 × 40 no canto, d = 15 cm: u* = 0,20 + 0,20 + π·0,15 = 0,8712 m.

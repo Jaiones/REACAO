@@ -205,6 +205,7 @@ public static partial class SlabChecks
             // K = 0,6. O quadrado D × D tinha 27 % a mais em C e uns 11 % em C', contra a segurança.
             var (p1, p2) = ConcreteMemberDesigner.CircleOf(column) is { } circle ? (Math.PI * circle / 4, Math.PI * circle / 4) : (c1, c2);
             var plan = PlanOf(node, column);
+            var center = new Vector3(node.X, node.Y, node.Z);
             var (position, edges) = PositionOf(around.Select(s => s.Plate).ToList(), node, plan, c1, c2, 2 * (dx + dy) / 2);
             var perShell = around.SelectMany(s => s.PerShell).ToDictionary(kv => kv.Key, kv => kv.Value);
             var (rhoTop, rhoBottom) = (Rho(set.Plumb, node, perShell, thinnest.Flexure, dx, dy, false), Rho(set.Plumb, node, perShell, thinnest.Flexure, dx, dy, true));
@@ -244,15 +245,19 @@ public static partial class SlabChecks
                 var fsd = Math.Max(0, reaction - tendons - relief);
                 var msd1 = Math.Abs((bottom?.Mz ?? 0) - (top?.Mz ?? 0));
                 var msd2 = Math.Abs((bottom?.My ?? 0) - (top?.My ?? 0));
+                // Sentido do momento no plano perpendicular à borda: positivo quando a carga da laje cai para dentro do pilar, como
+                // sob a gravidade; negativo, quando o vento o inverte e ele se soma à excentricidade do contorno reduzido.
+                var (slabX, slabY) = plan(center + Unbalanced(forces, new[] { below, above }.OfType<Member>(), combination, node) * (upward < 0 ? -1 : 1));
+                double Sense(double moment, (bool AlongC1, int Inward) e) => e.Inward * (e.AlongC1 ? slabX : slabY) > 0 ? moment : -moment;
                 (PunchingResult Result, double Utilization) At(double force) => position switch
                 {
                     // C1 é o lado perpendicular à borda livre, com o momento desse plano; no canto, cada borda é a adotada na sua vez.
-                    PunchingPosition.Corner => edges.Select(along => Plain(along
-                        ? Punching.Corner(p1, p2, dx, dy, rhoX, rhoY, force, concrete, msd1, thickness, settings: settings)
-                        : Punching.Corner(p2, p1, dx, dy, rhoX, rhoY, force, concrete, msd2, thickness, settings: settings))).MaxBy(x => x.Item2),
-                    PunchingPosition.Edge => edges.Select(along => Plain(along
-                        ? Punching.Edge(p1, p2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness, settings: settings)
-                        : Punching.Edge(p2, p1, dx, dy, rhoX, rhoY, force, concrete, msd2, msd1, thickness, settings: settings))).MaxBy(x => x.Item2),
+                    PunchingPosition.Corner => edges.Select(e => Plain(e.AlongC1
+                        ? Punching.Corner(p1, p2, dx, dy, rhoX, rhoY, force, concrete, Sense(msd1, e), thickness, settings: settings)
+                        : Punching.Corner(p2, p1, dx, dy, rhoX, rhoY, force, concrete, Sense(msd2, e), thickness, settings: settings))).MaxBy(x => x.Item2),
+                    PunchingPosition.Edge => edges.Select(e => Plain(e.AlongC1
+                        ? Punching.Edge(p1, p2, dx, dy, rhoX, rhoY, force, concrete, Sense(msd1, e), msd2, thickness, settings: settings)
+                        : Punching.Edge(p2, p1, dx, dy, rhoX, rhoY, force, concrete, Sense(msd2, e), msd1, thickness, settings: settings))).MaxBy(x => x.Item2),
                     _ when capital is { } cap => WithCapital(Punching.InteriorWithCapital(p1, p2, cap.Lc, cap.Dc, cap.Dc, (dx + dy) / 2,
                         rhoX, rhoY, force, concrete, msd1, msd2, cap.Thickness, settings: settings)),
                     _ when openings.Length > 0 => Plain(Punching.InteriorWithOpenings(p1, p2, dx, dy, rhoX, rhoY, force, concrete, openings,
@@ -875,7 +880,7 @@ public static partial class SlabChecks
     }
 
     // Armadura adotada (m²/m) de cada casca da laje, envoltória das combinações últimas: base X, base Y, topo X, topo Y.
-    private static SlabFlexureRow FlexureOf(StructuralModel document, ResultSet set, Plate plate,
+    internal static SlabFlexureRow FlexureOf(StructuralModel document, ResultSet set, Plate plate,
         out Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell)
     {
         perShell = [];
@@ -913,10 +918,35 @@ public static partial class SlabChecks
         var all = new Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces>();
         var inside = new Dictionary<int, Vector3?>();
         var toFace = ToSupportFace(document, set.Plumb, plate, shells, inside);
-        var axes = plate.DesignAxes().X;
+        var (axes, across, _) = plate.DesignAxes();
+        var columns = ColumnsOn(document, plate);
+        var rows = RowsAt(plate, shells, columns);
+        // Momentos de cálculo de cada casca na faixa dos pilares, por combinação, e o piso da transferência de momento em cada pilar.
+        var design = new Dictionary<(string Combination, int Shell), SlabDesignMoments>();
+        var byId = shells.ToDictionary(s => s.Id);
+        var plates = columns.Count == 0 ? [] : Slabs(document).ToList();
+        var transfer = columns.ToDictionary(c => c, c => Transfer(document, forces, [.. states.Select(s => s.Name)], plates, plate, c, d));
+        foreach (var part in rows.Values.SelectMany(r => r.X.Concat(r.Y)).SelectMany(r => r).Select(p => p.Shell).Distinct())
+            foreach (var st in states)
+                try
+                {
+                    var f = Along(st.State!.Shell(part), byId[part], axes);
+                    design[(st.Name, part)] = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
+                }
+                catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+                {
+                    return Fail($"Sem os esforços da casca {part} na combinação {st.Name}: laje não verificada.");
+                }
+
         foreach (var sh in shells)
         {
             double sbx = 0, sby = 0, stx = 0, sty = 0;
+            if (rows.TryGetValue(sh.Id, out var near))
+            {
+                var floor = transfer[near.Column];
+                (sbx, sby, stx, sty) = (floor.BottomX, floor.BottomY, -floor.TopX, -floor.TopY);
+            }
+
             foreach (var st in states)
             {
                 Reacao.Solver.ShellForces f;
@@ -930,6 +960,15 @@ public static partial class SlabChecks
                 }
 
                 all[(st.Name, sh.Id)] = f;
+                if (near is not null)
+                {
+                    var o = Along(f, sh, axes);
+                    var own = WoodArmer.Moments(o.Mx, o.My, o.Mxy);
+                    double Row(IReadOnlyList<List<RowPart>> lines, Func<SlabDesignMoments, double> value) => RowAverage(lines, id => value(design[(st.Name, id)]), value(own));
+                    (sbx, stx) = (Math.Max(sbx, Row(near.X, m => m.BottomX)), Math.Min(stx, -Row(near.X, m => -m.TopX)));
+                    (sby, sty) = (Math.Max(sby, Row(near.Y, m => m.BottomY)), Math.Min(sty, -Row(near.Y, m => -m.TopY)));
+                    continue;
+                }
 
                 foreach (var g in AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), axes))
                 {
@@ -962,7 +1001,7 @@ public static partial class SlabChecks
         // cortante levada à face do apoio e pela face tracionada se aparecer laje que passa por pouco.
         var (shearU, shearCombination) = (0.0, "");
         var q = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all);
-        foreach (var sh in shells.Where(sh => !inside.ContainsKey(sh.Id)))
+        foreach (var sh in shells.Where(sh => !inside.ContainsKey(sh.Id) && !columns.Any(c => InsidePunching(c, sh.LocalAxes().Center, axes, across, d - Bar / 2))))
         {
             var a = perShell[sh.Id];
             var vx = SlabShear.VRd1(1, d, Math.Max(Math.Max(a.Bx, a.Tx), minBottom), concrete);
@@ -1082,7 +1121,7 @@ public static partial class SlabChecks
 
     private const double Tolerance = 1e-3;
 
-    private static bool OnPlane(Plate plate, Node n)
+    internal static bool OnPlane(Plate plate, Node n)
     {
         var p = new Vector3(n.X, n.Y, n.Z);
         var o = plate.Outline[0];
@@ -1094,14 +1133,14 @@ public static partial class SlabChecks
 
     // Volta inteira de laje é interno; metade ou mais (inclusive canto reentrante, a favor da segurança) é borda; menos é canto.
     // A borda livre a menos de 2d da face corta o contorno C' e também vale, mesmo com o nó para dentro da laje. Edges: cada
-    // borda livre pelo lado do pilar perpendicular a ela (true: c1).
+    // borda livre pelo lado do pilar perpendicular a ela (true: c1) e o sentido dele que entra na laje.
     // shortcut: borda enviesada em relação ao pilar usa o lado mais perto da perpendicular.
-    private static (PunchingPosition Position, bool[] Edges) PositionOf(IReadOnlyList<Plate> plates, Node node,
+    private static (PunchingPosition Position, (bool AlongC1, int Inward)[] Edges) PositionOf(IReadOnlyList<Plate> plates, Node node,
         Func<Vector3, (double X, double Y)> plan, double c1, double c2, double reach)
     {
         var angle = plates.Sum(p => AngleAt(p, node));
         var center = new Vector3(node.X, node.Y, node.Z);
-        var edges = new HashSet<bool>();
+        var edges = new HashSet<(bool AlongC1, int Inward)>();
         foreach (var plate in plates)
         {
             var o = plate.Outline;
@@ -1125,15 +1164,22 @@ public static partial class SlabChecks
                 if (plates.Any(p => p != plate && Inside(p.Outline, outside, normal)))
                     continue;
                 var (ax, ay) = (plan(b).X - plan(a).X, plan(b).Y - plan(a).Y);
-                edges.Add(Math.Abs(ax) <= Math.Abs(ay));
+                var alongC1 = Math.Abs(ax) <= Math.Abs(ay);
+                var (out1, in1) = (plan(outside), plan(inner));
+                edges.Add((alongC1, -Math.Sign(alongC1 ? out1.X - in1.X : out1.Y - in1.Y)));
             }
         }
 
+        var missing = new List<(bool, int)>();
         var position = angle < Math.PI - 0.01 ? PunchingPosition.Corner
             : angle > Math.PI + 0.01 && angle < 2 * Math.PI - 0.01 ? PunchingPosition.Edge
-            : edges.Count switch { 0 => PunchingPosition.Interior, 1 => PunchingPosition.Edge, _ => PunchingPosition.Corner };
+            : edges.Select(e => e.AlongC1).Distinct().Count() switch { 0 => PunchingPosition.Interior, 1 => PunchingPosition.Edge, _ => PunchingPosition.Corner };
         // Sem borda achada (laje fina junto a outra de fora da conta): os dois lados, valendo o pior. No canto, sempre os dois.
-        return (position, edges.Count == 0 || position == PunchingPosition.Corner ? [true, false] : [.. edges]);
+        // Sem o sentido da borda (0), o momento vale no pior deles.
+        foreach (var side in new[] { true, false })
+            if (!edges.Any(e => e.AlongC1 == side) && (edges.Count == 0 || position == PunchingPosition.Corner))
+                missing.Add((side, 0));
+        return (position, [.. edges, .. missing]);
     }
 
     // Ângulo em volta do ponto coberto pela placa, rad: 2π dentro dela, π num lado e o ângulo interno num vértice.
