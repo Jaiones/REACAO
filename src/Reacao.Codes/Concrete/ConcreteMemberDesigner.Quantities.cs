@@ -243,6 +243,9 @@ public sealed partial class ConcreteMemberDesigner
                 checks = [.. checks, new DetailingCheck("ESPACAMENTO_ESTRIBO_CORTANTE", "Espaçamento dos estribos ≤ o das vigas, com a cortante acima de Vc ou torção", "18.4.3 e 18.3.3.2", shearStep, stirrups.Spacing, "m", stirrups.Spacing <= shearStep + 1e-9)];
             if (leg > 0)
                 checks = [.. checks, new DetailingCheck("ESTRIBO_TORCAO", "Um ramo do estribo cobre a torção e metade da cortante", "17.7.2.3", leg * 1e4, ram * 1e4, "cm²/m", ram >= leg - 1e-12)];
+            if (CornerTies(model, m, b, h, circle, cover + 0.015, forces) is { Area: > 0 } corner
+                && CornerPitch(corner.Area, corner.Height, stirrups) is var tied)
+                checks = [.. checks, new DetailingCheck("ESTRIBOS_NO_CANTO", "Estribos no nó do canto de cobertura", "21.4 e 22.3.3", corner.Area * 1e4, tied.Area * 1e4, "cm²", tied.Area >= corner.Area - 1e-12)];
             checks = [.. checks, .. ColumnAnchorage(model, m, circle, b, h, cover, stirrups.Diameter, bars, required, last: lap <= 0)];
             return new ConcreteColumnDetail(b, h, cover, bars, stirrups, required, check, checks, lap, circle, criteria.ColumnLongFaces)
                 { Positions = positions, TorsionSteel = (result.Checks.FirstOrDefault(c => c.Id == "TORCAO")?.Trail.Symbols.First(s => s.Name == "Asl").Value ?? 0) / 1e4 };

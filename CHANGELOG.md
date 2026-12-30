@@ -155,6 +155,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 141. #1640: Lajes maciças de concreto com borda livre ou abertura, ou com barra maior que a comercial: refaça as barras e as folhas (faltava o U da Figura 20.1 da NBR 6118, item 20.2, e a barra comprida saía inteira, sem o traspasse e a armadura transversal de 9.5.2).
 142. #1640: Blocos sobre estacas: refaça as barras e as folhas (faltava a malha de distribuição com 20 % dos tirantes em cada direção, NBR 6118, 22.7.4.1.2).
 143. #1632: Ligações com pouca força: verifique de novo (a força mínima não era aplicada; agora é 45 kN no perfil laminado ou soldado, NBR 8800:2024, 6.1.5.2, menos na terça e no tirante redondo, e metade da resistência axial da barra no formado a frio, NBR 14762:2010, 10.1-a).
+144. #1645: Pilares de concreto com vigas engastadas no topo: verifique de novo e, no último lance, refaça as barras e as folhas (o nó viga–pilar não era verificado, nem ganhava estribos ou barras inclinadas no canto de cobertura, NBR 6118, 21.4).
 
 ### Aço e estabilidade (v0.4)
 
@@ -316,6 +317,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 - Barras corridas de vigas alinhadas que a busca das posições deixava uma dentro da outra, com o aviso ESPACAMENTO_LIVRE, passam a ser separadas: as duas percorrem a largura juntas, e as vizinhas se acomodam.
 - Barra de cima da viga e barra do topo do pilar que dobram tracionadas no nó de pórtico saem com o diâmetro de dobra de 18.2.2 (15φ·σs/fyd), a perna mais longa que ele pede e a verificação DOBRA_NO_PORTICO; estribos do pilar com cortante ou torção seguem também o passo das vigas (18.4.3).
+- Pilar cujo estribo cobre cortante ou torção, e pilar-parede: sai o par de bitola e passo mais leve, em vez de só engrossar a bitola.
+- Nó viga–pilar: a compressão diagonal é verificada no topo de cada lance, o canto de cobertura com viga alta ganha estribos no nó e o que abre avisa das barras inclinadas (NBR 6118, 21.4).
 - Choque de veículo em pilar de garagem ou ao lado de via (NBR 6120:2019, 6.6.1): os pilares selecionados ganham os casos excepcionais das Tabelas 13 e 14, em Cargas > Choque de veículo ou pelo assistente.
 - Estribos de suspensão no apoio de viga em viga e armadura da viga-parede (tirante inteiro até os apoios e malha das duas faces) saem no detalhamento, na lista de ferros e nas folhas; antes só um aviso dizia para fazer à mão
 - Barras automáticas de viga estreita: menos camadas quando nenhuma bitola cabe nas do critério, e a compressão e os estribos cobrem o que a altura útil dessas camadas pede.

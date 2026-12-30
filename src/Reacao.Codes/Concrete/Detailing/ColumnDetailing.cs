@@ -49,7 +49,7 @@ public static class ColumnDetailing
     /// <summary>
     /// Estribo automático: φt = maior entre o do critério e φℓ/4 na série comercial, e o maior espaçamento em cm
     /// inteiros que atende 18.4.3 (200 mm, menor dimensão e 12φℓ do CA-50). No pilar-parede com <paramref name="count"/>
-    /// barras, sobe φt e depois aperta o espaçamento até a armadura horizontal de 18.5 (<see cref="WallHorizontalSteel"/>),
+    /// barras, muda φt e o espaçamento, pelo mais leve, até a armadura horizontal de 18.5 (<see cref="WallHorizontalSteel"/>),
     /// e do mesmo jeito em qualquer pilar até um ramo cobrir <paramref name="leg"/> (m²/m, torção com cortante, 17.7.2.3).
     /// <paramref name="most"/>: o passo máximo das vigas, m, no pilar com cortante ou torção a resistir (18.4.3).
     /// </summary>
@@ -63,9 +63,12 @@ public static class ColumnDetailing
         if (need <= 0)
             return auto;
         static double PerMeter(AdoptedStirrups t) => Math.PI * t.Diameter * t.Diameter / 4 / t.Spacing;
-        foreach (var d in series.Where(d => d >= auto.Diameter - 1e-9))
-            if (PerMeter(auto with { Diameter = d }) >= need - 1e-12)
-                return auto with { Diameter = d };
+        // O mais leve que cobre, com passo de 7 cm ou mais: engrossar só a bitola empurra as barras para dentro e gasta mais aço.
+        var lightest = series.Where(d => d >= auto.Diameter - 1e-9)
+            .Select(d => auto with { Diameter = d, Spacing = Math.Min(s, (spacing ?? new()).Round(Math.PI * d * d / 4 / need + 1e-9)) })
+            .Where(t => t.Spacing >= 0.07 - 1e-9 && PerMeter(t) >= need - 1e-12).OrderBy(PerMeter).ThenBy(t => t.Diameter).FirstOrDefault();
+        if (lightest is not null)
+            return lightest;
         var big = auto with { Diameter = Math.Max(auto.Diameter, series[^1]) };
         for (var sp = s; sp >= 0.05 - 1e-9; sp -= 0.01)
             if (PerMeter(big with { Spacing = Math.Round(sp, 2) }) >= need - 1e-12)

@@ -62,11 +62,13 @@ public class ColumnDetailingTests
     public void Wall_column_gets_horizontal_steel_of_a_quarter_of_the_long_face()
     {
         // 18.5: pilar-parede 120 × 20 (6 > 5) com 12φ20: 5 barras em cada face de 1,20 m → 5·3,1416/1,20 = 13,09 cm²/m;
-        // horizontal ≥ 25 % = 3,27 cm²/m por face. φ5 c/20 dá 0,98, φ8 c/20 dá 2,51 e φ10 c/20 dá 3,93: sobe para φ10.
+        // horizontal ≥ 25 % = 3,27 cm²/m por face. φ5 c/20 dá 0,98, φ8 c/20 dá 2,51 e φ10 c/20 dá 3,93; o mais leve que cobre é φ8 c/15, 3,35.
         var bars = new AdoptedBars(12, 0.020);
         Assert.Equal(3.27, ColumnDetailing.WallHorizontalSteel(1.20, 0.20, bars)!.Value * 1e4, 2);
         var auto = ColumnDetailing.AutoStirrups(1.20, 0.20, 0.020, 0.005, 12);
-        Assert.Equal(new AdoptedStirrups(0.010, 0.20), auto);
+        Assert.Equal(new AdoptedStirrups(0.008, 0.15), auto);
+        // Um ramo de 2,03 cm²/m em pilar 20 × 35 com φ16: φ6,3 c/15 (2,08) em vez de φ8 c/19 (2,65), que afundava as barras.
+        Assert.Equal(new AdoptedStirrups(0.0063, 0.15), ColumnDetailing.AutoStirrups(0.20, 0.35, 0.016, 0.005, 10, leg: 2.03e-4));
 
         var check = ColumnDetailing.Check(1.20, 0.20, 0.03, 0, bars, new AdoptedStirrups(0.005, 0.20), 0.019).Single(c => c.Id == "ARMADURA_HORIZONTAL_PAREDE");
         Assert.False(check.Ok);

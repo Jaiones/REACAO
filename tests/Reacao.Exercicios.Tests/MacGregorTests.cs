@@ -261,4 +261,87 @@ public sealed class MacGregorTests(ITestOutputHelper output)
         Assert.True(Warned(1.5));
         Assert.False(Warned(1.5, grouped: true));
     }
+
+    // Pilar de b × h (h em X) entre rótulas a meio pé-direito, com vigas em balanço levando um momento na ponta (sem cortante).
+    private static (StructuralModel Model, ResultDesignForces Forces) Joint(double b, double h, double bw, double hb, double fck, double half, bool above, params (double Side, double Moment)[] beams)
+    {
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0); m.AddNode(2, 0, 0, half);
+        m.AddSupport(new Support(m.GetNode(1), [true, true, true, false, false, true]));
+        var section = new RectangleSection(b, h).ToCoreSection();
+        void Column(int id, int from, int to) => m.AddMember(new Member(id, m.GetNode(from), m.GetNode(to), section, C(fck))
+            { Design = new MemberDesign { Role = MemberRole.Column, BucklingY = new BucklingAxis { Factor = 1 }, BucklingZ = new BucklingAxis { Factor = 1 } } });
+        Column(1, 1, 2);
+        if (above)
+        {
+            m.AddNode(3, 0, 0, 2 * half);
+            m.AddSupport(new Support(m.GetNode(3), [true, true, false, false, false, true]));
+            Column(2, 2, 3);
+        }
+        else
+            m.AddSupport(new Support(m.GetNode(2), [true, true, false, false, false, true]));
+
+        var g = Load(m);
+        foreach (var (side, moment) in beams)
+        {
+            var id = side > 0 ? 11 : 12;
+            m.AddNode(id, side * 3, 0, half);
+            m.AddMember(side > 0 ? Beam(m, id, 2, id, bw, hb, fck) : Beam(m, id, id, 2, bw, hb, fck));
+            // Momento negativo na viga (traciona em cima): gira a ponta para baixo.
+            g.Add(new NodalLoad(m.GetNode(id), My: side * moment));
+        }
+
+        return (m, Solve(m));
+    }
+
+    /// <summary>
+    /// Exemplo 17-7 (p. 963 a 965): nó externo, pilar de 22 × 24 pol., viga de 20 × 28 pol. com 727 kip·pé, pé-direito de 12,5 pés e
+    /// 5.000 psi. Cortante de 316 kips e bj de 22 pol. O livro resiste a 0,75·20·√f'c·bj·hp = 513 kips (ACI 352); pela biela da
+    /// NBR 6118, 0,60·αv2·fcd·senθ·cosθ·bj·hp, com C34, são 441.
+    /// </summary>
+    [Fact]
+    public void Exemplo_17_7_cortante_no_no_externo()
+    {
+        var mn = 727 * KipFt;
+        var (m, f) = Joint(24 * In, 22 * In, 20 * In, 28 * In, 34, 6.25 * 0.3048, above: true, (1, mn));
+        var r = Check(m, f, 1);
+        Near("17-7 cortante no nó (kips)", 316, Symbol(r, "NO_PORTICO", "VSd,nó") / Kip, 0.03);
+        Near("17-7 bj (pol.)", 22, Symbol(r, "NO_PORTICO", "bj") / In, 0.001);
+        Near("17-7 resistência (kips)", 441, Symbol(r, "NO_PORTICO", "VRd,nó") / Kip, 0.01);
+        Assert.DoesNotContain(Check(m, f, 2).Checks, c => c.Id == "NO_PORTICO"); // em cima não chega viga
+
+        // Nó interno (eq. 17-19b): momentos que se equilibram não dão cortante; os de mesmo giro, vento, somam as duas vigas.
+        var (even, gravity) = Joint(24 * In, 22 * In, 20 * In, 28 * In, 34, 6.25 * 0.3048, above: true, (1, mn), (-1, mn));
+        Assert.DoesNotContain(Check(even, gravity, 1).Checks, c => c.Id == "NO_PORTICO" && c.Utilization > 1e-6);
+        var (sway, wind) = Joint(24 * In, 22 * In, 20 * In, 28 * In, 34, 6.25 * 0.3048, above: true, (1, mn), (-1, -mn));
+        Near("nó interno com vento (kips)", 2 * 316, Symbol(Check(sway, wind, 1), "NO_PORTICO", "VSd,nó") / Kip, 0.03);
+    }
+
+    /// <summary>
+    /// Figuras 17-45 a 17-48: canto de cobertura, pilar de 20 × 20 e viga de 20 × 50 cm. Fechando com 30 kN·m, a barra de fora do pilar
+    /// leva 30/0,14 = 215 kN e a da viga 30/0,41 = 73: os estribos do nó levam a diferença. Abrindo com os mesmos 30 kN·m, mais do que
+    /// fissura a viga, faltam as barras inclinadas.
+    /// </summary>
+    [Fact]
+    public void Figura_17_48_canto_de_cobertura()
+    {
+        var (m, f) = Joint(0.2, 0.2, 0.2, 0.5, 25, 3, above: false, (1, 30));
+        var edge = ConcreteCriteria.For(m, m.GetMember(1)).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var tie = 30 * (1 / (0.9 * (0.2 - edge)) - 1 / (0.9 * (0.5 - edge))) / Fyd;
+        var column = ConcreteMemberDesigner.DetailColumn(m, 1, f)!;
+        var corner = column.Checks.Single(c => c.Id == "ESTRIBOS_NO_CANTO");
+        Near("17-48 estribos no nó (cm²)", tie * 1e4, corner.Required, 0.001);
+        Assert.True(corner.Ok);
+
+        var hoops = ConcreteMemberDesigner.ColumnRebars(m, 1, f)!.Bars.Where(b => b.Kind == RebarKind.Stirrup).ToList();
+        var top = hoops.SelectMany(s => Enumerable.Range(0, s.Count).Select(i => s.Points[0].Z + i * s.Spacing)).Where(z => z > 3 - 0.9 * (0.5 - edge)).Order().ToList();
+
+        Assert.True(2 * top.Count * Math.PI * Math.Pow(column.Stirrups.Diameter, 2) / 4 >= 0.9 * tie);
+        Assert.All(top.Zip(top.Skip(1)), z => Assert.True(z.Second - z.First >= 0.029));
+        Assert.DoesNotContain(Check(m, f, 1).Notes, n => n.Id == "NO_ABRINDO");
+
+        var (opened, uplift) = Joint(0.2, 0.2, 0.2, 0.5, 25, 3, above: false, (1, -30));
+        Assert.Contains(Check(opened, uplift, 1).Notes, n => n.Id == "NO_ABRINDO");
+        Assert.DoesNotContain(ConcreteMemberDesigner.DetailColumn(opened, 1, uplift)?.Checks ?? [], c => c.Id == "ESTRIBOS_NO_CANTO");
+    }
 }

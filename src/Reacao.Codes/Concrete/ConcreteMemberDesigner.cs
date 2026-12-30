@@ -1557,6 +1557,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("Asw/s", x.Result.AswPerS * 1e4, "cm²/m", x.Result.AswPerSMin > 0 ? "estribos (já com a mínima)" : "seção sem fissura e VSd ≤ Vc: bastam os estribos de 18.4.3 (17.4.1.1.2 c)"))) { Forces = x.At.F });
         }
 
+        var (joint, opening) = JointChecks(model, m, b, h, circle, edge, gammaN, concrete, forces, combinations);
+        if (joint is not null)
+            checks.Add(joint);
+        if (opening is not null)
+            notes.Add(opening);
+
         static string Pt(double v) => v.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"));
         if (tMax > 1e-3 && !twisted)
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_DESPREZADA",
