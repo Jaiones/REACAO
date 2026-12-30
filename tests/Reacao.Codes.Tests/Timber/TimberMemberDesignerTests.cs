@@ -152,6 +152,41 @@ public class TimberMemberDesignerTests
         Assert.Contains(r[1].Notes, n => n.Id == "SECAO_NAO_MACICA");
     }
 
+    private sealed class ByCombination(Dictionary<string, double> moments) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [.. moments.Keys.Select(k => new DesignCombination(k, true))];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [new(0, 0, 0, 0, 0, 0, 0), new(1.5, 0, 0, 0, 0, moments[combination], 0), new(3, 0, 0, 0, 0, 0, 0)];
+    }
+
+    /// <summary>
+    /// NBR 7190-1:2022, 5.8.4.1 e Tabela 4: a combinação com o vento principal é de carregamento instantâneo (k_mod1 = 1,10) e
+    /// as outras seguem na longa duração (0,70). Viga 6 × 16 de D30 (W = 256 cm³): f_m,d = 0,70·30/1,4 = 15 MPa e
+    /// 1,10·30/1,4 = 23,57 MPa. Com 3 kN·m (11,72 MPa), 0,781 e 0,497. Com o vento secundário, ou quando só as
+    /// combinações de vento trazem a permanente cheia, tudo fica na longa duração.
+    /// </summary>
+    [Theory]
+    [InlineData(2.0, 3.0, 0.75, 1.4, 1.25, 0.521)] // vento principal: governa 2 kN·m a 0,70 (0,521) sobre 3 a 1,10 (0,497)
+    [InlineData(2.0, 4.0, 0.75, 1.4, 1.25, 0.663)] // vento principal governa: 4 kN·m, 15,63/23,57
+    [InlineData(2.0, 3.0, 1.50, 0.84, 1.25, 0.781)] // vento secundário
+    [InlineData(2.0, 3.0, 0.75, 1.4, 1.00, 0.781)] // sem a permanente cheia fora das combinações de vento
+    public void Vento_principal_usa_a_classe_instantanea(double common, double windy, double live, double wind, double dead, double utilization)
+    {
+        var model = new StructuralModel();
+        var d30 = TimberClasses.Find("D30")!;
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), Rectangle(0.06, 0.16), d30.ToCoreMaterial(d30.E0Mean / 16)));
+        var g = model.AddLoadCase(new LoadCase("G", false) { Nature = LoadNature.Permanent });
+        var q = model.AddLoadCase(new LoadCase("Q", false) { Nature = LoadNature.Variable });
+        var w = model.AddLoadCase(new LoadCase("V", false) { Nature = LoadNature.Wind });
+        model.AddCombination(new LoadCombination("GQ", [(g, dead), (q, 1.5)]));
+        model.AddCombination(new LoadCombination("GQV", [(g, 1.25), (q, live), (w, wind)]));
+
+        var r = Assert.Single(new TimberMemberDesigner().Check(model, new ByCombination(new() { ["GQ"] = common, ["GQV"] = windy })));
+
+        Assert.Equal(utilization, r.Checks.Single(c => c.Id == "nbr7190.flexao").Utilization, 0.001);
+    }
+
     // Madeira criada fora do catálogo: a classe numa palavra do nome vale como a do catálogo.
     [Fact]
     public void Classe_numa_palavra_do_nome_vale_como_a_do_catalogo()
