@@ -317,7 +317,7 @@ public sealed partial class ConcreteMemberDesigner
             BeamDetailingResult Detailed(AdoptedStirrups hoops) => BeamDetailing.Detail(m.Length, b, h, cover, envelope, bottom, top, hoops, concrete,
                     EndSupportOf(model, m, m.Start, forces), EndSupportOf(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle,
                     // A folga nunca fica menor que dois arredondamentos: as duas pontas ainda se estendem (BeamRebars).
-                    criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion, needs, criteria.MaxLayers, criteria.VibratorGap, fireNegatives: criteria.FireMinutes >= 90,
+                    Math.Max(criteria.SplitNegatives, 2 * criteria.BarLengthStep), criteria.FullBottomBars, torsion, needs, criteria.MaxLayers, criteria.VibratorGap, fireNegatives: criteria.FireMinutes >= 90,
                     openings: [.. holes.Select(o => (o.Opening.Position - o.Opening.Width / 2 - o.Upper.Height, o.Opening.Position + o.Opening.Width / 2 + o.Upper.Height, false, o.Upper.FaceAt(topEdge))),
                         .. holes.Select(o => (o.Opening.Position - o.Opening.Width / 2 - o.Lower.Height, o.Opening.Position + o.Opening.Width / 2 + o.Lower.Height, true, o.Lower.FaceAt(bottomEdge)))],
                     deepTie: deepTie, runningTop: inBands ? (top!.Count + 1) / 2 : 2, transverse: deepTie > 0 || suspension > 0 ? Hoops : null, equalWithin: criteria.EqualBars);

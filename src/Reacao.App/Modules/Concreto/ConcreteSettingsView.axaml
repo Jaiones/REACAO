@@ -306,7 +306,10 @@
               <TextBox Text="{Binding EqualBars}" PlaceholderText="40" />
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.splitNegatives}" Tag="{l:Tr concreteModule.splitNegatives.note}" IsEnabled="{Binding HasBeamCriteria}">
-              <TextBox Text="{Binding SplitNegatives}" PlaceholderText="{l:Tr concreteModule.splitNegatives.never}" />
+              <TextBox Text="{Binding SplitNegatives}" PlaceholderText="450" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.groupAreaRatio}" Tag="{l:Tr concreteModule.groupAreaRatio.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding GroupAreaRatio}" PlaceholderText="3" />
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.fullBottomBars}" Tag="{l:Tr concreteModule.fullBottomBars.note}" IsEnabled="{Binding HasBeamCriteria}">
               <CheckBox IsChecked="{Binding FullBottomBars}" />

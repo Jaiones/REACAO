@@ -81,8 +81,11 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Diferença de comprimento até a qual as barras das vigas saem iguais, m; 0 = cada uma na sua medida (<see cref="ConcreteCriteriaKeys.EqualBars"/>).</summary>
     public double EqualBars { get; init; } = 0.40;
 
-    /// <summary>Folga a partir da qual o negativo do vão vira uma barra por apoio, m; nulo = corrida (<see cref="ConcreteCriteriaKeys.SplitNegatives"/>).</summary>
-    public double? SplitNegatives { get; init; }
+    /// <summary>Folga a partir da qual o negativo do vão vira uma barra por apoio, m (<see cref="ConcreteCriteriaKeys.SplitNegatives"/>).</summary>
+    public double SplitNegatives { get; init; } = 4.5;
+
+    /// <summary>Relação de áreas abaixo da qual os pares de cima de vãos vizinhos se unem na bitola maior (<see cref="ConcreteCriteriaKeys.GroupAreaRatio"/>).</summary>
+    public double GroupAreaRatio { get; init; } = 3;
 
     /// <summary>Barras de baixo da viga sem corte (<see cref="ConcreteCriteriaKeys.FullBottomBars"/>).</summary>
     public bool FullBottomBars { get; init; }
@@ -376,7 +379,8 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             FootingSideStep = Within(ConcreteCriteriaKeys.FootingSideStep, 0, 0.5, 0),
             BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
             EqualBars = Within(ConcreteCriteriaKeys.EqualBars, 0, 1, c.EqualBars),
-            SplitNegatives = options.ContainsKey(ConcreteCriteriaKeys.SplitNegatives) ? Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, 0) : null,
+            SplitNegatives = Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, c.SplitNegatives),
+            GroupAreaRatio = Within(ConcreteCriteriaKeys.GroupAreaRatio, 1, 6, c.GroupAreaRatio),
             StirrupSingleBand = options.TryGetValue(ConcreteCriteriaKeys.StirrupSingleBand, out var one) && one == "true",
             SkinHeight = Within(ConcreteCriteriaKeys.SkinHeight, 0.3, 0.6, c.SkinHeight),
             SkinDiameter = Within(ConcreteCriteriaKeys.SkinDiameter, 0.005, 0.0125, c.SkinDiameter),
