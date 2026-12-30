@@ -11,7 +11,7 @@ namespace Reacao.Connections.Design;
 /// ℓ_c entre o primeiro e o último parafuso e, quando só a alma ou só as mesas do perfil I são ligadas, e_c do meio
 /// perfil (U ou T) e A_c. Furo padrão (Tab. 14), porque o modelo não grava furo alargado nem alongado.
 /// </summary>
-public sealed class ConnectionNetSections(StructuralModel model) : INetSections, IFlangeBraces
+public sealed class ConnectionNetSections(StructuralModel model) : INetSections, IFlangeBraces, IFlangeHoles
 {
     /// <inheritdoc/>
     public IReadOnlyList<double> BottomBraces(int member) =>
@@ -26,6 +26,78 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
             : model.Connections.OfType<GenericConnection>()
                 .Where(c => c.Template == nameof(PurlinTemplates.SagRod) && (c.SupportingMember == member || c.OtherMembers?.Contains(member) == true) && (c.Node == m.Start.Id || c.Node == m.End.Id))
                 .Select(c => c.Node == m.Start.Id ? 0.0 : m.Length).Distinct().ToList();
+
+    /// <inheritdoc/>
+    public IReadOnlyList<(double X, bool Positive, double Holes)> FlangeHoles(int member)
+    {
+        if (model.Members.FirstOrDefault(x => x.Id == member) is not { } m)
+        {
+            return [];
+        }
+
+        var r = m.LocalAxes();
+        Vector3 Axis(int i) => new(r[i, 0], r[i, 1], r[i, 2]);
+        var (along, web) = (Axis(0), Axis(m.Section.AxisOnLocalY == SectionAxis.Y ? 1 : 2));
+        var start = new Vector3(m.Start.X, m.Start.Y, m.Start.Z);
+        var rows = new List<(double X, bool Positive, double Holes)>();
+        foreach (var c in model.Connections.Where(c => (c.Node == m.Start.Id || c.Node == m.End.Id)
+            && (c.SupportingMember == member || c.SupportedMember == member || (c as GenericConnection)?.OtherMembers?.Contains(member) == true)))
+        {
+            GenericConnection g;
+            try
+            {
+                g = c as GenericConnection ?? ConnectionTemplates.ToGeneric(model, c);
+                if (!g.Operations.OfType<BoltOperation>().Any(b => b.Parts.Contains(-member)))
+                {
+                    continue;
+                }
+
+                g = ConnectionOperations.Prepared(model, g);
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+
+            // shortcut: linhas em zigue-zague contam cada seção reta, sem s²/(4g); ver quando algum modelo desencontrar os furos.
+            rows.AddRange(Holes(g, m, c.Node).Where(h => !h.Web)
+                .Select(h => (X: Vector3.Dot(h.P - start, along), Positive: Vector3.Dot(h.P - start, web) > 0,
+                    Hole: Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(h.Diameter, HoleKind.Standard).Width)))
+                .GroupBy(h => (Math.Round(h.X, 4), h.Positive))
+                // Furo além do nó cai na barra seguinte: vale a ponta desta.
+                .Select(s => (Math.Clamp(s.Key.Item1, 0, m.Length), s.Key.Positive, s.Sum(h => h.Hole))));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Furos dos parafusos que atravessam a alma ou as mesas da barra, no espaço (perfil deitado: alma no z local).</summary>
+    private List<(Vector3 P, bool Web, double Diameter)> Holes(GenericConnection g, Member m, int node)
+    {
+        var axes = ConnectionGeometry.Frame(model, node, new PartPlacement(m.Id, 0, 0, 0, PartPlane.XY));
+        var (webNormal, flangeNormal) = m.Section.AxisOnLocalY == SectionAxis.Y ? (axes.N, axes.V) : (axes.V, axes.N);
+        var holes = new List<(Vector3 P, bool Web, double Diameter)>();
+        foreach (var b in g.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(-m.Id)))
+        {
+            var f = ConnectionGeometry.Frame(model, node, b.At);
+            var web = Math.Abs(Vector3.Dot(f.N, webNormal)) > 0.9;
+            if (!web && Math.Abs(Vector3.Dot(f.N, flangeNormal)) <= 0.9)
+            {
+                continue;
+            }
+
+            var l = b.Layout;
+            for (var i = 0; i < l.Rows; i++)
+            {
+                for (var j = 0; j < l.Columns; j++)
+                {
+                    holes.Add((f.Origin + f.U * ((j - (l.Columns - 1) / 2.0) * l.Gauge) + f.V * ((i - (l.Rows - 1) / 2.0) * l.Pitch), web, l.Diameter));
+                }
+            }
+        }
+
+        return holes;
+    }
 
     /// <inheritdoc/>
     public NetSectionData? At(int member, bool atStart)
@@ -114,31 +186,8 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
             return null;
         }
 
-        // Normal da alma e das mesas no espaço (perfil deitado: alma no z local).
-        var axes = ConnectionGeometry.Frame(model, node, new PartPlacement(member, 0, 0, 0, PartPlane.XY));
-        var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
-        var (webNormal, flangeNormal) = lying ? (axes.N, axes.V) : (axes.V, axes.N);
-        var holes = new List<(double Along, double T, bool Web, double Diameter)>();
-        foreach (var b in g.Operations.OfType<BoltOperation>().Where(b => b.Parts.Contains(-member)))
-        {
-            var f = ConnectionGeometry.Frame(model, node, b.At);
-            var web = Math.Abs(Vector3.Dot(f.N, webNormal)) > 0.9;
-            if (!web && Math.Abs(Vector3.Dot(f.N, flangeNormal)) <= 0.9)
-            {
-                continue;
-            }
-
-            var l = b.Layout;
-            for (var i = 0; i < l.Rows; i++)
-            {
-                for (var j = 0; j < l.Columns; j++)
-                {
-                    var p = f.Origin + f.U * ((j - (l.Columns - 1) / 2.0) * l.Gauge) + f.V * ((i - (l.Rows - 1) / 2.0) * l.Pitch);
-                    holes.Add((Vector3.Dot(p, axes.U), web ? tw : tf, web, l.Diameter));
-                }
-            }
-        }
-
+        var along = ConnectionGeometry.Frame(model, node, new PartPlacement(member, 0, 0, 0, PartPlane.XY)).U;
+        var holes = Holes(g, m, node).Select(h => (Along: Vector3.Dot(h.P, along), T: h.Web ? tw : tf, h.Web, h.Diameter)).ToList();
         var welded = g.Operations.OfType<WeldOperation>().Any(w => w.Part == -member || (w.TargetIsMember && w.Target == member));
         if (holes.Count == 0)
         {

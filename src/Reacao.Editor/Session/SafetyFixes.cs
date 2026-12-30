@@ -238,6 +238,7 @@ public static class SafetyFixes
                 .Select(x => new EntityRef(EntityKind.Member, x.Id));
         }, "pilares de concreto mais forte que o do piso ou da fundação: verifique de novo e refaça as barras e as folhas de pilar (o nó no concreto do piso e o contato com a sapata ou o bloco não eram verificados nem avisados)"),
         new(1653, 61, DeepBeams, "vigas-parede de concreto: verifique de novo e refaça as barras e as folhas (com mesa, seção T ou L, elas passavam pela conta de viga esbelta, sem aviso, e o tirante e a malha saíam a menos; nas ligadas a pilares, a barra de cima do momento no apoio não usava o braço de viga-parede)"),
+        new(1654, 61, HoledFlanges, "vigas e pilares de aço com furos de ligação nas mesas: verifique de novo (a mesa tracionada com furos perde momento resistente fora da emenda, NBR 8800:2024, 5.4.2.6)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -383,6 +384,13 @@ public static class SafetyFixes
     {
         var (z0, levels) = Reacao.Codes.Stability.StoreyLevels.Of(m);
         return levels.Count == 0 ? [] : m.Supports.Where(s => s.Node.Z > z0 + 1e-3 && s.Node.Z < levels[0] - 1e-3).Select(s => new EntityRef(EntityKind.Node, s.Node.Id));
+    }
+
+    // Barras de aço com furos de ligação nas mesas (5.4.2.6).
+    private static IEnumerable<EntityRef> HoledFlanges(StructuralModel m)
+    {
+        var net = new Reacao.Connections.Design.ConnectionNetSections(m);
+        return m.Connections.Count == 0 ? [] : m.Members.Where(x => Is(x.Material, MaterialKind.Steel) && net.FlangeHoles(x.Id).Count > 0).Select(x => new EntityRef(EntityKind.Member, x.Id));
     }
 
     // Barras com comprimento digitado em metros e, com vento, os panos de fechamento.

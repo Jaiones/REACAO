@@ -110,6 +110,18 @@ public interface IFlangeBraces
     IReadOnlyList<double> TopBraces(int member) => [];
 }
 
+/// <summary>
+/// Furos das ligações nas mesas do perfil, para a ruptura por flexão na mesa tracionada (NBR 8800:2024, 5.4.2.6).
+/// </summary>
+public interface IFlangeHoles
+{
+    /// <summary>
+    /// Seções com furos nas mesas: posição x local (m), mesa do lado positivo do eixo da alma e a soma das larguras dos
+    /// furos nela (m, com os 2,0 mm de 5.2.4.1-a).
+    /// </summary>
+    IReadOnlyList<(double X, bool Positive, double Holes)> FlangeHoles(int member);
+}
+
 /// <summary>Fonte dos furos nas pontas das barras (frente Ligações); nulo = ponta sem ligação conhecida.</summary>
 public interface INetSections
 {
