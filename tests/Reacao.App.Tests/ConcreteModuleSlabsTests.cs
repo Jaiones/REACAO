@@ -1,3 +1,4 @@
+using Reacao.App.Modules.Concreto;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
 using Xunit;
@@ -21,6 +22,7 @@ public sealed class ConcreteModuleSlabsTests : IDisposable
         Assert.True(_s.Vm.Registry.Run("criteria.concrete"));
         var vm = _s.Vm.ConcreteModule!;
 
+        vm.TabIndex = ConcreteModuleViewModel.SlabsTab; // só calcula com a aba à vista
         var slab = Assert.Single(vm.Slabs);
         Assert.Equal(slab, vm.SelectedSlab);
         Assert.NotEmpty(vm.SlabRequiredText);

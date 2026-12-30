@@ -106,6 +106,11 @@ public sealed class ConcreteStackTests : IDisposable
         Assert.Equal(stack.Lifts[0].Detail!.Bars.Count, stack.Starters.Count);
         Assert.Equal(0.40, stack.Lifts[0].To - stack.Lifts[0].From, 6);
         Assert.Equal(0.30, stack.Lifts[2].To - stack.Lifts[2].From, 6);
+
+        // Voltar a um pilar já visto não refaz o detalhamento, que num prédio leva segundos.
+        vm.SelectedStack = vm.Stacks[1];
+        vm.SelectedStack = vm.Stacks[0];
+        Assert.Same(stack.Lifts[0].Detail, vm.StackRows[2].Stack.Lifts[0].Detail);
     }
 
     [AvaloniaFact]

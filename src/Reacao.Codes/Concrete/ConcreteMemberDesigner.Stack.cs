@@ -16,7 +16,7 @@ public sealed record ColumnJoint(double Lap, int Continuing, int Ending, int Sta
 /// <param name="From">Face esquerda na vista (coordenada ao longo de <see cref="ColumnStackDetail.Along"/>), m.</param>
 /// <param name="To">Face direita na vista, m.</param>
 /// <param name="Edited">Barras longitudinais gravadas à mão.</param>
-/// <param name="Interaction">Envoltória da seção com as barras adotadas e os esforços; nula quando não sai.</param>
+/// <param name="Interaction">Envoltória da seção com as barras adotadas e os esforços das combinações que podem ser a pior; nula quando não sai.</param>
 /// <param name="MinimumSteel">As mínima de 17.3.5.3.1, m²; NaN sem ela na verificação.</param>
 /// <param name="Joint">Emenda com o lance de cima; nula no último.</param>
 public sealed record ColumnLift(int MemberId, double Bottom, double Top, double From, double To, ConcreteColumnDetail? Detail, bool Edited,
@@ -79,7 +79,7 @@ public sealed partial class ConcreteMemberDesigner
             var joint = d.Lap > 0 ? new ColumnJoint(d.Lap, main.Count(r => r.Points.Count > 2), main.Count(r => r.Points.Count <= 2),
                 starters.Count, starters.Select(r => r.Diameter).FirstOrDefault()) : null;
             return new ColumnLift(m.Id, low, high, middle - half, middle + half, d, model.Reinforcements.Any(r => r.Member == m.Id && r.Longitudinal is not null),
-                InteractionOf(model, m.Id, d),
+                InteractionOf(model, m.Id, d, worstOnly: true),
                 (d.Check.Trail.Symbols.FirstOrDefault(s => s.Name == "As,mín")?.Value ?? double.NaN) / 1e4, bars, joint);
         }).ToList();
 

@@ -425,6 +425,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Desempenho
 
+- Janela Concreto: clicar num pilar ou numa viga aproveita o detalhamento já feito, em vez de refazer o dos vizinhos a cada clique, e as outras peças vão sendo detalhadas enquanto a pessoa olha a primeira. A conta das lajes só roda com a aba delas à vista.
 - Cálculo com o computador cheio: as combinações continuam em paralelo enquanto a memória que sobra dá para elas (antes, passando de 3/4 de uso, rodavam uma por vez, com uma limpeza de memória em cada uma). O IFC de arquitetura de fundo devolve a memória da leitura e não se refaz a cada edição.
 - Estudar o galpão inteiro cerca de um terço mais rápido (as variantes são calculadas ao mesmo tempo, até três, e a troca de perfis não segura mais um núcleo pelo outro) e verificação da seção de pilares de concreto em cerca de 40 % menos tempo, com os mesmos resultados.
 - Análise linear cerca de 3 vezes e P-Delta cerca de 5 vezes mais rápidos no exemplo completo; modal, flambagem e verificação de pilares de concreto aceleradas em prédio com lajes; Verificar modelo, edição e tabelas de resultado sem travar a tela em modelo de mais de mil barras.

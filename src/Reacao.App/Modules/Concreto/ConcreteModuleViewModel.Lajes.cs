@@ -58,8 +58,13 @@ public sealed partial class ConcreteModuleViewModel
             SelectedSlab = next;
     }
 
+    private bool _slabPending;
+
+    // Só com a aba à vista, como a prumada: a conta das nervuradas leva segundos, e abrir a janela num pilar esperava por ela.
     private void RecalculateSlab()
     {
+        if (_slabPending = TabIndex != SlabsTab)
+            return;
         SlabMessage = SlabRequiredText = SlabTotalText = "";
         SlabChecks.Clear();
         SlabSummary.Clear();
@@ -69,7 +74,7 @@ public sealed partial class ConcreteModuleViewModel
             return;
         }
 
-        var model = ModelBridge.ToModel(_document);
+        var model = Model();
         var plate = model.Plates.First(p => p.Id == item.Id);
         string Num(double v, string f = "0.##") => double.IsFinite(v) ? v.ToString(f, _l.Culture) : "—";
 

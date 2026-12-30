@@ -618,9 +618,44 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
 
     public ObservableCollection<SummaryRow> Summary { get; } = [];
 
+    // O detalhamento fica guardado com o modelo: um modelo novo a cada clique refazia o dos vizinhos todos (a viga levava 40 s).
+    // Quem muda o modelo usa um próprio.
+    private (ModelDocument Document, StructuralModel Model)? _model;
+
+    private StructuralModel Model()
+    {
+        if (_model is not { } kept || !ReferenceEquals(kept.Document, _document))
+            _model = kept = (_document, ModelBridge.ToModel(_document));
+        return kept.Model;
+    }
+
+    private (WeakReference<StructuralModel> Model, WeakReference<ResultSet> Set, CancellationTokenSource Cancel)? _ahead;
+
+    // Enquanto a pessoa olha a primeira peça, as outras vão sendo detalhadas em paralelo, para o clique seguinte achá-las prontas.
+    private ResultDesignForces Forces(StructuralModel model, ResultSet set)
+    {
+        var forces = new ResultDesignForces(set);
+        if (_ahead is { } a && a.Model.TryGetTarget(out var m) && ReferenceEquals(m, model) && a.Set.TryGetTarget(out var s) && ReferenceEquals(s, set))
+            return forces;
+        _ahead?.Cancel.Cancel();
+        var cancel = new CancellationTokenSource();
+        _ahead = (new(model), new(set), cancel);
+        // Falha aqui não some: a peça com problema é detalhada de novo no clique, que a mostra.
+        _ = Task.Run(() =>
+        {
+            // Os pilares antes, com metade dos núcleos: com todos ocupados o clique esperava 5 s pela vez.
+            Parallel.ForEach(ConcreteMemberDesigner.ConcreteStacks(model), new ParallelOptions { CancellationToken = cancel.Token, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) },
+                stack => ConcreteMemberDesigner.DetailStack(model, stack, forces));
+            ConcreteMemberDesigner.SpacingIssues(model, forces, cancel.Token); // passa por todas as vigas
+        }, cancel.Token);
+        return forces;
+    }
+
     /// <summary>Atualiza com o documento: lista das barras de concreto e configurações.</summary>
     public void Refresh(ModelDocument document)
     {
+        if (!ReferenceEquals(_document, document))
+            _ahead?.Cancel.Cancel();
         _document = document;
         LoadSettings();
         _allMembers = [.. document.Members.Values.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).OrderBy(m => m.Id).Select(m =>
@@ -630,7 +665,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
                 _l.Format(column ? "concreteModule.member.column" : "concreteModule.member.beam", m.Id, m.Section.Name));
         })];
         FillMembers();
-        RefreshStacks(ModelBridge.ToModel(document));
+        RefreshStacks(Model());
         RefreshSlabs(document);
         RefreshStairs(document);
     }
@@ -741,8 +776,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             return;
         }
 
-        var model = ModelBridge.ToModel(_document);
-        var forces = new ResultDesignForces(set);
+        var model = Model();
+        var forces = Forces(model, set);
         if (item.IsColumn)
         {
             ShowColumn(model, forces, item.Id, useEdited ? ReinforcementEdits.Of(_document, item.Id) : null);
@@ -892,7 +927,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             return;
         }
 
-        var model = ModelBridge.ToModel(_document);
+        var model = Model();
         var q = ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set),
             slabSteel: Reacao.Editor.Results.SlabChecks.Flexure(model, set).ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)),
             slabMoments: Reacao.Editor.Results.SlabChecks.Moments(model, set), ribbedSteel: Reacao.Editor.Results.SlabChecks.RibbedSteel(model, set),
