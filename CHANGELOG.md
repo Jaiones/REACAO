@@ -168,8 +168,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 154. #1663: Ligações com chapa de cisalhamento na alma do pilar ou da viga de apoio e força normal na viga: verifique de novo (a flexão da alma do apoio, puxada ou empurrada pela chapa, não era verificada).
 155. #1665: Vigas mistas: verifique de novo e confira na ficha a armadura da laje que cruza a viga (o cisalhamento longitudinal da laje, NBR 8800:2024, L.5.3.4, não era calculado, nem quando o concreto não o resiste).
 156. #1665: Diagonais em perfil I emendadas na cartela e emendas de viga ou pilar: verifique de novo (o calço entre a alma e a cartela, 6.5.7.2, a pega acima de 5 diâmetros, 6.3.7, e a ligação longa, 6.3.8, não reduziam os parafusos, NBR 8800:2024).
-157. #1666: Vigas de concreto de seção T ou L com momento negativo: verifique de novo e refaça as barras e as folhas de viga (a armadura mínima de cima contava só a alma, sem a mesa tracionada, NBR 6118:2023, 17.3.5.2.1).
-158. #1666: Lajes lisas com menos de 19 cm que passam dos últimos pilares: verifique de novo e refaça as barras e as folhas de laje (o trecho em balanço não levava o γn da NBR 6118:2023, 13.2.4.1).
+157. #1667: Vigas de concreto de seção T ou L com momento negativo: verifique de novo e refaça as barras e as folhas de viga (a armadura mínima de cima contava só a alma, sem a mesa tracionada, NBR 6118:2023, 17.3.5.2.1).
+158. #1667: Lajes lisas com menos de 19 cm que passam dos últimos pilares: verifique de novo e refaça as barras e as folhas de laje (o trecho em balanço não levava o γn da NBR 6118:2023, 13.2.4.1).
 
 ### Aço e estabilidade (v0.4)
 
