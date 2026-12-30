@@ -67,8 +67,10 @@ public class ColumnDetailingTests
         Assert.Equal(3.27, ColumnDetailing.WallHorizontalSteel(1.20, 0.20, bars)!.Value * 1e4, 2);
         var auto = ColumnDetailing.AutoStirrups(1.20, 0.20, 0.020, 0.005, 12);
         Assert.Equal(new AdoptedStirrups(0.008, 0.15), auto);
-        // Um ramo de 2,03 cm²/m em pilar 20 × 35 com φ16: φ6,3 c/15 (2,08) em vez de φ8 c/19 (2,65), que afundava as barras.
-        Assert.Equal(new AdoptedStirrups(0.0063, 0.15), ColumnDetailing.AutoStirrups(0.20, 0.35, 0.016, 0.005, 10, leg: 2.03e-4));
+        // Um ramo de 2,03 cm²/m em pilar 20 × 35 com φ16: φ5 c/9 (2,18), quase empatado com φ6,3 c/15 (2,08) e com as
+        // barras mais perto da face, em vez de φ8 c/19 (2,65). Com 3,30, φ5 pediria passo de 5 cm: φ6,3 c/9 (3,46).
+        Assert.Equal(new AdoptedStirrups(0.005, 0.09), ColumnDetailing.AutoStirrups(0.20, 0.35, 0.016, 0.005, 10, leg: 2.03e-4));
+        Assert.Equal(new AdoptedStirrups(0.0063, 0.09), ColumnDetailing.AutoStirrups(0.20, 0.35, 0.016, 0.005, 10, leg: 3.30e-4));
 
         var check = ColumnDetailing.Check(1.20, 0.20, 0.03, 0, bars, new AdoptedStirrups(0.005, 0.20), 0.019).Single(c => c.Id == "ARMADURA_HORIZONTAL_PAREDE");
         Assert.False(check.Ok);
