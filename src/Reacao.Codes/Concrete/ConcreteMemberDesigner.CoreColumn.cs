@@ -82,6 +82,10 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>Barra com seção em L, T ou U pela designação do catálogo: a caixa da seção não é o contorno dela.</summary>
     public static bool IsComposite(Member m) => CoreOf(m) is not null;
 
+    /// <summary>Vértices das lâminas do pilar em L, T ou U no plano da seção (y e z locais), com a origem no centroide; nulo nos outros.</summary>
+    public static IReadOnlyList<(double Y, double Z)>? CompositeCorners(Member m) =>
+        CoreOf(m)?.Parts.SelectMany(p => new[] { (p.Y0, p.Z0), (p.Y1, p.Z0), (p.Y1, p.Z1), (p.Y0, p.Z1) }).ToList();
+
     private static CoreShape? CoreOf(Member m)
     {
         if (m.Section.Bounds is not { } box || !ConcreteSections.TryParse(m.Section.Name, out var p)

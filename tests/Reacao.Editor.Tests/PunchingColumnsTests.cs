@@ -55,13 +55,51 @@ public sealed class PunchingColumnsTests
         return (Assert.Single(SlabChecks.PunchingChecks(m, set)), set);
     }
 
+    // Pilar em L no meio da laje: contorno do polígono circunscrito (19.5.2.6), não o do retângulo em volta, e o mesmo com a barra
+    // lançada nos dois sentidos.
     [Fact]
-    public void L_shaped_column_on_the_slab_is_not_checked_as_its_bounding_box()
+    public void L_shaped_column_is_checked_around_the_circumscribed_polygon()
     {
-        var m = Slab(true, false, false, 0);
         Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("L 20x60 mesa 60x20", out var profile));
-        m.ReplaceMember(m.GetMember(1).With(section: profile!.ToCoreSection()));
-        Assert.Contains("L, T ou U", Check(m).Row.Error);
+        PunchingRow Row(bool flipped)
+        {
+            var m = Slab(true, false, flipped, 0);
+            m.ReplaceMember(m.GetMember(1).With(section: profile!.ToCoreSection()));
+            return Check(m).Row;
+        }
+
+        var (up, down) = (Row(false), Row(true));
+        Assert.Null(up.Error);
+        Assert.Equal(PunchingPosition.Interior, up.Position);
+        // u0 = 2,1657 m (PunchingTests), d = 17 cm: a força sozinha é o piso da tensão na face.
+        Assert.True(up.Result.TauSdC >= up.Fsd / (2.1657 * 0.17) - 1e-6, $"{up.Result.TauSdC} {up.Fsd}");
+        Assert.Equal(up.Fsd, down.Fsd, 6);
+        Assert.Equal(up.Result.TauSdC1 / up.Fsd, down.Result.TauSdC1 / down.Fsd, 0.02 * up.Result.TauSdC1 / up.Fsd);
+    }
+
+    [Fact]
+    public void L_shaped_column_near_the_edge_of_the_slab()
+    {
+        // A laje acaba a 50 cm do nó: a 12 cm da caixa da seção, menos que 2d.
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("L 20x60 mesa 60x20", out var profile));
+        const double end = L / 2 + 0.5;
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(end, 0, 0), new(end, L, 0), new(0, L, 0)], 0.2, C30, 0.5) { LocalAxisX = new Vector3(1, 0, 0) });
+        var (node, foot) = (m.AddNode(10, L / 2, L / 2, 0), m.AddNode(11, L / 2, L / 2, -3));
+        m.AddSupport(new Support(foot, [true, true, true, true, true, true]));
+        m.AddSupport(new Support(m.AddNode(1, 0, 0, 0), [true, true, true, false, false, false]));
+        m.AddSupport(new Support(m.AddNode(2, 0, L, 0), [true, true, true, false, false, false]));
+        m.AddMember(new Member(1, foot, node, profile!.ToCoreSection(), C30) { Design = new MemberDesign { Role = MemberRole.Column } });
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -10));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+
+        var row = Check(m).Row;
+        Assert.Null(row.Error);
+        Assert.Equal(PunchingPosition.Edge, row.Position);
+        // O contorno de borda é menor que o inteiro, u = 2,1657 + 4π·0,17 = 4,302 m.
+        Assert.True(row.Result.TauSdC1 > row.Fsd / (4.302 * 0.17));
     }
 
     [Theory]
