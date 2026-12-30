@@ -148,6 +148,7 @@ public sealed class ProfileLibrary
         ProfileShape.ConcreteCircle => "Circular",
         ProfileShape.ConcreteTee => "T",
         ProfileShape.ConcreteL => "L",
+        ProfileShape.ConcreteU => "U",
         ProfileShape.ConcreteI => "I",
         ProfileShape.ConcreteHollowRectangle => "Retangular vazada",
         ProfileShape.ConcreteHollowCircle => "Circular vazada",
@@ -164,7 +165,7 @@ public sealed class ProfileLibrary
             or ProfileShape.Angle or ProfileShape.RoundBar or ProfileShape.FlatBar or ProfileShape.Tee or ProfileShape.Rail => Fabrication.Rolled,
         ProfileShape.MonosymmetricI => Fabrication.Welded,
         ProfileShape.ConcreteRectangle or ProfileShape.ConcreteCircle or ProfileShape.ConcreteTee
-            or ProfileShape.ConcreteL or ProfileShape.ConcreteI or ProfileShape.ConcreteHollowRectangle
+            or ProfileShape.ConcreteL or ProfileShape.ConcreteU or ProfileShape.ConcreteI or ProfileShape.ConcreteHollowRectangle
             or ProfileShape.ConcreteHollowCircle or ProfileShape.ConcreteCellularBox => Fabrication.Concrete,
         ProfileShape.TimberRectangle or ProfileShape.TimberCircle => Fabrication.Timber,
         _ => Fabrication.ColdFormed,

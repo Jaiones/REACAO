@@ -3,7 +3,7 @@ namespace Reacao.Catalogs.Sections;
 /// <summary>
 /// Seção cheia de concreto com mesas: alma de largura bw e altura total h, mesa superior e mesa inferior opcionais,
 /// cada uma com balanços à esquerda e à direita da alma. Cobre a viga T, a viga L (mesa de um lado só) e a seção I
-/// de mesas desiguais, todas com cantos vivos. A seção é bruta: sem armadura e sem homogeneização (frente de
+/// de mesas desiguais e o U (as duas mesas do mesmo lado), todas com cantos vivos. A seção é bruta: sem armadura e sem homogeneização (frente de
 /// concreto, etapa C1).
 /// <para>
 /// Origem do contorno no canto inferior esquerdo da alma (a alma vai de x = 0 a x = bw); os balanços à esquerda
@@ -61,6 +61,13 @@ public sealed class FlangedConcreteSection : SectionShapeBase
     {
         RequireFlange(bf, bw, nameof(bf));
         return new FlangedConcreteSection(h, bw, 0, bf - bw, hf, name: name);
+    }
+
+    /// <summary>Seção U: duas mesas iguais de comprimento bf (alma incluída) e espessura hf, para a direita da alma.</summary>
+    public static FlangedConcreteSection U(double h, double bw, double bf, double hf, string? name = null)
+    {
+        RequireFlange(bf, bw, nameof(bf));
+        return new FlangedConcreteSection(h, bw, 0, bf - bw, hf, 0, bf - bw, hf, name);
     }
 
     /// <summary>Seção I: mesas superior bfs × hfs e inferior bfi × hfi, centradas na alma.</summary>

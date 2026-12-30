@@ -48,7 +48,7 @@ public sealed partial class ConcreteMemberDesigner
     private static string? Adopted(MemberCheckResult result, double? cover, ConcreteCriteria criteria)
     {
         double? Cm2(MemberCheck c, string name) => c.Trail.Symbols.FirstOrDefault(s => s.Name == name)?.Value is { } v && double.IsFinite(v) ? v / 1e4 : null;
-        if (result.Checks.FirstOrDefault(c => c.Id == "FLEXO_COMPRESSAO") is { } column)
+        if (result.Checks.FirstOrDefault(c => c.Id is "FLEXO_COMPRESSAO" or "PILAR_COMPOSTO") is { } column)
             return ColumnBars(column) is { } bars ? new ChosenBars(bars.Count, bars.Diameter, 1).ToString() : null;
 
         if (result.Checks.FirstOrDefault(c => c.Id == "FLEXAO") is not { } beam || cover is not { } c || Cm2(beam, "As") is not { } tension

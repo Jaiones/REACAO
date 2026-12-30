@@ -111,6 +111,12 @@ public enum ProfileShape
     /// superior), ti (laje inferior), tw (almas), n (células).
     /// </summary>
     ConcreteCellularBox,
+
+    /// <summary>
+    /// Seção U de concreto, de caixa de escada ou elevador: alma com duas mesas iguais para a direita. Cotas: bw (alma),
+    /// h (altura total), bf (comprimento das mesas com a alma), hf (espessura das mesas).
+    /// </summary>
+    ConcreteU,
 }
 
 /// <summary>Material do perfil, que dá a massa específica. No JSON: "aco", "aluminio", "madeira" ou "concreto".</summary>
@@ -282,6 +288,7 @@ public sealed class CatalogProfile : ISectionShape
         ProfileShape.ConcreteCircle => new CircleSection(M("d"), Designation),
         ProfileShape.ConcreteTee => FlangedConcreteSection.Tee(M("h"), M("bw"), M("bf"), M("hf"), Designation),
         ProfileShape.ConcreteL => FlangedConcreteSection.L(M("h"), M("bw"), M("bf"), M("hf"), Designation),
+        ProfileShape.ConcreteU => FlangedConcreteSection.U(M("h"), M("bw"), M("bf"), M("hf"), Designation),
         ProfileShape.ConcreteI => FlangedConcreteSection.I(M("h"), M("bw"), M("bfs"), M("hfs"), M("bfi"), M("hfi"), Designation),
         ProfileShape.ConcreteHollowRectangle => new RectangularTubeSection(M("b"), M("h"), M("t"), name: Designation),
         ProfileShape.ConcreteCellularBox => new CellularBoxSection(M("b"), M("h"), M("ts"), M("ti"), M("tw"), Cells(), Designation),

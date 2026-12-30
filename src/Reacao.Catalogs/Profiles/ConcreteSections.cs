@@ -18,7 +18,7 @@ public sealed record ParametricShape(string Key, ProfileShape Shape, Fabrication
 }
 
 /// <summary>
-/// Seções paramétricas (ADR 0240): de concreto (retangular, circular, T, L, I e as vazadas), perfis soldados fora das
+/// Seções paramétricas (ADR 0240): de concreto (retangular, circular, T, L, U, I e as vazadas), perfis soldados fora das
 /// tabelas da ABNT NBR 5884:2013 (série PS, item 5.1.4, <c>PS 400 x 200 x 8 x 12,5</c>, e série PSM, item 5.2.2,
 /// <c>PSM 400 x 200 x 12,5 x 150 x 9,5 x 8</c>, cotas em milímetros) e de madeira (retangular, <c>Mad 6x16</c>, e roliça,
 /// <c>Mad Ø20</c>), montadas pelas cotas, com as
@@ -29,7 +29,7 @@ public sealed record ParametricShape(string Key, ProfileShape Shape, Fabrication
 /// A designação é gerada pelas cotas, em centímetros, e volta às cotas por <see cref="TryParse"/>: é por ela que o
 /// documento guarda a seção e que <see cref="ProfileCatalogs.FindAll"/> encontra a seção para o desenho em perfil
 /// real. Formatos: <c>Ret 20x50</c> (b × h), <c>Cir Ø40</c> (d), <c>T 20x60 mesa 80x12</c> (bw × h, mesa bf × hf),
-/// <c>L 20x60 mesa 50x12</c> e <c>I 20x100 mesas 60x15 40x20</c> (bw × h, mesa superior bfs × hfs, inferior
+/// <c>L 20x60 mesa 50x12</c>, <c>U 20x220 mesa 220x20</c> e <c>I 20x100 mesas 60x15 40x20</c> (bw × h, mesa superior bfs × hfs, inferior
 /// bfi × hfi), <c>Ret 60x120 vazada 15</c> (b × h, parede t) e <c>Cir Ø80 vazada 15</c> (d, parede t).
 /// </para>
 /// <para>
@@ -54,6 +54,8 @@ public static partial class ConcreteSections
             [new("bw", "Largura da alma"), new("h", "Altura total"), new("bf", "Largura da mesa"), new("hf", "Espessura da mesa")]),
         new("concreto-L", ProfileShape.ConcreteL, Fabrication.Concrete, "L",
             [new("bw", "Largura da alma"), new("h", "Altura total"), new("bf", "Largura da mesa, com a alma"), new("hf", "Espessura da mesa")]),
+        new("concreto-U", ProfileShape.ConcreteU, Fabrication.Concrete, "U",
+            [new("bw", "Largura da alma"), new("h", "Altura total"), new("bf", "Comprimento das mesas, com a alma"), new("hf", "Espessura das mesas")]),
         new("concreto-I", ProfileShape.ConcreteI, Fabrication.Concrete, "I",
             [new("bw", "Largura da alma"), new("h", "Altura total"), new("bfs", "Largura da mesa superior"),
              new("hfs", "Espessura da mesa superior"), new("bfi", "Largura da mesa inferior"), new("hfi", "Espessura da mesa inferior")]),
@@ -173,6 +175,7 @@ public static partial class ConcreteSections
             ProfileShape.ConcreteCircle => $"Cir Ø{C("d")}",
             ProfileShape.ConcreteTee => $"T {C("bw")}x{C("h")} mesa {C("bf")}x{C("hf")}",
             ProfileShape.ConcreteL => $"L {C("bw")}x{C("h")} mesa {C("bf")}x{C("hf")}",
+            ProfileShape.ConcreteU => $"U {C("bw")}x{C("h")} mesa {C("bf")}x{C("hf")}",
             ProfileShape.ConcreteI => $"I {C("bw")}x{C("h")} mesas {C("bfs")}x{C("hfs")} {C("bfi")}x{C("hfi")}",
             ProfileShape.ConcreteHollowRectangle => $"Ret {C("b")}x{C("h")} vazada {C("t")}",
             ProfileShape.ConcreteHollowCircle => $"Cir Ø{C("d")} vazada {C("t")}",
@@ -227,7 +230,7 @@ public static partial class ConcreteSections
         else if ((m = CirclePattern().Match(s)).Success)
             (shape, dims) = (ProfileShape.ConcreteCircle, Mm(m, "d"));
         else if ((m = FlangedPattern().Match(s)).Success)
-            (shape, dims) = (m.Groups["k"].Value.ToUpperInvariant() == "T" ? ProfileShape.ConcreteTee : ProfileShape.ConcreteL, Mm(m, "bw", "h", "bf", "hf"));
+            (shape, dims) = (m.Groups["k"].Value.ToUpperInvariant() switch { "T" => ProfileShape.ConcreteTee, "L" => ProfileShape.ConcreteL, _ => ProfileShape.ConcreteU }, Mm(m, "bw", "h", "bf", "hf"));
         else if ((m = IPattern().Match(s)).Success)
             (shape, dims) = (ProfileShape.ConcreteI, Mm(m, "bw", "h", "bfs", "hfs", "bfi", "hfi"));
         if (dims is null)
@@ -279,7 +282,7 @@ public static partial class ConcreteSections
     [GeneratedRegex($@"^cir\s+[ØøΦφ]?\s*(?<d>{Num})$", RegexOptions.IgnoreCase)]
     private static partial Regex CirclePattern();
 
-    [GeneratedRegex($@"^(?<k>[TL])\s+(?<bw>{Num})\s*x\s*(?<h>{Num})\s+mesa\s+(?<bf>{Num})\s*x\s*(?<hf>{Num})$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex($@"^(?<k>[TLU])\s+(?<bw>{Num})\s*x\s*(?<h>{Num})\s+mesa\s+(?<bf>{Num})\s*x\s*(?<hf>{Num})$", RegexOptions.IgnoreCase)]
     private static partial Regex FlangedPattern();
 
     [GeneratedRegex($@"^I\s+(?<bw>{Num})\s*x\s*(?<h>{Num})\s+mesas\s+(?<bfs>{Num})\s*x\s*(?<hfs>{Num})\s+(?<bfi>{Num})\s*x\s*(?<hfi>{Num})$", RegexOptions.IgnoreCase)]

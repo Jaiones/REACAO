@@ -318,6 +318,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Barras corridas de vigas alinhadas que a busca das posições deixava uma dentro da outra, com o aviso ESPACAMENTO_LIVRE, passam a ser separadas: as duas percorrem a largura juntas, e as vizinhas se acomodam.
 - Barra de cima da viga e barra do topo do pilar que dobram tracionadas no nó de pórtico saem com o diâmetro de dobra de 18.2.2 (15φ·σs/fyd), a perna mais longa que ele pede e a verificação DOBRA_NO_PORTICO; estribos do pilar com cortante ou torção seguem também o passo das vigas (18.4.3).
 - Pilar cujo estribo cobre cortante ou torção, e pilar-parede: sai o par de bitola e passo mais leve, em vez de só engrossar a bitola.
+- Pilar-parede em L, T e U, de caixa de escada e elevador: verificação da seção inteira e de cada lâmina (NBR 6118, 15.9), com barras e estribos na lista de ferros. A punção da laje e o empenamento ficam de fora (docs/limitacoes.md).
 - Nó viga–pilar: a compressão diagonal é verificada no topo de cada lance, o canto de cobertura com viga alta ganha estribos no nó e o que abre avisa das barras inclinadas (NBR 6118, 21.4).
 - Choque de veículo em pilar de garagem ou ao lado de via (NBR 6120:2019, 6.6.1): os pilares selecionados ganham os casos excepcionais das Tabelas 13 e 14, em Cargas > Choque de veículo ou pelo assistente.
 - Estribos de suspensão no apoio de viga em viga e armadura da viga-parede (tirante inteiro até os apoios e malha das duas faces) saem no detalhamento, na lista de ferros e nas folhas; antes só um aviso dizia para fazer à mão

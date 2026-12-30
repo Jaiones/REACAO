@@ -25,6 +25,8 @@ public sealed class RectangularColumnSection
     private readonly ConcreteDesignParameters _concrete;
     private readonly double _b, _h, _fyd;
     private readonly bool _circle;
+    // Seção composta: os vértices dos retângulos; nulo no retângulo e no círculo.
+    private readonly (double X, double Y)[]? _corners;
 
     /// <param name="fibers">Divisões da seção em cada direção para integrar o concreto.</param>
     public RectangularColumnSection(double b, double h, IReadOnlyList<ReinforcingBar> bars, ConcreteDesignParameters concrete,
@@ -64,19 +66,56 @@ public sealed class RectangularColumnSection
         double fyk = 500_000, DesignSituation situation = DesignSituation.Normal, int fibers = 60) =>
         new(diameter, diameter, true, bars, concrete, fyk, situation, fibers);
 
+    /// <summary>
+    /// Seção composta de retângulos que não se sobrepõem (L, T, U), com a origem dos eixos de quem chama (o centroide). Os
+    /// momentos levam sinal: a seção não é simétrica. Fibras de até 2 cm.
+    /// </summary>
+    public static RectangularColumnSection Composite(IReadOnlyList<(double X0, double X1, double Y0, double Y1)> rectangles, IReadOnlyList<ReinforcingBar> bars,
+        ConcreteDesignParameters concrete, double fyk = 500_000, DesignSituation situation = DesignSituation.Normal) => new(rectangles, bars, concrete, fyk, situation);
+
+    private RectangularColumnSection(IReadOnlyList<(double X0, double X1, double Y0, double Y1)> rectangles, IReadOnlyList<ReinforcingBar> bars,
+        ConcreteDesignParameters concrete, double fyk, DesignSituation situation)
+    {
+        if (rectangles.Count == 0 || rectangles.Any(r => !(r.X1 > r.X0 && r.Y1 > r.Y0)))
+            throw new ArgumentException("Exige retângulos com lados positivos.", nameof(rectangles));
+        if (bars.Count == 0 || bars.Any(r => !(r.Area > 0 && rectangles.Any(q => r.X > q.X0 && r.X < q.X1 && r.Y > q.Y0 && r.Y < q.Y1))))
+            throw new ArgumentException("Exige ao menos uma barra, com área positiva e dentro da seção.", nameof(bars));
+        (_b, _h, _bars, _concrete) = (rectangles.Max(r => r.X1) - rectangles.Min(r => r.X0), rectangles.Max(r => r.Y1) - rectangles.Min(r => r.Y0), bars, concrete);
+        _fyd = Nbr6118.Fyd(fyk, situation);
+        _corners = [.. rectangles.SelectMany(r => new[] { (r.X0, r.Y0), (r.X1, r.Y0), (r.X1, r.Y1), (r.X0, r.Y1) })];
+        var list = new List<(double X, double Y, double A)>();
+        foreach (var r in rectangles)
+        {
+            var (nx, ny) = ((int)Math.Ceiling((r.X1 - r.X0) / 0.02 - 1e-9), (int)Math.Ceiling((r.Y1 - r.Y0) / 0.02 - 1e-9));
+            var (dx, dy) = ((r.X1 - r.X0) / nx, (r.Y1 - r.Y0) / ny);
+            for (var i = 0; i < nx; i++)
+                for (var j = 0; j < ny; j++)
+                    list.Add((r.X0 + (i + 0.5) * dx, r.Y0 + (j + 0.5) * dy, dx * dy));
+        }
+
+        (_x, _y, _a) = ([.. list.Select(f => f.X)], [.. list.Select(f => f.Y)], [.. list.Select(f => f.A)]);
+        (_rowY, _rowA) = (_y, _a);
+    }
+
     /// <summary>Esforços resistentes com a face comprimida na direção θ (rad, a partir de +X) e linha neutra a x da borda.</summary>
     public (double N, double Mx, double My) Resultant(double theta, double x)
     {
         var (ux, uy) = (Math.Cos(theta), Math.Sin(theta));
-        // t do ponto mais comprimido (quina, ou a borda no círculo); o oposto é −half.
-        var half = _circle ? _b / 2 : Math.Abs(ux) * _b / 2 + Math.Abs(uy) * _h / 2;
-        var depth = 2 * half;
-        var d = half - _bars.Min(r => r.X * ux + r.Y * uy);
+        // t do ponto mais comprimido (quina, ou a borda no círculo) e altura da seção nessa direção.
+        var top = _circle ? _b / 2 : Math.Abs(ux) * _b / 2 + Math.Abs(uy) * _h / 2;
+        var depth = 2 * top;
+        if (_corners is not null)
+        {
+            top = _corners.Max(c => c.X * ux + c.Y * uy);
+            depth = top - _corners.Min(c => c.X * ux + c.Y * uy);
+        }
+
+        var d = top - _bars.Min(r => r.X * ux + r.Y * uy);
         var (ecu, ec2) = (_concrete.EpsCu, _concrete.EpsC2);
         var k = ecu / x;
         if (d > x) k = Math.Min(k, SteelLimit / (d - x));
         if (x > depth) k = Math.Min(k, ec2 / (x - (1 - ec2 / ecu) * depth));
-        var t0 = half - x;
+        var t0 = top - x;
 
         double n = 0, mx = 0, my = 0;
         var i = 0;
@@ -162,7 +201,7 @@ public sealed class RectangularColumnSection
         // Seção inteira comprimida, sem fissura: nem precisa iterar.
         var (ix, iy) = _circle ? (Math.PI * Math.Pow(_b, 4) / 64, Math.PI * Math.Pow(_b, 4) / 64) : (_b * _h * _h * _h / 12, _h * _b * _b * _b / 12);
         var edge = _circle ? Math.Sqrt(mx * mx + my * my) * _b / 2 / ix : Math.Abs(mx) * _h / 2 / ix + Math.Abs(my) * _b / 2 / iy;
-        if (n / (_circle ? Math.PI * _b * _b / 4 : _b * _h) >= edge)
+        if (_corners is null && n / (_circle ? Math.PI * _b * _b / 4 : _b * _h) >= edge)
             return 0;
         double e0 = 0, kx = 0, ky = 0;
         var e1 = _concrete.Stress(1e-6) / 1e-6; // tangente na origem

@@ -827,7 +827,18 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null);
         if (detail is null)
         {
-            ElementMessage = _l["concreteModule.error.column"];
+            if (!ConcreteMemberDesigner.IsComposite(model.GetMember(id)) || ConcreteMemberDesigner.ColumnRebars(model, id, forces) is not { } core)
+            {
+                ElementMessage = _l["concreteModule.error.column"];
+                return;
+            }
+
+            // Pilar em L, T ou U: sem editor de barras; ficam o consumo e o caminho para a verificação.
+            var coreMarks = ConcreteMemberDesigner.ScheduleOf(core);
+            foreach (var s in BarSchedule.Summary(coreMarks))
+                Summary.Add(new SummaryRow($"φ {(s.Diameter * 1000).ToString("0.#", _l.Culture)}", s.Length.ToString("0.0", _l.Culture), s.Mass.ToString("0.0", _l.Culture)));
+            TotalText = _l.Format("concreteModule.total", coreMarks.Sum(m => m.Mass).ToString("0.0", _l.Culture));
+            ElementMessage = _l["concreteModule.composite"];
             return;
         }
 

@@ -100,12 +100,14 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Pilar circular: contorno quadrado e área πD²/4.
         var circle = design.Role == MemberRole.Column && b > 0 && Math.Abs(b - h) <= 1e-3 * b
             && Math.Abs(m.Section.Area - Math.PI * b * b / 4) <= 0.01 * m.Section.Area;
-        if (!circle && (!(b > 0 && h > 0) || Math.Abs(m.Section.Area - b * h) > 0.01 * b * h))
+        // Pilar em L, T ou U pela designação do catálogo: CoreColumn.
+        var core = design.Role == MemberRole.Column ? CoreOf(m) : null;
+        if (core is null && !circle && (!(b > 0 && h > 0) || Math.Abs(m.Section.Area - b * h) > 0.01 * b * h))
         {
             // T e L pela designação do catálogo de seções de concreto ("T 20x60 mesa 80x12"), conferida pela área.
             if (model.EffectiveDesign(m).Role == MemberRole.Column || !ConcreteSections.TryParse(m.Section.Name, out var profile)
                 || profile!.Shape is not (ProfileShape.ConcreteTee or ProfileShape.ConcreteL))
-                return Refuse(m, "SECAO_NAO_RETANGULAR", "A fachada do concreto verifica seções retangulares, e T e L só em vigas, com a designação do catálogo.");
+                return Refuse(m, "SECAO_NAO_RETANGULAR", "A fachada do concreto verifica vigas retangulares, T e L e pilares retangulares, circulares, L, T e U, com a designação do catálogo.");
             var mm = profile.Dimensions;
             var (bw, ht, bf, hf) = (mm["bw"] / 1000, mm["h"] / 1000, mm["bf"] / 1000, mm["hf"] / 1000);
             if (Math.Abs(m.Section.Area - (bw * ht + (bf - bw) * hf)) > 0.02 * m.Section.Area)
@@ -143,7 +145,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var result = design.Role == MemberRole.Column
             ? Columns.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, m, design.BucklingY, design.BucklingZ, edge, criteria.Humidity, criteria.LoadingAge,
                     string.Join('|', model.Combinations.Where(c => c.Kind == CombinationKind.ServiceQuasiPermanent).Select(c => c.Name))),
-                _ => new(() => Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle))).Value
+                _ => new(() => core is not null ? CoreColumn(model, m, design, core, concrete, criteria, combinations, forces) : Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle))).Value
             : SafeBeam();
         // A flexão recusa a seção que nem com armadura dupla fecha (d' acima da linha neutra limite, viga baixa com muito
         // momento): reprova só esta barra, com o motivo, em vez de derrubar a verificação do modelo.

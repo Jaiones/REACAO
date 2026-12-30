@@ -1,3 +1,4 @@
+using Reacao.Catalogs;
 using Reacao.Codes.Design;
 using Reacao.Core.IO;
 using Reacao.Core.Model;
@@ -52,6 +53,15 @@ public sealed class PunchingColumnsTests
     {
         var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
         return (Assert.Single(SlabChecks.PunchingChecks(m, set)), set);
+    }
+
+    [Fact]
+    public void L_shaped_column_on_the_slab_is_not_checked_as_its_bounding_box()
+    {
+        var m = Slab(true, false, false, 0);
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("L 20x60 mesa 60x20", out var profile));
+        m.ReplaceMember(m.GetMember(1).With(section: profile!.ToCoreSection()));
+        Assert.Contains("L, T ou U", Check(m).Row.Error);
     }
 
     [Theory]
