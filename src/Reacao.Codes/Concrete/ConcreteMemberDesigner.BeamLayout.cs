@@ -223,9 +223,60 @@ public sealed partial class ConcreteMemberDesigner
         Untangle(result, [], 60);
         for (var seed = 1; seed <= 6 && result.Any(r => result.Any(o => Squeezed(r, o))); seed++)
             Untangle(result, [], 60, heat: 50, seed);
+        Spread(result);
         Even(result);
 
         return ids.ToDictionary(id => id, id => result.Where(r => r.Bar.Member.Id == id).Select(r => r.Bar).ToList());
+
+        // Duas barras no mesmo lugar: a busca põe uma de cada vez na posição mais barata dela, e a vaga que sobra não cabe a outra.
+        // Aqui as duas andam juntas pela largura, encostadas ou à folga uma da outra, e as vizinhas se acomodam; só fica se o total cai.
+        void Spread(List<RunBar> all)
+        {
+            double Total() => all.Sum(r => Cost(r, r.Bar.Y, r.Bar.Depth, all));
+            foreach (var (one, other) in all.SelectMany(a => all.Where(b => Overlaps(a, b)).Select(b => (a, b))).ToList())
+            {
+                if (!Overlaps(one, other))
+                    continue;
+                var reach = (one.Bar.Phi + other.Bar.Phi) / 2;
+                var free = reach + ClearNeed(one.Bar.Phi, other.Bar.Phi, vertical: false, aggregate);
+                double Away(RunBar o) => Math.Min(Math.Abs(o.Seat.Y - one.Seat.Y), Math.Abs(o.Seat.Y - other.Seat.Y));
+                var moved = all.Where(o => o != one && o != other && o.Up == one.Up && Overlap(one, o) > 0.1 && Away(o) < 1.5 * free).OrderBy(Away).ToList();
+                var still = all.Except(moved).ToList();
+                var best = (Cost: Total(), State: Snapshot([one, other, .. moved]));
+                foreach (var mine in Retreats(one))
+                foreach (var theirs in Retreats(other))
+                for (var y = one.Bar.Low; y <= one.Bar.High + 1e-9; y += 0.001)
+                foreach (var gap in new[] { reach, -reach, free, -free })
+                {
+                    Set(one, y, mine);
+                    Set(other, other.Side * (one.Seat.Y + gap - other.Y0), theirs);
+                    if (other.Bar.Y < other.Bar.Low - 1e-9 || other.Bar.Y > other.Bar.High + 1e-9)
+                        continue;
+                    var others = still.ToList();
+                    foreach (var bar in moved)
+                    {
+                        Place(bar, others);
+                        others.Add(bar);
+                    }
+
+                    if (Total() is var cost && cost < best.Cost - 1e-9)
+                        best = (cost, Snapshot([one, other, .. moved]));
+                }
+
+                Restore(best.State);
+            }
+
+            static void Set(RunBar r, double y, (double From, double To) retreat)
+            {
+                (r.Bar.Y, r.Bar.Depth, r.Bar.Layer) = (y, r.IdealDepth, r.IdealLayer);
+                r.Retreat(retreat.From, retreat.To);
+            }
+        }
+
+        static double Overlap(RunBar r, RunBar o) => Math.Min(o.S1, r.S1) - Math.Max(o.S0, r.S0);
+
+        bool Overlaps(RunBar r, RunBar o) => r != o && Overlap(r, o) > 0.1
+            && Math.Sqrt(Math.Pow(o.Seat.Y - r.Seat.Y, 2) + Math.Pow(o.Seat.Z - r.Seat.Z, 2)) < (r.Bar.Phi + o.Bar.Phi) / 2 - 1e-4;
 
         bool Squeezed(RunBar r, RunBar o)
         {
