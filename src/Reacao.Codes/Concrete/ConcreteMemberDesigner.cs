@@ -144,7 +144,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             return Refuse(m, "SEM_ESFORCOS", "A barra não tem esforços nas combinações últimas.");
         var flexures = new List<MemberCheck>();
         var result = design.Role == MemberRole.Column
-            ? Columns.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, m, design.BucklingY, design.BucklingZ, edge, criteria.Humidity, criteria.LoadingAge,
+            ? Columns.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, model.Foundations, m, design.BucklingY, design.BucklingZ, edge, criteria.Humidity, criteria.LoadingAge,
                     string.Join('|', model.Combinations.Where(c => c.Kind == CombinationKind.ServiceQuasiPermanent).Select(c => c.Name))),
                 _ => new(() => core is not null ? CoreColumn(model, m, design, core, concrete, criteria, combinations, forces) : Column(model, m, design, b, h, edge, concrete, criteria, combinations, forces, circle))).Value
             : SafeBeam();
@@ -174,7 +174,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     private static readonly DetailTable<ConcurrentDictionary<ColumnKey, Lazy<MemberCheckResult>>> Columns = new();
 
     // Tudo o que entra em Column além dos esforços (as barras gravadas também); seção e concreto vêm da barra, que não muda.
-    private readonly record struct ColumnKey(StructuralModel Model, IReadOnlyList<MemberReinforcement> Reinforcements, Member Member, BucklingAxis? BucklingY, BucklingAxis? BucklingZ,
+    private readonly record struct ColumnKey(StructuralModel Model, IReadOnlyList<MemberReinforcement> Reinforcements, IReadOnlyList<Foundation> Foundations, Member Member, BucklingAxis? BucklingY, BucklingAxis? BucklingZ,
         double Edge, double Humidity, double LoadingAge, string QuasiPermanent);
 
     // Mesa superior de viga T ou L, comprimida pelo My positivo (traciona a face −z, MemberChecks).
@@ -1581,6 +1581,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             checks.Add(joint);
         if (opening is not null)
             notes.Add(opening);
+        if (adoptedBars is { } own)
+        {
+            var (end, weak) = EndConcreteCheck(model, m, b, h, !circle && Math.Max(b, h) >= 5 * Math.Min(b, h) - 1e-9, gammaN, concrete,
+                c => circle ? RectangularColumnSection.Circular(b, own.Bars, c) : new RectangularColumnSection(b, h, own.Bars, c), forces, combinations);
+            if (end is not null)
+                checks.Add(end);
+            if (weak is not null)
+                notes.Add(weak);
+        }
 
         static string Pt(double v) => v.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"));
         if (tMax > 1e-3 && !twisted)
