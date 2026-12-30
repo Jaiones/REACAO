@@ -37,6 +37,53 @@ public class PlateDesignTests
     }
 
     /// <summary>
+    /// Chapa longa (Tamboli, Handbook of Structural Steel Connection Design and Details, 3. ed., 2017, item 2.4.6, com as
+    /// expressões do AISC Manual, 15. ed., parte 10): 4 parafusos de 20 mm A325 numa linha a 75 mm, chapa MR250 de 300 mm
+    /// a 200 mm do apoio, V = 60 kN. À mão: braço C' = 2·112,5·0,982 + 2·37,5·0,804 = 281 mm.
+    /// </summary>
+    [Fact]
+    public void Chapa_longa_escoa_antes_do_parafuso_e_nao_flamba()
+    {
+        static CalcStep Long(double t, double reach, double v = 60, double n = 0) => ShearPlateDesign.Check(new ShearPlateConnection(1, 1, 1, 2, SupportFace.GirderWeb,
+            new ConnectionPlate(t, reach + 0.040, 0.300, "MR250"), new BoltGroup(0.020, "ASTM F3125 A325", 4, 1, 0.075, 0, 0.0375, 0.040), new FilletWeld(0.012, 0.300, 485e3)), 0.016, "MR250", v, axial: n);
+        const string prefix = "ligacao.chapa-cisalhamento.longa.";
+
+        // Até 89 mm a chapa é a comum.
+        Assert.DoesNotContain(Long(0.016, 0.080).All(), s => s.Id.StartsWith(prefix, StringComparison.Ordinal));
+
+        // 10 mm ≤ 20/2 + 1,6: dispensada da espessura máxima.
+        Assert.Null(Long(0.010, 0.200).Find(prefix + "espessura"));
+        var thick = Long(0.016, 0.200).Find(prefix + "espessura")!;
+        var arm = 2 * 0.1125 * Math.Pow(1 - Math.Exp(-3.4), 0.55) + 2 * 0.0375 * Math.Pow(1 - Math.Exp(-3.4 / 3), 0.55);
+        var bolt = 0.45 * 830e3 * Math.PI * 0.0001 / 0.9;
+        Assert.Equal(bolt * arm, thick.Value, 0.01);
+        Assert.Equal(250e3 * 0.016 * 0.09 / 6 / (bolt * arm), thick.Verdict!.Utilization, 1e-3);
+
+        // V_Rd = 0,6·250·300·10/1,1 = 409 kN; sem flambagem M_Rd seria 51,1 kN·m, limitado a menos pela FLT com λ = 200/(10/√12) = 69.
+        var buckling = Long(0.010, 0.200).Find(prefix + "flambagem")!;
+        var mrd = buckling.Symbols.Single(s => s.Name == "M_Rd").Value;
+        Assert.InRange(mrd, 37.5 / 1.1, 51.1);
+        Assert.Equal(Math.Pow(60 / 409.09, 2) + Math.Pow(12 / mrd, 2), buckling.Value, 1e-4);
+        Assert.True(Long(0.010, 0.200, n: 40).Find(prefix + "flambagem")!.Value > buckling.Value);
+        Assert.True(Long(0.010, 0.400).Find(prefix + "flambagem")!.Symbols.Single(s => s.Name == "M_Rd").Value < mrd);
+
+        // Torção: 60·(10 + 16)/2 = 0,78 kN·m contra (136,4 − 20)·10³·0,3·0,01²/2 = 1,745 kN·m.
+        var twist = Long(0.010, 0.200).Find(prefix + "torcao")!;
+        Assert.Equal(1.7455, twist.Value, 1e-3);
+        Assert.Equal(0.78 / 1.7455, twist.Verdict!.Utilization, 1e-3);
+    }
+
+    /// <summary>Rasgamento da chapa com V e N juntos (Tamboli, 3. ed., item 2.5.3): soma quadrática dos dois aproveitamentos.</summary>
+    [Fact]
+    public void Rasgamento_da_chapa_junta_cortante_e_normal()
+    {
+        var root = ShearPlateDesign.Check(Pfeil356(), 0.008, "MR250", 100, axial: 80);
+        var v = Step(root, "Colapso por rasgamento da chapa").Verdict!.Utilization;
+        var n = Step(root, "Colapso por rasgamento da chapa, força normal").Verdict!.Utilization;
+        Assert.Equal(Math.Sqrt(v * v + n * n), Step(root, "Colapso por rasgamento da chapa, cortante e normal juntas").Verdict!.Utilization, 1e-9);
+    }
+
+    /// <summary>
     /// SCI P358 (2014), chapa de cisalhamento, exemplo 1 (p. 139): 4 parafusos M20 numa linha, p = 70 mm, z = 50 mm,
     /// chapa 290 × 10, alma de 9,5 mm, V = 200 kN; aqui em MR250. A ponta da viga fica a 40 mm do furo (folga de 10 mm),
     /// e o momento empurra o parafuso para ela: ℓ_f = 40 − 11 = 29 mm, não p − d_h = 48 mm (o livro dá 291 kN para o
