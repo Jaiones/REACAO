@@ -6,7 +6,8 @@ using Reacao.Core.Model;
 namespace Reacao.Codes.Design;
 
 /// <summary>
-/// Força e rigidez de contenção lateral que a barra dá aos pilares, banzos e vigas de aço que passam retos pelos nós dela
+/// Força e rigidez de contenção lateral que a barra dá aos pilares, banzos e vigas de aço (ou de madeira, com a
+/// <see cref="Rule"/> da NBR 7190-1, em <c>TimberRoof</c>) que passam retos pelos nós dela
 /// (NBR 8800:2024, 4.12.2.2 e 4.12.3.3). Conta o nó em que a peça travada usa comprimento destravado menor que a linha
 /// reta de que faz parte. Pela 4.12.1.1, a força não se soma às outras ações: é uma verificação à parte.
 /// </summary>
@@ -14,10 +15,28 @@ namespace Reacao.Codes.Design;
 /// shortcut: só a barra perpendicular à peça (cosseno de 0,9 ou mais com a direção travada) e uma peça por vez; a força não
 /// se acumula até o contraventamento quando uma linha de terças trava várias peças em paralelo.
 /// </remarks>
-internal sealed class LateralBracing(StructuralModel model, IDesignForces forces, IReadOnlyList<string> ultimate, Func<Section, (double H0, bool Lying)?> flanges, Func<Member, bool> covered)
+internal sealed class LateralBracing(StructuralModel model, IDesignForces forces, IReadOnlyList<string> ultimate, Func<Section, (double H0, bool Lying)?> flanges, Func<Member, bool> covered,
+    LateralBracing.Rule? rule = null)
 {
     /// <summary>Contenção pedida à barra: a maior força (kN), a maior rigidez (kN/m) e a peça de onde cada uma vem.</summary>
     internal sealed record Demand(double Force, double Stiffness, double N, double M, double H0, double Cd, int Supported, Node Node, string Combination, int Stiffest);
+
+    /// <summary>Força e rigidez pedidas pela norma da peça travada; sem ela, vale a NBR 8800.</summary>
+    /// <param name="alongY">A contenção segura a peça na direção y local.</param>
+    /// <param name="n">Compressão (kN), nula sem contenção de pilar.</param>
+    /// <param name="moment">Momento (kN·m), nulo sem contenção de viga.</param>
+    /// <param name="spacing">Distância entre contenções como pilar (m).</param>
+    /// <param name="lb">Distância entre contenções como viga (m).</param>
+    /// <param name="count">Contenções no comprimento da peça.</param>
+    internal delegate (double Force, double Stiffness) Rule(Member m, bool alongY, double n, double moment, double spacing, double lb, double h0, double cd, int count);
+
+    private readonly Rule _rule = rule ?? Steel;
+
+    private static (double Force, double Stiffness) Steel(Member m, bool alongY, double n, double moment, double spacing, double lb, double h0, double cd, int count)
+    {
+        var (cn, cm) = (n > 0 ? Nbr8800.ColumnBracing(n, spacing, count) : null, moment > 0 ? Nbr8800.BeamBracing(moment, h0, lb, cd) : null);
+        return ((cn?.Force ?? 0) + (cm?.Force ?? 0), (cn?.Stiffness ?? 0) + (cm?.Stiffness ?? 0));
+    }
 
     /// <summary>O que uma peça pede no nó, na pior combinação, em cada direção local.</summary>
     private sealed record Need(double Force, double Stiffness, double N, double M, double H0, double Cd, string Combination);
@@ -96,9 +115,8 @@ internal sealed class LateralBracing(StructuralModel model, IDesignForces forces
             var moment = beam ? Math.Abs(end.My) : 0;
             // C_d = 2 na contenção perto do ponto de inflexão: o momento troca de sinal no trecho ao lado.
             var cd = moment > 0 && stations.Any(s => s.My * end.My < -1e-6) ? 2.0 : 1.0;
-            var (cn, cm) = (n > 0 ? Nbr8800.ColumnBracing(n, unbraced, Math.Max(inside, 1)) : null, moment > 0 ? Nbr8800.BeamBracing(moment, h0, lb, cd) : null);
-            var force = (cn?.Force ?? 0) + (cm?.Force ?? 0);
-            var stiffness = Math.Max(worst?.Stiffness ?? 0, (cn?.Stiffness ?? 0) + (cm?.Stiffness ?? 0));
+            var (force, k) = _rule(m, alongY, n, moment, unbraced, lb, h0, cd, Math.Max(inside, 1));
+            var stiffness = Math.Max(worst?.Stiffness ?? 0, k);
             if (force > (worst?.Force ?? 1e-3))
                 worst = new(force, stiffness, n, moment, h0, cd, c);
             else if (worst is not null)
