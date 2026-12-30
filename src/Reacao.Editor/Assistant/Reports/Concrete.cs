@@ -72,7 +72,8 @@ public static partial class AssistantReports
             Protendidas = prestressed,
             Paredes = [.. SlabChecks.Walls(model, set).Select(r => new WallInfo(r.Plate, r.Name, R(r.Thickness * 1000, 1), $"{r.Front} / {r.Back}",
                 Cm2(r.VerticalFront), Cm2(r.VerticalBack), Cm2(r.HorizontalFront), Cm2(r.HorizontalBack), r.BarText, R(r.Compression, 1), R(r.Lambda, 1),
-                R(r.Wk * 1000, 3), R(r.Deflection * 1000, 1), R(r.DeflectionLimit * 1000, 1), R(r.ShearUtilization), r.Issue))],
+                R(r.Wk * 1000, 3), R(r.Deflection * 1000, 1), R(r.DeflectionLimit * 1000, 1), R(r.ShearUtilization), r.Issue,
+                r.Fire is not { } f ? null : f.Error ?? $"{(f.Ok ? "atende" : "NÃO ATENDE")} a {f.Minutes} min: espessura {R(f.Height * 1000, 0)} e mínima {R(f.HeightNeeded * 1000, 0)} mm, c1 {R(f.C1 * 1000, 1)} e mínimo {R(f.C1Needed * 1000, 1)} mm (NBR 15200, 8.2.4)"))],
         };
     }
 }
@@ -140,10 +141,10 @@ public sealed record ConcreteReport(string Arquivo, IReadOnlyList<ConcreteMember
 
 /// <summary>
 /// Parede de concreto: espessura (mm), para que lado cada face olha, armaduras (cm²/m) na ordem dessas faces, barras sugeridas, maior
-/// compressão vertical (kN/m), esbeltez, fissura (mm), flecha total e limite (mm), VSd/VRd1 e o que não atende.
+/// compressão vertical (kN/m), esbeltez, fissura (mm), flecha total e limite (mm), VSd/VRd1, o que não atende e a situação de incêndio (nula sem TRRF no critério).
 /// </summary>
 public sealed record WallInfo(int Parede, string Nome, double Espessura, string Faces, double AsVerticalFace1, double AsVerticalFace2,
-    double AsHorizontalFace1, double AsHorizontalFace2, string Barras, double Compressao, double Esbeltez, double Fissura, double Flecha, double LimiteFlecha, double Cortante, string? Problema);
+    double AsHorizontalFace1, double AsHorizontalFace2, string Barras, double Compressao, double Esbeltez, double Fissura, double Flecha, double LimiteFlecha, double Cortante, string? Problema, string? Incendio);
 
 /// <summary>
 /// Uma verificação de laje protendida: o que é, combinação ou situação, direção dos cabos, aproveitamento (nulo no ELU,

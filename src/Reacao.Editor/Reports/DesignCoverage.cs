@@ -72,10 +72,11 @@ public static class DesignCoverage
         var members = model.Members.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).Select(m => Read(() => ConcreteCriteria.For(model, m))).ToList();
         var slabs = model.Plates.Where(p => p.Kind == Core.Model.PlateKind.Slab && ConcreteMemberDesigner.IsConcrete(p.Material))
             .Select(p => Read(() => ConcreteCriteria.ForSlab(model, p))).ToList();
-        var all = members.Concat(slabs).ToList();
+        var walls = model.Plates.Where(Results.SlabChecks.IsConcreteWall).Select(_ => Read(() => ConcreteCriteria.ForWalls(model))).ToList();
+        var all = members.Concat(slabs).Concat(walls).ToList();
         var list = new List<string>();
         if (all.Count(c => c?.FireMinutes is null) is > 0 and var cold)
-            list.Add($"{cold} viga(s), pilar(es) e laje(s) de concreto: situação de incêndio não verificada (NBR 15200), sem o tempo exigido (TRRF) nas configurações do concreto.");
+            list.Add($"{cold} viga(s), pilar(es){(walls.Count > 0 ? ", laje(s) e parede(s)" : " e laje(s)")} de concreto: situação de incêndio não verificada (NBR 15200), sem o tempo exigido (TRRF) nas configurações do concreto.");
         if (slabs.Count(c => c?.FloorFrequency is null) is > 0 and var still)
             list.Add($"{still} laje(s) de concreto: vibração do piso não verificada (NBR 6118, 23.3), sem a frequência crítica do uso nas configurações do concreto.");
         return (list, all.Any(c => c?.FireMinutes is not null)
