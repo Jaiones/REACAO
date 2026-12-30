@@ -168,6 +168,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 154. #1663: Ligações com chapa de cisalhamento na alma do pilar ou da viga de apoio e força normal na viga: verifique de novo (a flexão da alma do apoio, puxada ou empurrada pela chapa, não era verificada).
 155. #1665: Vigas mistas: verifique de novo e confira na ficha a armadura da laje que cruza a viga (o cisalhamento longitudinal da laje, NBR 8800:2024, L.5.3.4, não era calculado, nem quando o concreto não o resiste).
 156. #1665: Diagonais em perfil I emendadas na cartela e emendas de viga ou pilar: verifique de novo (o calço entre a alma e a cartela, 6.5.7.2, a pega acima de 5 diâmetros, 6.3.7, e a ligação longa, 6.3.8, não reduziam os parafusos, NBR 8800:2024).
+157. #1667: Vigas de concreto de seção T ou L com momento negativo: verifique de novo e refaça as barras e as folhas de viga (a armadura mínima de cima contava só a alma, sem a mesa tracionada, NBR 6118:2023, 17.3.5.2.1).
+158. #1667: Lajes lisas com menos de 19 cm que passam dos últimos pilares: verifique de novo e refaça as barras e as folhas de laje (o trecho em balanço não levava o γn da NBR 6118:2023, 13.2.4.1).
 
 ### Aço e estabilidade (v0.4)
 
@@ -327,6 +329,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Pilar circular com a cortante e a torção verificadas e levadas ao estribo (`CORTANTE` e `TORCAO`); antes saíam só como pendência. A NBR não dá bw e d da seção circular: valem D e 0,8·D do ACI 318.
 - Memorial com a carga vertical de cada pavimento, permanente e de uso, em kN e por m² de laje: a laje esquecida ou a carga lançada em dobro salta à vista (Kimura, 2007, cap. 5).
 - Barras corridas de vigas alinhadas que a busca das posições deixava uma dentro da outra, com o aviso ESPACAMENTO_LIVRE, passam a ser separadas: as duas percorrem a largura juntas, e as vizinhas se acomodam.
 - Barra de cima da viga e barra do topo do pilar que dobram tracionadas no nó de pórtico saem com o diâmetro de dobra de 18.2.2 (15φ·σs/fyd), a perna mais longa que ele pede e a verificação DOBRA_NO_PORTICO; estribos do pilar com cortante ou torção seguem também o passo das vigas (18.4.3).

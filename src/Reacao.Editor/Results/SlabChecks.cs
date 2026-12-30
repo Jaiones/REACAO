@@ -1168,7 +1168,7 @@ public static partial class SlabChecks
             Math.Max(Steel(tx, d), minTop), Math.Max(Steel(ty, dy), minTop), minBottom, minTop, null)
         {
             NeedsCompressionSteel = compression, ShearUtilization = shearU, ShearCombination = shearCombination, GammaN = gammaN,
-            MinimumThickness = SlabGeometry.MinimumThickness(overhang ? SolidSlabUse.Cantilever : FlatUse(document, plate, columns)),
+            MinimumThickness = Math.Max(overhang ? SlabGeometry.MinimumThickness(SolidSlabUse.Cantilever) : 0, SlabGeometry.MinimumThickness(FlatUse(document, plate, columns))),
         };
         var layers = ConcreteMemberDesigner.SlabLayers(document, plate.Id, (row.AsBottomX, row.AsBottomY, row.AsTopX, row.AsTopY));
         return row with { NoBars = layers.BottomX is null || layers.BottomY is null || layers.TopX is null || layers.TopY is null };

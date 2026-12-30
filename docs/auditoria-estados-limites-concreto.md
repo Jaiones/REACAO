@@ -22,7 +22,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Estado-limite | Item | Situação |
 |---|---|---|
 | Flexão simples e dupla, T e L | 17.2.2, 14.6.4.3 | verificado (`FLEXAO`); seção que nem com armadura dupla fecha dá erro `SECAO_INSUFICIENTE` |
-| Armadura mínima e máxima | 17.3.5.2 | verificado (mínima na As; máxima 4 % Ac) |
+| Armadura mínima e máxima | 17.3.5.2 | verificado (mínima na As, na T e L também com a mesa tracionada **(corrigido)**; máxima 4 % Ac) |
 | Flexão oblíqua e normal na viga | 17.2.5 | verificado com as barras do detalhamento, que sobem até passar; na seção T ou L, erro `FLEXAO_OBLIQUA_VIGA` (barra não verificada); normal alta, pendência `NORMAL_NA_VIGA` (normal alta sem flexo-compressão) |
 | Força cortante, modelo I | 17.4.2.2 | verificado (`CORTANTE`); Vc = 0 na seção toda tracionada **(corrigido)** |
 | Ligação entre a mesa e a alma | 18.3.7 | verificado (`LIGACAO_MESA_ALMA`) na T e na L com a mesa comprimida; a armadura pedida não é comparada com a da laje (pendência com o mesmo nome) **(corrigido)** |
@@ -52,8 +52,8 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Efeitos locais de 2ª ordem | 15.8 | verificado (pilar-padrão e método geral acima de λ = 90); λ > 200 dá erro `PILAR_ESBELTO` e carga acima da crítica, `PILAR_INSTAVEL` (15.8.4) |
 | Dimensão mínima | 13.2.3 | γn aplicado (nota `GAMA_N`); abaixo de 14 cm, erro `PILAR_FINO` |
 | Pilar-parede | 15.9 | verificado (`PILAR_PAREDE`, faixa mais comprimida; em L, T e U, `PILAR_COMPOSTO` e `LAMINA_PILAR_PAREDE`) |
-| Torção com cortante | 17.5.1, 17.7 | verificado no retangular (`TORCAO`), com o estribo e as barras e, em trecho de até 2h, `TORCAO_TRECHO_CURTO`; no circular, pendência `TORCAO_PILAR_NAO_VERIFICADA` |
-| Força cortante | 17.4 | verificado no retangular, com os estribos no detalhamento **(corrigido)**; no circular, pendência `CORTANTE_PILAR_CIRCULAR` |
+| Torção com cortante | 17.5.1, 17.7 | verificado no retangular (`TORCAO`), com o estribo e as barras e, em trecho de até 2h, `TORCAO_TRECHO_CURTO`; no circular também, pela parede equivalente em anel |
+| Força cortante | 17.4 | verificado no retangular, com os estribos no detalhamento **(corrigido)**; no circular, pela resultante, com bw = D e d = 0,8·D |
 | Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |
 | Armadura transversal na emenda | 9.5.2.4 | estribos a mais nos terços extremos da emenda do pé do pilar e das emendas da viga, somados no detalhamento |
 | Pilar sobre viga | — | pendência `PILAR_SOBRE_VIGA` |
@@ -73,7 +73,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Ligação laje lisa–pilar | 14.7.8 | momento médio da faixa do pilar na face dele e transferência γf·M na borda e no canto **(corrigido)**: saía pelo pico do nó, que cresce com a malha |
 | Flecha e fissuras | 17.3.2.1, 17.3.3.2 | verificado (`SlabChecks.Serviceability`), com a fissuração trecho a trecho nas duas direções e nas duas faces **(corrigido)**: só o momento positivo contava, e o balanço e o negativo dos apoios ficavam sem fissuração e sem abertura de fissuras; limite próprio e depois da parede (Tabela 13.3) pelo critério; flecha medida a partir dos topos dos pilares (sem o encurtamento deles) e balanço (uma borda só apoiada) com ℓ = 2 × comprimento (Tabela 13.3) |
 | Espessura mínima | 13.2.4.1 | verificado: 7 cm, 10 em balanço, 16 na laje lisa (14 com capitel); entre 7 e 8 cm, nota de só cobertura. Laje para veículos (10 e 12 cm) não é reconhecida |
-| Laje em balanço | 13.2.4.1, Tabela 13.2 | verificado: γn nos momentos e na cortante **(corrigido)**: os esforços saíam sem ele, até 1,45 vez menores |
+| Laje em balanço | 13.2.4.1, Tabela 13.2 | verificado: γn nos momentos e na cortante, também no trecho da laje lisa além dos pilares **(corrigido)**: os esforços saíam sem ele, até 1,45 vez menores |
 
 ## Laje nervurada, treliçada e de vigota
 

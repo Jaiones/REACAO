@@ -440,9 +440,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         double AsFor(double mdSign)
         {
             var md = Math.Abs(moments.Where(x => Math.Sign(x) == mdSign).DefaultIfEmpty(0).MaxBy(Math.Abs));
-            return flange is not null && mdSign > 0
-                ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, edge, md, concrete).As
-                : RectangularBeamFlexure.Design(b, h, d, edge, md, concrete).As;
+            return FlangedFlexure(flange, mdSign > 0, b, h, d, edge, md, concrete).As;
         }
 
         EquivalentStiffness Stiff(double ma, double As, bool positive) => flange is null
@@ -584,6 +582,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("As,sup", top * 1e4, "cm²", "armadura de cima"))) { Forces = worst.At.F };
     }
 
+    // Flexão simples da viga: retangular, ou T e L com a mesa de cima comprimida (momento que traciona embaixo) ou tracionada.
+    private static BeamFlexureResult FlangedFlexure(Flange? flange, bool bottom, double b, double h, double d, double far, double md, ConcreteDesignParameters concrete) =>
+        flange is null ? RectangularBeamFlexure.Design(b, h, d, far, md, concrete)
+        : bottom ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, far, md, concrete)
+        : TeeBeamFlexure.DesignFlangeInTension(flange.Width, flange.Thickness, b, h, d, far, md, concrete);
+
     // Armadura da seção com My e a tração N (17.2.2); low e high: da face de baixo e da de cima ao centro das barras delas.
     private static BeamFlexureResult BeamBend(SectionForces f, double b, double h, Flange? flange, double low, double high, ConcreteDesignParameters concrete)
     {
@@ -595,14 +599,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (nt > 0 && md < nt * ys)
         {
             var lever = (d - far) * (500_000 / 1.15);
-            var plain = RectangularBeamFlexure.Design(b, h, d, far, 0, concrete);
+            var plain = FlangedFlexure(flange, f.My >= 0, b, h, d, far, 0, concrete);
             var tension = nt * (h / 2 - far + md / nt) / lever;
             return plain with { As = Math.Max(tension, plain.AsMin), AsCompression = nt * (ys - md / nt) / lever, AsRequired = tension };
         }
 
         var ms = md - nt * ys;
-        var flex = flange is not null && f.My > 0 ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, far, ms, concrete)
-            : RectangularBeamFlexure.Design(b, h, d, far, ms, concrete);
+        var flex = FlangedFlexure(flange, f.My >= 0, b, h, d, far, ms, concrete);
         if (nt == 0)
             return flex;
         // A mínima (17.3.5.2.1) vale para o total: não se soma à parte da tração.
@@ -615,9 +618,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         double edge, ConcreteDesignParameters concrete)
     {
         var md = Math.Abs(stations.Where(s => Math.Sign(s.F.My) == sign).Select(s => s.F.My).DefaultIfEmpty(0).MaxBy(Math.Abs));
-        return flange is not null && sign > 0
-            ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, edge, md, concrete).As
-            : RectangularBeamFlexure.Design(b, h, d, edge, md, concrete).As;
+        return FlangedFlexure(flange, sign > 0, b, h, d, edge, md, concrete).As;
     }
 
     // Abertura de fissuras da viga (17.3.3.2) na combinação frequente, nas duas faces: As do ELU em barras da bitola que
@@ -1438,7 +1439,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Cortante nas duas direções (17.4.2.2, modelo I, a favor da segurança sem o acréscimo de Vc pela compressão). A mínima de
         // 17.4.1.1.1 só se dispensa sem tração acima de fctk em nenhum ponto, no estádio I, e com VSd ≤ Vc
         // (17.4.1.1.2 c). Momentos da análise com a 2ª ordem local; o mínimo de 11.3.3.4.3 não entra com λ até 90.
-        double Edge(double n, double my, double mz) => n / ac + 6 * Math.Abs(my) / (b * h * h) + 6 * Math.Abs(mz) / (h * b * b);
+        double Edge(double n, double my, double mz) => circle ? n / ac + 32 * Math.Sqrt(my * my + mz * mz) / (Math.PI * b * b * b) : n / ac + 6 * Math.Abs(my) / (b * h * h) + 6 * Math.Abs(mz) / (h * b * b);
         var cracked = Math.Max(gammaN * ordered.SelectMany(c => c.S).Max(f => Edge(f.N, f.My, f.Mz)),
             demands.Select(x => x.Moments(worstSteel ?? 0.04 * ac, null) is [var real, ..] ? Edge(-x.Nd, real.Y, real.Z) : double.PositiveInfinity).Max()) > 0.7 * concrete.Fctm;
         var shears = new List<(string Name, double Width, double Depth, (string Name, SectionForces F) At, double Vd, double Pulled, BeamShearResult Result)>();
@@ -1454,16 +1455,34 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 var pulled = all.Where(x => BeamShear.FullTension(gammaN * x.F.N, gammaN * moment(x.F), width, height, height / 2 - edge, concrete))
                     .Select(x => gammaN * Math.Abs(v(x.F))).DefaultIfEmpty(0).Max();
                 var r = BeamShear.Design(width, height - edge, vd, concrete, null, pulled);
-                shears.Add((name, width, height - edge, at, vd, pulled, cracked || vd > r.Vc ? r : r with { AswPerS = r.Required, AswPerSMin = 0 }));
+                shears.Add(($" em {name}", width, height - edge, at, vd, pulled, cracked || vd > r.Vc ? r : r with { AswPerS = r.Required, AswPerSMin = 0 }));
             }
+        else
+        {
+            // Circular: a resultante das duas direções, na seção inteira tracionada quando a normal passa entre as duas metades do
+            // anel de barras (o centro de cada metade fica a 2/π do raio) e a borda fissura.
+            static double Resultant(SectionForces f) => Math.Sqrt(f.Vy * f.Vy + f.Vz * f.Vz);
+            bool AllPulled(SectionForces f) => f.N > 0 && Math.Sqrt(f.My * f.My + f.Mz * f.Mz) < f.N * 2 / Math.PI * (b / 2 - edge)
+                && gammaN * Edge(f.N, f.My, f.Mz) > 0.7 * concrete.Fctm / concrete.GammaC;
+            var all = ordered.SelectMany(c => c.S.Select(f => (c.Name, F: f))).ToList();
+            var at = all.MaxBy(x => Resultant(x.F));
+            var vd = gammaN * Resultant(at.F);
+            if (vd > 0)
+            {
+                var pulled = all.Where(x => AllPulled(x.F)).Select(x => gammaN * Resultant(x.F)).DefaultIfEmpty(0).Max();
+                var r = BeamShear.Circular(b, b - 2 * criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) - criteria.StirrupDiameter, vd, concrete, pulled);
+                shears.Add(("", b, 0.8 * b, at, vd, pulled, cracked || vd > r.Vc ? r : r with { AswPerS = r.Required, AswPerSMin = 0 }));
+            }
+        }
         // Um ramo do estribo de fora com a cortante sozinha; com a torção, em Twist.
         var shearLeg = shears.Select(x => x.Result.AswPerS / 2).DefaultIfEmpty(0).Max();
         (BeamTorsionResult Result, double Leg)? Twist(double t, double phiL)
         {
-            if (!twisted || circle) return null;
+            if (!twisted) return null;
             try
             {
-                var r = BeamTorsion.Design(b, h, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + t + phiL / 2, tMax, concrete);
+                var c1 = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + t + phiL / 2;
+                var r = circle ? BeamTorsion.Circular(b, c1, tMax, concrete) : BeamTorsion.Design(b, h, c1, tMax, concrete);
                 // O ramo externo leva A90 e metade da cortante calculada da direção que mais pede (17.7.2.3).
                 return (r, r.A90PerS + shears.Select(x => x.Result.Required).DefaultIfEmpty(0).Max() / 2);
             }
@@ -1609,14 +1628,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("φ,adot", bars.Diameter * 1000, "mm", "bitola das barras do detalhamento")];
         }
 
-        if (circle)
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "CORTANTE_PILAR_CIRCULAR", "A força cortante do pilar circular não foi verificada (17.4)."));
         foreach (var x in shears)
         {
             var u = x.Result.VRd2 > 0 ? x.Vd / x.Result.VRd2 : double.PositiveInfinity;
-            checks.Add(new MemberCheck("CORTANTE", $"Força cortante em {x.Name} (modelo I)", Norm with { Item = "17.4.2.2" }, x.At.Name, x.At.F.X, u,
+            checks.Add(new MemberCheck("CORTANTE", $"Força cortante{x.Name} (modelo I)", Norm with { Item = "17.4.2.2" }, x.At.Name, x.At.F.X, u,
                 Step("CORTANTE", "Compressão das bielas e estribos", "VSd ≤ VRd2", u,
-                    Sym("VSd", x.Vd, "kN", "cortante de cálculo"), Sym("bw", x.Width, "m", "largura"), Sym("d", x.Depth, "m", "altura útil"),
+                    Sym("VSd", x.Vd, "kN", "cortante de cálculo"), Sym("bw", x.Width, "m", circle ? "diâmetro" : "largura"), Sym("d", x.Depth, "m", circle ? "altura útil, 0,8·D" : "altura útil"),
                     Sym("VRd2", x.Result.VRd2, "kN", "resistência das bielas"), Sym("Vc", x.Result.Vc, "kN", "parcela do concreto"),
                     Sym("VSd,t", x.Pulled > 0 ? x.Pulled : double.NaN, "kN", "maior cortante com a seção toda tracionada, onde Vc = 0"),
                     Sym("Asw/s", x.Result.AswPerS * 1e4, "cm²/m", x.Result.AswPerSMin > 0 ? "estribos (já com a mínima)" : "seção sem fissura e VSd ≤ Vc: bastam os estribos de 18.4.3 (17.4.1.1.2 c)"))) { Forces = x.At.F });
@@ -1642,11 +1659,14 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_DESPREZADA",
                 $"Torção de até {Pt(tMax)} kN·m sem armadura própria: fica abaixo de {Pt(threshold)} kN·m, um quarto da que fissura a seção (ACI 318-19, 22.7.4.1)."));
         else if (twisted && twist is null)
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_PILAR_NAO_VERIFICADA", $"A torção de até {Pt(tMax)} kN·m do pilar não foi verificada (17.5.1): {(circle ? "seção circular" : "o cobrimento não deixa parede para a seção vazada equivalente")}."));
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_PILAR_NAO_VERIFICADA", $"A torção de até {Pt(tMax)} kN·m do pilar não foi verificada (17.5.1): o cobrimento não deixa parede para a seção vazada equivalente."));
         else if (twist is { } tw)
         {
-            var (vRdZ, vRdY) = (BeamShear.ModelI(b, h - edge, vzMax, concrete).VRd2, BeamShear.ModelI(h, b - edge, vyMax, concrete).VRd2);
-            var (at, vd, vRd2, u) = ordered.SelectMany(c => c.S.SelectMany(f => new[] { (V: gammaN * Math.Abs(f.Vz), R: vRdZ), (V: gammaN * Math.Abs(f.Vy), R: vRdY) }
+            var (vRdZ, vRdY) = circle ? (BeamShear.ModelI(b, 0.8 * b, 0, concrete).VRd2, double.PositiveInfinity)
+                : (BeamShear.ModelI(b, h - edge, vzMax, concrete).VRd2, BeamShear.ModelI(h, b - edge, vyMax, concrete).VRd2);
+            (double V, double R)[] Shears(SectionForces f) => circle ? [(gammaN * Math.Sqrt(f.Vy * f.Vy + f.Vz * f.Vz), vRdZ)]
+                : [(gammaN * Math.Abs(f.Vz), vRdZ), (gammaN * Math.Abs(f.Vy), vRdY)];
+            var (at, vd, vRd2, u) = ordered.SelectMany(c => c.S.SelectMany(f => Shears(f)
                 .Select(v => (At: (c.Name, F: f), v.V, v.R, U: BeamTorsion.StrutUtilization(v.V, v.R, gammaN * f.T, tw.Result.TRd2))))).MaxBy(x => x.U);
             checks.Add(new MemberCheck("TORCAO", "Torção com cortante", Norm with { Item = "17.5.1 e 17.7.2.2" }, at.Name, at.F.X, u,
                 Step("TORCAO", "Compressão das bielas com torção e cortante", "VSd/VRd2 + TSd/TRd2 ≤ 1", u,

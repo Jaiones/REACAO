@@ -52,6 +52,21 @@ public class TeeBeamFlexureTests
     }
 
     [Fact]
+    public void FlangeInTensionTakesTheMinimumFromTheGrossTeeSection()
+    {
+        // T 20 × 60, mesa 80 × 12, C25, à mão: A = 1920 cm², yt = 21,0 cm, I = 627 840 cm⁴, W0 de cima = 29 897 cm³;
+        // Md,mín = 0,8·W0·1,3·fct,m = 79,75 kN·m e As,mín = 3,46 cm², contra 1,80 da alma sozinha.
+        var t = TeeBeamFlexure.DesignFlangeInTension(0.80, 0.12, 0.20, 0.60, 0.555, 0.045, 10, C25);
+        Assert.Equal(3.4595e-4, t.AsMin, 8);
+        Assert.Equal(t.AsMin, t.As);
+        Assert.Equal(1.8e-4, RectangularBeamFlexure.Design(0.20, 0.60, 0.555, 0.045, 10, C25).AsMin, 8);
+        // Acima da mínima, a alma resiste sozinha.
+        Assert.Equal(RectangularBeamFlexure.Design(0.20, 0.60, 0.555, 0.045, 200, C25).As, TeeBeamFlexure.DesignFlangeInTension(0.80, 0.12, 0.20, 0.60, 0.555, 0.045, 200, C25).As, 12);
+        // Com bf = bw é a retangular.
+        Assert.Equal(RectangularBeamFlexure.Design(0.20, 0.60, 0.555, 0.045, 10, C25).AsMin, TeeBeamFlexure.DesignFlangeInTension(0.20, 0.12, 0.20, 0.60, 0.555, 0.045, 10, C25).AsMin, 12);
+    }
+
+    [Fact]
     public void RejectsFlangeNarrowerThanWeb() =>
         Assert.Throws<ArgumentException>(() => TeeBeamFlexure.Design(0.15, 0.10, 0.20, 0.50, 0.45, 0.04, 100, C25));
 }

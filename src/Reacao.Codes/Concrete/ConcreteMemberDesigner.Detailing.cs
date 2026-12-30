@@ -533,6 +533,9 @@ public sealed partial class ConcreteMemberDesigner
         m.Section.Bounds is { } r && r.YMax - r.YMin is var d && d > 0 && Math.Abs(r.ZMax - r.ZMin - d) <= 1e-3 * d
             && Math.Abs(m.Section.Area - Math.PI * d * d / 4) <= 0.01 * m.Section.Area ? d : null;
 
+    /// <summary>Seção T ou L do catálogo de concreto, com mesa.</summary>
+    public static bool HasFlange(Member m) => FlangeOf(m) is not null;
+
     // Mesa da viga T ou L pela designação do catálogo; nulo no retângulo.
     private static Flange? FlangeOf(Member m) => m.Section.Bounds is { } r && Math.Abs(m.Section.Area - (r.YMax - r.YMin) * (r.ZMax - r.ZMin)) <= 0.01 * m.Section.Area
         || !ConcreteSections.TryParse(m.Section.Name, out var p) || p!.Shape is not (ProfileShape.ConcreteTee or ProfileShape.ConcreteL) ? null

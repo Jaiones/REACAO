@@ -606,7 +606,7 @@ public static partial class SlabChecks
 
     /// <summary>
     /// Contornos em balanço da laje: ela inteira ou, na placa única que passa além de uma viga, o pedaço do outro lado, com
-    /// ponta além da face da viga. Vazio quando não há.
+    /// ponta além da face da viga, e na laje lisa, o que passa da linha dos últimos pilares (<see cref="PastColumns"/>). Vazio quando não há.
     /// shortcut: em contorno com reentrância que a linha da viga corta mais de uma vez, o pedaço pode não ser reconhecido.
     /// </summary>
     internal static IReadOnlyList<IReadOnlyList<Vector3>> Overhangs(StructuralModel document, Plate plate)
@@ -621,26 +621,72 @@ public static partial class SlabChecks
         {
             Vector3 a = new(m.Start.X, m.Start.Y, m.Start.Z), b = new(m.End.X, m.End.Y, m.End.Z);
             var half = m.Section.Bounds is { } r ? (r.YMax - r.YMin) / 2 : 0;
-            double Side(Vector3 v) => ((b.X - a.X) * (v.Y - a.Y) - (b.Y - a.Y) * (v.X - a.X)) / Distance2(a, b);
             foreach (var sign in new[] { 1, -1 })
-            {
-                var piece = new List<Vector3>();
-                for (var i = 0; i < o.Count; i++)
-                {
-                    var (p, q) = (o[i], o[(i + 1) % o.Count]);
-                    var (dp, dq) = (sign * Side(p), sign * Side(q));
-                    if (dp >= -1e-6)
-                        piece.Add(p);
-                    if (dp > 1e-6 && dq < -1e-6 || dp < -1e-6 && dq > 1e-6)
-                        piece.Add(p + (q - p) * (dp / (dp - dq)));
-                }
-
-                if (piece.Count >= 3 && piece.Max(v => sign * Side(v)) > half + 0.01 && IsOverhang(document, plate with { Outline = piece }))
+                if (Beyond(o, a, b, sign, half) is { } piece && IsOverhang(document, plate with { Outline = piece }))
                     parts.Add(piece);
-            }
         }
 
+        return parts.Count > 0 ? parts : PastColumns(document, plate);
+    }
+
+    /// <summary>
+    /// Na laje lisa, os pedaços do contorno além de uma linha entre dois apoios que deixa todos os outros do mesmo lado, com
+    /// ponta além da face dos pilares dela. Um pedaço que encosta noutra laje fora dessa linha não conta.
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyList<Vector3>> PastColumns(StructuralModel document, Plate plate)
+    {
+        var columns = ColumnsOn(document, plate).Where(c => c.Members.Any(m => Other(m, c.Node).Z < c.Node.Z)).ToList();
+        if (columns.Count == 0)
+            return [];
+        var (ax, ay, _) = plate.DesignAxes();
+        // Os pilares e tudo mais que segura a laje: nós apoiados, vigas (também em balanço) e paredes no plano dela.
+        var points = columns.Select(c => new Vector3(c.Node.X, c.Node.Y, c.Node.Z))
+            .Concat(document.Supports.Select(s => s.Node).Concat(document.Members.Where(m => Math.Abs(m.Start.Z - m.End.Z) < 0.01).SelectMany(m => new[] { m.Start, m.End }))
+                .Where(n => OnPlane(plate, n)).Select(n => new Vector3(n.X, n.Y, n.Z)))
+            .Concat(document.Plates.Where(p => p.Kind == PlateKind.Wall).SelectMany(p => p.Outline).Where(v => Math.Abs(v.Z - plate.Outline[0].Z) < 0.01))
+            .DistinctBy(v => (Math.Round(v.X, 2), Math.Round(v.Y, 2))).ToList();
+        var parts = new List<IReadOnlyList<Vector3>>();
+        for (var i = 0; i < points.Count; i++)
+            for (var j = i + 1; j < points.Count; j++)
+            {
+                var (a, b) = (points[i], points[j]);
+                var line = Distance2(a, b);
+                double Side(Vector3 v) => ((b.X - a.X) * (v.Y - a.Y) - (b.Y - a.Y) * (v.X - a.X)) / line;
+                var on = points.Where(v => Math.Abs(Side(v)) < 0.01).ToList();
+                if (on.Any(v => Distance2(a, v) > line + 0.01 || Distance2(b, v) > line + 0.01))
+                    continue; // a mesma linha sai do par mais afastado dela
+                var normal = new Vector3(-(b.Y - a.Y) / line, (b.X - a.X) / line, 0);
+                foreach (var sign in new[] { 1, -1 })
+                {
+                    if (points.Any(v => sign * Side(v) > 0.01))
+                        continue;
+                    var face = columns.Where(c => OffLine(a, b, new(c.Node.X, c.Node.Y, c.Node.Z)) < 0.01).Select(c => sign * Side(c.Center)
+                        + Math.Abs(Vector3.Dot(normal, ax)) * c.Hx + Math.Abs(Vector3.Dot(normal, ay)) * c.Hy).DefaultIfEmpty(0).Max();
+                    if (Beyond(plate.Outline, a, b, sign, face) is { } piece && !document.Plates.Any(p => p.Id != plate.Id && p.Kind == PlateKind.Slab
+                        && SharesEdge(piece, p.Outline, (u, v) => OffLine(a, b, u) < 0.01 && OffLine(a, b, v) < 0.01)))
+                        parts.Add(piece);
+                }
+            }
+
         return parts;
+    }
+
+    // Pedaço do contorno de um lado da reta ab, se passa mais de 1 cm da face dela; nulo quando não passa.
+    private static List<Vector3>? Beyond(IReadOnlyList<Vector3> o, Vector3 a, Vector3 b, int sign, double face)
+    {
+        double Side(Vector3 v) => sign * ((b.X - a.X) * (v.Y - a.Y) - (b.Y - a.Y) * (v.X - a.X)) / Distance2(a, b);
+        var piece = new List<Vector3>();
+        for (var i = 0; i < o.Count; i++)
+        {
+            var (p, q) = (o[i], o[(i + 1) % o.Count]);
+            var (dp, dq) = (Side(p), Side(q));
+            if (dp >= -1e-6)
+                piece.Add(p);
+            if (dp > 1e-6 && dq < -1e-6 || dp < -1e-6 && dq > 1e-6)
+                piece.Add(p + (q - p) * (dp / (dp - dq)));
+        }
+
+        return piece.Count >= 3 && piece.Max(Side) > face + 0.01 ? piece : null;
     }
 
     // Trecho em comum, com mais de 1 cm e na mesma cota, entre uma borda de cada contorno, fora as bordas puladas do primeiro.
