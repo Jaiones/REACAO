@@ -77,7 +77,7 @@
   "concreteModule.barLengthStep.exact": "exato",
   "concreteModule.barLengthStep.note": "Múltiplo do comprimento das barras das vigas, até 50 cm: a ponta sem gancho se estende até ele. Barra com gancho nas duas pontas fica na medida da gaiola.",
   "concreteModule.equalBars": "Igualar barras com diferença de até (cm)",
-  "concreteModule.equalBars.note": "Barras da mesma face e bitola cujos comprimentos diferem até esse valor saem numa posição só, na medida que cobre todas; nenhuma encurta. Vazio = 20 cm; 0 = cada barra na sua medida; até 100.",
+  "concreteModule.equalBars.note": "Barras da mesma face e bitola cujos comprimentos diferem até esse valor saem numa posição só, na medida que cobre todas; nenhuma encurta. Vazio = 40 cm; 0 = cada barra na sua medida; até 100.",
   "concreteModule.slabBottomHooks": "Gancho nas barras de baixo",
   "concreteModule.slabBottomHooks.note": "Desmarcado = a barra de baixo vai reta até 4 cm além do eixo do apoio (NBR 6118:2023, 20.1), segue até a face de fora da viga se precisar e só dobra onde, reta, não ancora (9.4.2.5). Marcado = gancho em todo apoio de borda.",
   "concreteModule.slabTopLegs": "Dobra na ponta de dentro dos negativos",

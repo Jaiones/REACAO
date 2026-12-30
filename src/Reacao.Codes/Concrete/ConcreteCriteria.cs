@@ -79,7 +79,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     public double BarLengthStep { get; init; }
 
     /// <summary>Diferença de comprimento até a qual as barras das vigas saem iguais, m; 0 = cada uma na sua medida (<see cref="ConcreteCriteriaKeys.EqualBars"/>).</summary>
-    public double EqualBars { get; init; } = 0.20;
+    public double EqualBars { get; init; } = 0.40;
 
     /// <summary>Folga a partir da qual o negativo do vão vira uma barra por apoio, m; nulo = corrida (<see cref="ConcreteCriteriaKeys.SplitNegatives"/>).</summary>
     public double? SplitNegatives { get; init; }
