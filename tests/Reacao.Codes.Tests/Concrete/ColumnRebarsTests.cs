@@ -290,6 +290,50 @@ public class ColumnRebarsTests
         Assert.Equal(0.016 + 0.0228, ties[1].Points[1].Z - ties[0].Points[1].Z, 9);
     }
 
+    [Theory]
+    [InlineData(2.0)] // folga larga entre as faixas
+    [InlineData(1.2)]
+    public void Pile_cap_gets_the_distribution_mesh_between_the_strips(double pitch)
+    {
+        // NBR 6118:2023, 22.7.4.1.2: quatro estacas de 40 cm e 12 φ16 em cada direção (24,13 cm²): 20 % = 4,83 cm² em cada uma,
+        // fora das faixas de 1,2·0,40 = 0,48 m sobre as estacas, com passo de no máximo 20 cm, na altura do tirante da direção.
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        var (g, side) = (pitch / 2, pitch + 0.8);
+        model.Foundations = [new Foundation(1, FoundationKind.PileCap, [new FoundationColumn(1, 0.3, 0.3)], side, side, 0.8, 0.05, 25_000)
+        {
+            Piles = [new FoundationPile(-g, -g), new FoundationPile(g, -g), new FoundationPile(g, g), new FoundationPile(-g, g)], PileDiameter = 0.40, PileCapacity = 800,
+            Bars = [new FoundationBars("a", 0.016, 12), new FoundationBars("b", 0.016, 12)],
+        }];
+        var bars = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+        foreach (var (mark, tie) in new[] { ("F1.Ma", "F1.1"), ("F1.Mb", "F1.2") })
+        {
+            var mesh = bars.Where(b => b.Mark == mark).ToList();
+            Assert.True(mesh.Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4) >= 0.2 * 12 * Math.PI * 0.016 * 0.016 / 4 - 1e-12);
+            Assert.All(mesh, b => Assert.True(b.Spacing <= 0.20 + 1e-9));
+            var lowest = bars.First(b => b.Mark == tie);
+            Assert.All(mesh, b => Assert.Equal(lowest.Points[1].Z - 0.008, b.Points[1].Z - b.Diameter / 2, 9));
+            foreach (var b in mesh)
+                for (var i = 0; i < b.Count; i++)
+                {
+                    var at = Math.Abs(Vector3.Dot(b.Points[1] + b.Direction * (i * b.Spacing), b.Direction));
+                    Assert.True(Math.Abs(at - g) >= 0.24 + 0.008 + 0.02 && at <= side / 2 - 0.05, $"{mark} em {at}");
+                }
+        }
+
+        // Bloco em linha com a faixa em toda a largura (0,60 m): os 20 % entram na faixa (6 φ16 viram 8) e, na transversal, nos
+        // estribos verticais (2,41 cm² em φ6,3 pedem 8, e o passo de 15 cm já dá 20).
+        model.Foundations = [new Foundation(1, FoundationKind.PileCap, [new FoundationColumn(1, 0.3, 0.3)], 3.0, 0.60, 0.8, 0.05, 25_000)
+        {
+            Piles = [new FoundationPile(-1, 0), new FoundationPile(1, 0)], PileDiameter = 0.40, PileCapacity = 800,
+            Bars = [new FoundationBars("tirante", 0.016, 6)],
+        }];
+        bars = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+        Assert.Equal(8, bars.Where(b => b.Mark == "F1.1").Sum(b => b.Count));
+        Assert.DoesNotContain(bars, b => b.Mark == "F1.Ma");
+        Assert.Equal(20, bars.Single(b => b.Mark == "F1.V").Count);
+    }
+
     [Fact]
     public void Top_storey_bars_rise_to_the_top_of_the_beam_and_bend_inward()
     {

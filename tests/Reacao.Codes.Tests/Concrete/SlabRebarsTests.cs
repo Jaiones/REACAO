@@ -404,6 +404,87 @@ public class SlabRebarsTests
         var lb = Anchorage.Basic(0.010, new ConcreteDesignParameters(30));
         Assert.Equal(1.0 + 2 * lb, (edges[0].Points[1] - edges[0].Points[0]).Length, 9);
     }
+
+    [Fact]
+    public void Free_edge_and_openings_get_the_u_bars_of_figure_20_1()
+    {
+        // NBR 6118:2023, 20.2 e Figura 20.1. Sacada de 2 × 5 m, h = 10 cm, C30, vigas em y = 0, y = 5 e x = 2, borda x = 0 livre, com
+        // φ6,3 c/15 embaixo em x: o U repete φ e passo da malha, com pernas de máx(2h = 20 cm; ℓb) medidas da face.
+        // ℓb = (φ/4)·fyd/fbd = (0,0063/4)·434,78/(2,25·0,7·0,3·30^(2/3)/1,4) = 0,2102 m.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 0, 2, [[new(0.8, 2, 3), new(1.2, 2, 3), new(1.2, 3, 3), new(0.8, 3, 3)]]));
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.0063, 0.15) }];
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50).ToCoreSection();
+        var id = 0;
+        void Beam(double x0, double y0, double x1, double y1) => model.AddMember(new Member(++id, model.AddNode(100 + 2 * id, x0, y0, 3), model.AddNode(101 + 2 * id, x1, y1, 3),
+            section, concrete) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        Beam(0, 0, 2, 0);
+        Beam(0, 5, 2, 5);
+        Beam(2, 0, 2, 5);
+        var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
+        var c = r.Cover;
+        var loops = r.Bars.Where(b => b.Mark.StartsWith("N6")).ToList();
+        // Um na borda livre e um em cada lado da abertura; nenhum nas bordas com viga.
+        Assert.Equal(5, loops.Count);
+        var edge = loops.Single(b => b.Direction.Y > 0.5 && b.Points.Min(p => p.X) < 0.5);
+        Assert.Equal((0.0063, 0.15), (edge.Diameter, edge.Spacing));
+        Assert.Equal(c + 0.0063 / 2, edge.Points[1].X, 9);
+        Assert.Equal(0.2102, edge.Points[0].X, 3);
+        Assert.Equal(0.2102, edge.Points[3].X, 3);
+        Assert.Equal(3 - 0.05 + c + 0.0063 / 2, edge.Points[0].Z, 9);
+        Assert.True(edge.Points[2].Z > 3);
+        // A As por metro do U é a da malha que chega à borda, em toda a borda.
+        Assert.InRange((edge.Count + 1) * edge.Spacing, 4.8, 5.2);
+        // Barras ao longo da borda nos dois cantos do U (não há malha em y), por dentro dele.
+        var along = r.Bars.Where(b => b.Mark.StartsWith("N7") && Math.Abs(b.Points[0].X - b.Points[1].X) < 1e-9 && b.Points[0].X < 0.5).ToList();
+        Assert.Equal(2, along.Count);
+        Assert.All(along, b => Assert.Equal(c + 1.5 * 0.0063, b.Points[0].X, 9));
+        // Na abertura as pernas vão para dentro da laje e a barra de canto passa ℓb dos cantos.
+        var left = loops.Single(b => b.Direction.Y > 0.5 && b.Points.Max(p => p.X) is > 0.7 and < 0.8);
+        Assert.Equal(0.8 - 0.2102, left.Points[0].X, 3);
+        Assert.Contains(r.Bars, b => b.Mark.StartsWith("N7") && Math.Abs(b.Points[0].X - (0.8 - c - 1.5 * 0.0063)) < 1e-9
+            && Math.Abs(b.Points.Min(p => p.Y) - (2 - 0.2102)) < 1e-3);
+
+        // Laje sem armadura escolhida e nervurada ficam sem o U (a figura é da maciça).
+        model.SlabReinforcements = [];
+        Assert.DoesNotContain(ConcreteMemberDesigner.SlabRebars(model, 1)?.Bars ?? [], b => b.Mark.StartsWith("N6"));
+    }
+
+    [Fact]
+    public void Bars_longer_than_stock_are_lapped_with_transverse_steel()
+    {
+        // NBR 6118:2023, 9.5.2.2 e 9.5.2.4.1. Barra reta de 20 m, φ10 c/10, C30, comercial de 12 m: ℓb = 0,3337 m e, com 100 % emendadas,
+        // ℓ0t = 2·0,3337 = 0,6673 m; dois trechos de (20 + 0,6673)/2 = 10,3337 m. Metade da força de uma barra (0,3927 cm²) em cada
+        // terço de 22,2 cm: a malha φ5 c/20 dá uma barra (0,1963) por terço, faltam uma; 2 φ5 = 0,3927 e o passo de 11,1 cm ≤ 15 cm.
+        var bar = new RebarPlacement("N1", RebarKind.Longitudinal, 0.010, [new(0, 0, 0), new(20, 0, 0)], 0, 0, 0.05, 11, 0.10, new Vector3(0, 1, 0));
+        var parts = ConcreteMemberDesigner.Stocked(bar, 12, new ConcreteDesignParameters(30), (new SlabLayer(0.005, 0.20), new Vector3(0, 0, 1))).ToList();
+        var pieces = parts.Where(b => b.Mark == "N1").ToList();
+        Assert.Equal(2, pieces.Count);
+        Assert.All(pieces, b => Assert.Equal(10.3337, (b.Points[1] - b.Points[0]).Length, 3));
+        Assert.Equal(0.6673, pieces[0].Points[1].X - pieces[1].Points[0].X, 3);
+        Assert.Equal(0.010, pieces[1].Points[0].Y, 9); // encostada na vizinha
+        var transverse = parts.Where(b => b.Mark == "NT").ToList();
+        Assert.Equal([1, 1], transverse.Select(b => b.Count));
+        Assert.All(transverse, b => Assert.Equal(1.1, (b.Points[1] - b.Points[0]).Length, 9));
+        Assert.All(transverse, b => Assert.InRange(b.Points[0].X, pieces[1].Points[0].X, pieces[0].Points[1].X));
+        // Malha perpendicular que já dá a força no passo de 15 cm: nada a mais. E a barra que cabe na comercial sai inteira.
+        Assert.DoesNotContain(ConcreteMemberDesigner.Stocked(bar, 12, new ConcreteDesignParameters(30), (new SlabLayer(0.008, 0.10), new Vector3(0, 0, 1))), b => b.Mark == "NT");
+        Assert.Same(bar, Assert.Single(ConcreteMemberDesigner.Stocked(bar, 20, null, (null, new Vector3(0, 0, 1)))));
+
+        // Na laje de 20 × 5 m: com a malha φ8 c/10 cruzando, nada a mais; sem ela, a transversal entra por cima da barra de baixo.
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 0, 20));
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.010, 0.10), BottomY = new SlabBars(0.008, 0.10) }];
+        var slab = ConcreteMemberDesigner.SlabRebars(model, 1)!.Bars;
+        Assert.All(slab, b => Assert.True(b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum() <= 12 + 1e-9));
+        Assert.DoesNotContain(slab, b => b.Mark.StartsWith("NT"));
+        model.SlabReinforcements = [new SlabReinforcement(1) { BottomX = new SlabBars(0.010, 0.10) }];
+        slab = ConcreteMemberDesigner.SlabRebars(model, 1)!.Bars;
+        var lapped = slab.Where(b => b.Mark.StartsWith("NT")).ToList();
+        Assert.Equal(2, lapped.Count);
+        Assert.All(lapped, b => Assert.True(b.Points[0].Z > slab.First(x => x.Mark.StartsWith("N1")).Points[0].Z));
+    }
 }
 
 public class SlabConcreteVolumeTests
