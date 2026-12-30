@@ -320,7 +320,7 @@ public sealed partial class ConcreteMemberDesigner
                     Math.Max(criteria.SplitNegatives, 2 * criteria.BarLengthStep), criteria.FullBottomBars, torsion, needs, criteria.MaxLayers, criteria.VibratorGap, fireNegatives: criteria.FireMinutes >= 90,
                     openings: [.. holes.Select(o => (o.Opening.Position - o.Opening.Width / 2 - o.Upper.Height, o.Opening.Position + o.Opening.Width / 2 + o.Upper.Height, false, o.Upper.FaceAt(topEdge))),
                         .. holes.Select(o => (o.Opening.Position - o.Opening.Width / 2 - o.Lower.Height, o.Opening.Position + o.Opening.Width / 2 + o.Lower.Height, true, o.Lower.FaceAt(bottomEdge)))],
-                    deepTie: deepTie, runningTop: inBands ? (top!.Count + 1) / 2 : 2, transverse: deepTie > 0 || suspension > 0 ? Hoops : null, equalWithin: criteria.EqualBars);
+                    deepTie: deepTie, runningTop: inBands ? (top!.Count + 1) / 2 : 2, transverse: deepTie > 0 || suspension > 0 ? Hoops : null, equalWithin: criteria.EqualBars, hanger: constructive.Diameter);
             var detailed = Detailed(stirrups);
             // O passo saiu com o d de uma barra de 20 mm; onde o centro real das camadas pede mais estribo, ele fecha até cobrir.
             if (autoStirrups && detailed.Checks.Where(k => !k.Ok).Select(k => k.Id == "ESTRIBOS" ? stirrups.Spacing * k.Provided / k.Required : k.Id == "ESPACAMENTO" ? k.Required : double.PositiveInfinity)
@@ -464,7 +464,21 @@ public sealed partial class ConcreteMemberDesigner
         // Os nós da corrida toda: barra que passa pelo apoio (negativa única, traspasse) cruza também os nós dos vizinhos,
         // e a corrida inteira fica na mesma altura.
         var nodes = RunNodes(model, m);
+
+        // Cota das faces da viga no nó: a barra de baixo da viga mais alta passa longe da desta, e não a desloca.
+        static (double Low, double High) Faces(Member o, Node n)
+        {
+            var (z, h) = (n.Z + (o.Start == n ? AxisOffsets(o).Start : AxisOffsets(o).End).Z, WebOf(o)!.Value.H);
+            return (z - h / 2, z + h / 2);
+        }
+
+        // Quanto a camada desta sai da face para passar pela da outra, que está "inside" para dentro da face desta (negativo = para fora) e
+        // ocupa "taken"; bem para dentro, esta passa por fora dela sem sair do canto.
+        static double Clear(double inside, double taken) => inside >= 0.025 ? 0 : Math.Max(0, inside + taken);
+
         foreach (var n in nodes)
+        {
+            var mine = Faces(m, n);
             foreach (var k in model.Members.Where(o => o.Id != m.Id && (o.Start == n || o.End == n) && IsConcrete(o.Material)
                          && model.EffectiveDesign(o).Role == MemberRole.Beam && !Inner(o)
                          && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), dir)) < 0.5))
@@ -481,9 +495,11 @@ public sealed partial class ConcreteMemberDesigner
                     (kb, kt) = (kb + near.Select(o => o.Bottom.Diameter).Append(kb).Max(), kt + near.Select(o => o.Top?.Diameter ?? 0.008).Append(kt).Max());
                 }
 
-                bottom = Math.Max(bottom, kb);
-                top = Math.Max(top, kt);
+                var (low, high) = Faces(k, n);
+                bottom = Math.Max(bottom, Clear(low - mine.Low, kb));
+                top = Math.Max(top, Clear(mine.High - high, kt));
             }
+        }
 
         return (bottom, top);
     }

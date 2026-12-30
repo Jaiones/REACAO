@@ -1558,7 +1558,7 @@ public class ConcreteBeamDetailTests
     }
 
     // Duas vigas em linha de 50 cm de altura, vãos de 4 m, pilares da largura delas por 20 cm.
-    private static (Reacao.Core.Model.StructuralModel Model, SpanForces Forces) TwoSpans(double width, int legs, double phi1, double phi2, string? groupAreaRatio = null)
+    private static (Reacao.Core.Model.StructuralModel Model, SpanForces Forces) TwoSpans(double width, int legs, double phi1, double phi2, string? groupAreaRatio = null, double span = 4)
     {
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
@@ -1569,15 +1569,15 @@ public class ConcreteBeamDetailTests
                 { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.GroupAreaRatio] = groupAreaRatio } });
         foreach (var i in new[] { 0, 1, 2 })
         {
-            m.AddNode(1 + i, 4 * i, 0, 0);
-            m.AddNode(11 + i, 4 * i, 0, 3);
+            m.AddNode(1 + i, span * i, 0, 0);
+            m.AddNode(11 + i, span * i, 0, 3);
             Add(10 + i, 1 + i, 11 + i, 0.20, Reacao.Core.Model.MemberRole.Column);
         }
 
         Add(1, 11, 12, 0.50, Reacao.Core.Model.MemberRole.Beam);
         Add(2, 12, 13, 0.50, Reacao.Core.Model.MemberRole.Beam);
         m.Reinforcements = [new(1) { Bottom = new(legs, phi1), Top = new(legs, phi1), Stirrups = new(0.005, 0.15, legs) }, new(2) { Bottom = new(legs, phi2), Top = new(legs, phi2), Stirrups = new(0.005, 0.15, legs) }];
-        return (m, new SpanForces((id, x) => id < 10 ? (20 - 10 * x, -10 + 20 * x - 5 * x * x) : (0, 0), id => id < 10 ? 4 : 3));
+        return (m, new SpanForces((id, x) => id < 10 ? (5 * span - 10 * x, -10 + 5 * span * x - 5 * x * x) : (0, 0), id => id < 10 ? span : 3));
     }
 
     [Theory]
@@ -1618,6 +1618,52 @@ public class ConcreteBeamDetailTests
         Assert.Equal(joined ? 2 : 0, bars.Count);
         Assert.All(bars, b => Assert.Equal(phi2, b.Diameter, 9));
         Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
+    }
+
+    [Theory]
+    [InlineData(0.35, 0.0125, 0.0125)] // Mesma altura: passa pela camada da outra nas duas faces.
+    [InlineData(0.36, 0.0075, 0.0075)] // A da outra está 5 mm para fora: desvia só do que falta.
+    [InlineData(0.50, 0, 0)] // As barras dela passam 7,5 cm abaixo e acima: fica no canto.
+    [InlineData(0.25, 0, 0)] // E 5 cm para dentro: esta passa por fora, no canto.
+    public void Beam_only_moves_its_bars_when_the_crossing_ones_are_at_the_same_height(double crossing, double bottom, double top)
+    {
+        // Eixos no nó, viga de 35 cm em Y e a que cruza em X: a face da outra fica (h − 0,35)/2 para fora da desta.
+        var m = new Reacao.Core.Model.StructuralModel();
+        foreach (var (id, x, y) in new[] { (1, 0.0, 0.0), (2, 0, 4), (3, 4, 0) })
+            m.AddNode(id, x, y, 0);
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        foreach (var (id, end, height) in new[] { (1, 2, 0.35), (2, 3, crossing) })
+            m.AddMember(new(id, m.GetNode(1), m.GetNode(end), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, height)), concrete)
+                { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        m.Reinforcements = [.. new[] { 1, 2 }.Select(id => new Reacao.Core.Model.MemberReinforcement(id) { Bottom = new(2, 0.0125), Top = new(2, 0.0125), Stirrups = new(0.005, 0.10) })];
+        var offsets = ConcreteMemberDesigner.CrossOffsets(m, m.GetMember(1), new SpanForces((_, x) => (20 - 10 * x, -10 + 20 * x - 5 * x * x), _ => 4));
+        Assert.Equal((bottom, top), (Math.Round(offsets.Bottom, 6), Math.Round(offsets.Top, 6)));
+    }
+
+    [Theory]
+    [InlineData(8, 0.0125, true)] // Mais de 4,50 m entre as pontas dos negativos: uma por apoio e o porta-estribo no meio.
+    [InlineData(8, 0.008, false)] // Já é a bitola do porta-estribo: corre.
+    [InlineData(4, 0.0125, false)] // As pontas ficam perto: corre.
+    public void Stirrup_holder_is_lapped_with_the_top_bars_of_the_two_supports(double span, double phi, bool lapped)
+    {
+        // Negativos nos apoios e construtivas no meio do vão, como no Eberick (suporte.altoqi.com.br, artigo 115003585633): cada vértice do
+        // estribo segue com uma barra (NBR 6118:2023, 18.3.4). Traspasse mínimo de 20 cm (9.5.2.2.1).
+        var (m, forces) = TwoSpans(0.20, 2, phi, phi, span: span);
+        var bars = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Concat(ConcreteMemberDesigner.BeamRebars(m, 2, forces)!.Bars)
+            .Where(b => b.Kind == RebarKind.Longitudinal && b.Points.Average(p => p.Z) > 3).ToList();
+        var middle = bars.Where(b => b.Points.Min(p => p.X) < span / 2 && b.Points.Max(p => p.X) > span / 2).ToList();
+        Assert.Equal(2, middle.Count);
+        Assert.All(middle, b => Assert.Equal(lapped ? 0.008 : phi, b.Diameter, 9));
+        if (lapped)
+            Assert.All(middle, h =>
+            {
+                var (from, to) = (h.Points.Min(p => p.X), h.Points.Max(p => p.X));
+                var ends = bars.Where(b => b.Diameter > 0.01 && Math.Abs(b.Points.Average(p => p.Y) - h.Points[0].Y) < 0.02).ToList();
+                Assert.Contains(ends, b => Math.Abs(b.Points.Max(p => p.X) - from - 0.20) < 1e-6);
+                Assert.Contains(ends, b => Math.Abs(to - b.Points.Min(p => p.X) - 0.20) < 1e-6);
+            });
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
+        Assert.Empty(ConcreteMemberDesigner.BarClashes(m, forces));
     }
 
     [Theory]

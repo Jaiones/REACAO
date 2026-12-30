@@ -687,9 +687,28 @@ public sealed partial class ConcreteMemberDesigner
                     open = Math.Max(open, stop.To);
                 }
 
-                if (best.To - best.From >= HangerShortest)
-                    yield return new RebarPlacement($"N{detail.Result.Bars.Count + 4}", RebarKind.Longitudinal, phi, [at(best.From, y, z), at(best.To, y, z)], 0, 0, BeamDetailing.MandrelDiameter(phi));
+                if (best.To - best.From < HangerShortest)
+                    continue;
+                var (s0, s1, y1, z1) = Lapped(best, y, z) ?? (best.From, best.To, y, z);
+                yield return new RebarPlacement($"N{detail.Result.Bars.Count + 4}", RebarKind.Longitudinal, phi, [at(s0, y1, z1), at(s1, y1, z1)], 0, 0, BeamDetailing.MandrelDiameter(phi));
             }
+
+        // Onde o trecho começa ou acaba na ponta de um negativo do canto, o porta-estribo entra nele pelo traspasse mínimo de 9.5.2.2.1 (15φ e 20 cm),
+        // encostado do lado de dentro; nulo se não há ponta, se as duas não se alinham ou se ele bateria noutra barra.
+        (double From, double To, double Y, double Z)? Lapped((double From, double To) free, double y, double z)
+        {
+            var tips = bars.Where(r => Math.Sqrt((r.Y - y) * (r.Y - y) + (r.Z - z) * (r.Z - z)) < HangerReach && (Math.Abs(r.To - free.From) < 1e-6 || Math.Abs(r.From - free.To) < 1e-6)).ToList();
+            if (tips.Count == 0 || tips.Any(r => Math.Abs(r.Y - tips[0].Y) > 2e-3 || Math.Abs(r.Z - tips[0].Z) > 2e-3))
+                return null;
+            var lap = Math.Max(0.20, 15 * phi);
+            var (s0, s1) = (tips.Any(r => Math.Abs(r.To - free.From) < 1e-6) ? free.From - lap : free.From, tips.Any(r => Math.Abs(r.From - free.To) < 1e-6) ? free.To + lap : free.To);
+            var (y1, z1) = (tips[0].Y + (y < detail.Width / 2 ? 1 : -1) * (tips.Max(r => r.Phi) + phi) / 2, tips[0].Z);
+            // Longe do vértice, ele deixaria o canto do estribo vazio.
+            if (Math.Sqrt((y1 - y) * (y1 - y) + (z1 - z) * (z1 - z)) > 0.025)
+                return null;
+            return bars.Except(tips).Any(r => r.To > s0 && r.From < s1 && Math.Sqrt((r.Y - y1) * (r.Y - y1) + (r.Z - z1) * (r.Z - z1)) is var d
+                && d - (r.Phi + phi) / 2 < ClearNeed(phi, r.Phi, vertical: Math.Abs(r.Z - z1) > 0.7 * d, detail.Aggregate)) ? null : (s0, s1, y1, z1);
+        }
     }
 
     // Do lugar do porta-estribo ao eixo da barra mais próxima: até aqui ela ainda serve ao canto.

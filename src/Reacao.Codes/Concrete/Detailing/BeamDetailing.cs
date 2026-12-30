@@ -94,6 +94,8 @@ public readonly record struct EndSupport(double Outer, double Inner, bool Beam =
 /// de cada face pelo φ da viga que a cruza nos nós (ConcreteMemberDesigner.CrossOffsets). Barras dobradas ficam fora.
 /// splitNegatives: a barra de cima necessária nos dois apoios vira uma por apoio quando sobra ao menos essa folga (m) entre
 /// as pontas, cada uma com a sua cobertura do diagrama (18.3.2.3); nulo = corrida. fullBottom: nenhuma barra de baixo é cortada.
+/// hanger: φ do porta-estribo; com ele, também as duas barras corridas de cima, se mais grossas, viram duas por apoio nessa folga, a partir de
+/// 1,50 m, e o trecho do meio fica para o porta-estribo (ConcreteMemberDesigner.Hangers). Nulo = as duas correm sempre.
 /// equalWithin: barras cujos comprimentos diferem até isto (m) saem com um corte só, o que cobre todas.
 /// flexure: As pedida em cada face pela flexão, com a normal e a mesa (sem a torção); nulo = só o momento, na alma retangular.
 /// vibrator: folga livre para o vibrador entre as barras de cima, m (BarChoice.PerLayer).
@@ -114,7 +116,7 @@ public static class BeamDetailing
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
         double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default,
         (double Bottom, double Top)? flexure = null, int? maxLayers = null, double vibrator = 0, bool fireNegatives = false,
-        IReadOnlyList<(double From, double To, bool Bottom, double Area)>? openings = null, double deepTie = 0, int runningTop = 2, Func<BeamShearResult, int, double>? transverse = null, double equalWithin = 0)
+        IReadOnlyList<(double From, double To, bool Bottom, double Area)>? openings = null, double deepTie = 0, int runningTop = 2, Func<BeamShearResult, int, double>? transverse = null, double equalWithin = 0, double? hanger = null)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -373,11 +375,20 @@ public static class BeamDetailing
             var ends = (Start: tip - startSupport.Outer, End: length - tip + endSupport.Outer);
             var hook = HookExtra(set.Diameter);
             var straight = ends.End - ends.Start;
-            yield return new DetailedBar("", isBottom, Math.Min(full, set.Count), set.Diameter, ends.Start, ends.End, true, true, straight + 2 * hook,
-                isBottom ? "corrida até os apoios" : "corrida (porta-estribos)");
             var bar = set.Area / set.Count;
             var lb = Anchorage.Basic(set.Diameter, concrete, goodBond: isBottom);
             const int n = 400;
+            // Em cima as duas dos cantos só correm o vão se ele pede aço ali: torção, tração, compressão da armadura dupla ou viga-parede.
+            if (!isBottom && hanger < set.Diameter - 1e-9 && torsion.Face <= 0 && deepTie <= 0 && full == 2 && points.All(p => p.VPulled <= 0)
+                && RectangularBeamFlexure.Design(b, h, d, cover + stirrups.Diameter + set.Diameter / 2, mPosMax, concrete).AsCompression <= 0
+                && Apart(Enumerable.Range(0, n + 1).Select(i => length * i / n).Where(x => moment(x) > 1e-9).ToList(), full * bar * fyd * z, 1.5) is { } pair)
+            {
+                yield return Cut(pair.Left.Start, pair.Left.End) with { Quantity = full, Role = "do apoio" };
+                yield return Cut(pair.Right.Start, pair.Right.End) with { Quantity = full, Role = "do apoio" };
+            }
+            else
+                yield return new DetailedBar("", isBottom, Math.Min(full, set.Count), set.Diameter, ends.Start, ends.End, true, true, straight + 2 * hook,
+                    isBottom ? "corrida até os apoios" : "corrida (porta-estribos)");
             for (var k = full + 1; k <= set.Count; k++)
             {
                 // A torção gasta a parte dela em todo o comprimento: só o resto da face cobre o diagrama.
@@ -390,17 +401,24 @@ public static class BeamDetailing
                     continue;
                 }
 
-                var gap = isBottom || splitNegatives is null ? 0 : Enumerable.Range(1, need.Count - 1).FirstOrDefault(i => need[i] - need[i - 1] > 1.5 * length / n);
-                if (gap > 0 && Reach(need[..gap], at) is var left && Reach(need[gap..], at) is var right && right.Start - left.End >= splitNegatives - 1e-9)
+                if (!isBottom && Apart(need, at) is { } split)
                 {
-                    yield return Cut(left.Start, left.End);
-                    yield return Cut(right.Start, right.End);
+                    yield return Cut(split.Left.Start, split.Left.End);
+                    yield return Cut(split.Right.Start, split.Right.End);
                 }
                 else
                 {
                     var (start, end) = Reach(need, at);
                     yield return Cut(start, end);
                 }
+            }
+
+            // Pontas das duas barras, uma por apoio, quando o trecho sem pedido entre elas deixa a folga do critério.
+            ((double Start, double End) Left, (double Start, double End) Right)? Apart(List<double> need, double at, double least = 0)
+            {
+                var gap = splitNegatives is null ? 0 : Enumerable.Range(1, Math.Max(need.Count - 1, 0)).FirstOrDefault(i => need[i] - need[i - 1] > 1.5 * length / n);
+                return gap > 0 && Reach(need[..gap], at) is var left && Reach(need[gap..], at) is var right && right.Start - left.End >= Math.Max(splitNegatives!.Value, least) - 1e-9
+                    ? (left, right) : null;
             }
 
             // Pontas da barra que cobre um trecho do diagrama: ℓb do ponto em que ela é toda necessária, 10φ do ponto em que deixa de ser.
