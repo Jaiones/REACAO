@@ -1,4 +1,5 @@
 using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Concrete.Slabs;
 
 namespace Reacao.Codes.Concrete.Walls;
@@ -18,6 +19,15 @@ public sealed record RetainingWallGeometry(double Height, double Stem, double To
 
 /// <summary>Solo contido e de apoio. Atrito em graus; pesos em kN/m³; sobrecarga em kN/m²; tensão admissível em kPa.</summary>
 public sealed record RetainingSoil(double UnitWeight, double FrictionAngle, double BaseFriction, double AllowablePressure, double Surcharge = 0);
+
+/// <summary>Barras do fuste, da ponta ou do talão, por metro, que atendem a flexão e a abertura de fissuras.</summary>
+/// <param name="Spacing">Espaçamento, m (até 20 cm e 2·h, 20.1).</param>
+/// <param name="Steel">Armadura das barras, m²/m.</param>
+/// <param name="Crack">Abertura de fissura em serviço, m (17.3.3.2).</param>
+/// <param name="Distribution">Armadura de distribuição ao longo do muro, m²/m (Tabela 19.1).</param>
+/// <param name="Bend">Só no fuste: comprimento da dobra para a ponta, no fundo da base, m (9.4.2.5).</param>
+/// <param name="Anchored">A dobra cabe na base; na ponta e no talão, sempre verdadeiro.</param>
+public sealed record WallBars(double Diameter, double Spacing, double Steel, double Crack, double Distribution, double Bend = 0, bool Anchored = true);
 
 /// <summary>Resultado do muro: fatores de segurança, pressões na base e armadura do fuste.</summary>
 /// <param name="Ka">Coeficiente de empuxo ativo de Rankine.</param>
@@ -40,6 +50,24 @@ public sealed record RetainingWallResult(double Ka, double Overturning, double S
     double ToeMd = 0, double ToeSteel = 0, double HeelMd = 0, double HeelSteel = 0,
     double StemVd = 0, double StemVRd1 = 0, double ToeVd = 0, double ToeVRd1 = 0, double HeelVd = 0, double HeelVRd1 = 0)
 {
+    /// <summary>Barras do fuste na face da terra; nulo quando nenhuma atende a fissuração.</summary>
+    public WallBars? StemBars { get; init; }
+
+    /// <summary>Barras de baixo da ponta; nulo sem ponta ou quando nenhuma atende.</summary>
+    public WallBars? ToeBars { get; init; }
+
+    /// <summary>Barras da face tracionada do talão; nulo sem talão ou quando nenhuma atende.</summary>
+    public WallBars? HeelBars { get; init; }
+
+    /// <summary>Limite da abertura de fissuras, m.</summary>
+    public double CrackLimit { get; init; } = 0.3e-3;
+
+    /// <summary>Há barras que atendem a flexão e a fissuração em cada parte com momento.</summary>
+    public bool CrackOk => StemBars is not null && (ToeMd == 0 || ToeBars is not null) && (HeelMd == 0 || HeelBars is not null);
+
+    /// <summary>A dobra das barras do fuste cabe na base.</summary>
+    public bool AnchorageOk => StemBars is { Anchored: true };
+
     /// <summary>Fator de segurança mínimo pedido ao tombamento.</summary>
     public double MinOverturning { get; init; } = 2.0;
 
@@ -66,17 +94,19 @@ public sealed record RetainingWallResult(double Ka, double Overturning, double S
 /// sem: vale o maior esforço, com a base descolada quando for o caso. A pressão na base também é a maior com e sem a
 /// sobrecarga sobre o talão. Flexão pelo 17.2.2 com d = espessura − cobrimento − 5 mm. Cortante na face do fuste
 /// (a favor da segurança, sem reduzir a d da face) contra o VRd1 de lajes sem estribos (19.4.1) com a armadura de flexão.
-/// shortcut: a terra à frente (empuxo passivo) não entra.
+/// Fissuração (17.3.3.2) com a carga toda como frequente (a favor da segurança) e a seção no estádio II; as barras do fuste
+/// ancoram na base e na dobra para a ponta (9.4.2.5).
+/// shortcut: a terra à frente (empuxo passivo) não entra; o nó do fuste com a base não é verificado.
 /// </summary>
 public static class RetainingWall
 {
     public const double ConcreteUnitWeight = 25;
 
     public static RetainingWallResult Check(RetainingWallGeometry g, RetainingSoil soil, ConcreteDesignParameters concrete,
-        double cover = 0.04, double gammaF = 1.4, double minOverturning = 2.0, double minSliding = 1.5)
+        double cover = 0.04, double gammaF = 1.4, double minOverturning = 2.0, double minSliding = 1.5, double crackLimit = 0.3e-3)
     {
-        if (!(minOverturning >= 1 && minSliding >= 1))
-            throw new ArgumentException("Os fatores de segurança mínimos do muro devem ser pelo menos 1.");
+        if (!(minOverturning >= 1 && minSliding >= 1 && crackLimit > 0))
+            throw new ArgumentException("Os fatores de segurança mínimos do muro devem ser pelo menos 1, e o limite da fissura, maior que zero.");
         if (!(g.Height > 0 && g.Stem > cover && g.Toe >= 0 && g.Heel >= 0 && g.BaseThickness > 0 && soil.UnitWeight > 0
               && soil.FrictionAngle is > 0 and < 90 && soil.BaseFriction > 0 && soil.AllowablePressure > 0 && soil.Surcharge >= 0))
             throw new ArgumentException("Exige medidas e propriedades do solo maiores que zero (φ entre 0 e 90°).");
@@ -120,27 +150,82 @@ public static class RetainingWall
 
         var hb = g.BaseThickness;
         var back = g.Toe + g.Stem;
-        // ELU: pesos majorados ou favoráveis (1,0), com e sem a sobrecarga sobre o talão; vale o maior de cada esforço.
-        double toe = 0, toeVd = 0, heel = 0, heelVd = 0;
         double Larger(double one, double other) => Math.Abs(other) > Math.Abs(one) ? other : one;
-        foreach (var weight in new[] { gammaF, 1.0 })
-        foreach (var onHeel in new[] { 0, gammaF })
+        // O maior de cada esforço entre os pesos dados, com e sem a sobrecarga sobre o talão.
+        (double Toe, double ToeV, double Heel, double HeelV) Footing(double[] weights, double load)
         {
-            var (sigma, _) = Base(weight, gammaF, onHeel); // sem equilíbrio (o tombamento já reprova), o talão fica pendurado
-            double Up(double x) => sigma(x) - weight * ConcreteUnitWeight * hb;
-            double Down(double x) => weight * (gs * g.Height + ConcreteUnitWeight * hb) + onHeel * q - sigma(x);
-            toe = Larger(toe, Integral(0, g.Toe, x => Up(x) * (g.Toe - x)));
-            toeVd = Math.Max(toeVd, Math.Abs(Integral(0, g.Toe, Up)));
-            heel = Larger(heel, Integral(back, g.Width, x => Down(x) * (x - back)));
-            heelVd = Math.Max(heelVd, Math.Abs(Integral(back, g.Width, Down)));
+            double toe = 0, toeV = 0, heel = 0, heelV = 0;
+            foreach (var weight in weights)
+            foreach (var onHeel in new[] { 0, load })
+            {
+                var (sigma, _) = Base(weight, load, onHeel); // sem equilíbrio (o tombamento já reprova), o talão fica pendurado
+                double Up(double x) => sigma(x) - weight * ConcreteUnitWeight * hb;
+                double Down(double x) => weight * (gs * g.Height + ConcreteUnitWeight * hb) + onHeel * q - sigma(x);
+                toe = Larger(toe, Integral(0, g.Toe, x => Up(x) * (g.Toe - x)));
+                toeV = Math.Max(toeV, Math.Abs(Integral(0, g.Toe, Up)));
+                heel = Larger(heel, Integral(back, g.Width, x => Down(x) * (x - back)));
+                heelV = Math.Max(heelV, Math.Abs(Integral(back, g.Width, Down)));
+            }
+
+            return (toe, toeV, heel, heelV);
         }
+
+        // ELU: pesos majorados ou favoráveis (1,0).
+        var (toe, toeVd, heel, heelVd) = Footing([gammaF, 1.0], gammaF);
+        var service = Footing([1.0], 1);
 
         var db = hb - cover - 0.005;
         double Slab(double moment) => moment == 0 ? 0 : RectangularBeamFlexure.DesignSingly(1, hb, db, moment, concrete).As;
         var stemVd = gammaF * (ka * gs * g.Height * g.Height / 2 + ka * q * g.Height);
         var (toeAs, heelAs) = (Slab(toe), Slab(heel));
+        // As mais leves que atendem, de preferência as que ancoram; d com o φ de cada uma.
+        WallBars? Bars(double t, double ultimate, double serviceMoment, double straight, double leg)
+        {
+            var fits = new List<WallBars>();
+            foreach (var phi in new[] { 0.008, 0.010, 0.0125, 0.016, 0.020, 0.025 }.Where(x => ultimate != 0 && x <= t / 8))
+            {
+                var dd = t - cover - phi / 2;
+                double needed;
+                try
+                {
+                    needed = RectangularBeamFlexure.DesignSingly(1, t, dd, ultimate, concrete).As;
+                }
+                catch (ArgumentException)
+                {
+                    continue; // a barra grossa tira altura útil
+                }
+
+                for (var cm = 20; cm >= 8; cm--)
+                {
+                    var (spacing, steelAs) = (cm / 100.0, Math.PI * phi * phi / 4 * 100 / cm);
+                    if (spacing > 2 * t || steelAs < needed - 1e-12)
+                        continue;
+                    var wk = BeamCracking.Width(phi, BeamCracking.SteelStress(1, dd, steelAs, serviceMoment),
+                        steelAs / Math.Min(t - dd + 7.5 * phi, t / 2), concrete).Wk;
+                    if (wk > crackLimit)
+                        continue;
+                    // Reta na altura da base e, se faltar, a dobra segue pela ponta; 8φ retos no mínimo, e 2φ que a curva corta do caminho.
+                    var lb = Anchorage.Necessary(phi, concrete, needed, steelAs);
+                    var bend = double.IsNaN(straight) ? 0
+                        : 2 * phi + (straight >= Anchorage.Necessary(phi, concrete, needed, steelAs, AnchorageEnd.Hook) ? 8 * phi : Math.Max(lb - straight, 8 * phi));
+                    fits.Add(new WallBars(phi, spacing, steelAs, wk,
+                        SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveOneWaySecondary, t, dd, concrete, mainSteel: needed), bend, !(bend > leg)));
+                    if (fits[^1].Anchored)
+                        break;
+                }
+            }
+
+            return fits.OrderBy(x => !x.Anchored).ThenBy(x => x.Steel).ThenBy(x => x.Diameter).FirstOrDefault();
+        }
+
         return new RetainingWallResult(ka, mr / mo, soil.BaseFriction * v / (pa + pq), pressure, md, steel, toe, toeAs, heel, heelAs,
             stemVd, SlabShear.VRd1(1, d, steel, concrete), toeVd, g.Toe > 0 ? SlabShear.VRd1(1, db, toeAs, concrete) : 0,
-            heelVd, g.Heel > 0 ? SlabShear.VRd1(1, db, heelAs, concrete) : 0) { MinOverturning = minOverturning, MinSliding = minSliding };
+            heelVd, g.Heel > 0 ? SlabShear.VRd1(1, db, heelAs, concrete) : 0) 
+        {
+            MinOverturning = minOverturning, MinSliding = minSliding, CrackLimit = crackLimit,
+            StemBars = Bars(g.Stem, md, md / gammaF, hb - cover, g.Toe + g.Stem - 2 * cover),
+            ToeBars = Bars(hb, toe, service.Toe, double.NaN, double.PositiveInfinity),
+            HeelBars = Bars(hb, heel, service.Heel, double.NaN, double.PositiveInfinity),
+        };
     }
 }

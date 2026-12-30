@@ -65,7 +65,13 @@ public sealed partial class ConcreteModuleViewModel
                 N(r.StemMd), N(r.StemSteel * 1e4), N(r.ToeMd), N(r.ToeSteel * 1e4), N(Math.Abs(r.HeelMd)), N(r.HeelSteel * 1e4),
                 _l[r.HeelMd >= 0 ? "concreteModule.wall.heelTop" : "concreteModule.wall.heelBottom"])
                 + " " + _l.Format("concreteModule.wall.shear", N(r.StemVd), N(r.StemVRd1), N(r.ToeVd), N(r.ToeVRd1), N(r.HeelVd), N(r.HeelVRd1),
-                    _l[r.ShearOk ? "concreteModule.calc.ok" : "concreteModule.wall.shearFails"]);
+                    _l[r.ShearOk ? "concreteModule.calc.ok" : "concreteModule.wall.shearFails"])
+                + " " + _l.Format("concreteModule.wall.bars", Bars(r.StemBars, r.StemMd), Bars(r.ToeBars, r.ToeMd), Bars(r.HeelBars, r.HeelMd), N(r.CrackLimit * 1000, "0.#"))
+                + (r.StemBars is { } stem ? " " + _l.Format("concreteModule.wall.bend", N(stem.Bend * 100, "0"), Verdict(stem.Anchored)) : "")
+                + " " + _l[g.Toe > 0 ? "concreteModule.wall.pending" : "concreteModule.wall.pendingOpening"];
+
+            string Bars(WallBars? x, double md) => md == 0 ? "—" : x is null ? _l["concreteModule.wall.noBars"]
+                : _l.Format("concreteModule.wall.bar", N(x.Diameter * 1000, "0.#"), N(x.Spacing * 100, "0"), N(x.Steel * 1e4), N(x.Crack * 1000), N(x.Distribution * 1e4));
         }
         catch (Exception e) when (e is FormatException or ArgumentException)
         {

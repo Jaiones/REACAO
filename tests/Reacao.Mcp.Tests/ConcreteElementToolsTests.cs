@@ -33,6 +33,8 @@ public sealed class ConcreteElementToolsTests
         Assert.Equal(Math.Round(direct.StemSteel * 1e4, 2), r.Valores.Single(v => v.Nome.StartsWith("As do fuste")).Valor);
         Assert.Equal(direct.StabilityOk && direct.MaxPressure <= 200 && direct.ShearOk ? "atende com pendência" : "não atende", r.Situacao);
         Assert.Contains(r.NaoVerificado, n => n.Contains("empuxo passivo"));
+        Assert.Equal(direct.StemBars!.Spacing, r.Valores.Single(v => v.Nome == "Espaçamento das barras do fuste").Valor, 3);
+        Assert.True(r.Verificacoes.Single(v => v.Verificacao.StartsWith("Barras com fissura")).Atende);
         Assert.Equal(direct.ShearOk, r.Verificacoes.Single(v => v.Verificacao.StartsWith("Cortante")).Atende);
     }
 

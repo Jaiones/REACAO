@@ -64,12 +64,19 @@ public static partial class AssistantReports
                 r.MaxPressure <= soil.AllowablePressure),
             new("Cortante sem estribos do fuste, da ponta e do talão, Vd ≤ VRd1 (19.4.1), pior aproveitamento",
                 R(new[] { r.StemVd / r.StemVRd1, r.ToeVd / Math.Max(r.ToeVRd1, 1e-9), r.HeelVd / Math.Max(r.HeelVRd1, 1e-9) }.Max()), r.ShearOk),
+            new($"Barras com fissura até {R(r.CrackLimit * 1000).ToString(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} mm no fuste, na ponta e no talão (17.3.3.2, cobrimento de 4 cm), maior abertura (mm)",
+                r.CrackOk ? R(new[] { r.StemBars, r.ToeBars, r.HeelBars }.Max(x => x?.Crack ?? 0) * 1000) : null, r.CrackOk),
+            new("Ancoragem das barras do fuste na base, com a dobra para a ponta (9.4.2.5), dobra (m)", r.StemBars is { } s ? R(s.Bend) : null, r.AnchorageOk),
         };
+        static IEnumerable<ElementValue> Bars(string where, WallBars? x) => x is null ? [] :
+            [new($"φ das barras {where}", x.Diameter * 1000, "mm"), new($"Espaçamento das barras {where}", R(x.Spacing), "m"), new($"Distribuição {where} (Tabela 19.1)", Cm2(x.Distribution), "cm²/m")];
         return Element("muro de arrimo", checks,
             [new("Ka (Rankine)", R(r.Ka), ""), new("Md no pé do fuste", R(r.StemMd), "kN·m/m"), new("As do fuste, face da terra (17.2.2)", Cm2(r.StemSteel), "cm²/m"),
              new("Md da ponta", R(r.ToeMd), "kN·m/m"), new("As inferior da ponta (17.2.2)", Cm2(r.ToeSteel), "cm²/m"),
-             new("Md do talão (positivo traciona em cima)", R(r.HeelMd), "kN·m/m"), new("As do talão (17.2.2)", Cm2(r.HeelSteel), "cm²/m")],
-            ["empuxo passivo à frente (desprezado, a favor da segurança)", "fissuração e ancoragem das barras",
+             new("Md do talão (positivo traciona em cima)", R(r.HeelMd), "kN·m/m"), new("As do talão (17.2.2)", Cm2(r.HeelSteel), "cm²/m"),
+             .. Bars("do fuste", r.StemBars), .. Bars("da ponta", r.ToeBars), .. Bars("do talão", r.HeelBars)],
+            ["empuxo passivo à frente (desprezado, a favor da segurança)",
+             g.Toe > 0 ? "nó do fuste com a base" : "nó do fuste com a base, que a terra abre no muro sem ponta (arme à mão)",
              "estabilidade global do talude e drenagem"]);
     }
 
