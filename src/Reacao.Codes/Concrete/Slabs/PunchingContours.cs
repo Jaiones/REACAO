@@ -15,7 +15,8 @@ public static partial class Punching
     /// Pilar de borda: τSd = FSd/(u*·d) + K1·MSd1/(Wp1·d) + K2·MSd2/(Wp2·d), MSd1 = MSd − MSd* ≥ 0 (19.5.2.3).
     /// K1 da Tabela 19.2 com C1/C2 e K2 com C2/(2·C1); Wp1 e Wp2 pelo perímetro u completo.
     /// </summary>
-    /// <param name="msd1">Momento no plano perpendicular à borda livre (valor absoluto).</param>
+    /// <param name="msd1">Momento no plano perpendicular à borda livre: positivo no sentido usual, o da carga da laje para dentro do pilar;
+    /// negativo invertido, como o vento pode deixar.</param>
     /// <param name="msd2">Momento no plano paralelo à borda livre.</param>
     public static PunchingResult Edge(double c1, double c2, double dx, double dy, double rhoX, double rhoY, double fsd,
         ConcreteDesignParameters concrete, double msd1 = 0, double msd2 = 0, double slabThickness = 0, bool studs = true,
@@ -24,13 +25,17 @@ public static partial class Punching
         if (!(c1 > 0 && c2 > 0 && dx > 0 && dy > 0)) throw new ArgumentException("Exige c1, c2, dx e dy maiores que zero.");
         var d = (dx + dy) / 2;
         fsd = Math.Abs(fsd);
+        var usual = msd1 >= -0.01 * fsd * c1; // excentricidade até 1 % do pilar é zero
         var a = Math.Min(1.5 * d, 0.5 * c1);
         var center = (X: c1 / 2, Y: 0.0);
 
         var reduced = EdgeContour(c1, c2, 2 * d, a);
         var faces = EdgeContour(c1, c2, 0, 0);
-        double M1(List<(double X, double Y)> shear) => Math.Max(Math.Abs(msd1) - fsd * (Centroid(shear).X - center.X), 0);
-        var m1 = M1(reduced);
+        double M1(List<(double X, double Y)> shear) => Math.Max(msd1 - fsd * (Centroid(shear).X - center.X), 0);
+        // Momento invertido: a excentricidade não entra na laje, e o contorno reduzido não vale sozinho (EN 1992-1-1, 6.4.3(4)). Vale o
+        // inteiro, com o momento em torno do centroide dele, que soma FSd vezes a distância ao centro do pilar.
+        double Reversed(List<(double X, double Y)> full) => fsd * Math.Max(Centroid(full).X - center.X, 0) - msd1;
+        var m1 = usual ? M1(reduced) : Reversed(faces);
         var (k1, k2) = (K(c1 / c2), K(c2 / (2 * c1)));
 
         double Tau(List<(double X, double Y)> shear, List<(double X, double Y)> bending, double m1) => fsd / (Length(shear) * d)
@@ -38,12 +43,12 @@ public static partial class Punching
 
         double At(double r)
         {
-            var shear = EdgeContour(c1, c2, r, a);
-            return Tau(shear, EdgeContour(c1, c2, r, 0), M1(shear));
+            var (shear, full) = (EdgeContour(c1, c2, r, a), EdgeContour(c1, c2, r, 0));
+            return usual ? Tau(shear, full, M1(shear)) : Math.Max(Tau(shear, full, 0), Tau(full, full, Reversed(full)));
         }
 
         return Reinforce(new PunchingResult(Tau(faces, faces, m1), TauRd2(concrete), At(2 * d), TauRd1(d, rhoX, rhoY, concrete, sigmaCp), 0),
-            Length(reduced), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Length(EdgeContour(c1, c2, r, 0)));
+            Length(usual ? reduced : EdgeContour(c1, c2, 2 * d, 0)), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Length(EdgeContour(c1, c2, r, 0)));
     }
 
     /// <summary>
@@ -57,13 +62,17 @@ public static partial class Punching
         if (!(c1 > 0 && c2 > 0 && dx > 0 && dy > 0)) throw new ArgumentException("Exige c1, c2, dx e dy maiores que zero.");
         var d = (dx + dy) / 2;
         fsd = Math.Abs(fsd);
+        var usual = msd1 >= -0.01 * fsd * c1; // excentricidade até 1 % do pilar é zero
         var (a1, a2) = (Math.Min(1.5 * d, 0.5 * c1), Math.Min(1.5 * d, 0.5 * c2));
         var center = (X: c1 / 2, Y: c2 / 2);
 
         var reduced = CornerContour(c1, c2, 2 * d, a1, a2);
         var faces = CornerContour(c1, c2, 0, 0, 0);
-        double M1(List<(double X, double Y)> shear) => Math.Max(Math.Abs(msd1) - fsd * (Centroid(shear).X - center.X), 0);
-        var m1 = M1(reduced);
+        double M1(List<(double X, double Y)> shear) => Math.Max(msd1 - fsd * (Centroid(shear).X - center.X), 0);
+        // Momento invertido: a excentricidade não entra na laje, e o contorno reduzido não vale sozinho (EN 1992-1-1, 6.4.3(4)). Vale o
+        // inteiro, com o momento em torno do centroide dele, que soma FSd vezes a distância ao centro do pilar.
+        double Reversed(List<(double X, double Y)> full) => fsd * Math.Max(Centroid(full).X - center.X, 0) - msd1;
+        var m1 = usual ? M1(reduced) : Reversed(faces);
         var k = K(c1 / c2);
 
         double Tau(List<(double X, double Y)> shear, List<(double X, double Y)> bending, double m1) =>
@@ -71,12 +80,12 @@ public static partial class Punching
 
         double At(double r)
         {
-            var shear = CornerContour(c1, c2, r, a1, a2);
-            return Tau(shear, CornerContour(c1, c2, r, 0, 0), M1(shear));
+            var (shear, full) = (CornerContour(c1, c2, r, a1, a2), CornerContour(c1, c2, r, 0, 0));
+            return usual ? Tau(shear, full, M1(shear)) : Math.Max(Tau(shear, full, 0), Tau(full, full, Reversed(full)));
         }
 
         return Reinforce(new PunchingResult(Tau(faces, faces, m1), TauRd2(concrete), At(2 * d), TauRd1(d, rhoX, rhoY, concrete, sigmaCp), 0),
-            Length(reduced), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Length(CornerContour(c1, c2, r, 0, 0)));
+            Length(usual ? reduced : CornerContour(c1, c2, 2 * d, 0, 0)), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Length(CornerContour(c1, c2, r, 0, 0)));
     }
 
     /// <summary>Perímetros u, u* e excentricidade e* de pilar de borda (para conferência e memorial), m.</summary>

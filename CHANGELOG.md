@@ -156,6 +156,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 142. #1640: Blocos sobre estacas: refaça as barras e as folhas (faltava a malha de distribuição com 20 % dos tirantes em cada direção, NBR 6118, 22.7.4.1.2).
 143. #1632: Ligações com pouca força: verifique de novo (a força mínima não era aplicada; agora é 45 kN no perfil laminado ou soldado, NBR 8800:2024, 6.1.5.2, menos na terça e no tirante redondo, e metade da resistência axial da barra no formado a frio, NBR 14762:2010, 10.1-a).
 144. #1645: Pilares de concreto com vigas engastadas no topo: verifique de novo e, no último lance, refaça as barras e as folhas (o nó viga–pilar não era verificado, nem ganhava estribos ou barras inclinadas no canto de cobertura, NBR 6118, 21.4).
+145. #1647: Lajes de concreto direto sobre pilares de borda ou de canto: verifique de novo e refaça as barras e as folhas de laje (com o momento invertido pelo vento, a punção descontava a excentricidade em vez de somar; e as barras de cima junto aos pilares saíam pelo pico do nó, quase sempre a mais).
 
 ### Aço e estabilidade (v0.4)
 

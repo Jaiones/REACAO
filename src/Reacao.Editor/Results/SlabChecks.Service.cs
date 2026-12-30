@@ -123,12 +123,17 @@ public static partial class SlabChecks
         // Fissuras nas duas faces e direções, com o momento frequente também na face dos apoios (o negativo do centro da casca
         // é menor); Acr até 7,5φ do eixo, sem passar da metade da altura (Figura 17.4). Governa a maior abertura.
         var toFace = ToSupportFace(document, set.Plumb, plate, shells);
+        var rows = RowsAt(plate, shells, ColumnsOn(document, plate));
+        var byId = shells.ToDictionary(s => s.Id);
         var crack = (Wk: 0.0, Moment: 0.0, bx.Diameter);
         foreach (var x in new[] { true, false })
             foreach (var sign in new[] { 1, -1 })
             {
-                var moment = frequent.SelectMany(f => shells.SelectMany(s => AtFaces(f.State.Shell(s.Id), s, toFace.GetValueOrDefault(s.Id), axisX)))
-                    .Select(f => sign * (x ? f.Mx : f.My) + (skew ? Math.Abs(f.Mxy) : 0)).DefaultIfEmpty(0).Max();
+                double Value(Reacao.Solver.ShellForces f) => sign * (x ? f.Mx : f.My) + (skew ? Math.Abs(f.Mxy) : 0);
+                // Junto ao pilar da laje lisa, a média da faixa dele, como na flexão; o pico no nó cresce com a malha.
+                var moment = frequent.SelectMany(f => shells.SelectMany(s => rows.TryGetValue(s.Id, out var near)
+                    ? [RowAverage(x ? near.X : near.Y, id => Value(Along(f.State.Shell(id), byId[id], axisX)), Value(Along(f.State.Shell(s.Id), s, axisX)))]
+                    : AtFaces(f.State.Shell(s.Id), s, toFace.GetValueOrDefault(s.Id), axisX).Select(Value))).DefaultIfEmpty(0).Max();
                 if (moment <= 0)
                     continue;
                 var (layer, d) = Face(sign, x);
