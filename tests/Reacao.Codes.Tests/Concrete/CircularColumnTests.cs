@@ -2,6 +2,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Sections;
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Columns;
 using Reacao.Codes.Concrete.Detailing;
 using ColumnDetailing = Reacao.Codes.Concrete.Detailing.ColumnDetailing;
@@ -60,9 +61,42 @@ public class CircularColumnTests
         Assert.Equal(0.004 * Math.PI * 0.16 / 4 * 1e4, S("As"), 6);
         Assert.True(check.Ok);
 
-        // A torção do pilar circular não é verificada, e isso fica como pendência.
-        var twisted = new ConcreteMemberDesigner().Check(model, new Forces([new(0, -1000, 0, 0, 30, 0, 0), new(3, -1000, 0, 0, 30, 0, 0)])).Single();
-        Assert.Contains(twisted.Notes, n => n.Id == "TORCAO_PILAR_NAO_VERIFICADA" && PendingChecks.IsPending(n));
+    }
+
+    [Fact]
+    public void Shear_and_torsion_of_the_circular_column_go_to_the_stirrups()
+    {
+        // Ø 40, C30, cobrimento 3 cm e estribo de 5 mm; Vy = 150 e Vz = 200: V = 250 kN. bw = 40 e d = 0,8·40 = 32 cm (ACI 318; Wight e
+        // MacGregor, 6ª ed., 6-3): Vc = 0,6·fctd·bw·d = 111,2 kN e VRd2 = 0,27·αv·fcd·bw·d = 651,7 kN. Asw/s = (250 − 111,2)/(0,9·0,32·434 783)
+        // = 11,08 cm²/m, vezes 0,288/(π/4·0,335) = 1,095 pelos ramos curvos: 12,13 cm²/m.
+        var r = BeamShear.Circular(0.40, 0.335, 250, C30);
+        Assert.Equal(111.22, r.Vc, 2);
+        Assert.Equal(651.70, r.VRd2, 2);
+        Assert.Equal(12.131e-4, r.AswPerS, 7);
+
+        // T = 20 kN·m, c1 = 4,5 cm: he = D/4 = 10 cm, linha média de 30 cm, Ae = 706,9 cm². TRd2 = 0,5·αv·fcd·Ae·he = 66,65 kN·m,
+        // A90/s = 3,25 cm²/m e Asl = 3,07 cm².
+        var t = BeamTorsion.Circular(0.40, 0.045, 20, C30);
+        Assert.Equal(66.647, t.TRd2, 3);
+        Assert.Equal(3.2538e-4, t.A90PerS, 8);
+        Assert.Equal(3.0667e-4, t.Asl, 8);
+
+        var model = Column(0.40, 3);
+        SectionForces At(double x) => new(x, -1000, 150, 200, 20, 0, 0);
+        var forces = new Forces([At(0), At(3)]);
+        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var result = new ConcreteMemberDesigner().Check(model, forces).Single();
+        Assert.DoesNotContain(result.Notes, n => n.Id is "TORCAO_PILAR_NAO_VERIFICADA" or "CORTANTE_PILAR_CIRCULAR");
+        double S(string id, string name) => result.Checks.Single(k => k.Id == id).Trail.Symbols.Single(s => s.Name == name).Value;
+        Assert.Equal(250, S("CORTANTE", "VSd"), 9);
+        Assert.Equal(250 / 651.70, result.Checks.Single(k => k.Id == "CORTANTE").Utilization, 5);
+        Assert.Equal(250 / 651.70 + 20 / S("TORCAO", "TRd2"), result.Checks.Single(k => k.Id == "TORCAO").Utilization, 5);
+
+        // O estribo do detalhamento leva, num ramo, a torção e metade da cortante.
+        var detail = ConcreteMemberDesigner.DetailColumn(model, 1, forces)!;
+        var leg = Math.PI * detail.Stirrups.Diameter * detail.Stirrups.Diameter / 4 / detail.Stirrups.Spacing;
+        Assert.True(leg >= S("TORCAO", "Aramo/s") * 1e-4 - 1e-9);
+        Assert.True(leg >= (BeamShear.Circular(0.40, 0.40 - 2 * cover - 0.005, 250, C30).Required / 2 + t.A90PerS) * 0.97);
     }
 
     private static StructuralModel Column(double d, double length)

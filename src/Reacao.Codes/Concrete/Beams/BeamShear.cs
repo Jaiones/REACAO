@@ -56,6 +56,21 @@ public static class BeamShear
     }
 
     /// <summary>
+    /// Pilar circular com estribo circular ou em hélice, modelo I: bw = D e d = 0,8·D (ACI 318; Wight e MacGregor, 6ª ed., seção
+    /// 6-3; a NBR não trata a seção), com dois ramos. Os ramos cruzam a fissura inclinados, e a força média deles na direção da
+    /// cortante é π/4 (Ang, Priestley e Paulay, 1989, ACI Structural Journal): o braço da treliça não passa de π/4 do diâmetro do estribo.
+    /// </summary>
+    /// <param name="hoop">Diâmetro do estribo, pelo eixo.</param>
+    /// <param name="pulled">Maior cortante nas seções todas tracionadas, onde Vc = 0 (17.4.2.2 b).</param>
+    public static BeamShearResult Circular(double diameter, double hoop, double vsd, ConcreteDesignParameters concrete, double pulled = 0)
+    {
+        if (!(hoop > 0 && hoop < diameter)) throw new ArgumentException("Exige o estribo dentro da seção.");
+        var r = Design(diameter, 0.8 * diameter, vsd, concrete, null, pulled);
+        var required = r.Required * Math.Max(1, 0.9 * 0.8 * diameter / (Math.PI / 4 * hoop));
+        return r with { Required = required, AswPerS = Math.Max(required, r.AswPerSMin) };
+    }
+
+    /// <summary>
     /// Peça tracionada com a linha neutra fora da seção (17.4.2.2 b): tração que passa entre as armaduras das duas faces, em
     /// seção que fissura (tensão na borda, no estádio I, acima de fctd). Sem fissura Vc continua valendo: uma tração de
     /// poucos kN onde o momento se anula não muda os estribos.

@@ -52,8 +52,8 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Efeitos locais de 2ª ordem | 15.8 | verificado (pilar-padrão e método geral acima de λ = 90); λ > 200 dá erro `PILAR_ESBELTO` e carga acima da crítica, `PILAR_INSTAVEL` (15.8.4) |
 | Dimensão mínima | 13.2.3 | γn aplicado (nota `GAMA_N`); abaixo de 14 cm, erro `PILAR_FINO` |
 | Pilar-parede | 15.9 | verificado (`PILAR_PAREDE`, faixa mais comprimida; em L, T e U, `PILAR_COMPOSTO` e `LAMINA_PILAR_PAREDE`) |
-| Torção com cortante | 17.5.1, 17.7 | verificado no retangular (`TORCAO`), com o estribo e as barras e, em trecho de até 2h, `TORCAO_TRECHO_CURTO`; no circular, pendência `TORCAO_PILAR_NAO_VERIFICADA` |
-| Força cortante | 17.4 | verificado no retangular, com os estribos no detalhamento **(corrigido)**; no circular, pendência `CORTANTE_PILAR_CIRCULAR` |
+| Torção com cortante | 17.5.1, 17.7 | verificado no retangular (`TORCAO`), com o estribo e as barras e, em trecho de até 2h, `TORCAO_TRECHO_CURTO`; no circular também, pela parede equivalente em anel |
+| Força cortante | 17.4 | verificado no retangular, com os estribos no detalhamento **(corrigido)**; no circular, pela resultante, com bw = D e d = 0,8·D |
 | Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |
 | Armadura transversal na emenda | 9.5.2.4 | estribos a mais nos terços extremos da emenda do pé do pilar e das emendas da viga, somados no detalhamento |
 | Pilar sobre viga | — | pendência `PILAR_SOBRE_VIGA` |

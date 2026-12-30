@@ -868,6 +868,16 @@ Conta própria pela NBR 6118:2023, 17.3.5.2.1 (Md,mín = 0,8·W0·fctk,sup, com 
 
 O ACI 318 dispensa esse aumento na viga contínua e o pede na isostática; a NBR não separa os casos.
 
+## Cortante e torção do pilar circular (30/12/2026)
+
+Conta própria: Ø 40 cm, C30, V = 250 kN e T = 20 kN·m, estribo com 33,5 cm de diâmetro no eixo e barras a 4,5 cm da face. Teste `CircularColumnTests`.
+
+| | À mão e no Reação |
+|---|---|
+| Vc e VRd2 com bw = D e d = 0,8·D | 111,2 e 651,7 kN |
+| Asw/s (dois ramos) | 12,13 cm²/m |
+| TRd2, A90/s e Asl | 66,6 kN·m, 3,25 cm²/m e 3,07 cm² |
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.

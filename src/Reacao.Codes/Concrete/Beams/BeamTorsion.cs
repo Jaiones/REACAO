@@ -13,7 +13,7 @@ public sealed record BeamTorsionResult(double He, double Ae, double Ue, double T
 /// <summary>
 /// Torção uniforme em viga retangular cheia pela ABNT NBR 6118:2023 (17.5.1): seção vazada equivalente (17.5.1.4.1),
 /// TRd2 (17.5.1.5), estribos e barras longitudinais (17.5.1.6), taxas mínimas (17.5.1.2) e a interação com a força
-/// cortante (17.7.2.2). Unidades kN e m. Seções T e L como composição de retângulos (17.5.1.4.2). shortcut: seções vazadas (17.5.1.4.3) ainda não.
+/// cortante (17.7.2.2). Unidades kN e m; a seção circular cheia sai de <see cref="Circular"/>. Seções T e L como composição de retângulos (17.5.1.4.2). shortcut: seções vazadas (17.5.1.4.3) ainda não.
 /// </summary>
 public static class BeamTorsion
 {
@@ -27,7 +27,6 @@ public static class BeamTorsion
         if (!(thetaDeg >= 30 && thetaDeg <= 45)) throw new ArgumentOutOfRangeException(nameof(thetaDeg), "A biela vai de 30° a 45° (17.5.1.1).");
         tsd = Math.Abs(tsd);
         var theta = thetaDeg * Math.PI / 180;
-        var fck = concrete.FckMPa;
 
         // 17.5.1.4.1: he = A/u; se A/u < 2·c1, he = A/u ≤ bw − 2·c1 e Ae pelos eixos das barras do canto.
         var aOverU = bw * h / (2 * (bw + h));
@@ -45,6 +44,23 @@ public static class BeamTorsion
             ue = 2 * (bw - 2 * c1 + h - 2 * c1);
         }
 
+        return Tube(he, ae, ue, tsd, concrete, theta, fywk, fyk, situation);
+    }
+
+    /// <summary>Seção circular cheia: a mesma vazada equivalente de 17.5.1.4.1, com A/u = D/4 e a linha média num círculo; bielas a 45°.</summary>
+    /// <param name="c1">Distância do eixo das barras longitudinais à face.</param>
+    public static BeamTorsionResult Circular(double diameter, double c1, double tsd, ConcreteDesignParameters concrete)
+    {
+        if (!(c1 > 0 && 2 * c1 < diameter)) throw new ArgumentException("Exige c1 positivo e 2·c1 < D.");
+        var he = Math.Min(diameter / 4, diameter - 2 * c1);
+        var middle = diameter - (diameter / 4 >= 2 * c1 ? he : 2 * c1);
+        return Tube(he, Math.PI * middle * middle / 4, Math.PI * middle, Math.Abs(tsd), concrete, Math.PI / 4, 500_000, 500_000, DesignSituation.Normal);
+    }
+
+    private static BeamTorsionResult Tube(double he, double ae, double ue, double tsd, ConcreteDesignParameters concrete, double theta,
+        double fywk, double fyk, DesignSituation situation)
+    {
+        var fck = concrete.FckMPa;
         var tRd2 = 0.5 * (1 - fck / 250) * concrete.Fcd * ae * he * Math.Sin(2 * theta);
         var fywd = Math.Min(Nbr6118.Fyd(fywk, situation), 435_000);
         var fyd = Math.Min(Nbr6118.Fyd(fyk, situation), 435_000);
