@@ -24,7 +24,7 @@ public static class DesignCoverage
         if (checkedWalls > 0 && !slabsChecked)
             list.Add($"{checkedWalls} parede(s) de concreto: armadura pela NBR 6118 em reacao_concreto.");
         if (checkedWalls > 0)
-            list.Add($"{checkedWalls} parede(s) de concreto: flecha não verificada e barras fora das folhas do Revit.");
+            list.Add($"{checkedWalls} parede(s) de concreto: barras fora das folhas do Revit.");
         var walls = model.Plates.Count(p => p.Kind == Core.Model.PlateKind.Wall) - checkedWalls;
         if (walls > 0)
             list.Add($"{walls} parede(s): sem verificação de norma no Reação; confira à parte.");
