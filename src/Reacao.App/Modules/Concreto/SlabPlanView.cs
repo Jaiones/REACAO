@@ -13,7 +13,7 @@ using Reacao.Editor.Scene;
 namespace Reacao.App.Modules.Concreto;
 
 /// <summary>O que a planta das lajes mostra, na ordem das abas do desenho.</summary>
-public enum SlabPlanLayer { Joists, Bottom, Top }
+public enum SlabPlanLayer { Joists, Bottom, Top, Topping }
 
 /// <summary>
 /// Pavimento em planta: vigas, pilares, lajes com as vigotas e o sentido, e as barras no lugar em que vão, com uma de cada conjunto
@@ -68,7 +68,7 @@ public sealed class SlabPlanView : Control
     public static IReadOnlyList<(RebarPlacement Bar, int Together)> BarsOf(FloorSlab slab, SlabPlanLayer layer)
     {
         var list = new List<(RebarPlacement Bar, int Together)>();
-        foreach (var bar in layer == SlabPlanLayer.Joists ? [] : slab.Bars.Where(b => slab.IsTop(b) == (layer == SlabPlanLayer.Top)))
+        foreach (var bar in layer == SlabPlanLayer.Joists ? [] : slab.Bars.Where(b => (slab.IsTopping(b) ? SlabPlanLayer.Topping : slab.IsTop(b) ? SlabPlanLayer.Top : SlabPlanLayer.Bottom) == layer))
         {
             var twin = list.FindIndex(x => x.Bar.Mark == bar.Mark && x.Bar.Count == bar.Count && x.Bar.Count > 1 && x.Bar.Points.Count == bar.Points.Count
                 && (bar.Points[0] - x.Bar.Points[0]).Length < 0.75 * bar.Spacing && Math.Abs(bar.Spacing - x.Bar.Spacing) < 1e-6);
@@ -174,7 +174,7 @@ public sealed class SlabPlanView : Control
             return g;
         }
 
-        var layer = (SlabPlanLayer)Math.Clamp(Layer, 0, 2);
+        var layer = (SlabPlanLayer)Math.Clamp(Layer, 0, 3);
         var ink = Theme("R.Text", Brushes.Gray);
         var soft = Theme("R.Text2", Brushes.Gray);
         var selected = floor.Slabs.FirstOrDefault(s => s.Id == Selected);
@@ -239,12 +239,12 @@ public sealed class SlabPlanView : Control
             return;
 
         // Barras: todas finas no lugar; da laje escolhida primeiro, uma de cada conjunto em destaque, com a chamada e a faixa.
-        var color = layer == SlabPlanLayer.Bottom ? Color.FromRgb(230, 95, 95) : Color.FromRgb(240, 165, 60);
+        var color = layer switch { SlabPlanLayer.Bottom => Color.FromRgb(230, 95, 95), SlabPlanLayer.Top => Color.FromRgb(240, 165, 60), _ => Color.FromRgb(110, 175, 225) };
         var strong = new SolidColorBrush(color);
         foreach (var slab in floor.Slabs.OrderByDescending(s => s == selected))
         {
             var mine = slab == selected;
-            var thin = new Pen(new SolidColorBrush(color, (layer == SlabPlanLayer.Top ? 0.5 : 0.8) * (mine ? 1 : 0.6)), 1);
+            var thin = new Pen(new SolidColorBrush(color, (layer == SlabPlanLayer.Bottom ? 0.8 : 0.5) * (mine ? 1 : 0.6)), 1);
             var bold = new Pen(new SolidColorBrush(color, mine ? 1 : 0.7), mine ? 2.2 : 1.4);
             var bars = BarsOf(slab, layer);
             foreach (var (bar, _) in bars)
@@ -282,7 +282,7 @@ public sealed class SlabPlanView : Control
         // Laje escolhida sem barra na camada: dizer, em vez de deixar em branco.
         if (selected is not null && BarsOf(selected, layer).Count == 0)
         {
-            var none = Text(Localizer.Instance[selected.Bars.Count == 0 ? "slabPlan.noBars" : layer == SlabPlanLayer.Top ? "slabPlan.noTop" : "slabPlan.noBottom"], 12, strong);
+            var none = Text(Localizer.Instance[selected.Bars.Count == 0 ? "slabPlan.noBars" : layer switch { SlabPlanLayer.Top => "slabPlan.noTop", SlabPlanLayer.Topping => "slabPlan.noTopping", _ => "slabPlan.noBottom" }], 12, strong);
             var o = selected.Plate.Outline;
             context.DrawText(none, P((o.Min(p => p.X) + o.Max(p => p.X)) / 2, (o.Min(p => p.Y) + o.Max(p => p.Y)) / 2) + new Vector(-none.Width / 2, 14));
         }

@@ -105,7 +105,10 @@ public sealed class ConcreteModuleSlabsTests : IDisposable
             Enumerable.Range(0, extra.Count).Select(i => Math.Round(extra.Points[0].X + i * extra.Spacing * extra.Direction.X, 6)).Order());
         Assert.StartsWith("7 N1 φ", SlabPlanView.Callout(extra, together), StringComparison.Ordinal);
         Assert.EndsWith(" c/42 C=408", SlabPlanView.Callout(extra, together), StringComparison.Ordinal);
-        Assert.Equal(["N5", "N6"], SlabPlanView.BarsOf(joists, SlabPlanLayer.Top).Select(b => b.Bar.Mark));
+        // A malha da capa não é negativa: tem camada própria, e a vigota biapoiada fica sem barra na negativa.
+        Assert.Equal(["N5", "N6"], SlabPlanView.BarsOf(joists, SlabPlanLayer.Topping).Select(b => b.Bar.Mark));
+        Assert.Empty(SlabPlanView.BarsOf(joists, SlabPlanLayer.Top));
+        Assert.Empty(SlabPlanView.BarsOf(solid, SlabPlanLayer.Topping));
         Assert.Contains(SlabPlanView.BarsOf(solid, SlabPlanLayer.Bottom), b => b.Bar.Mark == "N1");
         Assert.Contains(SlabPlanView.BarsOf(solid, SlabPlanLayer.Top), b => b.Bar.Mark.StartsWith("N4", StringComparison.Ordinal));
 
