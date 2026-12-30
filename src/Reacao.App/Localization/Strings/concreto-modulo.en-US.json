@@ -76,6 +76,8 @@
   "concreteModule.barLengthStep": "Round the bar length (cm)",
   "concreteModule.barLengthStep.exact": "exact",
   "concreteModule.barLengthStep.note": "Multiple of the beam bar length, up to 50 cm: the end without a hook extends to it. A bar hooked at both ends keeps the cage length.",
+  "concreteModule.equalBars": "Match bars that differ by up to (cm)",
+  "concreteModule.equalBars.note": "Bars of the same face and diameter whose lengths differ by up to this value come out as one mark, long enough to cover them all; none gets shorter. Empty = 20 cm; 0 = each bar at its own length; up to 100.",
   "concreteModule.slabBottomHooks": "Hooks on bottom bars",
   "concreteModule.slabBottomHooks.note": "Off = the bottom bar runs straight to 4 cm past the support axis (NBR 6118:2023, 20.1), goes on to the outer face of the beam if needed and bends only where it does not anchor straight (9.4.2.5). On = a hook at every edge support.",
   "concreteModule.slabTopLegs": "Bend the inner end of top bars",

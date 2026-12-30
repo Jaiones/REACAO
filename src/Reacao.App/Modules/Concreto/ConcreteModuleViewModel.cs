@@ -211,6 +211,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _stockLength = "";
     [ObservableProperty] private string _barLengthStep = "";
     [ObservableProperty] private string _twoLegWidth = "";
+    [ObservableProperty] private string _equalBars = "";
+
     [ObservableProperty] private string _splitNegatives = "";
     [ObservableProperty] private bool _fullBottomBars;
     [ObservableProperty] private bool _beamFewestBars;
@@ -348,6 +350,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         MaxLayers = ByRole(ConcreteCriteriaKeys.MaxLayers, columns: false) ?? "";
         StockLength = ByRole(ConcreteCriteriaKeys.StockLength, columns: false) ?? "";
         (BarLengthStep, SplitNegatives) = (Cm(ConcreteCriteriaKeys.BarLengthStep, false), Cm(ConcreteCriteriaKeys.SplitNegatives, false));
+        EqualBars = Cm(ConcreteCriteriaKeys.EqualBars, false);
         ColumnLeastSteel = ByRole(ConcreteCriteriaKeys.ColumnLeastSteel, columns: true) == "true";
         VibratorGap = Cm(ConcreteCriteriaKeys.VibratorGap, false);
         CrackLimit = V(ConcreteCriteriaKeys.CrackLimit) ?? "";
@@ -430,6 +433,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));
         beams[ConcreteCriteriaKeys.StockLength] = Text(Read(StockLength));
         beams[ConcreteCriteriaKeys.BarLengthStep] = Text(Read(BarLengthStep, 0.01));
+        beams[ConcreteCriteriaKeys.EqualBars] = Text(Read(EqualBars, 0.01));
         beams[ConcreteCriteriaKeys.SplitNegatives] = Text(Read(SplitNegatives, 0.01));
         beams[ConcreteCriteriaKeys.BeamFewestBars] = BeamFewestBars ? "true" : null;
         beams[ConcreteCriteriaKeys.FullBottomBars] = FullBottomBars ? "true" : null;

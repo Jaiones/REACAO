@@ -1019,8 +1019,31 @@ public class ConcreteBeamDetailTests
     {
         // A 3ª barra é pedida só em parte no apoio (nenhum ponto a usa inteira): ancora a partir do pico, que é o próprio
         // apoio, e chega com gancho à face de fora. Antes ela parava 10φ depois do nó, sem gancho, dentro do pilar de 45 cm.
-        var third = Assert.Single(Fixed().Bars, b => !b.Bottom && b.Role == "cortada");
-        Assert.Equal((true, true, -0.18875, 6.18875), (third.HookStart, third.HookEnd, Math.Round(third.Start, 6), Math.Round(third.End, 6)));
+        // Sai igual às duas corridas, então é a mesma posição.
+        var top = Assert.Single(Fixed().Bars, b => !b.Bottom);
+        Assert.Equal((3, true, true, -0.18875, 6.18875), (top.Quantity, top.HookStart, top.HookEnd, Math.Round(top.Start, 6), Math.Round(top.End, 6)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.43)]
+    [InlineData(0.80)]
+    public void Bars_of_nearly_the_same_length_become_one_mark(double within)
+    {
+        // Biapoiada de 6 m com 20 kN/m e 8 φ 10 embaixo: as que não chegam ao apoio saem cada uma no seu corte do diagrama. A opção é a do
+        // Eberick ("Espaçamento máximo para igualar barras", suporte.altoqi.com.br, artigo 115003585633).
+        var envelope = Enumerable.Range(0, 25).Select(i => L * i / 24).Select(x => new BeamEnvelopePoint(x, Q * x * (L - x) / 2, 0, Math.Abs(Q * (L / 2 - x)))).ToList();
+        List<DetailedBar> Bottom(double equal) => [.. BeamDetailing.Detail(L, 0.20, 0.50, 0.03, envelope, new AdoptedBars(8, 0.010), null, new(0.005, 0.10),
+            new ConcreteDesignParameters(30), equalWithin: equal).Bars.Where(b => b.Bottom)];
+        double Cut(DetailedBar b) => b.End - b.Start;
+        var (each, equal) = (Bottom(0), Bottom(within));
+
+        Assert.True(each.Count >= 4);
+        Assert.True(within == 0 ? equal.Count == each.Count : equal.Count < each.Count);
+        Assert.Equal(8, equal.Sum(b => b.Quantity));
+        // Nenhuma encurta, e nenhuma cresce mais que o limite.
+        var pairs = each.SelectMany(b => Enumerable.Repeat(b, b.Quantity)).Zip(equal.SelectMany(b => Enumerable.Repeat(b, b.Quantity)));
+        Assert.All(pairs, p => Assert.True(p.Second.Start <= p.First.Start + 1e-9 && p.Second.End >= p.First.End - 1e-9 && Cut(p.Second) - Cut(p.First) <= within + 1e-9));
     }
 
     [Fact]
@@ -1498,6 +1521,40 @@ public class ConcreteBeamDetailTests
         var bars = ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal).ToList();
         Assert.All(bars.GroupBy(b => b.Mark), g => Assert.Single(g.Select(b => Math.Round(b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum(), 3)).Distinct()));
         Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.03)]
+    [InlineData(-0.03)]
+    public void Top_bars_beside_the_column_bars_have_one_length(double offset)
+    {
+        // Viga de 14 × 35 e 2,50 m, entre pilares de 20 × 20 com 4 φ 10 que seguem para cima, centrada ou 3 cm fora do eixo: 2 φ 8 em
+        // cima saíam em duas linhas da mesma marca, com 6 cm de diferença no trecho reto e o mesmo comprimento.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        foreach (var i in new[] { 0, 1 })
+        {
+            m.AddNode(1 + i, 2.5 * i, 0, 0);
+            m.AddNode(11 + i, 2.5 * i, 0, 3);
+            m.AddNode(21 + i, 2.5 * i, 0, 6);
+            m.AddMember(new(10 + i, m.GetNode(1 + i), m.GetNode(11 + i), Rect(0.20, 0.20), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+            m.AddMember(new(20 + i, m.GetNode(11 + i), m.GetNode(21 + i), Rect(0.20, 0.20), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        }
+
+        m.AddMember(new(1, m.GetNode(11), m.GetNode(12), Rect(0.14, 0.35), concrete)
+        {
+            Design = new() { Role = Reacao.Core.Model.MemberRole.Beam },
+            Placement = new() { GlobalOffsetAtStart = new(0, offset, 0), GlobalOffsetAtEnd = new(0, offset, 0) },
+        });
+        m.Reinforcements = [new(1) { Bottom = new(2, 0.008), Top = new(2, 0.008) }, .. new[] { 10, 11, 20, 21 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Longitudinal = new(4, 0.010) })];
+        var forces = new SpanForces((id, x) => id < 10 ? (12.5 - 10 * x, -12 + 12.5 * x - 5 * x * x) : (0, 0), id => id < 10 ? 2.5 : 3);
+
+        var shown = ConcreteMemberDesigner.SteelAlong(m, 1, forces)!.Bars;
+        Assert.Equal([(false, 2), (true, 2)], shown.Select(b => (b.Bottom, b.Quantity)).Order());
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
+        Assert.Empty(ConcreteMemberDesigner.BarClashes(m, forces));
     }
 
     [Theory]

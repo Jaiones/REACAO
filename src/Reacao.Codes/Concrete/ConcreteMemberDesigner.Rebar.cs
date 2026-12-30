@@ -1174,11 +1174,27 @@ public sealed partial class ConcreteMemberDesigner
                     [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
                     BeamDetailing.StirrupMandrel(t), n, s, ex) { Lap = true });
 
-        // Uma marca, um tipo e uma bitola: a barra que virou uma só com a do vão vizinho pode ter ficado mais grossa que as outras da posição, e os
+        // Uma marca, um tipo, uma bitola e um comprimento: a barra que segue pelo vão vizinho sai maior que as outras da posição; a barra que virou uma só com a do vão vizinho pode ter ficado mais grossa que as outras da posição, e os
         // grampos e os estribos de dentro saem com o mesmo número. Quem sobra ganha o número seguinte ao dos porta-estribos.
-        var apart = list.Select(x => (x.Mark, x.Kind, x.Diameter)).Distinct().GroupBy(x => x.Mark).SelectMany(g => g.OrderBy(x => x.Diameter).Skip(1))
-            .Select((x, i) => (Key: x, Mark: $"N{detail.Result.Bars.Count + 5 + i}")).ToDictionary(x => x.Key, x => x.Mark);
-        List<RebarPlacement> marked = [.. list.Select(x => apart.TryGetValue((x.Mark, x.Kind, x.Diameter), out var own) ? x with { Mark = own } : x)];
+        // Até 2 cm de diferença ainda é a mesma peça. As laterais emendadas ficam com a marca delas.
+        var main = detail.Result.Bars.Select(x => x.Mark).ToHashSet();
+        bool Same(RebarPlacement x, RebarPlacement o) => x.Kind == o.Kind && x.Diameter == o.Diameter
+            && (!main.Contains(x.Mark) || Math.Abs(BarLength(x) - BarLength(o)) <= 0.02 && Math.Abs(Straight(x) - Straight(o)) <= 0.02);
+        static double Straight(RebarPlacement x) => x.Points.Zip(x.Points.Skip(1), (p, q) => (q - p).Length).DefaultIfEmpty(0).Max();
+        var apart = new Dictionary<RebarPlacement, string>(ReferenceEqualityComparer.Instance);
+        var extra = 0;
+        foreach (var position in list.GroupBy(x => x.Mark))
+        {
+            var pieces = new List<(RebarPlacement Bar, string Mark)>();
+            foreach (var x in position.OrderBy(x => x.Diameter))
+            {
+                if (pieces.FirstOrDefault(o => Same(o.Bar, x)).Mark is not { } own)
+                    pieces.Add((x, own = pieces.Count == 0 ? x.Mark : $"N{detail.Result.Bars.Count + 5 + extra++}"));
+                apart[x] = own;
+            }
+        }
+
+        List<RebarPlacement> marked = [.. list.Select(x => x with { Mark = apart[x] })];
         if (detail.Openings.Count > 0 && Fck(m.Material) is { } fckHere)
             marked.AddRange(OpeningRebars(m, detail, new ConcreteDesignParameters(fckHere), At, ex, marked.Max(x => int.Parse(x.Mark[1..], System.Globalization.CultureInfo.InvariantCulture)) + 1).ToList());
         return new MemberRebars(memberId, c, marked);

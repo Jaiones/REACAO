@@ -94,6 +94,7 @@ public readonly record struct EndSupport(double Outer, double Inner, bool Beam =
 /// de cada face pelo φ da viga que a cruza nos nós (ConcreteMemberDesigner.CrossOffsets). Barras dobradas ficam fora.
 /// splitNegatives: a barra de cima necessária nos dois apoios vira uma por apoio quando sobra ao menos essa folga (m) entre
 /// as pontas, cada uma com a sua cobertura do diagrama (18.3.2.3); nulo = corrida. fullBottom: nenhuma barra de baixo é cortada.
+/// equalWithin: barras cujos comprimentos diferem até isto (m) saem com um corte só, o que cobre todas.
 /// flexure: As pedida em cada face pela flexão, com a normal e a mesa (sem a torção); nulo = só o momento, na alma retangular.
 /// vibrator: folga livre para o vibrador entre as barras de cima, m (BarChoice.PerLayer).
 /// fireNegatives: TRRF de 90 min ou mais (NBR 15200:2024, 8.2.2) — as negativas cobrem As(0)·(1 − 2,5·x/ℓ) até 0,3·ℓ de cada apoio, com x
@@ -113,7 +114,7 @@ public static class BeamDetailing
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
         double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default,
         (double Bottom, double Top)? flexure = null, int? maxLayers = null, double vibrator = 0, bool fireNegatives = false,
-        IReadOnlyList<(double From, double To, bool Bottom, double Area)>? openings = null, double deepTie = 0, int runningTop = 2, Func<BeamShearResult, int, double>? transverse = null)
+        IReadOnlyList<(double From, double To, bool Bottom, double Area)>? openings = null, double deepTie = 0, int runningTop = 2, Func<BeamShearResult, int, double>? transverse = null, double equalWithin = 0)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -187,7 +188,7 @@ public static class BeamDetailing
             where pins.Zip(ends).All(p => p.First is not null || Passes(p.Second, n))
             select (n, spare, Pins: pins.Sum(p => p?.Count ?? 0), Past: pins.Count(p => p is null))).OrderBy(x => x.Past).ThenBy(x => x.Pins > 0)
             .Select(x => (x.n, x.spare, x.Pins)).FirstOrDefault((ends.Any(e => e.Support.Width > 0) ? bottom.Count : toSupports, 0, 0));
-        bars.AddRange(Face(true, bottom, toSupports, x => Math.Max(Chord(true, x), Shifted(points, x, shift, p => p.MPositive))));
+        bars.AddRange(Equal(Face(true, bottom, toSupports, x => Math.Max(Chord(true, x), Shifted(points, x, shift, p => p.MPositive)))));
         foreach (var e in ends)
             if (Passes(e, toSupports))
                 RunPast(true, e.At == points[0], e.Support.PastBottom);
@@ -202,8 +203,8 @@ public static class BeamDetailing
                 upper.Area >= asNeg - 1e-12));
         var lbFire = Anchorage.Basic(upper.Diameter, concrete, goodBond: false);
         double Burning(double moment, double x) => x - lbFire is var at && at > 0.3 * length ? 0 : moment * (1 - 2.5 * Math.Max(0, at) / length);
-        bars.AddRange(Face(false, upper, Math.Max(2, runningTop), x => Math.Max(Math.Max(Chord(false, x), Shifted(points, x, shift, p => -p.MNegative)),
-            fireNegatives ? Math.Max(Burning(-points[0].MNegative, x), Burning(-points[^1].MNegative, length - x)) : 0)));
+        bars.AddRange(Equal(Face(false, upper, Math.Max(2, runningTop), x => Math.Max(Math.Max(Chord(false, x), Shifted(points, x, shift, p => -p.MNegative)),
+            fireNegatives ? Math.Max(Burning(-points[0].MNegative, x), Burning(-points[^1].MNegative, length - x)) : 0))));
 
         // Negativo no apoio extremo com pilar: a barra de cima vai à face de fora, dobra e desce pelo nó. A ancoragem conta ao
         // longo da barra desde a face de dentro (9.4.2.1 e 9.4.2.5, α = 1), com Fsd = M/z do nó; a perna cabe na altura do nó.
@@ -338,6 +339,30 @@ public static class BeamDetailing
 
         // Momento que gasta a área do banzo da abertura, para a cobertura do diagrama contar com ela.
         double Chord(bool isBottom, double x) => (openings ?? []).Where(o => o.Bottom == isBottom && x >= o.From && x <= o.To).Select(o => o.Area * fyd * z).DefaultIfEmpty(0).Max();
+
+        // Barras de comprimento parecido viram uma posição só, do começo da que começa antes ao fim da que acaba depois: nenhuma encurta.
+        List<DetailedBar> Equal(IEnumerable<DetailedBar> face)
+        {
+            var groups = new List<(DetailedBar Bar, double Shortest)>();
+            foreach (var bar in face)
+            {
+                var own = bar.End - bar.Start;
+                var i = groups.FindIndex(g => Math.Max(g.Bar.End, bar.End) - Math.Min(g.Bar.Start, bar.Start) - Math.Min(g.Shortest, own) <= equalWithin + 1e-9);
+                if (i < 0)
+                {
+                    groups.Add((bar, own));
+                    continue;
+                }
+
+                var (one, shortest) = groups[i];
+                var (first, last) = (bar.Start < one.Start ? bar : one, bar.End > one.End ? bar : one);
+                var hooks = (first.HookStart ? 1 : 0) + (last.HookEnd ? 1 : 0);
+                groups[i] = (one with { Quantity = one.Quantity + bar.Quantity, Start = first.Start, End = last.End, HookStart = first.HookStart, HookEnd = last.HookEnd,
+                    Length = last.End - first.Start + hooks * HookExtra(one.Diameter) }, Math.Min(shortest, own));
+            }
+
+            return [.. groups.Select(g => g.Bar)];
+        }
 
         // Barras de uma face: as "full" primeiras vão de ponta a ponta; cada uma das outras cobre o trecho em que o
         // diagrama decalado passa da capacidade das que ficam, com ℓb e 10φ (Figura 18.3).
