@@ -1041,6 +1041,12 @@ public static partial class ConnectionFem
                             }
                         }
 
+                        // Perfil trocado depois da ligação gerada: a chapa fica dentro da peça nova, e não encostada nela.
+                        if ((new Vector3(target.X, target.Y, target.Z) - at).Length < 1e-6)
+                        {
+                            throw new ArgumentException($"a chapa {p} fica dentro {(q < 0 ? $"da barra {-q}" : $"da chapa {q}")}: gere a ligação de novo com os perfis atuais.");
+                        }
+
                         Link(n, target, size * t, truss: true);
                         Contacts.Add(_member);
                     }

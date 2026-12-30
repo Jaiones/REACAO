@@ -971,7 +971,27 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", "Viga mista: o cisalhamento longitudinal da laje (armadura transversal), e a fissuração do concreto não são verificados pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
         }
 
-        double MxRd(string c, double x, bool hogging)
+        // Furos das ligações na mesa tracionada (5.4.2.6): limite do momento de maior inércia na seção de cada linha de furos.
+        // Momento local positivo traciona o lado negativo do eixo da alma (z em pé, y deitado). Na viga mista, o positivo é da
+        // seção mista e fica de fora.
+        var flange = composite is null ? FlangeOf(profile) : null;
+        CalcStep? Rupture(double holes, double? moment) => Nbr8800Flexure.FlangeRupture(flange!.Value.Bf * flange.Value.Tf, holes * flange.Value.Tf, p.Wx, steel, moment);
+        var flangeRows = flange is null || net is not IFlangeHoles fh ? []
+            : fh.FlangeHoles(m.Id).Where(r => r.Positive || mixed is null)
+                .Select(r => (r.X, r.Positive, r.Holes, Rd: Rupture(r.Holes, null)?.Value)).Where(r => r.Rd is not null).ToList();
+        double Strong(SectionForces f) => lying ? f.Mz : f.My;
+        double HoleRd(double x, bool negative) =>
+            flangeRows.Where(r => r.Positive == negative && Math.Abs(r.X - x) < 1e-6).Min(r => r.Rd) ?? double.PositiveInfinity;
+        // Sem esforços num ponto qualquer, valem os da estação mais próxima.
+        var atHoles = flangeRows.Select(r => r.X).Distinct().SelectMany(x => combinations.Select(c =>
+            (Combination: c, F: forces.ForcesAt(m.Id, c, x) ?? forces.Stations(m.Id, c).MinBy(f => Math.Abs(f.X - x))))
+            .Where(t => t.F is not null).Select(t => (t.Combination, F: t.F! with { X = x }))).ToList();
+        if (atHoles.SelectMany(t => flangeRows.Where(r => r.X == t.F.X && r.Positive == Strong(t.F) < 0 && Strong(t.F) != 0).Select(r => (T: t, R: r)))
+                .OrderByDescending(q => Math.Abs(Strong(q.T.F)) / q.R.Rd).Take(1).ToList() is [var hole])
+            Add("nbr8800.flexao.furos", "Flexão nos furos da mesa tracionada", Nbr8800.Ref("5.4.2.6"), hole.T, Rupture(hole.R.Holes, Strong(hole.T.F))!);
+
+        double MxRd(string c, double x, bool hogging) => Math.Min(MxGross(c, x, hogging), lying ? double.PositiveInfinity : HoleRd(x, hogging));
+        double MxGross(string c, double x, bool hogging)
         {
             if (!hogging && mixedRd is { } mr)
                 return mr;
@@ -1015,14 +1035,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double? worst = null;
         (string C, SectionForces F) worstAt = (string.Empty, default!);
         double AxialRd(double n) => (n >= 0 ? nt : nc) ?? 1.0;
-        double MinorRd(double mz) => mz != 0 ? MyRd() : 1.0;
-        foreach (var t in all)
+        double MinorRd(double mz, double x) => mz != 0 ? Math.Min(MyRd(), lying ? HoleRd(x, mz < 0) : double.PositiveInfinity) : 1.0;
+        foreach (var t in all.Concat(atHoles))
         {
             var nRd = t.F.N >= 0 ? nt : nc;
             var combined = t.F.N != 0 && (t.F.My != 0 || t.F.Mz != 0) || t.F.My != 0 && t.F.Mz != 0;
             if (!combined || (nRd is null && t.F.N != 0))
                 continue;
-            var value = Nbr8800Combined.InteractionValue(t.F.N, AxialRd(t.F.N), t.F.My, MxRd(t.Combination, t.F.X, t.F.My < 0), t.F.Mz, MinorRd(t.F.Mz), out _);
+            var value = Nbr8800Combined.InteractionValue(t.F.N, AxialRd(t.F.N), t.F.My, MxRd(t.Combination, t.F.X, t.F.My < 0), t.F.Mz, MinorRd(t.F.Mz, t.F.X), out _);
             if (worst is null || value > worst.Value)
                 (worst, worstAt) = (value, t);
         }
@@ -1030,7 +1050,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (worst is not null)
         {
             var f = worstAt.F;
-            var step = Nbr8800Combined.Interaction(f.N, AxialRd(f.N), f.My, MxRd(worstAt.C, f.X, f.My < 0), f.Mz, MinorRd(f.Mz));
+            var step = Nbr8800Combined.Interaction(f.N, AxialRd(f.N), f.My, MxRd(worstAt.C, f.X, f.My < 0), f.Mz, MinorRd(f.Mz, f.X));
             Add("nbr8800.interacao", "Força axial e flexão", step.Norm!, worstAt, step);
         }
 
@@ -1618,6 +1638,15 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         }
     }
 
+    /// <summary>Largura e espessura das mesas do perfil I, H ou U; nulo nos outros.</summary>
+    private static (double Bf, double Tf)? FlangeOf(CatalogProfile profile) => profile.Section switch
+    {
+        CatalogI i when profile.Shape == ProfileShape.ParallelFlangeI => (i.Bf, i.Tf),
+        TaperedISection t => (t.Bf, t.Tf),
+        TaperedChannelSection u => (u.Bf, u.Tf),
+        _ => null,
+    };
+
     /// <summary>Monta as resistências da seção; nulo quando a fachada ainda não verifica a seção nessa disposição.</summary>
     private static Capacities? Build(CatalogProfile profile, ProfileFamily family, CodeSteel steel, bool lying, double length, double lyingCb)
     {
@@ -2050,8 +2079,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// dividido nos nós): não há furo ali, então A_n = A_g e C_t = 1 sem pendência. Nas demais pontas sem ligação o resultado
     /// continua nulo (ponta desconhecida, que pode ser a pior).
     /// </summary>
-    private sealed class ContinuousEnds(StructuralModel model, INetSections inner) : INetSections, IFlangeBraces
+    private sealed class ContinuousEnds(StructuralModel model, INetSections inner) : INetSections, IFlangeBraces, IFlangeHoles
     {
+        public IReadOnlyList<(double X, bool Positive, double Holes)> FlangeHoles(int member) => inner is IFlangeHoles fh ? fh.FlangeHoles(member) : [];
+
         private static readonly NetSectionData Plain = new(0, []);
 
         public NetSectionData? At(int member, bool atStart)
