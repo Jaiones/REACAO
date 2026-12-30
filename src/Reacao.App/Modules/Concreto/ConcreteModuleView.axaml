@@ -90,6 +90,7 @@
               <TabStripItem Content="{l:Tr slabPlan.layer.joists}" FontSize="13" />
               <TabStripItem Content="{l:Tr slabPlan.layer.bottom}" FontSize="13" />
               <TabStripItem Content="{l:Tr slabPlan.layer.top}" FontSize="13" />
+              <TabStripItem Content="{l:Tr slabPlan.layer.topping}" FontSize="13" />
             </TabStrip>
           </DockPanel>
           <TextBlock DockPanel.Dock="Bottom" Text="{l:Tr slabPlan.legend}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
