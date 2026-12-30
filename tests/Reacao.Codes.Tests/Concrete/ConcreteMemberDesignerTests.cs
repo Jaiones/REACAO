@@ -1232,7 +1232,8 @@ public class ConcreteMemberDesignerTests
         }
 
         Assert.Equal(0.6 * 0.155, check.Required, 9);
-        Assert.Equal(0.09, detail.Stirrups.Spacing, 9);
+        // A mínima por ramo (17.4.1.1.1), 0,2·fctm/fywk·bw/2 = 2,32 cm²/m, pede φ5 c/8, mais leve que φ6,3 c/9.
+        Assert.Equal((0.005, 0.08), (detail.Stirrups.Diameter, detail.Stirrups.Spacing));
         // O gravado mais aberto reprova.
         var saved = ConcreteMemberDesigner.DetailColumn(model, 1, forces, detail.Bars, detail.Stirrups with { Spacing = 0.12 })!;
         Assert.False(saved.Checks.Single(c => c.Id == "ESPACAMENTO_ESTRIBO_CORTANTE").Ok);

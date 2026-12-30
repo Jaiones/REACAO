@@ -209,6 +209,11 @@ public static class SafetyFixes
         new(1640, 61, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material) && (p.System is null || p.System.Type == SlabType.Solid)).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes maciças de concreto com borda livre ou abertura, ou com barra maior que a comercial: refaça as barras e as folhas (faltava o U da Figura 20.1 da NBR 6118, item 20.2, e a barra comprida saía inteira, sem o traspasse e a armadura transversal de 9.5.2)"),
         new(1640, 61, m => m.Foundations.Any(f => f.Kind == FoundationKind.PileCap) ? m.Foundations.Where(f => f.Kind == FoundationKind.PileCap).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)) : [], "blocos sobre estacas: refaça as barras e as folhas (faltava a malha de distribuição com 20 % dos tirantes em cada direção, NBR 6118, 22.7.4.1.2)"),
         new(1632, 61, m => m.Connections.Where(c => c.SupportingMember != 0).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "ligações com pouca força: verifique de novo (a força mínima não era aplicada; agora é 45 kN no perfil laminado ou soldado, NBR 8800:2024, 6.1.5.2, menos na terça e no tirante redondo, e metade da resistência axial da barra no formado a frio, NBR 14762:2010, 10.1-a)"),
+        new(1645, 61, m =>
+        {
+            var beams = m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Beam).SelectMany(x => new[] { x.Start.Id, x.End.Id }).ToHashSet();
+            return m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column && beams.Contains((x.End.Z >= x.Start.Z ? x.End : x.Start).Id)).Select(x => new EntityRef(EntityKind.Member, x.Id));
+        }, "pilares de concreto com vigas engastadas no topo: verifique de novo e, no último lance, refaça as barras e as folhas (o nó viga–pilar não era verificado, nem ganhava estribos ou barras inclinadas no canto de cobertura, NBR 6118, 21.4)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).

@@ -421,6 +421,17 @@ public sealed partial class ConcreteMemberDesigner
         foreach (var (offset, n) in LapStirrups(model, frame, forces, Vector3.Dot(first - bottom, ex)))
             list.Add(regular with { Points = [.. regular.Points.Select(v => v + ex * offset)], Count = n });
 
+        // Canto de cobertura: mais estribos entre os do nó, na altura do braço da viga.
+        if (CornerTies(model, m, b, h, detail.Circle, c + 0.015, forces) is { Area: > 0 } corner
+            && CornerPitch(corner.Area, corner.Height, stirrups).Extra is > 0 and var extra)
+        {
+            var (s, x0) = (stirrups.Spacing, Vector3.Dot(first - bottom, ex));
+            var from = Math.Max(0, (int)Math.Floor((m.Length - corner.Height - x0) / s));
+            // Até o topo: o último vão, acima do estribo de cima, não cabe outro.
+            for (var j = 1; j <= extra && count - 1 - from > 0; j++)
+                list.Add(regular with { Points = [.. regular.Points.Select(v => v + ex * ((from + (double)j / (extra + 1)) * s))], Count = count - 1 - from });
+        }
+
         // Grampos de 18.2.4: reto de um lado do estribo ao outro, pela barra desprotegida, ganchos envolvendo as duas.
         if (!detail.Circle)
         {
