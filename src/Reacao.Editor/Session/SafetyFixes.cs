@@ -241,6 +241,7 @@ public static class SafetyFixes
         new(1654, 61, HoledFlanges, "vigas e pilares de aço com furos de ligação nas mesas: verifique de novo (a mesa tracionada com furos perde momento resistente fora da emenda, NBR 8800:2024, 5.4.2.6)"),
         new(1658, 61, Steel, "barras de aço que travam pilares, banzos e vigas (terças, vigas, escoras e tirantes): verifique de novo (a força de contenção, 1% da compressão e 2% de M/h_o da peça travada, não era verificada, NBR 8800:2024, 4.12)"),
         new(1660, 61, m => Members(m, x => Is(x, MaterialKind.Timber)), "barras de madeira de telhado e que travam pilares, banzos e vigas: verifique de novo (a força de 1 kN de obra em terças e caibros, NBR 7190-1:2022, 10.2.1, e a do contraventamento das peças comprimidas, 6.6, não eram verificadas)"),
+        new(1662, 61, m => m.Connections.OfType<ShearPlateConnection>().Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "ligações com chapa de cisalhamento: verifique de novo as chapas a mais de 89 mm do apoio (espessura máxima, flambagem e torção da chapa não eram verificadas) e as com força normal (o rasgamento era visto para a cortante e para a normal em separado)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
