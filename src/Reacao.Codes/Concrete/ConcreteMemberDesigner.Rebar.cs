@@ -946,7 +946,7 @@ public sealed partial class ConcreteMemberDesigner
             var layer = Layer(z);
             kept = layer.Back;
             var bars = layer.Bars.Select(p => new RebarPlacement($"N{detail.Result.Bars.Count + 2}", RebarKind.Longitudinal, skin, p, 0, 0, BeamDetailing.MandrelDiameter(skin))).ToList();
-            list.AddRange(bars);
+            list.AddRange(bars.SelectMany(x => AroundOpenings(model, run, x, forces)));
         }
 
         return list;
@@ -1111,6 +1111,9 @@ public sealed partial class ConcreteMemberDesigner
                 sets.Add(((left + right - (count - 1) * middle.Spacing) / 2, count, middle.Spacing));
         }
 
+        // Na abertura, e em h/3 de cada lado dela, os estribos são os próprios (OpeningRebars).
+        var gaps = detail.Openings.Select(o => (From: o.Opening.Position - o.Opening.Width / 2, To: o.Opening.Position + o.Opening.Width / 2)).Select(o => (From: o.From - h / 3, To: o.To + h / 3)).ToList();
+        sets = [.. sets.SelectMany(x => Outside(x, gaps))];
         foreach (var (x0, n, s) in sets.OrderBy(x => x.X0))
         {
             list.Add(new RebarPlacement(mark, RebarKind.Stirrup, t,
@@ -1124,7 +1127,7 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         if (Fck(m.Material) is { } strength)
-            foreach (var (x0, n, s) in LapStirrups(model, m, detail, forces, sets, new ConcreteDesignParameters(strength)))
+            foreach (var (x0, n, s) in LapStirrups(model, m, detail, forces, sets, new ConcreteDesignParameters(strength)).SelectMany(x => Outside(x, gaps)))
                 list.Add(new RebarPlacement(mark, RebarKind.Stirrup, t,
                     [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
                     BeamDetailing.StirrupMandrel(t), n, s, ex) { Lap = true });
@@ -1133,7 +1136,10 @@ public sealed partial class ConcreteMemberDesigner
         // grampos e os estribos de dentro saem com o mesmo número. Quem sobra ganha o número seguinte ao dos porta-estribos.
         var apart = list.Select(x => (x.Mark, x.Kind, x.Diameter)).Distinct().GroupBy(x => x.Mark).SelectMany(g => g.OrderBy(x => x.Diameter).Skip(1))
             .Select((x, i) => (Key: x, Mark: $"N{detail.Result.Bars.Count + 5 + i}")).ToDictionary(x => x.Key, x => x.Mark);
-        return new MemberRebars(memberId, c, [.. list.Select(x => apart.TryGetValue((x.Mark, x.Kind, x.Diameter), out var own) ? x with { Mark = own } : x)]);
+        List<RebarPlacement> marked = [.. list.Select(x => apart.TryGetValue((x.Mark, x.Kind, x.Diameter), out var own) ? x with { Mark = own } : x)];
+        if (detail.Openings.Count > 0 && Fck(m.Material) is { } fckHere)
+            marked.AddRange(OpeningRebars(m, detail, new ConcreteDesignParameters(fckHere), At, ex, marked.Max(x => int.Parse(x.Mark[1..], System.Globalization.CultureInfo.InvariantCulture)) + 1).ToList());
+        return new MemberRebars(memberId, c, marked);
     }
 
     // Do nó à face do pilar dele ao longo da viga (0 sem pilar), também no apoio que a viga vizinha continua; outside = a face do outro lado do nó.

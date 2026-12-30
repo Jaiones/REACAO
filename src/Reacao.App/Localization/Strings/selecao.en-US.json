@@ -96,7 +96,7 @@
   "webOpening.offset": "Offset (above the axis)",
   "webOpening.add": "Add opening",
   "edit.setWebOpenings": "web openings of member {0}",
-  "webOpening.concrete": "The concrete check covers the opening by NBR 6118, 13.2.5.1: distance to the face (fails if short) and exemption by conditions a, b and c. Without the exemption, the chords above and below are checked (21.3) and FURO_ARMADURA lists the bars to detail by hand; near a support, near another opening or with torsion, FURO_SECAO_REMANESCENTE stays pending. The analysis uses the full section.",
+  "webOpening.concrete": "The concrete check covers the opening by NBR 6118, 13.2.5.1: distance to the face (fails if short) and exemption by conditions a, b and c. Without the exemption, the chords above and below are checked (21.3) and the bars are detailed, or listed in FURO_ARMADURA to detail by hand where they do not fit; near a support, near another opening or with torsion, FURO_SECAO_REMANESCENTE stays pending. The analysis uses the full section.",
   "webOpening.batch": "One round opening at mid-span of each of the {0} members (h/3; up to 12 cm in concrete)",
   "plate.negativeRebar": "Negative reinforcement",
   "plate.negativeCover": "Negative bar cover",

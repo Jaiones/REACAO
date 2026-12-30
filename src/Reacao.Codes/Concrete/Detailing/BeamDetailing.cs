@@ -98,6 +98,7 @@ public readonly record struct EndSupport(double Outer, double Inner, bool Beam =
 /// vibrator: folga livre para o vibrador entre as barras de cima, m (BarChoice.PerLayer).
 /// fireNegatives: TRRF de 90 min ou mais (NBR 15200:2024, 8.2.2) — as negativas cobrem As(0)·(1 − 2,5·x/ℓ) até 0,3·ℓ de cada apoio, com x
 /// recuado de ℓb.
+/// openings: trechos ao lado de aberturas na alma em que a face, de baixo ou de cima, precisa da área dada (banzos, 21.3).
 /// deepTie: tirante da viga-parede, m² (22.4) — nenhuma barra de baixo é cortada e cada apoio ancora o tirante inteiro.
 /// runningTop: barras de cima que vão de ponta a ponta (metade na viga-parede contínua, Araújo, v. 4).
 /// transverse: estribos pedidos, m²/m pelo número de ramos, no lugar da cortante com torção (suspensão, 18.3.6, e malha da viga-parede).
@@ -112,7 +113,7 @@ public static class BeamDetailing
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
         double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default,
         (double Bottom, double Top)? flexure = null, int? maxLayers = null, double vibrator = 0, bool fireNegatives = false,
-        double deepTie = 0, int runningTop = 2, Func<BeamShearResult, int, double>? transverse = null)
+        IReadOnlyList<(double From, double To, bool Bottom, double Area)>? openings = null, double deepTie = 0, int runningTop = 2, Func<BeamShearResult, int, double>? transverse = null)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -186,7 +187,7 @@ public static class BeamDetailing
             where pins.Zip(ends).All(p => p.First is not null || Passes(p.Second, n))
             select (n, spare, Pins: pins.Sum(p => p?.Count ?? 0), Past: pins.Count(p => p is null))).OrderBy(x => x.Past).ThenBy(x => x.Pins > 0)
             .Select(x => (x.n, x.spare, x.Pins)).FirstOrDefault((ends.Any(e => e.Support.Width > 0) ? bottom.Count : toSupports, 0, 0));
-        bars.AddRange(Face(true, bottom, toSupports, x => Shifted(points, x, shift, p => p.MPositive)));
+        bars.AddRange(Face(true, bottom, toSupports, x => Math.Max(Chord(true, x), Shifted(points, x, shift, p => p.MPositive))));
         foreach (var e in ends)
             if (Passes(e, toSupports))
                 RunPast(true, e.At == points[0], e.Support.PastBottom);
@@ -201,7 +202,7 @@ public static class BeamDetailing
                 upper.Area >= asNeg - 1e-12));
         var lbFire = Anchorage.Basic(upper.Diameter, concrete, Fyk, goodBond: false);
         double Burning(double moment, double x) => x - lbFire is var at && at > 0.3 * length ? 0 : moment * (1 - 2.5 * Math.Max(0, at) / length);
-        bars.AddRange(Face(false, upper, Math.Max(2, runningTop), x => Math.Max(Shifted(points, x, shift, p => -p.MNegative),
+        bars.AddRange(Face(false, upper, Math.Max(2, runningTop), x => Math.Max(Math.Max(Chord(false, x), Shifted(points, x, shift, p => -p.MNegative)),
             fireNegatives ? Math.Max(Burning(-points[0].MNegative, x), Burning(-points[^1].MNegative, length - x)) : 0)));
 
         // Negativo no apoio extremo com pilar: a barra de cima vai à face de fora, dobra e desce pelo nó. A ancoragem conta ao
@@ -333,6 +334,9 @@ public static class BeamDetailing
                         : bar with { End = length + reach, HookEnd = false, Length = bar.Length + more };
                 }
         }
+
+        // Momento que gasta a área do banzo da abertura, para a cobertura do diagrama contar com ela.
+        double Chord(bool isBottom, double x) => (openings ?? []).Where(o => o.Bottom == isBottom && x >= o.From && x <= o.To).Select(o => o.Area * fyd * z).DefaultIfEmpty(0).Max();
 
         // Barras de uma face: as "full" primeiras vão de ponta a ponta; cada uma das outras cobre o trecho em que o
         // diagrama decalado passa da capacidade das que ficam, com ℓb e 10φ (Figura 18.3).
