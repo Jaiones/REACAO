@@ -180,6 +180,7 @@ public static class ConnectionGenerator
             }
 
             var shear = forces is null ? 0 : ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V;
+            shear *= forces is null ? 1 : MinimumForce.Scale(model, forces, beam, shear);
             var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, shear);
             // Topo do pilar: a chapa de extremidade com a chapa de topo também pelos elementos finitos (a alavanca na mesa
             // da ponta do pilar tracionava os parafusos além da conta da norma, que só lê a cortante). Sobe na escada da

@@ -382,16 +382,16 @@ public class TubeTrussTests
     }
 
     /// <summary>
-    /// Nó K de tubo circular fora do domínio da tabela 7.1 (banzo Ø 168,3 × 4,75, diagonais Ø 26,9 × 1,55, d₁/d₀ = 0,16 &lt; 0,2, 20 kN): a
+    /// Nó K de tubo circular fora do domínio da tabela 7.1 (banzo Ø 168,3 × 8,0, diagonais Ø 31,75 × 3,35, d₁/d₀ = 0,19 &lt; 0,2, 45 kN): a
     /// verificação reprova e propõe a cartela soldada no banzo, já verificada, sem mexer no modelo. A parede do banzo sob
     /// a cartela segue a tabela 7.5 (chapa longitudinal): N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·h₁/d₀)/1,10 e M_ip,Rd = h₁·N_Rd;
-    /// no nó K as componentes perpendiculares se anulam e fica o momento das componentes ao longo do banzo (0,6·20·2 kN)
+    /// no nó K as componentes perpendiculares se anulam e fica o momento das componentes ao longo do banzo (0,6·45·2 kN)
     /// com braço d₀/2.
     /// </summary>
     [Fact]
     public void No_de_tubo_fora_do_dominio_propoe_cartela_no_banzo()
     {
-        var (model, forces) = KNode("Tubo Ø 168,30 x 4,75", "Tubo Ø 26,90 x 1,55", 20);
+        var (model, forces) = KNode("Tubo Ø 168,30 x 8,00", "Tubo Ø 31,75 x 3,35", 45);
         model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
         var joint = Assert.IsType<GenericConnection>(Assert.Single(model.Connections));
         var r = Assert.Single(ConnectionChecks.Run(model, forces));
@@ -410,12 +410,12 @@ public class TubeTrussTests
         var gusset = BracingTemplates.GussetInstead(model, forces, joint)!;
         var wall = BracingDesign.Governing(model, forces, gusset)!.Value.Trail!.All().Single(x => x.Title == "Parede do tubo sob a cartela (barra 1)");
         var h1 = wall.Symbols!.Single(x => x.Name == "h₁").Value;
-        var (d0, t0) = (0.1683, 0.00475);
-        var area = P("Tubo Ø 168,30 x 4,75").Area;
-        var np = 40 / area / 250e3;
+        var (d0, t0) = (0.1683, 0.008);
+        var area = P("Tubo Ø 168,30 x 8,00").Area;
+        var np = 90 / area / 250e3;
         var nRd = 5 * (1 - 0.3 * np * (1 + np)) * 250e3 * t0 * t0 * (1 + 0.25 * h1 / d0) / 1.10;
         Assert.Equal(0, wall.Symbols!.Single(x => x.Name == "N_⊥").Value, 9);
-        Assert.Equal(2 * 20 * 0.6 * d0 / 2 / (h1 * nRd), wall.Verdict!.Utilization, 6);
+        Assert.Equal(2 * 45 * 0.6 * d0 / 2 / (h1 * nRd), wall.Verdict!.Utilization, 6);
     }
 
     /// <summary>
@@ -440,7 +440,8 @@ public class TubeTrussTests
         var r = Assert.Single(ConnectionChecks.Run(model, forces));
         Assert.Equal(result.Utilization, r.Trail!.Verdict!.Utilization, 12);
         Assert.Contains("banzo Tubo 100 x 100 x 4,25", r.Trail.All().Single(x => x.Title == "Saída proposta").Comment, StringComparison.Ordinal);
-        Assert.Empty(TubeJoints.Check(model, new Axial(m => m switch { 3 => 20, 4 => -20, _ => -40 }), remedies: true).SelectMany(x => x.Remedies));
+        var (thicker, same) = KNode("Tubo 100 x 100 x 4,25", "Tubo 50 x 50 x 3,00", 50);
+        Assert.Empty(TubeJoints.Check(thicker, same, remedies: true).SelectMany(x => x.Remedies));
     }
 
     internal sealed class Axial(Func<int, double> n) : IDesignForces

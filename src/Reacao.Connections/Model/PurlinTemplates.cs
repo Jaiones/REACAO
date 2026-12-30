@@ -160,9 +160,9 @@ public static class PurlinTemplates
             var at = (inner + outer) / 2;
             var (y, tilt, finAt, gauge) = FlyFace(r, node, purlin, l);
             var plate = ops.Count + 1;
-            ops.Add(new PlateOperation(plate, [(side * inner, low), (side * outer, low), (side * outer, low + 0.08), (side * inner, low + 0.08)],
+            ops.Add(new PlateOperation(plate, [(side * inner, low), (side * outer, low), (side * outer, low + 2 * FlyBraceLayout.FinHole), (side * inner, low + 2 * FlyBraceLayout.FinHole)],
                 FlyBraceLayout.Fin, BracingDesign.Steel, new PartPlacement(rafter, finAt, 0, 0, PartPlane.YZ)) { Name = "Chapa da mão-francesa" });
-            ops.Add(new WeldOperation(ops.Count + 1, plate, rafter, true, new FilletWeld(0.005, outer - inner + 0.08, BracingDesign.Fw)) { Name = "Solda da chapa na tesoura" });
+            ops.Add(new WeldOperation(ops.Count + 1, plate, rafter, true, new FilletWeld(0.005, outer - inner + 2 * FlyBraceLayout.FinHole, BracingDesign.Fw)) { Name = "Solda da chapa na tesoura" });
             var angle = ops.Count + 1;
             // A cantoneira passa l.Edge de cada parafuso (distância à ponta), ao longo do eixo a 45°.
             var e = l.Edge / Math.Sqrt(2);
@@ -172,8 +172,11 @@ public static class PurlinTemplates
             var (gx, gz) = (gauge * Math.Sin(-0.75 * Math.PI), -gauge * Math.Cos(-0.75 * Math.PI));
             (gx, gz) = tilt == 0 ? (-gx, -gz) : (gx, gz);
             var group = new BoltGroup(l.Bolt, BracingDesign.Grade, 1, 1, 0, 0, l.Edge, l.Edge);
-            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at + reach + gx, 0, gz, PartPlane.XZ), [angle, -p]) { Name = "Parafuso na terça" });
-            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at + gx, 0, low + 0.04 + gz, PartPlane.XZ), [angle, plate]) { Name = "Parafuso na chapa" });
+            // Os da terça em linha no eixo da cantoneira, do primeiro para o lado da tesoura.
+            var inward = (l.PurlinBolts - 1) * l.Pitch / 2 / Math.Sqrt(2);
+            ops.Add(new BoltOperation(ops.Count + 1, group with { Columns = l.PurlinBolts, Gauge = l.PurlinBolts > 1 ? l.Pitch : 0 },
+                new PartPlacement(p, at + reach - inward + gx, 0, gz - inward, PartPlane.XZ, l.PurlinBolts > 1 ? -0.75 * Math.PI : 0), [angle, -p]) { Name = "Parafuso na terça" });
+            ops.Add(new BoltOperation(ops.Count + 1, group, new PartPlacement(p, at + gx, 0, low + FlyBraceLayout.FinHole + gz, PartPlane.XZ), [angle, plate]) { Name = "Parafuso na chapa" });
         }
 
         return new GenericConnection(id, node, rafter, purlins[0], SupportFace.ColumnWeb, ops, purlins.Skip(1).ToList()) { Template = nameof(FlyBrace) };
@@ -234,8 +237,11 @@ public static class PurlinTemplates
         }
 
         var h = d / 2 - tf;
-        return ((tw / 2, bf / 2, -h, h - 0.04), d - tf);
+        return ((tw / 2, bf / 2, -h, h - FlyBraceLayout.FinHole), d - tf);
     }
+
+    /// <summary>Do furo à borda da chapa da <see cref="FlyBrace"/> na direção da cantoneira (m): meia largura da chapa a 45°.</summary>
+    internal static double? FlyFinEdge(Member rafter) => FlyGeometry(rafter).Geometry is { } g ? (g.Outer - g.Inner) / 2 * Math.Sqrt(2) : null;
 
     /// <summary>Tesoura, terças, cantoneira e medidas de uma <see cref="FlyBrace"/>; nulo para outra ligação.</summary>
     public static (Member Rafter, IReadOnlyList<Member> Purlins, FlyBraceLayout Layout, double Length, double Reach, double H0)? ReadFlyBrace(StructuralModel model, GenericConnection c)
@@ -252,9 +258,9 @@ public static class PurlinTemplates
         var purlins = new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []).Select(i => model.Members.FirstOrDefault(m => m.Id == i)).OfType<Member>().ToList();
         // Comprimento entre parafusos: a cantoneira passa de cada um o recuo da ponta ao parafuso no eixo (zero nos arquivos antigos).
         var (cos, sin) = (Math.Cos(angle.At.Rotation), Math.Sin(angle.At.Rotation));
-        var edge = Math.Max(0, (bolt.At.X - angle.At.X) * cos + (bolt.At.Z - angle.At.Z) * sin);
+        var edge = Math.Max(0, (bolt.At.X - angle.At.X) * cos + (bolt.At.Z - angle.At.Z) * sin - (bolt.Layout.Columns - 1) * bolt.Layout.Gauge / 2);
         var length = angle.Length - 2 * edge;
-        return (rafter, purlins, new FlyBraceLayout(angle.Profile, bolt.Layout.Diameter), length, length / Math.Sqrt(2), h0);
+        return (rafter, purlins, new FlyBraceLayout(angle.Profile, bolt.Layout.Diameter, bolt.Layout.Columns, bolt.Layout.EndDistance), length, length / Math.Sqrt(2), h0);
     }
 
     /// <summary>

@@ -60,7 +60,7 @@ public sealed class ConnectionSweepTests
         for (var k = 0; k < 6; k++)
         {
             var (model, _) = Make();
-            var load = k < 3 ? 20.0 : 5.0;
+            var load = k < 3 ? 46.0 : 5.0; // acima da força mínima de 45 kN (NBR 8800, 6.1.5.2)
             var once = ConnectionChecks.Run(model, new One(k, load)).Single();
             var twice = ConnectionChecks.Run(model, new One(k, 2 * load)).Single();
             if (once.Problem is not null || !once.Trail!.Verdict!.Ok)

@@ -123,7 +123,7 @@ public class LightShedTests
     public void Mão_francesa_modelada_vai_direto_na_alma_da_terça()
     {
         var model = new StructuralModel();
-        var (purlin, angle, rafter) = (S("Ue 200 x 75 x 20 x 2,00"), S("L 50,80 x 3,17"), S("W 250 x 25,3"));
+        var (purlin, angle, rafter) = (S("Ue 200 x 75 x 25 x 3,00"), S("L 63,50 x 6,35"), S("W 250 x 25,3"));
         var p = model.AddNode(2, 0, 0.5, 5.5);
         var role = new MemberDesign { Role = MemberRole.Purlin };
         model.AddMember(new Member(1, model.AddNode(1, 0, -1, 5.5), p, purlin, Steel) { Design = role });
@@ -143,7 +143,7 @@ public class LightShedTests
         Assert.True(check.Trail!.Verdict!.Ok, check.Problem);
         var bearing = check.Trail.All().Single(s => s.Title == "Esmagamento da alma do apoio (NBR 14762)");
         var d = bearing.Symbols!.Single(s => s.Name == "d").Value;
-        Assert.Equal(1.896 * d * 0.002 * 400e3 / 1.55, bearing.Value, 3);
+        Assert.Equal((0.183 * 3 + 1.53) * d * 0.003 * 400e3 / 1.55, bearing.Value, 3);
     }
     /// <summary>
     /// A mesma mão-francesa com a terça girada como na cobertura a 10% (5,7°): a aba vertical da cantoneira não deita na

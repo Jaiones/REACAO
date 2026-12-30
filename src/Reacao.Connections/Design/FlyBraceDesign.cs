@@ -9,13 +9,21 @@ using Reacao.Connections.Model;
 namespace Reacao.Connections.Design;
 
 /// <summary>Cantoneira e parafuso da mão-francesa: perfil de catálogo e diâmetro (m).</summary>
-public sealed record FlyBraceLayout(string Angle, double Bolt)
+/// <param name="PurlinBolts">Parafusos na alma da terça, em linha no eixo da cantoneira; na chapa da tesoura vai um.</param>
+/// <param name="End">Do último furo à ponta da cantoneira (m); nula = <c>1,5·d</c> arredondado a 5 mm acima.</param>
+public sealed record FlyBraceLayout(string Angle, double Bolt, int PurlinBolts = 1, double? End = null)
 {
     /// <summary>Espessura da chapa soldada na mesa inferior da tesoura (m).</summary>
     public const double Fin = 0.008;
 
-    /// <summary>Distâncias do furo à ponta e à borda, 1,5·d arredondado a 5 mm acima.</summary>
-    public double Edge => Math.Ceiling(1.5 * Bolt / 0.005 - 1e-9) * 0.005;
+    /// <summary>Altura do furo da chapa acima da face da mesa (m): a ponta da cantoneira não encosta na mesa.</summary>
+    public const double FinHole = 0.055;
+
+    /// <summary>Espaçamento dos parafusos na terça, 3·d.</summary>
+    public double Pitch => 3 * Bolt;
+
+    /// <summary>Do furo extremo à ponta da cantoneira.</summary>
+    public double Edge => End ?? Math.Ceiling(1.5 * Bolt / 0.005 - 1e-9) * 0.005;
 }
 
 /// <summary>
@@ -43,8 +51,9 @@ public static class FlyBraceDesign
     /// <param name="purlinDepth">Altura da terça: o parafuso fica a meia altura da alma, e a distância até a mesa de baixo, na
     /// direção da força, é o l_f do rasgamento na alma da terça; nula = a mesma borda da cantoneira.</param>
     /// <param name="cd">C_d (4.12.3.3): 2 na contenção mais próxima do ponto de inflexão, 1 nas outras.</param>
+    /// <param name="finEdge">Do furo à borda da chapa da tesoura, na direção da força; nula = a mesma borda da cantoneira.</param>
     public static CalcStep Check(FlyBraceLayout l, double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, int id = 0,
-        double? purlinDepth = null, double cd = 1)
+        double? purlinDepth = null, double cd = 1, double? finEdge = null)
     {
         ArgumentNullException.ThrowIfNull(l);
         if (!(length > 0) || !(reach > 0) || !(h0 > 0) || !(lbr > 0) || !(purlinWeb > 0))
@@ -60,7 +69,8 @@ public static class FlyBraceDesign
         var mr = Math.Abs(moment);
         // Momento nulo não pede travamento (BeamBracing exige momento positivo).
         var (pbr, required) = mr > 0 && Nbr8800.BeamBracing(mr, h0, lbr, cd) is var need ? (need.Force, need.Stiffness) : (0, 0);
-        var force = pbr * length / reach;
+        var analysis = pbr * length / reach;
+        var force = analysis > MinimumForce.Noise ? Math.Max(analysis, MinimumForce.Value) : analysis;
         root.Add(new CalcStep
         {
             Id = $"{Prefix}.forca",
@@ -68,10 +78,15 @@ public static class FlyBraceDesign
             Formula = "F_br = 0,02·M_Sd·C_d/h_o; N = F_br·L/a",
             Symbols = [new("M_Sd", mr, "kN·m", "maior momento negativo da tesoura no nó"), new("C_d", cd, "", "2 junto do ponto de inflexão"), new("h_o", h0, "m", "distância entre os centros das mesas"),
                 new("F_br", pbr, "kN", "força do travamento"), new("L/a", length / reach, "", "comprimento sobre a projeção horizontal")],
-            Value = force,
+            Value = analysis,
             Unit = "kN",
             Norm = Nbr8800.Ref("4.12.3.3"),
         });
+        if (force > analysis)
+        {
+            root.Add(MinimumForce.Step(id, analysis));
+        }
+
         var e = steel.E;
         var provided = e * q.Area / length * Math.Pow(reach / length, 2);
         root.Add(new CalcStep
@@ -92,7 +107,7 @@ public static class FlyBraceDesign
         var angle = shortVertical
             ? new BuiltUpSections.Angle(q.Area, q.Ix, q.Iy, q.CentroidX, q.CentroidY, q.J, a.A, a.B, a.T, q.Rmin)
             : new BuiltUpSections.Angle(q.Area, q.Iy, q.Ix, q.CentroidY, q.CentroidX, q.J, a.B, a.A, a.T, q.Rmin);
-        root.Add(Nbr8800Compression.SingleAngle(angle, length, steel, axialForce: force).Trail.Titled("Cantoneira comprimida"));
+        root.Add(Nbr8800Compression.SingleAngle(angle, length, steel, axialForce: analysis).Trail.Titled("Cantoneira comprimida"));
         // A força do travamento troca de sentido; tracionada, a cantoneira presa por um parafuso numa aba (5.2.3 e 5.2.5).
         // shortcut: C_t = 0,60 (AISC 360-22, Tab. D3.1, caso 8, o menor tabelado; a NBR não dá valor para um parafuso),
         // trocar se a mão-francesa passar a ter dois parafusos.
@@ -102,20 +117,29 @@ public static class FlyBraceDesign
         root.Add(Nbr8800Connections.BoltShear(l.Bolt, bolt, true, 1, force: force).Trail.Titled("Parafuso, corte simples"));
         var clear = l.Edge - Nbr8800Connections.Hole(l.Bolt, HoleKind.Standard).Width / 2;
         root.Add(Nbr8800Connections.Bearing(clear, l.Bolt, a.T, steel, force: force).Trail.Titled("Pressão de contato na cantoneira"));
-        var web = purlinDepth is { } pd ? pd / 2 - Nbr8800Connections.Hole(l.Bolt, HoleKind.Standard).Width / 2 : clear;
-        root.Add(Nbr8800Connections.Bearing(web, l.Bolt, purlinWeb, ConnectionMaterials.Steel(purlinSteel), force: force).Trail.Titled("Pressão de contato na alma da terça"));
-        root.Add(Nbr8800Connections.Bearing(clear, l.Bolt, FlyBraceLayout.Fin, steel, force: force).Trail.Titled("Pressão de contato na chapa da mesa inferior"));
+        var hole = Nbr8800Connections.Hole(l.Bolt, HoleKind.Standard).Width;
+        var web = purlinDepth is { } pd ? pd / 2 - (l.PurlinBolts - 1) * l.Pitch / Math.Sqrt(2) - hole / 2 : clear;
+        if (l.PurlinBolts > 1)
+        {
+            web = Math.Min(web, l.Pitch - hole);
+        }
+
+        root.Add(Nbr8800Connections.Bearing(web, l.Bolt, purlinWeb, ConnectionMaterials.Steel(purlinSteel), force: force / l.PurlinBolts).Trail.Titled("Pressão de contato na alma da terça"));
+        root.Add(Nbr8800Connections.Bearing((finEdge ?? l.Edge) - hole / 2, l.Bolt, FlyBraceLayout.Fin, steel, force: force).Trail.Titled("Pressão de contato na chapa da mesa inferior"));
         return Parts.Close(root);
     }
 
-    /// <summary>A menor cantoneira (parafuso de 16 mm) que passa; a maior, se nenhuma passar.</summary>
-    public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, double? purlinDepth = null, double cd = 1)
+    /// <summary>
+    /// A menor cantoneira que passa, com dois parafusos de 16 mm na terça e um na chapa da tesoura (com um só na terça, a alma
+    /// fina não chega à força mínima de 45 kN de 6.1.5.2); a maior, se nenhuma passar.
+    /// </summary>
+    public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, double? purlinDepth = null, double cd = 1, double? finEdge = null)
     {
         FlyBraceLayout? last = null;
         foreach (var angle in Angles)
         {
-            last = new FlyBraceLayout(angle, 0.016);
-            if (Check(last, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, purlinDepth: purlinDepth, cd: cd).Verdict!.Ok)
+            last = new FlyBraceLayout(angle, 0.016, 2, 0.040);
+            if (Check(last, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, purlinDepth: purlinDepth, cd: cd, finEdge: finEdge).Verdict!.Ok)
             {
                 return last;
             }

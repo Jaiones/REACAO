@@ -118,12 +118,31 @@ public class FlyBraceTests
     public void Rasgamento_na_alma_da_terca_usa_a_distancia_ate_a_mesa()
     {
         var l = new FlyBraceLayout("L 50,80 x 4,76", 0.016);
-        var step = FlyBraceDesign.Check(l, 0.5, 0.35, 0.246, 20, 4, 0.00225, "MR250", purlinDepth: 0.150).All()
+        var step = FlyBraceDesign.Check(l, 0.5, 0.35, 0.246, 600, 4, 0.00225, "MR250", purlinDepth: 0.150).All()
             .Single(s => s.Title == "Pressão de contato na alma da terça");
-        var force = 0.02 * 20 / 0.246 * 0.5 / 0.35;
+        var force = 0.02 * 600 / 0.246 * 0.5 / 0.35; // acima da força mínima de 45 kN
         var hole = Nbr8800Connections.Hole(0.016, HoleKind.Standard).Width;
         var direct = Nbr8800Connections.Bearing(0.075 - hole / 2, 0.016, 0.00225, ConnectionMaterials.Steel("MR250"), force: force).Trail;
         Assert.Equal(direct.Verdict!.Utilization, step.Verdict!.Utilization, 12);
+    }
+
+    /// <summary>
+    /// Força mínima (NBR 8800:2024, 6.1.5.2): a do travamento, 0,02·20/0,246·0,5/0,35 = 2,3 kN, sobe a 45 kN na ligação, com
+    /// aviso; a cantoneira comprimida segue com a da análise. Dois parafusos de 16 mm na alma de 2,25 mm da terça, a 48 mm:
+    /// l_f = 48 − 17,5 = 30,5 mm, 1,2·30,5·2,25·400/1,35 = 24,4 kN em cada um, contra 22,5 kN.
+    /// </summary>
+    [Fact]
+    public void Ligacao_da_mao_francesa_para_45_kN()
+    {
+        var steps = FlyBraceDesign.Check(new FlyBraceLayout("L 50,80 x 4,76", 0.016, 2, 0.040), 0.5, 0.35, 0.246, 20, 4, 0.00225, "MR250", purlinDepth: 0.150, finEdge: 0.034).All().ToList();
+        double Force(string title) => steps.Single(s => s.Title == title) is var s ? s.Verdict!.Utilization * s.Value : 0;
+        Assert.Equal(45, Force("Parafuso, corte simples"), 6);
+        Assert.Equal(45, Force("Pressão de contato na cantoneira"), 6);
+        Assert.Equal(0.02 * 20 / 0.246 * 0.5 / 0.35, Force("Cantoneira comprimida"), 6);
+        Assert.Equal(22.5, Force("Pressão de contato na alma da terça"), 6);
+        Assert.Equal(24.4, steps.Single(s => s.Title == "Pressão de contato na alma da terça").Value, 24.4 * 0.02);
+        Assert.Contains("6.1.5.2", steps.Single(s => s.Id.StartsWith("ligacao.forca-minima", StringComparison.Ordinal)).Comment, StringComparison.Ordinal);
+        Assert.True(steps[0].Verdict!.Ok);
     }
 
     /// <summary>Com diagonal de cantoneira no nó, a cartela dela ocupa a mesa inferior: a mão-francesa não sai ali.</summary>
