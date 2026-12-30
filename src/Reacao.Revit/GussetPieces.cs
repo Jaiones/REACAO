@@ -96,30 +96,107 @@ internal static class GussetPieces
         return report;
     }
 
-    private static void Build(RevitConnection c, dynamic support, dynamic brace)
+    /// <summary>As chapas do pacote que o projeto ainda não tem, nas barras que ele tem.</summary>
+    public static List<RevitPlate> Missing(Document doc, IReadOnlyList<RevitPlate> plates)
     {
-        static dynamic Point(RevitPoint p) => ConnectionSizer.Make("Point3d", p.X * 1000, p.Y * 1000, p.Z * 1000);
-        static dynamic Vector(RevitPoint p) => ConnectionSizer.Make("Vector3d", p.X, p.Y, p.Z);
-        static RevitPoint Sum(RevitPoint a, RevitPoint d, double by) => new(a.X + d.X * by, a.Y + d.Y * by, a.Z + d.Z * by);
-        static double Dot(RevitPoint a, RevitPoint b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
-        static dynamic Row(string type, params object[] items)
+        if (plates.Count == 0)
+            return [];
+        var hosts = ModelReader.Bars(doc).Select(BarNumbers.Of).OfType<int>().ToHashSet();
+        var here = All(doc).Where(p => p.Category.BuiltInCategory == BuiltInCategory.OST_StructConnectionPlates && BarNumbers.Of(p) is not null).ToLookup(p => BarNumbers.Of(p)!.Value);
+        using var collector = new FilteredElementCollector(doc);
+        var view = collector.OfClass(typeof(View3D)).Cast<View3D>().FirstOrDefault(v => !v.IsTemplate);
+        // Sem caixa vale o número, como em Exists. As duas chapas do nó ficam a uma altura de perfil uma da outra.
+        return plates.Where(c => hosts.Contains(c.Bar) && !here[c.Bar].Any(p => p.get_BoundingBox(view) is not { } box
+            || ((box.Min + box.Max) / 2).DistanceTo(ModelWriter.Feet(c.Center)) < ModelReader.ToFeet(0.03))).ToList();
+    }
+
+    /// <summary>Cria as chapas dos nós de treliça de U, com o Revit parado e nenhuma transação aberta; devolve o que aconteceu.</summary>
+    // shortcut: sem a solda; criá-la quando a de topo e a do rasgo forem conferidas no Revit.
+    public static List<string> Create(Document doc, IReadOnlyList<RevitPlate> plates)
+    {
+        var (report, made) = (new List<string>(), new List<(RevitPlate Plate, List<ElementId> Pieces)>());
+        var before = All(doc).Select(e => e.Id).ToHashSet();
+        // Uma transação por barra e aço: as peças novas são todas dela.
+        foreach (var group in plates.GroupBy(p => (p.Bar, p.Steel)))
         {
-            var row = Array.CreateInstance(ConnectionSizer.Find(type), items.Length);
-            items.CopyTo(row, 0);
-            return row;
+            try
+            {
+                using (var transaction = ConnectionSizer.Begin(doc, "Chapas dos nós do Reação"))
+                {
+                    foreach (var plate in group)
+                        Plate(plate.Contour, plate.Normal, plate.Thickness);
+                    ((dynamic)transaction).Commit();
+                }
+
+                var here = All(doc).Select(e => e.Id).Where(id => !before.Contains(id)).ToList();
+                before.UnionWith(here);
+                if (here.Count > 0)
+                    made.Add((group.First(), here));
+                if (here.Count < group.Count())
+                    report.Add($"Banzo {group.Key.Bar}: o Revit criou {here.Count} das {group.Count()} chapas dos nós; detalhe as outras à mão.");
+            }
+            catch (Exception e) when (ConnectionSizer.IsSteelFailure(e))
+            {
+                report.Add($"Banzo {group.Key.Bar}: as chapas dos nós não foram criadas; detalhe à mão. {(e as System.Reflection.TargetInvocationException)?.InnerException?.Message ?? e.Message}");
+            }
         }
 
-        static dynamic New(string type, params object[] with) => Activator.CreateInstance(ConnectionSizer.Find($"Autodesk.AdvanceSteel.{type}"), with)!;
-        const string PointType = "Autodesk.AdvanceSteel.Geometry.Point3d", Filer = "Autodesk.AdvanceSteel.CADAccess.FilerObject";
+        using var named = new Transaction(doc, "Marca e aço das chapas dos nós");
+        named.Start();
+        var materials = made.Select(m => m.Plate.Steel).Distinct().ToDictionary(s => s, s => ConnectionSizer.MaterialOf(doc, s));
+        foreach (var (plate, pieces) in made)
+        {
+            foreach (var piece in pieces.ConvertAll(doc.GetElement))
+            {
+                BarNumbers.Set(piece, plate.Bar);
+                if (piece.get_Parameter(BuiltInParameter.ALL_MODEL_MARK) is { IsReadOnly: false } mark)
+                    mark.Set(RevitPlate.Mark);
+                if (materials[plate.Steel] is { } material && piece.get_Parameter(BuiltInParameter.STRUCTURAL_MATERIAL_PARAM) is { IsReadOnly: false } p)
+                    p.Set(material);
+            }
+        }
+
+        named.Commit();
+        if (made.Count > 0)
+            report.Add($"{made.Sum(m => m.Pieces.Count)} chapa(s) prolongando as abas do banzo, soltas e sem a solda, que está no memorial: se mover a barra, apague as chapas e receba de novo.");
+        return report;
+    }
+
+    private const string PointType = "Autodesk.AdvanceSteel.Geometry.Point3d";
+
+    private static dynamic Point(RevitPoint p) => ConnectionSizer.Make("Point3d", p.X * 1000, p.Y * 1000, p.Z * 1000);
+
+    private static dynamic Vector(RevitPoint p) => ConnectionSizer.Make("Vector3d", p.X, p.Y, p.Z);
+
+    private static dynamic Row(string type, params object[] items)
+    {
+        var row = Array.CreateInstance(ConnectionSizer.Find(type), items.Length);
+        items.CopyTo(row, 0);
+        return row;
+    }
+
+    private static dynamic New(string type, params object[] with) => Activator.CreateInstance(ConnectionSizer.Find($"Autodesk.AdvanceSteel.{type}"), with)!;
+
+    private static dynamic Plate(IReadOnlyList<RevitPoint> contour, RevitPoint normal, double thickness)
+    {
+        dynamic plate = New("Modelling.Plate", New("Geometry.Plane", Point(contour[0]), Vector(normal)), Row(PointType, [.. contour.Select(p => (object)Point(p))]), thickness * 1000);
+        plate.WriteToDb();
+        // O contorno está no meio da espessura.
+        plate.Portioning = 0.5;
+        return plate;
+    }
+
+    private static void Build(RevitConnection c, dynamic support, dynamic brace)
+    {
+        static RevitPoint Sum(RevitPoint a, RevitPoint d, double by) => new(a.X + d.X * by, a.Y + d.Y * by, a.Z + d.Z * by);
+        static double Dot(RevitPoint a, RevitPoint b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+        const string Filer = "Autodesk.AdvanceSteel.CADAccess.FilerObject";
         var (g, v) = (c.Gusset!, c.Values);
         var (n, along, thickness) = (g.Normal, new RevitPoint(v["brace.x"], v["brace.y"], v["brace.z"]), v["plate.thickness"]);
         var across = new RevitPoint(n.Y * along.Z - n.Z * along.Y, n.Z * along.X - n.X * along.Z, n.X * along.Y - n.Y * along.X);
         var place = ConnectionSizer.Find("Autodesk.AdvanceSteel.ConstructionTypes.AtomicElement+eAssemblyLocation");
 
-        dynamic plate = New("Modelling.Plate", New("Geometry.Plane", Point(g.Contour[0]), Vector(n)), Row(PointType, [.. g.Contour.Select(p => (object)Point(p))]), thickness * 1000);
-        plate.WriteToDb();
-        // O contorno está no meio da espessura.
-        plate.Portioning = 0.5;
+        dynamic plate = Plate(g.Contour, n, thickness);
 
         if (g.Cut > 0)
         {

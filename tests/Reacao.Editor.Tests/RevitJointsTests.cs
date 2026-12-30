@@ -224,6 +224,40 @@ public class RevitJointsTests
     }
 
     /// <summary>
+    /// As duas chapas que prolongam as abas do banzo U vão com a forma do cálculo: o plano do meio a 75 − 4,75/2 do eixo (face de dentro da chapa na
+    /// face de dentro da aba de 4,75 mm) e a borda de fora 60 mm além da ponta da aba, que fica a 50 − 12,07 mm do eixo. A solda fica no aviso.
+    /// </summary>
+    [Fact]
+    public void Plates_that_extend_the_chord_flanges_go_loose()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.All.First(g => g.Name == "ASTM A36").ToCoreMaterial();
+        Section Of(string name) => RevitExchange.ProfileOf(name)!.ToCoreSection(Reacao.Catalogs.BendingAxis.Y);
+        var node = model.AddNode(1, 0, 0, 5);
+        var chord = Of("U 150 x 50 x 4,75");
+        model.AddMember(new Member(1, model.AddNode(2, -1, 0, 5), node, chord, steel) { RollAngle = Math.PI, Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(2, node, model.AddNode(3, 1, 0, 5), chord, steel) { RollAngle = Math.PI, Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.SetPiece(new MemberPiece("B1", [1, 2]));
+        model.AddMember(new Member(3, node, model.AddNode(4, 0, 0, 4), Of("U 125 x 50 x 2,25"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.Connections = [Reacao.Connections.Model.BracingTemplates.ChannelJoint(model, 7, 1, 2, [new(3, 0.05, 0.003)], through: 1, plate: new(0.060, 0.00475))];
+
+        var package = RevitPackage.FromJson(RevitJoints.AddTo(RevitExchange.Export(model).Package, model).ToJson());
+        Assert.Empty(package.Connections);
+        Assert.Contains(package.Warnings, w => w.Contains("Ligação 7", StringComparison.Ordinal) && w.Contains("a solda não", StringComparison.Ordinal));
+        Assert.Equal(2, package.Plates.Count);
+        Assert.Equal([-0.072625, 0.072625], package.Plates.Select(p => Math.Round(p.Center.Y, 6)).Order());
+        // Um elemento só no Revit para as duas metades do banzo.
+        Assert.All(package.Plates, p =>
+        {
+            Assert.Contains(package.Bars, b => b.Id == p.Bar && b.Length > 1.9);
+            Assert.Equal((0.00475, "ASTM A36"), (p.Thickness, p.Steel));
+            Assert.Equal(1, Math.Abs(p.Normal.Y), 9);
+            Assert.Single(p.Contour.Select(q => Math.Round(q.Y, 6)).Distinct());
+            Assert.Equal((5 - 0.03793, 5 - 0.09793), (p.Contour.Max(q => q.Z), p.Contour.Min(q => q.Z)), (a, b) => Math.Abs(a.Item1 - b.Item1) + Math.Abs(a.Item2 - b.Item2) < 1e-4);
+        });
+    }
+
+    /// <summary>
     /// A terça sobe para cima da viga no pacote, com a cartela da mão-francesa: a 45°, a borda da chapa na mesa de baixo e os parafusos ficam √2 vezes a
     /// subida mais perto do nó. Sem isso o Revit empurrava a chapa para dentro da mesa.
     /// </summary>

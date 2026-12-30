@@ -45,8 +45,30 @@ public static class RevitJoints
         // Um aviso por motivo: o galpão de exemplo tem dezenas de correntes iguais.
         var warnings = left.GroupBy(l => l.Reason, l => l.Id).Select(g => g.Count() == 1 ? $"Ligação {g.First()} não vai para o Revit: {g.Key}."
             : $"Ligações que não vão para o Revit ({g.Count()}): {g.Key}. São as de número {string.Join(", ", g)}.");
-        return package with { Sections = Contours(package, model), Connections = connections, Warnings = [.. package.Warnings, .. warnings] };
+        return package with { Sections = Contours(package, model), Connections = connections, Plates = Plates(package, model), Warnings = [.. package.Warnings, .. warnings] };
     }
+
+    /// <summary>As chapas que prolongam as abas do banzo nos nós de treliça de U, com a forma do cálculo.</summary>
+    private static List<RevitPlate> Plates(RevitPackage package, StructuralModel model) =>
+        model.Connections.OfType<GenericConnection>().Where(c => c.Template == nameof(BracingTemplates.ChannelJoint)).SelectMany(c =>
+        {
+            var bar = RevitExchange.ElementOf(package, model, c.SupportingMember);
+            return c.Operations.OfType<PlateOperation>().Where(o => o.Enabled).Zip(ConnectionGeometry.Plates(model, c), (o, solid) =>
+            {
+                var (contour, normal) = Middle(solid);
+                return new RevitPlate(bar, contour.ConvertAll(At), At(normal), o.Thickness, o.Steel);
+            });
+        }).ToList();
+
+    /// <summary>Contorno da chapa no meio da espessura e a normal dela.</summary>
+    private static (List<Vector3> Contour, Vector3 Normal) Middle(PartSolid plate)
+    {
+        // As duas faces da chapa: a primeira vem com os cantos na ordem contrária.
+        var faces = plate.Faces;
+        return (faces[1].Zip(faces[0].Reverse(), (a, b) => (a + b) * 0.5).ToList(), (faces[1][0] - faces[0][^1]).Normalized());
+    }
+
+    private static RevitPoint At(Vector3 v) => new(v.X, v.Y, v.Z);
 
     /// <summary>
     /// Com o que o Revit monta a cartela na medida do cálculo: quanto ela passa da aba de cada lado, e a folga até o apoio, que ele mede na
@@ -83,10 +105,7 @@ public static class RevitJoints
     {
         if (model.Connections.First(c => c.Id == connection) is not GenericConnection made || made.Operations.OfType<PlateOperation>().Count() != 1 || made.Operations.OfType<BoltOperation>().Count() != 1)
             return null;
-        // As duas faces da chapa: a primeira vem com os cantos na ordem contrária.
-        var faces = ConnectionGeometry.Plates(model, made)[0].Faces;
-        var contour = faces[1].Zip(faces[0].Reverse(), (a, b) => (a + b) * 0.5).ToList();
-        var normal = (faces[1][0] - faces[0][^1]).Normalized();
+        var (contour, normal) = Middle(ConnectionGeometry.Plates(model, made)[0]);
         var along = new Vector3(support.End.X - support.Start.X, support.End.Y - support.Start.Y, support.End.Z - support.Start.Z).Normalized();
         if (Math.Abs(Vector3.Dot(normal, along)) < Math.Cos(20 * Math.PI / 180))
             return null;
@@ -110,7 +129,6 @@ public static class RevitJoints
         var edge = (to - from).Normalized();
         var reach = sides.SelectMany(f => f).Select(q => Vector3.Dot(q - from, edge)).ToList();
         var (start, end) = (from + edge * Math.Max(0, reach.Min()), from + edge * Math.Min((to - from).Length, reach.Max()));
-        static RevitPoint At(Vector3 v) => new(v.X, v.Y, v.Z);
         // O desenho dos parafusos é simétrico em volta do centro do grupo.
         var bolts = ConnectionGeometry.Bolts(model, made)[0].Faces.SelectMany(f => f).ToList();
         return new RevitGusset(contour.ConvertAll(At), At(normal), At(start), At(end), At(bolts.Aggregate((a, b) => a + b) * (1.0 / bolts.Count)),

@@ -50,7 +50,7 @@ public static partial class RevitConnections
         (nameof(BracingTemplates.TubeBase), "Tube base plate", null),
         (nameof(BracingTemplates.AngleBase), "Base plate", null),
         (nameof(BracingTemplates.RailPost), "Railing post connection", null),
-        (nameof(BracingTemplates.ChannelJoint), null, "nó de treliça soldado, e o Revit não tem ligação padrão dele; as barras vão, as chapas que prolongam a aba do banzo não"),
+        (nameof(BracingTemplates.ChannelJoint), null, "nó de treliça soldado, e o Revit não tem ligação padrão dele; as barras e as chapas que prolongam a aba do banzo vão, a solda não"),
         (nameof(BracingTemplates.ChannelEnd), null, "banzo U soldado direto no pilar, sem chapa nem parafuso, e o Revit não tem ligação padrão dele; as barras vão"),
         (nameof(PurlinTemplates.Cleat), "Single purlin plate", null),
         (nameof(PurlinTemplates.Lap), "Lap purlin plate", null),
