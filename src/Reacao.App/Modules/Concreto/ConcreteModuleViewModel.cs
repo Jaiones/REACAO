@@ -215,6 +215,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
 
     [ObservableProperty] private string _splitNegatives = "";
     [ObservableProperty] private string _groupAreaRatio = "";
+    [ObservableProperty] private string _sameDiameter = "";
+    [ObservableProperty] private string _compressionDiameter = "";
+    [ObservableProperty] private string _stirrupMinBand = "";
+    [ObservableProperty] private string _stirrupHeightRatio = "";
     [ObservableProperty] private bool _fullBottomBars;
     [ObservableProperty] private bool _beamFewestBars;
     [ObservableProperty] private bool _stirrupSingleBand;
@@ -353,6 +357,9 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         (BarLengthStep, SplitNegatives) = (Cm(ConcreteCriteriaKeys.BarLengthStep, false), Cm(ConcreteCriteriaKeys.SplitNegatives, false));
         EqualBars = Cm(ConcreteCriteriaKeys.EqualBars, false);
         GroupAreaRatio = ByRole(ConcreteCriteriaKeys.GroupAreaRatio, columns: false) ?? "";
+        SameDiameter = Cm(ConcreteCriteriaKeys.SameDiameter, false); // fração em %: o mesmo × 100 do metro em cm
+        CompressionDiameter = Mm(ByRole(ConcreteCriteriaKeys.CompressionDiameter, columns: false));
+        (StirrupMinBand, StirrupHeightRatio) = (Cm(ConcreteCriteriaKeys.StirrupMinBand, false), ByRole(ConcreteCriteriaKeys.StirrupHeightRatio, columns: false) ?? "");
         ColumnLeastSteel = ByRole(ConcreteCriteriaKeys.ColumnLeastSteel, columns: true) == "true";
         VibratorGap = Cm(ConcreteCriteriaKeys.VibratorGap, false);
         CrackLimit = V(ConcreteCriteriaKeys.CrackLimit) ?? "";
@@ -438,6 +445,10 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         beams[ConcreteCriteriaKeys.EqualBars] = Text(Read(EqualBars, 0.01));
         beams[ConcreteCriteriaKeys.SplitNegatives] = Text(Read(SplitNegatives, 0.01));
         beams[ConcreteCriteriaKeys.GroupAreaRatio] = Text(Read(GroupAreaRatio));
+        beams[ConcreteCriteriaKeys.SameDiameter] = Text(Read(SameDiameter, 0.01));
+        beams[ConcreteCriteriaKeys.CompressionDiameter] = Text(Read(CompressionDiameter, 0.001));
+        beams[ConcreteCriteriaKeys.StirrupMinBand] = Text(Read(StirrupMinBand, 0.01));
+        beams[ConcreteCriteriaKeys.StirrupHeightRatio] = Text(Read(StirrupHeightRatio));
         beams[ConcreteCriteriaKeys.BeamFewestBars] = BeamFewestBars ? "true" : null;
         beams[ConcreteCriteriaKeys.FullBottomBars] = FullBottomBars ? "true" : null;
         beams[ConcreteCriteriaKeys.StrutAngle] = Text(Read(StrutAngle));

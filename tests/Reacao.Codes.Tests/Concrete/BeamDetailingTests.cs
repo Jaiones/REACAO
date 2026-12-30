@@ -714,7 +714,10 @@ public class ConcreteBeamDetailTests
             m.AddNode(i + 1, x[i], 0, 0);
         for (var i = 1; i < x.Length; i++)
             m.AddMember(new(i, m.GetNode(i), m.GetNode(i + 1), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(i == 1 ? 0.20 : 0.24, 0.50)), concrete)
-                { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+                { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam }, Criterion = new("Concreto, viga") });
+        // Cada vão com a sua bitola: com a mesma nos quatro, as barras das vigas curtas deixam de apertar as vizinhas.
+        m.SetDesignCriterion(new("Concreto, viga", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new() { Role = Reacao.Core.Model.MemberRole.Beam })
+            { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SameDiameter] = "0" } });
         m.Reinforcements = [.. new[] { 1, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = new Reacao.Core.Model.BarSet(28, 0.020) })];
         var forces = new SpanForces((_, _) => (20, -60), id => x[id] - x[id - 1]);
         var all = ConcreteMemberDesigner.SpacingIssues(m, forces);
@@ -1695,6 +1698,25 @@ public class ConcreteBeamDetailTests
         Assert.Equal(run.Bars.Where(b => b.Bar.Start < 2 && b.Bar.End > 2).SelectMany(b => Enumerable.Repeat(b.Bar.Mark, b.Bar.Quantity)).Order(), cut.Select(k => k.Mark).Order());
         Assert.All(cut, k => Assert.True(k.Y > 0.03 && k.Y < width - 0.03 && k.Z > 0.03 && k.Z < 0.47));
         Assert.All(run.BarsIn(2), b => Assert.True(b.End > 0 && b.Start < 4));
+    }
+
+    [Theory]
+    [InlineData("0", 0.010, 0.0125)] // Cada vão com a menor área: 3 φ 10 (2,36 cm²) e 2 φ 12,5 (2,45).
+    [InlineData(null, 0.0125, 0.0125)] // 4 % de aço a mais no primeiro vão, e o par corre os dois.
+    public void Neighbouring_spans_take_the_same_diameter_when_it_costs_little(string? extra, double first, double second)
+    {
+        // As de 2,21 e 2,38 cm² pelo momento do meio do vão. Uniformizar as bitolas da viga contínua é prática de prancha
+        // (Bastos, "Vigas de concreto armado", UNESP); a tolerância de aço é do critério.
+        var (m, _) = TwoSpans(0.20, 2, 0.010, 0.010, "3");
+        m.Reinforcements = [];
+        if (extra is not null)
+            m.SetDesignCriterion(new("Concreto, viga", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new() { Role = Reacao.Core.Model.MemberRole.Beam })
+                { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SameDiameter] = extra } });
+
+        var forces = new SpanForces((id, x) => id < 10 ? (0, (id == 1 ? 48 : 51) * (1 - Math.Pow((x - 2) / 2, 2)) - 5) : (0, 0), id => id < 10 ? 4 : 3);
+        var details = new[] { 1, 2 }.Select(id => ConcreteMemberDesigner.DetailBeam(m, id, forces)!).ToList();
+        Assert.Equal([first, second], details.Select(d => d.Bottom.Diameter));
+        Assert.All(details, d => Assert.True(d.Result.Ok, string.Join(", ", d.Result.Checks.Where(k => !k.Ok).Select(k => k.Id))));
     }
 
     [Theory]

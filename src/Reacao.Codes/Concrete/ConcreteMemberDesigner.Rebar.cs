@@ -1368,7 +1368,10 @@ public sealed partial class ConcreteMemberDesigner
         // contagem dele; o passo do meio com a contagem da ponta punha o último estribo além do nó.
         if (left <= start + 1e-9 && right >= stop - 1e-9)
             return whole;
-        if (Math.Min(right, stop) - Math.Max(left, start) < mid)
+        // Faixa curta demais para montar: a do apoio cresce até o mínimo do critério, e a do meio que fica menor que ele some.
+        if (left > start + 1e-9) left = Math.Max(left, start + detail.MinBand);
+        if (stop - right > 1e-9) right = Math.Min(right, stop - detail.MinBand);
+        if (Math.Min(right, stop) - Math.Max(left, start) < Math.Max(mid, detail.MinBand))
             return whole;
         var bands = new List<(double, double, double)>();
         if (left > start + 1e-9) bands.Add((start, left, end));

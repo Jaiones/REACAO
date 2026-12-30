@@ -283,6 +283,12 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.twoLegWidth}" Tag="{l:Tr concreteModule.twoLegWidth.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding TwoLegWidth}" PlaceholderText="{l:Tr concreteModule.byCode}" />
             </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stirrupHeightRatio}" Tag="{l:Tr concreteModule.stirrupHeightRatio.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding StirrupHeightRatio}" PlaceholderText="{l:Tr concreteModule.free}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stirrupMinBand}" Tag="{l:Tr concreteModule.stirrupMinBand.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding StirrupMinBand}" PlaceholderText="0" />
+            </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stirrupSingleBand}" Tag="{l:Tr concreteModule.stirrupSingleBand.note}" IsEnabled="{Binding HasBeamCriteria}">
               <CheckBox IsChecked="{Binding StirrupSingleBand}" />
             </HeaderedContentControl>
@@ -295,6 +301,12 @@
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.beamFewestBars}" Tag="{l:Tr concreteModule.beamFewestBars.note}" IsEnabled="{Binding HasBeamCriteria}">
               <CheckBox IsChecked="{Binding BeamFewestBars}" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.sameDiameter}" Tag="{l:Tr concreteModule.sameDiameter.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding SameDiameter}" PlaceholderText="10" />
+            </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.compressionDiameter}" Tag="{l:Tr concreteModule.compressionDiameter.note}" IsEnabled="{Binding HasBeamCriteria}">
+              <TextBox Text="{Binding CompressionDiameter}" PlaceholderText="{l:Tr concreteModule.free}" />
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.stockLength}" Tag="{l:Tr concreteModule.stockLength.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding StockLength}" PlaceholderText="12" />
