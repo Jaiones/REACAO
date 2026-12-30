@@ -48,4 +48,17 @@ public sealed class ConcreteStairTankTests
         Assert.Contains($"Cortante no fundo (19.4.1): Vd = {N(vd)} e VRd1 = {N(vrd1)} kN/m: cortante sem estribos atende.", vm.TankResult, StringComparison.Ordinal);
         Assert.Contains($"No vão (face seca): M = {N(f.SpanMoment)} kN·m/m, As = {N(dry.As * 1e4)} cm²/m", vm.TankResult, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Whole_tank_shows_the_steel_of_each_piece()
+    {
+        var vm = new ConcreteModuleViewModel(new Localizer()) { TankPropped = true };
+        await vm.DesignTankBoxCommand.ExecuteAsync(null);
+        var r = Reacao.Editor.Results.WaterTankBox.Design(3, 4, 2, true, 0.15, 0.15, 0.03, 0.010, 25, 4.75);
+        Assert.Contains($"Fora: ao longo de a As {N(r.Floor.OuterX.As * 1e4)} cm²/m", vm.TankBoxResult, StringComparison.Ordinal);
+        Assert.Contains($"A tampa leva mais {N(r.LidForce)} kN/m", vm.TankBoxResult, StringComparison.Ordinal);
+        vm.TankA = "0";
+        await vm.DesignTankBoxCommand.ExecuteAsync(null);
+        Assert.StartsWith("Digite números positivos", vm.TankBoxResult, StringComparison.Ordinal);
+    }
 }

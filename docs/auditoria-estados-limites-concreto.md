@@ -105,7 +105,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Tensão no solo e área comprimida | NBR 6122 7.6.2 | verificado (`SOLO`, `AREA_COMPRIMIDA`) |
 | Tombamento e deslizamento | NBR 6122 | verificado (`TOMBAMENTO`; `DESLIZAMENTO` na isolada, na de divisa e na associada, com o μ na fundação) |
 | Bielas e tirantes (rígida) | 22.6.2.2, 22.6.3 | verificado (`BIELA_PILAR`, `BIELA_TRACAO`) |
-| Sapata flexível | 22.6.2.3 | erro `SAPATA_FLEXIVEL`: não é dimensionada |
+| Sapata flexível | 22.6.2.3 | isolada, de altura constante e pilar comprimido: verificada como laje, com a nota `SAPATA_FLEXIVEL`; piramidal, com pilar tracionado, de divisa ou associada: erro, não é dimensionada |
 | Malha gravada | 22.6.4.1.1 | verificado (`ARMADURA_ADOTADA`) |
 | Cobrimento | 7.4.7.2, Tabela 7.2 | verificado (`COBRIMENTO`), pilar sob aterro pendente `COBRIMENTO_PILAR_SOLO` |
 | Divisa, associada, viga alavanca | 22.6 | verificado (`VIGA_ASSOCIADA`, `VIGA_ALAVANCA_SECAO`, `VIGA_ALAVANCA_BARRAS` e `VIGA_ALAVANCA_FLECHA`; sem seção ou barras gravadas, pendente `VIGA_ALAVANCA`) |
@@ -150,7 +150,8 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Flexão de paredes e fundo | 14.7, 17.2.2 | verificado (γf = 1,2 da água, 11.4.1.3) |
 | Cortante sem estribos | 19.4.1 | verificado |
 | Fissuras (estanqueidade) | 13.4.2, 17.3.3.2 | verificado: armadura sobe até o limite do critério |
-| Flecha do fundo | 17.3.2.1 | não verificado: refazer pela laje maciça quando o fundo for lançado como placa |
+| Tração que uma parede passa à outra e ao fundo | 17.2.2, 17.3.3.2 | verificado no cálculo da caixa inteira **(corrigido)**: a faixa vertical não a tinha nem dava a armadura horizontal |
+| Flecha do fundo | 17.3.2.1 | não verificado: a tela avisa; lançar o fundo como laje maciça |
 
 ## Consolo
 

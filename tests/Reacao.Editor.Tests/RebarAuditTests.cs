@@ -14,15 +14,6 @@ namespace Reacao.Editor.Tests;
 public sealed class RebarAuditTests(ITestOutputHelper output)
 {
     /// <summary>
-    /// O que o detalhamento ainda não resolve, por tipo de achado, com o maior pedido/existente aceito. Quem corrigir baixa ou tira a linha.
-    /// </summary>
-    private static readonly Dictionary<string, double> Known = new()
-    {
-        // A primeira barra da laje tem o eixo, e não a face, a um cobrimento da borda.
-        ["cobrimento menor"] = 1.35,
-    };
-
-    /// <summary>
     /// Prédio de pilares, vigas 15 × 40 e lajes de 12 cm, com o vento em X e em Y como forças nos nós; pilar de 20 × 40 no
     /// primeiro lance e 20 × 30 nos outros, sacada de 1,5 m em cada piso (com 1,8 m, os 12 cm não bastam com o γn do balanço), menos na cobertura, e sapatas armadas.
     /// </summary>
@@ -112,8 +103,7 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
         var found = RebarAudit.Check(model, set);
         foreach (var f in found)
             output.WriteLine($"{f.Kind}: {f.Element} {f.Where}: pede {f.Required:0.00}, tem {f.Provided:0.00}");
-        Assert.All(found, f => Assert.True(Known.TryGetValue(f.Kind, out var limit) && f.Required / Math.Max(f.Provided, 1e-9) <= limit,
-            $"{f.Kind}: {f.Element} {f.Where}: pede {f.Required:0.00}, tem {f.Provided:0.00}"));
+        Assert.Empty(found);
     }
 
     [Fact]

@@ -751,6 +751,8 @@ J. M. de Araújo, *Curso de Concreto Armado*, 3ª ed., Editora Dunas, 2010, vol.
 
 O resultado de 3,92 cm vale para o cálculo direto de `ColumnSecondOrder`: no programa, o pilar do livro (λ 69) já saía com a envoltória, por outro caminho.
 
+A caixa inteira da aba Reservatórios (`WaterTankBoxTests`, 30/12/2026) refaz o reservatório do exemplo do cap. 5 com as paredes ligadas entre si, em vez de presas nas arestas: 10,5 contra 10,55 kN·m/m no vão curto do fundo, 5,0 contra 4,43 no longo, e as arestas de 7 a 12 % acima das do livro. A caixa comprida e aberta fecha com o balanço (13,28 contra 13,33 kN·m/m) e com a força do pé da parede no fundo (20,6 contra 20 kN/m).
+
 ## Décima primeira rodada: conceitos de análise do livro de Kimura (27/12/2026)
 
 A. Kimura, *Informática Aplicada em Estruturas de Concreto Armado*, PINI, 2007, pela NBR 6118:2003. Teste `KimuraTests`. A maior parte dos exemplos do livro usa modelos prontos sem dar vãos nem cargas; entram na tabela os que dá para refazer.
