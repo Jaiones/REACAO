@@ -158,7 +158,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 144. #1645: Pilares de concreto com vigas engastadas no topo: verifique de novo e, no último lance, refaça as barras e as folhas (o nó viga–pilar não era verificado, nem ganhava estribos ou barras inclinadas no canto de cobertura, NBR 6118, 21.4).
 145. #1647: Lajes de concreto direto sobre pilares de borda ou de canto: verifique de novo e refaça as barras e as folhas de laje (com o momento invertido pelo vento, a punção descontava a excentricidade em vez de somar; e as barras de cima junto aos pilares saíam pelo pico do nó, quase sempre a mais).
 146. #1649: Lajes nervuradas ou treliçadas direto sobre pilares, sem viga no nó: verifique de novo e refaça as barras e as folhas de laje (a punção não era verificada nem avisada).
-147. #1651: Pilares de concreto mais forte que o do piso ou da fundação: verifique de novo e refaça as barras e as folhas de pilar (o nó no concreto do piso e o contato com a sapata ou o bloco não eram verificados nem avisados).
+147. #1652: Pilares de concreto mais forte que o do piso ou da fundação: verifique de novo e refaça as barras e as folhas de pilar (o nó no concreto do piso e o contato com a sapata ou o bloco não eram verificados nem avisados).
 
 ### Aço e estabilidade (v0.4)
 

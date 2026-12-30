@@ -228,7 +228,7 @@ public static class SafetyFixes
             return slabs.Count == 0 ? [] : m.Members.Where(x => m.EffectiveDesign(x).Role == MemberRole.Column).SelectMany(x => new[] { x.Start, x.End }).Distinct()
                 .Where(n => !framed.Contains(n.Id) && slabs.Any(p => Results.SlabChecks.OnPlane(p, n))).Select(n => new EntityRef(EntityKind.Node, n.Id));
         }, "lajes nervuradas ou treliçadas direto sobre pilares, sem viga no nó: verifique de novo e refaça as barras e as folhas de laje (a punção não era verificada nem avisada)"),
-        new(1651, 61, m =>
+        new(1652, 61, m =>
         {
             static double Fck(Material x) => ConcreteMemberDesigner.FckOf(x) ?? double.PositiveInfinity;
             var around = m.Members.Where(x => ConcreteMemberDesigner.IsConcrete(x.Material) && m.EffectiveDesign(x).Role != MemberRole.Column).Select(x => Fck(x.Material))
