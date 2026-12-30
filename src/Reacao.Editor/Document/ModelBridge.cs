@@ -126,7 +126,7 @@ public static class ModelBridge
                 Tendons = p.Tendons?.Select(t => t with { Eccentricities = t.Eccentricities.Select(e => -e).ToList() }).ToList(),
             }))),
             LoadCases = d.LoadCases.Select(c => c.Loads.Any(Flips)
-                ? c with { Loads = c.Loads.Select(l => Flips(l) && l is PlatePressure p ? p with { Value = -p.Value } : l).ToImmutableList() } : c).ToImmutableList(),
+                ? c with { Loads = c.Loads.Select(l => Flips(l) && l is PlatePressure p ? p.Times(-1) : l).ToImmutableList() } : c).ToImmutableList(),
             SlabReinforcements = d.SlabReinforcements.Select(r => down.Contains(r.Plate)
                 ? r with { BottomX = r.TopX, BottomY = r.TopY, TopX = r.BottomX, TopY = r.BottomY } : r).ToImmutableList(),
         };

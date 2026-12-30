@@ -227,7 +227,7 @@ public static class PlateEdits
             var i = d.LoadCases.FindIndex(c => c.Key == caseKey);
             if (i < 0 || index < 0 || index >= d.LoadCases[i].Loads.Count || (d.LoadCases[i].Loads[index] switch
             {
-                PlatePressure pp => pp with { Value = -pp.Value },
+                PlatePressure pp => pp.Times(-1),
                 PlateLineLoad pl => pl with { Value = -pl.Value },
                 _ => (object?)null,
             }) is not { } flipped)

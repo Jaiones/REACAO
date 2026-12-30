@@ -594,7 +594,7 @@ public sealed class SceneModel
         return new SceneModel(nodes, members, supports, shells, nodal, distributed) {
             Plates = document.Plates.Values.Select(p => new ScenePlate(p.Id, p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList(), p.Thickness,
                 loadCaseKey is { } lk ? document.LoadCases.FirstOrDefault(c => c.Key == lk)?.Loads.OfType<Reacao.Core.Model.PlatePressure>()
-                    .Where(l => l.Plate == p.Id).Sum(l => l.Value) ?? 0 : 0)
+                    .Where(l => l.Plate == p.Id).Sum(l => l.At(p.Outline.Min(v => v.Z))) ?? 0 : 0)
             {
                 Openings = (p.Openings ?? []).Select(o => (IReadOnlyList<Vec3>)o.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList()).ToList(),
                 Name = string.IsNullOrWhiteSpace(p.Name) ? $"L{p.Id}" : p.Name,

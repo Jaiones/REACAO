@@ -92,7 +92,7 @@ public static partial class LoadTableCsv
                     Row("temperatura-casca", l.Shell.Id, "G", l.Gradient);
             }
 
-            foreach (var l in c.PlatePressures)
+            foreach (var l in c.PlatePressures.Where(l => l.Gradient is null))
                 Row("pressao-placa", l.Plate, l.Direction switch
                 {
                     ShellLoadDirection.GlobalX => "X",
@@ -104,7 +104,7 @@ public static partial class LoadTableCsv
                 Row("pano", l.Panel, Direction(l.Direction), l.Value);
 
             skipped += c.ShellPointLoads.Count + c.ShellEdgeLoads.Count + c.SolidFaceLoads.Count + c.SolidTemperatures.Count
-                + c.SolidPressures.Count + c.PlateLineLoads.Count + c.StairLoads.Count;
+                + c.SolidPressures.Count + c.PlateLineLoads.Count + c.StairLoads.Count + c.PlatePressures.Count(l => l.Gradient is not null);
             if (sb.Length == start)
                 Mark("caso", 0);
         }

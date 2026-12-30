@@ -29,6 +29,7 @@ public static class LoadText
             MemberElongation e => l.Format("loadText.elongation", e.Member.Id, N(e.Value * 1000)),
             ShellPressure sp => l.Format("loadText.shellPressure", sp.Shell.Id, N(sp.Value), sp.Direction == ShellLoadDirection.LocalZ ? "z" : "Z"),
             PanelLoad pl => l.Format("loadText.panel", pl.Panel, N(pl.Value)),
+            PlatePressure { Gradient: { } g } pp => l.Format("loadText.plateEarth", pp.Plate, N(Math.Abs(g)), N(pp.Surface ?? 0), N(Math.Abs(pp.Value)), g < 0 ? "−z" : "+z"),
             PlatePressure pp => l.Format("loadText.platePressure", pp.Plate, N(pp.Value), pp.Direction == ShellLoadDirection.LocalZ ? "z" : "Z"),
             PlateLineLoad pl => l.Format("loadText.plateLine", pl.Plate, N(pl.Value), N(pl.Length)),
             StairLoad sl => l.Format("loadText.stair", sl.Stair, Components(("g ×", sl.Dead), ("q ×", sl.Live))),

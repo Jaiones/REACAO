@@ -76,6 +76,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(PolarCopyOp), "copia_polar")]
 [JsonDerivedType(typeof(LoadReductionOp), "pisos_reducao")]
 [JsonDerivedType(typeof(VehicleImpactOp), "choque_veiculo")]
+[JsonDerivedType(typeof(WallPressureOp), "empuxo_parede")]
 [JsonDerivedType(typeof(RemoveOp), "remover")]
 [JsonDerivedType(typeof(ProjectConnectionsOp), "ligacoes_projeto")]
 [JsonDerivedType(typeof(WalkwayOp), "gerar_passarela")]
@@ -1290,6 +1291,7 @@ public sealed class Proposal
         ["escada"] = "Resultados > Concreto NBR 6118, aba Escadas",
         ["remover_escada"] = "Resultados > Concreto NBR 6118, aba Escadas",
         ["choque_veiculo"] = "Cargas > Choque de veículo",
+        ["empuxo_parede"] = "Cargas > Empuxo em parede",
         ["pisos_reducao"] = "Resultados > Redução NBR 6120",
         ["importar_csv"] = "Arquivo > Importar CSV",
     };

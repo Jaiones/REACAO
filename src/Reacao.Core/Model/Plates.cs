@@ -246,7 +246,23 @@ public enum PlateKind
 /// Carga por unidade de área numa placa (kN/m²), aplicada a todos os elementos gerados para ela. Direção como na
 /// <see cref="ShellPressure"/>. A placa é referida pelo número, porque é um registro trocado a cada edição.
 /// </summary>
-public sealed record PlatePressure(int Plate, double Value, ShellLoadDirection Direction = ShellLoadDirection.LocalZ);
+public sealed record PlatePressure(int Plate, double Value, ShellLoadDirection Direction = ShellLoadDirection.LocalZ)
+{
+    /// <summary>
+    /// Quanto a carga cresce por metro abaixo da cota <see cref="Surface"/>, kN/m³, somado a <see cref="Value"/> (empuxo de terra ou de
+    /// água, formato 62, ADR 0286); nulo na carga uniforme.
+    /// </summary>
+    public double? Gradient { get; init; }
+
+    /// <summary>Cota Z do nível da terra ou da água, m; sem <see cref="Gradient"/> não conta.</summary>
+    public double? Surface { get; init; }
+
+    /// <summary>Carga na cota <paramref name="z"/>, kN/m².</summary>
+    public double At(double z) => Value + (Gradient is { } g ? g * Math.Max(0, (Surface ?? 0) - z) : 0);
+
+    /// <summary>A mesma carga vezes <paramref name="factor"/>.</summary>
+    public PlatePressure Times(double factor) => this with { Value = factor * Value, Gradient = factor * Gradient };
+}
 
 /// <summary>
 /// Carga em linha numa placa (kN/m, na vertical global: negativa para baixo), como a parede sobre a laje sem viga (formato 60,

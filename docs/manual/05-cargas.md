@@ -55,6 +55,13 @@ Selecione os pilares ao alcance dos veículos e abra **Cargas > Gerar > Choque d
 garagem (Tabela 13) ou a situação do pilar ao lado de via (Tabela 14) e a direção do fluxo. Cada pilar ganha quatro casos
 de ação excepcional; depois gere as combinações.
 
+## Empuxo de terra ou de água em parede
+
+Selecione as paredes da cortina de subsolo (ou do reservatório) e abra **Cargas > Gerar > Empuxo em parede**. Dê o nível
+da terra, o peso específico, o coeficiente K, a sobrecarga no terreno e, se houver, a cota do lençol. O empuxo entra num
+caso permanente e empurra para dentro do prédio; se uma parede ficar trocada, inverta na lista de cargas dela. Na parede
+segura pelas lajes, use o K em repouso (1 − sen φ).
+
 ## Sismo (NBR 15421)
 
 **Cargas > Gerar > Sismo NBR 15421**: zona, classe do terreno, I, R e Cd, ou um espectro digitado. Os casos sísmicos

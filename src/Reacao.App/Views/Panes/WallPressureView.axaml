@@ -1,0 +1,57 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.WallPressureView"
+             x:DataType="p:WallPressureViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <ScrollViewer>
+    <StackPanel Margin="16,12" Spacing="10" MaxWidth="900" HorizontalAlignment="Left">
+      <TextBlock Text="{l:Tr wallPressure.title}" FontSize="17" FontWeight="SemiBold" />
+      <TextBlock Text="{l:Tr wallPressure.intro}" Classes="text2" FontSize="12.5" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" Spacing="24">
+        <!-- Corte: terreno à esquerda, parede, diagrama do empuxo e lajes. -->
+        <Canvas Width="230" Height="200" IsVisible="{Binding IsSoil}">
+          <Path Data="M 0,30 L 100,30 L 100,180 L 0,180 Z" Fill="{DynamicResource R.Bg4}" />
+          <Path Data="M 0,30 L 100,30" Stroke="{DynamicResource R.Text2}" StrokeThickness="2" />
+          <Path Data="M 10,30 V 16 M 30,30 V 16 M 50,30 V 16 M 70,30 V 16 M 90,30 V 16 M 10,16 H 90" Stroke="{DynamicResource R.Text2}" StrokeThickness="1" />
+          <Path Data="M 0,100 L 100,100" Stroke="{DynamicResource R.Accent}" StrokeThickness="1.5" StrokeDashArray="5,3" />
+          <Path Data="M 100,30 L 88,30 L 62,100 L 22,180 L 100,180 Z M 50,130 H 98 M 92,126 L 98,130 L 92,134 M 34,160 H 98 M 92,156 L 98,160 L 92,164 M 74,70 H 98 M 92,66 L 98,70 L 92,74"
+                Stroke="{DynamicResource R.Accent}" StrokeThickness="1.5" />
+          <Path Data="M 100,20 H 114 V 190 H 100 Z M 114,20 H 220 V 30 H 114 Z M 114,180 H 220 V 190 H 114 Z" Stroke="{DynamicResource R.Text}" StrokeThickness="1.5" />
+          <TextBlock Text="q" Canvas.Left="44" Canvas.Top="-2" FontSize="12" />
+          <TextBlock Text="γ, K" Canvas.Left="4" Canvas.Top="54" FontSize="12" />
+          <TextBlock Text="N.A." Canvas.Left="4" Canvas.Top="102" FontSize="12" />
+        </Canvas>
+        <Canvas Width="230" Height="200" IsVisible="{Binding !IsSoil}">
+          <Path Data="M 0,40 L 100,40 L 100,180 L 0,180 Z" Fill="{DynamicResource R.Bg4}" />
+          <Path Data="M 0,40 L 100,40" Stroke="{DynamicResource R.Accent}" StrokeThickness="2" />
+          <Path Data="M 100,40 L 22,180 L 100,180 Z M 62,120 H 98 M 92,116 L 98,120 L 92,124 M 36,160 H 98 M 92,156 L 98,160 L 92,164"
+                Stroke="{DynamicResource R.Accent}" StrokeThickness="1.5" />
+          <Path Data="M 100,20 H 114 V 190 H 100 Z M 114,180 H 220 V 190 H 114 Z" Stroke="{DynamicResource R.Text}" StrokeThickness="1.5" />
+          <TextBlock Text="γw = 10" Canvas.Left="4" Canvas.Top="54" FontSize="12" />
+        </Canvas>
+        <Grid ColumnDefinitions="230,260" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="10">
+          <TextBlock Text="{l:Tr wallPressure.kind}" VerticalAlignment="Center" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" />
+          <TextBlock Grid.Row="1" Text="{l:Tr wallPressure.side}" VerticalAlignment="Center" />
+          <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Sides}" SelectedItem="{Binding Side}" HorizontalAlignment="Stretch" />
+          <TextBlock Grid.Row="2" Text="{l:Tr wallPressure.level}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Level}" PlaceholderText="{l:Tr wallPressure.level.hint}" />
+          <TextBlock Grid.Row="3" Text="{l:Tr wallPressure.weight}" VerticalAlignment="Center" IsVisible="{Binding IsSoil}" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding UnitWeight}" IsVisible="{Binding IsSoil}" />
+          <TextBlock Grid.Row="4" Text="{l:Tr wallPressure.k}" VerticalAlignment="Center" IsVisible="{Binding IsSoil}" ToolTip.Tip="{l:Tr wallPressure.k.tip}" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding K}" IsVisible="{Binding IsSoil}" ToolTip.Tip="{l:Tr wallPressure.k.tip}" />
+          <TextBlock Grid.Row="5" Text="{l:Tr wallPressure.surcharge}" VerticalAlignment="Center" IsVisible="{Binding IsSoil}" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Surcharge}" IsVisible="{Binding IsSoil}" />
+          <TextBlock Grid.Row="6" Text="{l:Tr wallPressure.water}" VerticalAlignment="Center" IsVisible="{Binding IsSoil}" />
+          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding WaterLevel}" PlaceholderText="{l:Tr wallPressure.water.hint}" IsVisible="{Binding IsSoil}" />
+          <TextBlock Grid.Row="7" Text="{l:Tr wallPressure.case}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding Case}" />
+        </Grid>
+      </StackPanel>
+      <Button Content="{l:Tr wallPressure.apply}" Command="{Binding ApplyCommand}" />
+      <TextBlock Text="{Binding Message}" Classes="text2" TextWrapping="Wrap" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

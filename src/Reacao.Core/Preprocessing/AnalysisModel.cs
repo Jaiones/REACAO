@@ -586,7 +586,10 @@ public sealed class AnalysisModel
                 {
                     foreach (var shell in shells)
                     {
-                        c.Add(new ShellPressure(shell, load.Value, load.Direction));
+                        c.Add(new ShellPressure(shell, load.Value, load.Direction)
+                        {
+                            NodeValues = load.Gradient is null ? null : shell.Nodes.Select(n => load.At(n.Z)).ToArray(),
+                        });
                     }
                 }
             }
@@ -1261,7 +1264,7 @@ public sealed class AnalysisModel
                 {
                     foreach (var id in strips)
                     {
-                        c.Add(new MemberUniformLoad(model.GetMember(id), dir, factor * load.Value * width[id]));
+                        c.Add(new MemberUniformLoad(model.GetMember(id), dir, factor * load.At(plate.Outline[0].Z) * width[id]));
                     }
                 }
             }
