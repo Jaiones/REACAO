@@ -156,7 +156,7 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
             return;
         }
 
-        if (_side is { Owner: IDock, VisibleDockables: not null })
+        if (_side is not null)
         {
             AddDockable(_side, pane);
             SetActiveDockable(pane);
@@ -167,6 +167,22 @@ public sealed class ReacaoDockFactory(ProjectPaneViewModel project, PropertiesPa
         _side = SplitBeside(pane, Views!, sideShare: 0.4);
         if (_side is null)
             AddDocument(pane);
+    }
+
+    /// <summary>
+    /// Fechar (ou soltar) a última aba desmonta o grupo ao lado. Ele é esquecido, senão o painel seguinte ia para um grupo fora
+    /// da tela, e as vistas recebem de volta o espaço dele, senão a faixa de mensagens crescia a cada vez.
+    /// </summary>
+    public override void OnDockableRemoved(IDockable? dockable)
+    {
+        if (dockable is not null && dockable == _side)
+        {
+            if (_side.Owner == Views!.Owner)
+                Views.Proportion += _side.Proportion;
+            _side = null;
+        }
+
+        base.OnDockableRemoved(dockable);
     }
 
     /// <summary>Põe <paramref name="view"/> num grupo novo à direita do grupo de <paramref name="beside"/>.</summary>
