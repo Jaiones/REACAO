@@ -43,8 +43,28 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
     /// <summary>Combinação da maior <see cref="ShearUtilization"/>.</summary>
     public string ShearCombination { get; init; } = "";
 
-    /// <summary>Cálculo feito, sem armadura de compressão pendente, cortante sem estribos e com a malha gravada suficiente.</summary>
-    public bool MeshOk => Ok && !NeedsCompressionSteel && ShearUtilization <= 1 + 1e-9 && MeshUtilization <= 1 + 1e-9;
+    /// <summary>γn da laje em balanço (NBR 6118:2023, 13.2.4.1 e Tabela 13.2), já nos momentos e na cortante; 1 nas outras.</summary>
+    public double GammaN { get; init; } = 1;
+
+    /// <summary>
+    /// Espessura mínima (13.2.4.1): 10 cm no balanço, 16 cm na laje lisa (14 cm com capitel em todos os pilares) e 7 cm nas
+    /// outras, o valor de cobertura: entre 7 e 8 cm sai <see cref="RoofOnly"/>, porque o programa não sabe o uso da laje.
+    /// </summary>
+    public double MinimumThickness { get; init; }
+
+    public bool ThicknessOk => Thickness >= MinimumThickness - 1e-9;
+
+    /// <summary>
+    /// Nenhuma bitola até h/8 (20.1), no menor espaçamento, cobre alguma das áreas: a laje sairia sem essas barras, ou com as
+    /// da vizinha.
+    /// </summary>
+    public bool NoBars { get; init; }
+
+    /// <summary>Entre 7 e 8 cm: a espessura só serve a laje de cobertura (13.2.4.1 a e b).</summary>
+    public bool RoofOnly => Ok && ThicknessOk && Thickness < SlabGeometry.MinimumThickness(SolidSlabUse.Floor) - 1e-9;
+
+    /// <summary>Cálculo feito, com a espessura mínima, sem armadura de compressão pendente, cortante sem estribos e com a malha gravada suficiente.</summary>
+    public bool MeshOk => Ok && ThicknessOk && !NeedsCompressionSteel && !NoBars && ShearUtilization <= 1 + 1e-9 && MeshUtilization <= 1 + 1e-9;
 }
 
 /// <summary>Punção num pilar que apoia a laje sem vigas (NBR 6118:2023, 19.5), na combinação que governa.</summary>
@@ -1019,6 +1039,20 @@ public static partial class SlabChecks
         var concrete = new ConcreteDesignParameters(fck);
         var dy = d - Bar;
         var compression = false;
+        // Balanço (Tabela 13.2): abaixo de 10 cm a laje reprova pela espessura, com o γn do limite.
+        // Na placa única que passa além da viga, só as cascas do balanço levam o fator.
+        var overhangs = Overhangs(document, plate);
+        var overhang = overhangs.Count > 0;
+        var gammaN = overhang ? SlabGeometry.CantileverGammaN(Math.Max(h, 0.10)) : 1;
+        var planeNormal = PlaneGeometry.Normal(plate.Outline);
+        var cantilevered = gammaN > 1 ? shells.Where(s => overhangs.Any(o => Inside(o, s.LocalAxes().Item4, planeNormal))).Select(s => s.Id).ToHashSet() : [];
+        double GammaOf(int shell) => cantilevered.Contains(shell) ? gammaN : 1;
+        Reacao.Solver.ShellForces Forces(ResultState st, int shell)
+        {
+            var (f, g) = (st.State!.Shell(shell), GammaOf(shell));
+            return f with { Mx = g * f.Mx, My = g * f.My, Mxy = g * f.Mxy, Qx = g * f.Qx, Qy = g * f.Qy };
+        }
+
         double Steel(double md, double dd)
         {
             var r = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, dd, h - dd, md, concrete);
@@ -1042,7 +1076,7 @@ public static partial class SlabChecks
             foreach (var st in states)
                 try
                 {
-                    var f = Along(st.State!.Shell(part), byId[part], axes);
+                    var f = Along(Forces(st, part), byId[part], axes);
                     design[(st.Name, part)] = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
                 }
                 catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
@@ -1064,14 +1098,14 @@ public static partial class SlabChecks
                 Reacao.Solver.ShellForces f;
                 try
                 {
-                    f = st.State!.Shell(sh.Id);
+                    f = Forces(st, sh.Id);
                 }
                 catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
                 {
                     return Fail($"Sem os esforços da casca {sh.Id} na combinação {st.Name}: laje não verificada.");
                 }
 
-                all[(st.Name, sh.Id)] = f;
+                all[(st.Name, sh.Id)] = st.State!.Shell(sh.Id); // sem o γn: a cortante sai da derivada, que não pode ver o degrau dele na viga
                 if (near is not null)
                 {
                     var o = Along(f, sh, axes);
@@ -1121,7 +1155,7 @@ public static partial class SlabChecks
             var vy = SlabShear.VRd1(1, dy, Math.Max(Math.Max(a.By, a.Ty), minBottom), concrete);
             foreach (var st in states)
             {
-                var (qx, qy) = q[(st.Name, sh.Id)];
+                var (qx, qy) = (GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qx, GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qy);
                 // Nas direções da armadura (a de x com d, a de y com d − φ).
                 var r = Along(all[(st.Name, sh.Id)] with { Qx = qx, Qy = qy }, sh, axes);
                 if (Math.Max(Math.Abs(r.Qx) / vx, Math.Abs(r.Qy) / vy) is var u && u > shearU)
@@ -1129,10 +1163,25 @@ public static partial class SlabChecks
             }
         }
 
-        return new SlabFlexureRow(plate.Id, name, h, d, bx, by, tx, ty,
+        var row = new SlabFlexureRow(plate.Id, name, h, d, bx, by, tx, ty,
             Math.Max(Steel(bx, d), minBottom), Math.Max(Steel(by, dy), minBottom),
             Math.Max(Steel(tx, d), minTop), Math.Max(Steel(ty, dy), minTop), minBottom, minTop, null)
-        { NeedsCompressionSteel = compression, ShearUtilization = shearU, ShearCombination = shearCombination };
+        {
+            NeedsCompressionSteel = compression, ShearUtilization = shearU, ShearCombination = shearCombination, GammaN = gammaN,
+            MinimumThickness = SlabGeometry.MinimumThickness(overhang ? SolidSlabUse.Cantilever : FlatUse(document, plate, columns)),
+        };
+        var layers = ConcreteMemberDesigner.SlabLayers(document, plate.Id, (row.AsBottomX, row.AsBottomY, row.AsTopX, row.AsTopY));
+        return row with { NoBars = layers.BottomX is null || layers.BottomY is null || layers.TopX is null || layers.TopY is null };
+    }
+
+    // Laje lisa: algum pilar de baixo direto nela. O radier (pilares só para cima) não é laje deste item.
+    private static SolidSlabUse FlatUse(StructuralModel document, Plate plate, IReadOnlyList<SlabColumn> columns)
+    {
+        var under = columns.Where(c => c.Members.Any(m => Other(m, c.Node).Z < c.Node.Z)).ToList();
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        return under.Count == 0 ? SolidSlabUse.Roof
+            : under.All(c => (plate.Regions ?? []).Any(r => r.Kind == SlabRegionKind.Drop && r.Thickness > plate.Thickness
+                && Inside(r.Outline, new Vector3(c.Node.X, c.Node.Y, c.Node.Z), normal))) ? SolidSlabUse.Mushroom : SolidSlabUse.Flat;
     }
 
     // Cortante por metro de cada casca em cada combinação pelo equilíbrio dos momentos (Qx = ∂Mx/∂x + ∂Mxy/∂y), com uma

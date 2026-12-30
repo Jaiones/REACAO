@@ -526,7 +526,11 @@ public static partial class SlabChecks
 
     // Balanço: só uma borda do contorno tem viga (barra horizontal sobre ela) sem ponta livre (viga em balanço não apoia);
     // devolve a maior distância do contorno a essa borda. Nulo com duas ou mais bordas apoiadas ou nenhuma.
-    private static double? CantileverLength(StructuralModel document, Plate plate)
+    private static double? CantileverLength(StructuralModel document, Plate plate) => SupportedEdges(document, plate) is [var (a, e)]
+        ? plate.Outline.Max(v => OffLine(a, e, v)) : null;
+
+    // Bordas do contorno com viga em cima, sem ponta livre.
+    private static List<(Vector3 P, Vector3 Q)> SupportedEdges(StructuralModel document, Plate plate)
     {
         var o = plate.Outline;
         var beams = document.Members.Where(m => Math.Abs(m.End.Z - m.Start.Z) < 0.01 && Math.Abs(m.Start.Z - o[0].Z) < 0.01).ToList();
@@ -550,11 +554,114 @@ public static partial class SlabChecks
                 supported.Add((p, q));
         }
 
-        if (supported.Count != 1)
-            return null;
-        var (a, e) = supported[0];
-        var len = Distance2(a, e);
-        return o.Max(v => Math.Abs((e.X - a.X) * (v.Y - a.Y) - (e.Y - a.Y) * (v.X - a.X)) / len);
+        return supported;
+    }
+
+    private static double OffLine(Vector3 a, Vector3 b, Vector3 v) => Math.Abs((b.X - a.X) * (v.Y - a.Y) - (b.Y - a.Y) * (v.X - a.X)) / Distance2(a, b);
+
+    /// <summary>
+    /// Laje em balanço para o γn da Tabela 13.2: uma borda só com viga e nenhum outro apoio fora da linha dela, seja um nó
+    /// apoiado, um pilar ou tirante, uma viga que sai da borda de apoio (mesmo em balanço) ou uma laje vizinha, encostada noutra
+    /// borda, que se apoia noutro lugar.
+    /// </summary>
+    internal static bool IsOverhang(StructuralModel document, Plate plate)
+    {
+        if (SupportedEdges(document, plate) is not [var (a, b)])
+            return false;
+        bool OnRoot(Vector3 v) => OffLine(a, b, v) < 0.01;
+        bool Away(Node n) => !OnRoot(new(n.X, n.Y, n.Z)) && OnPlane(plate, n);
+        if (document.Supports.Any(s => Away(s.Node)))
+            return false;
+        // Barra fora da linha de apoio que toca ou cruza a laje e chega ao chão pelas outras barras. O pilarete que só sobe da
+        // laje e a viga de ponta solta não apoiam.
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        bool Crosses(Member m) => Math.Abs(m.Start.Z - plate.Outline[0].Z) < 0.01 && Math.Abs(m.End.Z - plate.Outline[0].Z) < 0.01
+            && (new Vector3(m.Start.X, m.Start.Y, m.Start.Z) + new Vector3(m.End.X, m.End.Y, m.End.Z)) * 0.5 is var middle && !OnRoot(middle) && Inside(plate.Outline, middle, normal);
+        var touching = document.Members.Where(m => Crosses(m) || new[] { (At: m.Start, Far: m.End), (At: m.End, Far: m.Start) }
+            .Any(x => Away(x.At) && !(IsColumn(document, m) && x.Far.Z > x.At.Z))).ToList();
+        if (touching.Count > 0)
+        {
+            var at = document.Members.SelectMany(m => new[] { (Node: m.Start.Id, Far: m.End.Id), (Node: m.End.Id, Far: m.Start.Id) }).ToLookup(x => x.Node, x => x.Far);
+            var reached = touching.SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
+            var queue = new Queue<int>(reached);
+            while (queue.TryDequeue(out var node))
+                foreach (var far in at[node].Where(reached.Add))
+                    queue.Enqueue(far);
+            if (document.Supports.Any(s => reached.Contains(s.Node.Id)))
+                return false;
+        }
+
+        foreach (var other in document.Plates.Where(p => p.Id != plate.Id && p.Kind == PlateKind.Slab))
+        {
+            if (!SharesEdge(plate.Outline, other.Outline, (p, q) => OnRoot(p) && OnRoot(q)))
+                continue;
+            // Sacada ao lado de sacada, na mesma viga ou em volta do canto, e o pedaço de canto sem viga seguem em balanço.
+            var edges = SupportedEdges(document, other);
+            if (edges.Count > 1 || edges is [var (c, d)] && !OnRoot(c) && Math.Abs((b.X - a.X) * (d.Y - c.Y) - (b.Y - a.Y) * (d.X - c.X)) < 1e-3 * Distance2(a, b) * Distance2(c, d))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Contornos em balanço da laje: ela inteira ou, na placa única que passa além de uma viga, o pedaço do outro lado, com
+    /// ponta além da face da viga. Vazio quando não há.
+    /// shortcut: em contorno com reentrância que a linha da viga corta mais de uma vez, o pedaço pode não ser reconhecido.
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyList<Vector3>> Overhangs(StructuralModel document, Plate plate)
+    {
+        if (IsOverhang(document, plate))
+            return [plate.Outline];
+        var o = plate.Outline;
+        var normal = PlaneGeometry.Normal(o);
+        var parts = new List<IReadOnlyList<Vector3>>();
+        foreach (var m in document.Members.Where(m => Math.Abs(m.Start.Z - m.End.Z) < 0.01 && Math.Abs(m.Start.Z - o[0].Z) < 0.01 && m.Length > 0.05
+            && Inside(o, (new Vector3(m.Start.X, m.Start.Y, m.Start.Z) + new Vector3(m.End.X, m.End.Y, m.End.Z)) * 0.5, normal)))
+        {
+            Vector3 a = new(m.Start.X, m.Start.Y, m.Start.Z), b = new(m.End.X, m.End.Y, m.End.Z);
+            var half = m.Section.Bounds is { } r ? (r.YMax - r.YMin) / 2 : 0;
+            double Side(Vector3 v) => ((b.X - a.X) * (v.Y - a.Y) - (b.Y - a.Y) * (v.X - a.X)) / Distance2(a, b);
+            foreach (var sign in new[] { 1, -1 })
+            {
+                var piece = new List<Vector3>();
+                for (var i = 0; i < o.Count; i++)
+                {
+                    var (p, q) = (o[i], o[(i + 1) % o.Count]);
+                    var (dp, dq) = (sign * Side(p), sign * Side(q));
+                    if (dp >= -1e-6)
+                        piece.Add(p);
+                    if (dp > 1e-6 && dq < -1e-6 || dp < -1e-6 && dq > 1e-6)
+                        piece.Add(p + (q - p) * (dp / (dp - dq)));
+                }
+
+                if (piece.Count >= 3 && piece.Max(v => sign * Side(v)) > half + 0.01 && IsOverhang(document, plate with { Outline = piece }))
+                    parts.Add(piece);
+            }
+        }
+
+        return parts;
+    }
+
+    // Trecho em comum, com mais de 1 cm e na mesma cota, entre uma borda de cada contorno, fora as bordas puladas do primeiro.
+    private static bool SharesEdge(IReadOnlyList<Vector3> one, IReadOnlyList<Vector3> other, Func<Vector3, Vector3, bool> skip)
+    {
+        for (var i = 0; i < one.Count; i++)
+        {
+            var (p, q) = (one[i], one[(i + 1) % one.Count]);
+            if (Distance2(p, q) is not (> 0.01 and var length) || skip(p, q))
+                continue;
+            double Along(Vector3 v) => ((v.X - p.X) * (q.X - p.X) + (v.Y - p.Y) * (q.Y - p.Y)) / length;
+            for (var j = 0; j < other.Count; j++)
+            {
+                var (r, s) = (other[j], other[(j + 1) % other.Count]);
+                if (Math.Abs(r.Z - p.Z) < 0.01 && Math.Abs(s.Z - p.Z) < 0.01 && OffLine(p, q, r) < 0.01 && OffLine(p, q, s) < 0.01
+                    && Math.Min(length, Math.Max(Along(r), Along(s))) - Math.Max(0, Math.Min(Along(r), Along(s))) > 0.01)
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private static double Distance2(Vector3 a, Vector3 b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));

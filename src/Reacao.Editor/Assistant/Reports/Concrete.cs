@@ -43,10 +43,14 @@ public static partial class AssistantReports
         var slabs = flexure.Select(s => new SlabInfo(s.Plate, s.Name, R(s.Thickness * 1000, 1),
             R(s.MdBottomX, 2), R(s.MdBottomY, 2), R(s.MdTopX, 2), R(s.MdTopY, 2),
             Cm2(s.AsBottomX), Cm2(s.AsBottomY), Cm2(s.AsTopX), Cm2(s.AsTopY), Cm2(s.AsMinBottom), Cm2(s.AsMinTop),
-            s.Error ?? (s.NeedsCompressionSteel ? "Não atende: pede armadura de compressão (14.6.4.3); aumente a espessura."
+            s.Error ?? (!s.ThicknessOk ? $"Não atende: espessura mínima de {s.MinimumThickness * 100:0.#} cm (13.2.4.1)."
+                : s.NeedsCompressionSteel ? "Não atende: pede armadura de compressão (14.6.4.3); aumente a espessura."
+                : s.NoBars ? "Não atende: nenhuma bitola até h/8 (20.1) cobre a armadura; aumente a espessura."
                 : s.ShearUtilization > 1 + 1e-9 ? $"Não atende: cortante sem estribos VSd/VRd1 = {s.ShearUtilization:0.00} (19.4.1); aumente a espessura." : null))
         {
             Adotadas = s.Error is null ? Adopted(model, s) : [],
+            Observacao = s.GammaN > 1 ? $"Laje em balanço: esforços com γn = {s.GammaN:0.00} (NBR 6118:2023, Tabela 13.2)."
+                : s.RoofOnly ? "Espessura só permitida em cobertura; piso pede ao menos 8 cm (13.2.4.1)." : null,
         }).ToList();
         var punching = SlabChecks.PunchingChecks(model, set).Select(p => new PunchingInfo(p.Column, p.Plate,
             p.Position switch { PunchingPosition.Interior => "interno", PunchingPosition.Edge => "borda", _ => "canto" },
@@ -107,6 +111,9 @@ public sealed record SlabInfo(int Laje, string Nome, double Espessura, double Md
 {
     /// <summary>Malhas adotadas por face e direção (gravadas ou automáticas), em mm.</summary>
     public IReadOnlyList<string> Adotadas { get; init; } = [];
+
+    /// <summary>γn da laje em balanço, já nos momentos, ou o uso que a espessura permite; nulo nas outras.</summary>
+    public string? Observacao { get; init; }
 }
 
 /// <summary>Punção num pilar (19.5): posição, combinação, F_Sd (kN), aproveitamento, se a biela atende e a armadura por contorno (cm²).</summary>

@@ -205,8 +205,14 @@ public sealed partial class MemberChecksViewModel
 
         foreach (var s in slabs.Where(s => !s.Ok))
             Add(s.Plate, s.Name, "Error", "LAJE_FLEXAO", s.Error!);
+        foreach (var s in slabs.Where(s => s.Ok && !s.ThicknessOk))
+            Add(s.Plate, s.Name, "Fails", "LAJE_ESPESSURA", _l.Format("slab.status.thickness", (s.Thickness * 100).ToString("0.#", c), (s.MinimumThickness * 100).ToString("0.#", c)));
+        foreach (var s in slabs.Where(s => s.RoofOnly))
+            Add(s.Plate, s.Name, "Note", "LAJE_ESPESSURA", _l["slab.status.roofOnly"]);
         foreach (var s in slabs.Where(s => s.NeedsCompressionSteel))
             Add(s.Plate, s.Name, "Fails", "LAJE_FLEXAO", _l["slab.status.compression"]);
+        foreach (var s in slabs.Where(s => s.NoBars && !s.NeedsCompressionSteel))
+            Add(s.Plate, s.Name, "Fails", "LAJE_SEM_BARRAS", _l["slab.status.noBars"]);
         foreach (var s in slabs.Where(s => s.Ok && s.ShearUtilization > 1 + 1e-9))
             Add(s.Plate, s.Name, "Fails", "LAJE_CORTANTE", Fails(_l["slab.status.solidShear"], s.ShearUtilization, s.ShearCombination));
         foreach (var s in slabs.Where(s => s.Ok && s.MeshUtilization > 1 + 1e-9))
@@ -285,7 +291,7 @@ public sealed partial class MemberChecksViewModel
         {
             SlabRows.Add(s.Ok
                 ? new SlabRow(names[s.Plate], N(s.Thickness * 100, "0.#"), Pair(s.MdBottomX, s.MdBottomY, v => N(v)), Pair(-s.MdTopX, -s.MdTopY, v => N(v)),
-                    Pair(s.AsBottomX, s.AsBottomY, Cm), Pair(s.AsTopX, s.AsTopY, Cm), Pair(s.AsMinBottom, s.AsMinTop, Cm), _l[s.MeshOk ? "checks.status.Ok" : "checks.status.Fails"])
+                    Pair(s.AsBottomX, s.AsBottomY, Cm), Pair(s.AsTopX, s.AsTopY, Cm), Pair(s.AsMinBottom, s.AsMinTop, Cm), _l[s.MeshOk ? "checks.status.Ok" : "checks.status.Fails"] + (s.GammaN > 1 ? $" (γn {N(s.GammaN)})" : ""))
                 : new SlabRow(names[s.Plate], N(s.Thickness * 100, "0.#"), "", "", "", "", "", s.Error!));
         }
 

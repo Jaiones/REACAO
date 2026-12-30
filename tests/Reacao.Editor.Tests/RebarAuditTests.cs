@@ -24,7 +24,7 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
 
     /// <summary>
     /// Prédio de pilares, vigas 15 × 40 e lajes de 12 cm, com o vento em X e em Y como forças nos nós; pilar de 20 × 40 no
-    /// primeiro lance e 20 × 30 nos outros, sacada de 1,8 m em cada piso, menos na cobertura, e sapatas armadas.
+    /// primeiro lance e 20 × 30 nos outros, sacada de 1,5 m em cada piso (com 1,8 m, os 12 cm não bastam com o γn do balanço), menos na cobertura, e sapatas armadas.
     /// </summary>
     private static StructuralModel Building(double[] spansX, double[] spansY, int storeys)
     {
@@ -73,7 +73,7 @@ public sealed class RebarAuditTests(ITestOutputHelper output)
                 for (var i = 1; i < xs.Length; i++)
                     Slab(xs[i - 1], xs[i], ys[j - 1], ys[j]);
             if (k < storeys)
-                Slab(xs[^1], xs[^1] + 1.8, ys[0], ys[1]); // a sacada tem número maior que o da vizinha
+                Slab(xs[^1], xs[^1] + 1.5, ys[0], ys[1]); // a sacada tem número maior que o da vizinha
         }
 
         foreach (var c in new[] { g, q, wx, wy })
