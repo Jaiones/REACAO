@@ -756,14 +756,14 @@ public static partial class ProjectMemorial
 
         if (walls.Count > 0)
         {
-            tables.Add(new MemorialTable("Paredes: armadura por face, com flexão, tração no plano, compressão com 2ª ordem e fissura (17.2, 15.8.3.3.2, 17.3.3.2). A face leva o nome do lado para onde olha; flecha não verificada",
-                ["Parede", "h (cm)", "Faces", "Md vertical (kN·m/m)", "Md horizontal (kN·m/m)", "Compressão / tração (kN/m)", "λ", "As vertical (cm²/m)", "As horizontal (cm²/m)", "Barras sugeridas (mm, cm)", "wk / limite (mm)", "Cortante", "Situação"],
+            tables.Add(new MemorialTable("Paredes: armadura por face, com flexão, tração no plano, compressão com 2ª ordem, fissura e flecha (17.2, 15.8.3.3.2, 17.3.3.2, 17.3.2.1). A face leva o nome do lado para onde olha",
+                ["Parede", "h (cm)", "Faces", "Md vertical (kN·m/m)", "Md horizontal (kN·m/m)", "Compressão / tração (kN/m)", "λ", "As vertical (cm²/m)", "As horizontal (cm²/m)", "Barras sugeridas (mm, cm)", "wk / limite (mm)", "Flecha / limite (mm)", "Cortante", "Situação"],
                 walls.Select(r => (IReadOnlyList<string>)(r.Error is { } e
-                    ? [string.IsNullOrEmpty(r.Name) ? $"Parede {r.Plate}" : r.Name, N(r.Thickness * 100, "0.#"), "", "", "", "", "", "", "", "", "", "", e]
+                    ? [string.IsNullOrEmpty(r.Name) ? $"Parede {r.Plate}" : r.Name, N(r.Thickness * 100, "0.#"), "", "", "", "", "", "", "", "", "", "", "", e]
                     : [string.IsNullOrEmpty(r.Name) ? $"Parede {r.Plate}" : r.Name, N(r.Thickness * 100, "0.#"), $"{r.Front} / {r.Back}",
                         $"{N(r.Md.VerticalFront)} / {N(r.Md.VerticalBack)}", $"{N(r.Md.HorizontalFront)} / {N(r.Md.HorizontalBack)}",
                         $"{N(r.Compression)} / {N(r.Tension)}", N(r.Lambda, "0"), $"{Cm2(r.VerticalFront)} / {Cm2(r.VerticalBack)}",
-                        $"{Cm2(r.HorizontalFront)} / {Cm2(r.HorizontalBack)}", r.BarText, $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}",
+                        $"{Cm2(r.HorizontalFront)} / {Cm2(r.HorizontalBack)}", r.BarText, $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}",
                         N(r.ShearUtilization, "0.00"), (r.Issue ?? "atende") + (r.GammaN > 1 ? $"; compressão com γn = {N(r.GammaN, "0.00")} (13.2.3)" : "")])).ToList())
             {
                 Failing = walls.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),

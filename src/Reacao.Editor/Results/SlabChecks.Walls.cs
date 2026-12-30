@@ -43,6 +43,10 @@ public sealed record WallRow(int Plate, string Name, double Thickness, string Fr
     public double Wk { get; init; }
     public double WkLimit { get; init; }
 
+    /// <summary>Flecha total para fora do plano na quase permanente (17.3.2.1) e o limite no mesmo ponto (Tabela 13.3), m: o ponto que mais usa o limite.</summary>
+    public double Deflection { get; init; }
+    public double DeflectionLimit { get; init; }
+
     /// <summary>VSd/VRd1 (19.4.1) da cortante fora do plano.</summary>
     public double ShearUtilization { get; init; }
     public string ShearCombination { get; init; } = "";
@@ -53,6 +57,7 @@ public sealed record WallRow(int Plate, string Name, double Thickness, string Fr
     /// <summary>O que não atende ou não foi verificado; nulo quando a parede atende.</summary>
     public string? Issue => Error ?? (ShearUtilization > 1 + 1e-9 ? $"Não atende: cortante sem estribos VSd/VRd1 = {Pt(ShearUtilization)} em {ShearCombination} (19.4.1); aumente a espessura."
         : StrutUtilization > 1 + 1e-9 ? $"Não atende: biela da cortante no plano em {Pt(StrutUtilization)} do limite (17.4.2.2); aumente a espessura."
+        : Deflection > DeflectionLimit + 1e-9 ? $"Não atende: flecha de {(Deflection * 1000).ToString("0.0", PtBr)} mm, com fissuração e fluência, passa de {(DeflectionLimit * 1000).ToString("0.0", PtBr)} mm (Tabela 13.3); aumente a espessura."
         : Layers.Any(l => l is null) ? "Não atende: nenhuma bitola até h/8 cobre a armadura; aumente a espessura." : null);
 
     public bool Ok => Issue is null;
@@ -68,7 +73,7 @@ public sealed record WallRow(int Plate, string Name, double Thickness, string Fr
 public static partial class SlabChecks
 {
     /// <summary>
-    /// Paredes de concreto do modelo com cascas no cálculo. A flecha não é verificada; as barras vão para a lista de ferros
+    /// Paredes de concreto do modelo com cascas no cálculo. As barras vão para a lista de ferros
     /// (<see cref="ConcreteMemberDesigner.WallSchedule"/>), não para as folhas.
     /// </summary>
     public static IReadOnlyList<WallRow> Walls(StructuralModel document, ResultSet set) =>
@@ -101,7 +106,8 @@ public static partial class SlabChecks
         if (ultimate.Count == 0)
             return row with { Error = "Não há combinações últimas nos resultados." };
         var frequent = ServiceStates(document, set, CombinationKind.ServiceFrequent);
-        if (frequent.Count == 0)
+        var quasi = ServiceStates(document, set, CombinationKind.ServiceQuasiPermanent);
+        if (frequent.Count == 0 || quasi.Count == 0)
             return row with { Error = MissingService };
 
         var criteria = ConcreteCriteria.ForWalls(document);
@@ -248,12 +254,57 @@ public static partial class SlabChecks
             }
 
             var (vf, vb, hf, hb) = ConcreteMemberDesigner.SlabLayers(document, plate.Id, (steel[0], steel[1], steel[2], steel[3]));
+            var (deflection, allowed) = vf is null || vb is null || hf is null || hb is null ? (0, 0) : WallDeflection(vf, vb, hf, hb);
             return row with
             {
+                Deflection = deflection, DeflectionLimit = allowed,
                 VerticalFront = steel[0], VerticalBack = steel[1], HorizontalFront = steel[2], HorizontalBack = steel[3],
                 Layers = [vf, vb, hf, hb], Cover = cover, Md = (md[0], md[1], md[2], md[3]), Compression = compression, Tension = tension, Lambda = lambda, GammaN = gammaN,
                 Wk = wk, WkLimit = limit, ShearUtilization = shearU, ShearCombination = shearCombination, StrutUtilization = strut,
             };
+
+            // Flecha elástica dos nós contra os níveis travados (o prédio que anda leva a parede junto), vezes a fissuração trecho a
+            // trecho e a fluência, como na laje. A normal da parede não entra na rigidez.
+            (double Deflection, double Limit) WallDeflection(SlabLayer vf, SlabLayer vb, SlabLayer hf, SlabLayer hb)
+            {
+                var ecs = plate.Material.ElasticModulus;
+                double Stiffness(double moment, bool horizontal)
+                {
+                    var (layer, outer) = (horizontal ? moment > 0 ? hb : hf : moment > 0 ? vb : vf, moment > 0 ? hb : hf);
+                    var st = BeamDeflection.Stiffness(1, h, h - cover - layer.Diameter / 2 - (horizontal ? 0 : outer.Diameter), layer.AreaPerMeter, moment, concrete, ecs, cracking: criteria.SlabCrackingMoment);
+                    return st.EI / (ecs * st.Ic);
+                }
+
+                var nodes = shells.SelectMany(sh => sh.Nodes).DistinctBy(n => n.Id).ToList();
+                double Along0(Node n) => n.X * x.X + n.Y * x.Y;
+                var lines = HeldLines(set.Plumb!, shells, normal, Along0);
+                var (x0, x1) = (nodes.Min(Along0), nodes.Max(Along0));
+                // O nó de cada nível travado mais perto da vertical de cada nó.
+                var held = levels.ToDictionary(l => l, l => nodes.Where(n => Math.Abs(n.Z - l) < 2e-3).ToList());
+                var points = nodes.Select(n =>
+                {
+                    double? below = levels.Where(l => l <= n.Z + 2e-3).Select(l => (double?)l).LastOrDefault(), above = levels.Where(l => l > n.Z + 2e-3).Select(l => (double?)l).FirstOrDefault();
+                    Node? At(double? level) => level is { } l ? held[l].MinBy(k => Math.Abs(Along0(k) - Along0(n))) : null;
+                    var up = Buckling(levels, z0, z1, n.Z).Length;
+                    var span = lines.Count == 0 ? up : Math.Min(up, Buckling(lines, x0, x1, Along0(n)).Length);
+                    return (Node: n, Below: At(below), Above: At(above), Share: below is { } a && above is { } b ? (n.Z - a) / (b - a) : above is null ? 0 : 1, Limit: span / criteria.SlabDeflection);
+                }).Where(p => p.Limit > 1e-6).ToList(); // os nós travados não têm vão
+                var worst = (Deflection: 0.0, Limit: points.Select(p => p.Limit).DefaultIfEmpty(h).Min());
+                foreach (var (_, state) in quasi)
+                {
+                    var patches = shells.Select(sh => (sh, F: Along(state.Shell(sh.Id), sh, x))).Select(f => new SlabPatch(f.sh.Area, f.F.Mx, f.F.My, f.F.Mxy / Math.Sqrt(plate.TwistFactor)));
+                    var factor = Math.Min(plate.StiffnessFactor, 1) * SlabCracking.Factor(patches, Stiffness, shells[0].PoissonRatio) * (1 + criteria.Creep);
+                    double Out(Node? n) => n is null ? 0 : state.Displacement(n.Id) is var u ? u.Ux * normal.X + u.Uy * normal.Y : 0;
+                    foreach (var p in points)
+                    {
+                        var w = Math.Abs(Out(p.Node) - (1 - p.Share) * Out(p.Below) - p.Share * Out(p.Above)) * factor;
+                        if (w / p.Limit > worst.Deflection / worst.Limit)
+                            worst = (w, p.Limit);
+                    }
+                }
+
+                return worst;
+            }
 
             bool Resists(IReadOnlyList<(double N, double M)> points)
             {
@@ -286,6 +337,15 @@ public static partial class SlabChecks
         var fixedNodes = analysis.Supports.Where(s => (Math.Abs(normal.X) < 0.1 || s.Fixes[0]) && (Math.Abs(normal.Y) < 0.1 || s.Fixes[1])).Select(s => s.Node.Id).ToHashSet();
         return [.. shells.SelectMany(s => s.Nodes).DistinctBy(n => n.Id).GroupBy(n => Math.Round(n.Z, 3))
             .Where(g => 2 * g.Count(n => floors.Contains(n.Id) || fixedNodes.Contains(n.Id)) >= g.Count()).Select(g => g.Key).Order()];
+    }
+
+    // Verticais em que outra parede, em ângulo com esta, segura metade ou mais dos nós: dão o vão horizontal da flecha.
+    private static List<double> HeldLines(StructuralModel analysis, List<ShellElement> shells, Vector3 normal, Func<Node, double> along)
+    {
+        var mine = shells.Select(s => s.Id).ToHashSet();
+        var others = analysis.Shells.Where(s => !mine.Contains(s.Id) && s.LocalAxes().Z is var z && Math.Abs(z.Z) < 0.5 && Math.Abs(Vector3.Dot(z, normal)) < 0.7).SelectMany(s => s.Nodes).Select(n => n.Id).ToHashSet();
+        return [.. shells.SelectMany(s => s.Nodes).DistinctBy(n => n.Id).GroupBy(n => Math.Round(along(n), 3))
+            .Where(g => g.Count() > 1 && 2 * g.Count(n => others.Contains(n.Id)) >= g.Count()).Select(g => g.Key).Order()];
     }
 
     // Comprimento de flambagem na cota z e quanto da 2ª ordem vale nela. shortcut: sem o alívio das paredes que travam as bordas

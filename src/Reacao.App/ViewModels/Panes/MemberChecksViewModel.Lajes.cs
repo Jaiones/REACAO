@@ -8,7 +8,7 @@ namespace Reacao.App.ViewModels.Panes;
 public sealed record SlabRow(string Slab, string Thickness, string MdBottom, string MdTop, string AsBottom, string AsTop, string AsMin, string Status);
 
 /// <summary>Parede de concreto: armaduras (cm²/m) na ordem das duas faces, já formatadas.</summary>
-public sealed record WallCheckRow(string Wall, string Thickness, string Faces, string Vertical, string Horizontal, string Bars, string Compression, string Crack, string Shear, string Status);
+public sealed record WallCheckRow(string Wall, string Thickness, string Faces, string Vertical, string Horizontal, string Bars, string Compression, string Crack, string Deflection, string Shear, string Status);
 
 /// <summary>Nervurada, treliçada ou vigota: a nervura mais solicitada, por nervura (kN·m, kN, cm²), já formatada.</summary>
 public sealed record RibbedRow(string Slab, string Type, string Ribs, string MdPositive, string AsPositive, string MdNegative, string AsNegative,
@@ -112,10 +112,10 @@ public sealed partial class MemberChecksViewModel
         var c = _l.Culture;
         string Cm2(double m2) => (m2 * 1e4).ToString("0.00", c);
         foreach (var r in rows)
-            WallRows.Add(r.Error is { } e ? new(WallName(r), (r.Thickness * 100).ToString("0.#", c), "", "", "", "", "", "", "", e)
+            WallRows.Add(r.Error is { } e ? new(WallName(r), (r.Thickness * 100).ToString("0.#", c), "", "", "", "", "", "", "", "", e)
                 : new(WallName(r), (r.Thickness * 100).ToString("0.#", c), $"{r.Front} / {r.Back}", $"{Cm2(r.VerticalFront)} / {Cm2(r.VerticalBack)}",
                     $"{Cm2(r.HorizontalFront)} / {Cm2(r.HorizontalBack)}", r.BarText, $"{r.Compression.ToString("0", c)} · {r.Lambda.ToString("0", c)}",
-                    $"{(r.Wk * 1000).ToString("0.00", c)} / {(r.WkLimit * 1000).ToString("0.0", c)}", r.ShearUtilization.ToString("0.00", c),
+                    $"{(r.Wk * 1000).ToString("0.00", c)} / {(r.WkLimit * 1000).ToString("0.0", c)}", $"{(r.Deflection * 1000).ToString("0.0", c)} / {(r.DeflectionLimit * 1000).ToString("0.0", c)}", r.ShearUtilization.ToString("0.00", c),
                     r.Issue ?? _l["checks.status.Ok"]));
         OnPropertyChanged(nameof(HasWalls));
     }

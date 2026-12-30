@@ -22,12 +22,19 @@ public class WallDesignTests
     private static readonly Material C30 = new("C30", 26e6, 25, 13e6, 1e-5, 2.5) { Kind = MaterialKind.CastInPlaceConcrete };
 
     // Parede de 6 m no plano XZ, engastada em toda a base, com ou sem laje no topo e carga vertical na borda de cima.
-    internal static (StructuralModel Model, ResultSet Set) Wall(double h, double top = 0, bool slab = false, bool water = true, bool reversed = false)
+    internal static (StructuralModel Model, ResultSet Set) Wall(double h, double top = 0, bool slab = false, bool water = true, bool reversed = false, double width = 6, bool sides = false)
     {
         var m = new StructuralModel();
-        for (var i = 0; i <= 24; i++)
+        for (var i = 0; i <= width / 0.25; i++)
             m.AddSupport(Support.Fixed(m.AddNode(i + 1, i * 0.25, 0, -Height)));
-        Vector3[] o = [new(0, 0, -Height), new(6, 0, -Height), new(6, 0, 0), new(0, 0, 0)];
+        Vector3[] o = [new(0, 0, -Height), new(width, 0, -Height), new(width, 0, 0), new(0, 0, 0)];
+        for (var s = 0; sides && s < 2; s++)
+        {
+            for (var i = 1; i <= 8; i++)
+                m.AddSupport(Support.Fixed(m.AddNode(200 + 20 * s + i, s * width, i * 0.25, -Height)));
+            m.SetPlate(new Plate(3 + s, [new(s * width, 0, -Height), new(s * width, 2, -Height), new(s * width, 2, 0), new(s * width, 0, 0)], h, C30, 0.25) { Kind = PlateKind.Wall });
+        }
+
         m.SetPlate(new Plate(1, reversed ? [o[1], o[0], o[3], o[2]] : o, h, C30, 0.25) { Kind = PlateKind.Wall });
         if (slab)
         {
@@ -68,6 +75,26 @@ public class WallDesignTests
         Assert.True(steel >= RectangularBeamFlexure.DesignSingly(1, 0.25, 0.25 - 0.03 - 0.015, 63, new ConcreteDesignParameters(30)).As);
         Assert.InRange(r.Wk, 0, r.WkLimit);
         Assert.Equal(2 * Height * Math.Sqrt(12) / 0.25, r.Lambda, 6);
+        // Flecha da carga triangular no balanço, p·H⁴/(30·EI) = 2,39 mm, com a fluência; M = 45 kN·m/m fica no momento de fissuração (45,2).
+        var elastic = 10 * Height * Math.Pow(Height, 4) / (30 * 26e6 * Math.Pow(0.25, 3) / 12);
+        Assert.InRange(r.Deflection, elastic * (1 + ConcreteCriteria.ForWalls(model).Creep) * 0.99, elastic * (1 + ConcreteCriteria.ForWalls(model).Creep) * 1.10);
+        Assert.Equal(2 * Height / 250, r.DeflectionLimit, 9);
+    }
+
+    [Fact]
+    public void Cracked_wall_deflects_more_and_side_walls_shorten_the_span()
+    {
+        // 20 cm com água: 45 kN·m/m passa do momento de fissuração (29), e a flecha fica entre a do estádio I e a do II puro.
+        var (model, set) = Wall(0.20);
+        var r = Assert.Single(SlabChecks.Walls(model, set));
+        var elastic = 10 * Height * Math.Pow(Height, 4) / (30 * 26e6 * Math.Pow(0.20, 3) / 12) * (1 + ConcreteCriteria.ForWalls(model).Creep);
+        Assert.InRange(r.Deflection, 1.3 * elastic, 6 * elastic);
+        // Duas paredes nas pontas, a 2,5 m: o vão que limita a flecha passa a ser a distância entre elas.
+        var (box, boxSet) = Wall(0.20, width: 2.5, sides: true);
+        var held = SlabChecks.Walls(box, boxSet).Single(w => w.Plate == 1);
+        Assert.True(held.Error is null, held.Error);
+        Assert.Equal(2.5 / 250, held.DeflectionLimit, 9);
+        Assert.True(held.Deflection < elastic / 2);
     }
 
     [Fact]
@@ -99,6 +126,14 @@ public class WallDesignTests
         Assert.InRange(Math.Max(r.Md.VerticalFront, r.Md.VerticalBack), 22, 26.5);
         Assert.InRange(Math.Min(r.Md.VerticalFront, r.Md.VerticalBack), 8, 12.5);
         Assert.Equal(Height * Math.Sqrt(12) / 0.20, r.Lambda, 6);
+        // Engastada e apoiada com carga triangular: 0,00239·p·H⁴/EI, sem fissurar (18 kN·m/m contra 29), menos M·H²/(32·EI) do momento que a
+        // laje de 12 cm e 4 m passa ao topo: a parte dela do engaste perfeito da água (p·H²/30) e a da parede no do peso da laje (g·4²/12).
+        var ei = 26e6 * Math.Pow(0.20, 3) / 12;
+        var (wall, floor) = (4 * ei / Height, 4 * 26e6 * Math.Pow(0.12, 3) / 12 / 4);
+        var end = floor / (wall + floor) * 10 * Height * Height * Height / 30 + wall / (wall + floor) * 25 * 0.12 * 16 / 12;
+        var total = (0.00239 * 10 * Height * Math.Pow(Height, 4) - end * Height * Height / 32) / ei * (1 + ConcreteCriteria.ForWalls(model).Creep);
+        Assert.InRange(r.Deflection, 0.95 * total, 1.05 * total);
+        Assert.Equal(Height / 250, r.DeflectionLimit, 9);
         Assert.True(r.Issue is null, r.Issue);
     }
 
@@ -132,7 +167,7 @@ public class WallDesignTests
     {
         var (model, set) = Wall(0.12);
         Assert.NotNull(Assert.Single(SlabChecks.Walls(model, set)).Issue);
-        Assert.Contains(DesignCoverage.Outside(model, slabsChecked: true), l => l.Contains("parede", StringComparison.Ordinal) && l.Contains("flecha", StringComparison.Ordinal));
+        Assert.Contains(DesignCoverage.Outside(model, slabsChecked: true), l => l.Contains("parede", StringComparison.Ordinal) && l.Contains("Revit", StringComparison.Ordinal));
         Assert.Contains(DesignCoverage.Outside(model), l => l.Contains("parede", StringComparison.Ordinal) && l.Contains("reacao_concreto", StringComparison.Ordinal));
     }
 }
