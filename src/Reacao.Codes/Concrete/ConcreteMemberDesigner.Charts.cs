@@ -141,7 +141,7 @@ public sealed partial class ConcreteMemberDesigner
 
         double Anchored(DetailedBar bar, double x)
         {
-            var lb = Anchorage.Basic(bar.Diameter, concrete, 500_000, goodBond: bar.Bottom || h - c - t - bar.Diameter / 2 < 0.30);
+            var lb = Anchorage.Basic(bar.Diameter, concrete, goodBond: bar.Bottom || h - c - t - bar.Diameter / 2 < 0.30);
             // A perna vem do vértice: a dobra encurta o caminho de 2·r para π/2·r.
             var corner = (2 - Math.PI / 2) * (bar.Bend + bar.Diameter) / 2;
             double End(double straight, bool hook, double leg, bool first) => straight <= 0 ? 0

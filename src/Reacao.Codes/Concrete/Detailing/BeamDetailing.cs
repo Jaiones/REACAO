@@ -148,20 +148,20 @@ public static class BeamDetailing
         // Na face de dentro vale também a flexão com o diagrama decalado (18.3.2.3), que passa de a_ℓ/d·Vd no apoio curto.
         double Tie((BeamEnvelopePoint At, EndSupport Support) e) => Math.Max(deepTie, Math.Max(shift * Math.Abs(e.At.V), e.Support.Width <= 0 ? 0
             : Shifted(points, e.At == points[0] ? e.Support.Inner : length - e.Support.Inner, shift, p => p.MPositive) / 0.9) / d / fyd) + torsion.Face;
-        static double Least(double phi, ConcreteDesignParameters c) => Math.Max(Math.Max(Anchorage.Necessary(phi, c, 0, 1, AnchorageEnd.Hook, Fyk), MandrelDiameter(phi) / 2 + 5.5 * phi), 0.060);
+        static double Least(double phi, ConcreteDesignParameters c) => Math.Max(Math.Max(Anchorage.Necessary(phi, c, 0, 1, AnchorageEnd.Hook), MandrelDiameter(phi) / 2 + 5.5 * phi), 0.060);
         double Room(EndSupport support) => support.Width - cover - bottom.Diameter / 2;
         // α das n barras de baixo no apoio: as dos cantos podem ficar a menos de 3φ da lateral (9.4.2.5).
         double Alpha(EndSupport support, int n) => Anchorage.HookAlpha(bottom.Diameter, cover + stirrups.Diameter + support.Beside, n,
             2 * ((n - 1) / PerLayer(bottom.Diameter, b, cover, stirrups.Diameter, aggregate) + 1));
         // Área que a ancoragem disponível mobiliza: a de cada barra na razão entre o trecho reto e α·ℓb (9.4.2.5).
         double Held(double area, double phi, double straight, double alpha = 0.7) => straight < Least(phi, concrete) - 1e-9 ? 0
-            : area * Math.Min(1, straight / (alpha * Anchorage.Basic(phi, concrete, Fyk)));
+            : area * Math.Min(1, straight / (alpha * Anchorage.Basic(phi, concrete)));
         var ends = new[] { (At: points[0], Support: startSupport), (At: points[^1], Support: endSupport) };
         // Grampos que completam a força num apoio com n barras do vão chegando a ele: Count 0 = não precisa, nulo = não dá. Vão
         // dentro do gancho das barras, com os ramos emendados no vão por 2·ℓb (9.5.2.2, todas as barras na mesma seção).
         // Sem gancho nem grampo que baste, as barras seguem retas pela viga alinhada de outra seção (PastBottom): ℓb,nec com α = 1 da
         // face de dentro, pelo pilar e além dele.
-        double Past((BeamEnvelopePoint At, EndSupport Support) e, int n) => Anchorage.Necessary(bottom.Diameter, concrete, Tie(e), n * bottom.Area / bottom.Count, AnchorageEnd.Straight, Fyk);
+        double Past((BeamEnvelopePoint At, EndSupport Support) e, int n) => Anchorage.Necessary(bottom.Diameter, concrete, Tie(e), n * bottom.Area / bottom.Count, AnchorageEnd.Straight);
         bool Passes((BeamEnvelopePoint At, EndSupport Support) e, int n) => e.Support is { Width: > 0, PastBottom: > 0 } && Pins(e, n, 0) is null
             && n * bottom.Area / bottom.Count >= Tie(e) - 1e-12 && e.Support.Inner + e.Support.PastBottom >= Past(e, n) - 1e-9;
         (int Count, double Phi, double Held)? Pins((BeamEnvelopePoint At, EndSupport Support) e, int n, double spare)
@@ -200,7 +200,7 @@ public static class BeamDetailing
         if (asNeg > 0)
             checks.Add(new("AS_SUPERIOR", $"Armadura superior adotada cobre a de flexão (já com a mínima){(twisted ? " e a parte da torção" : "")}", twisted ? "17.2.2, 17.3.5.2 e 17.7.1.2" : "17.2.2 e 17.3.5.2", asNeg * 1e4, upper.Area * 1e4, "cm²",
                 upper.Area >= asNeg - 1e-12));
-        var lbFire = Anchorage.Basic(upper.Diameter, concrete, Fyk, goodBond: false);
+        var lbFire = Anchorage.Basic(upper.Diameter, concrete, goodBond: false);
         double Burning(double moment, double x) => x - lbFire is var at && at > 0.3 * length ? 0 : moment * (1 - 2.5 * Math.Max(0, at) / length);
         bars.AddRange(Face(false, upper, Math.Max(2, runningTop), x => Math.Max(Math.Max(Chord(false, x), Shifted(points, x, shift, p => -p.MNegative)),
             fireNegatives ? Math.Max(Burning(-points[0].MNegative, x), Burning(-points[^1].MNegative, length - x)) : 0)));
@@ -220,7 +220,7 @@ public static class BeamDetailing
         var curves = new Dictionary<bool, DetailingCheck>();
         foreach (var (atStart, support, reaching, asEnd, provided, _) in bent)
         {
-            var hooked = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Hook, Fyk, goodTop,
+            var hooked = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Hook, null, goodTop,
                 Anchorage.HookAlpha(upper.Diameter, cover + stirrups.Diameter + support.Beside, reaching.Sum(x => x.Quantity), 2));
             var needed = support.Width - cover - upper.Diameter / 2 >= hooked - 1e-9 ? 0 : FrameBend(upper.Diameter, asEnd / provided,
                 (reaching.Sum(x => x.Quantity) - 1) / PerLayer(upper.Diameter, b, cover, stirrups.Diameter, aggregate, vibrator) + 1);
@@ -239,7 +239,7 @@ public static class BeamDetailing
         foreach (var (atStart, support, _, asEnd, provided, _) in bent)
         {
             var reaching = bars.Where(x => !x.Bottom && (atStart ? x.HookStart : x.HookEnd)).ToList();
-            var lbTop = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Straight, Fyk, goodTop);
+            var lbTop = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Straight, goodBond: goodTop);
             // Trecho reto até o começo da dobra: o arco já conta à parte.
             var inside = support.Width - cover - upper.Diameter - pin / 2;
             var leg = Math.Max(8 * upper.Diameter, lbTop - inside - arcTop);
@@ -277,7 +277,7 @@ public static class BeamDetailing
         var atSupport = toSupports * bottom.Area / bottom.Count;
         var anchored = ends.Select((e, i) =>
         {
-            var need = Math.Max(Anchorage.Necessary(bottom.Diameter, concrete, Tie(e), atSupport, AnchorageEnd.Hook, Fyk, hookAlpha: Alpha(e.Support, toSupports)), Least(bottom.Diameter, concrete));
+            var need = Math.Max(Anchorage.Necessary(bottom.Diameter, concrete, Tie(e), atSupport, AnchorageEnd.Hook, hookAlpha: Alpha(e.Support, toSupports)), Least(bottom.Diameter, concrete));
             if (e.Support.Width <= 0)
                 return (Need: need, Room: double.NaN);
             if (Passes(e, toSupports))
@@ -286,7 +286,7 @@ public static class BeamDetailing
             var pin = Pins(e, toSupports, spared) ?? default;
             if (pin.Count == 0)
                 return (Need: need, Room: room);
-            hairpins.Add(new Hairpin(i == 0, pin.Count, pin.Phi, Math.Min(e.Support.Inner + 2 * Anchorage.Basic(pin.Phi, concrete, Fyk), length)));
+            hairpins.Add(new Hairpin(i == 0, pin.Count, pin.Phi, Math.Min(e.Support.Inner + 2 * Anchorage.Basic(pin.Phi, concrete), length)));
             return (Need: room * Tie(e) / pin.Held, Room: room);
         }).ToList();
         var (anchorage, straight) = anchored.Where(a => !double.IsNaN(a.Room)).OrderByDescending(a => a.Need - a.Room).DefaultIfEmpty(anchored.MaxBy(a => a.Need)).First();
@@ -329,7 +329,7 @@ public static class BeamDetailing
             for (var i = 0; i < bars.Count; i++)
                 if (bars[i] is var bar && bar.Bottom == isBottom && (atStart ? bar.HookStart : bar.HookEnd))
                 {
-                    var reach = Math.Min(Anchorage.Basic(bar.Diameter, concrete, Fyk, goodBond: isBottom), past);
+                    var reach = Math.Min(Anchorage.Basic(bar.Diameter, concrete, goodBond: isBottom), past);
                     var more = reach + (atStart ? bar.Start : length - bar.End) - HookExtra(bar.Diameter);
                     bars[i] = atStart ? bar with { Start = -reach, HookStart = false, Length = bar.Length + more }
                         : bar with { End = length + reach, HookEnd = false, Length = bar.Length + more };
@@ -351,7 +351,7 @@ public static class BeamDetailing
             yield return new DetailedBar("", isBottom, Math.Min(full, set.Count), set.Diameter, ends.Start, ends.End, true, true, straight + 2 * hook,
                 isBottom ? "corrida até os apoios" : "corrida (porta-estribos)");
             var bar = set.Area / set.Count;
-            var lb = Anchorage.Basic(set.Diameter, concrete, Fyk, goodBond: isBottom);
+            var lb = Anchorage.Basic(set.Diameter, concrete, goodBond: isBottom);
             const int n = 400;
             for (var k = full + 1; k <= set.Count; k++)
             {

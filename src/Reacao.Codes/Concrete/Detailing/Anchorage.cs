@@ -1,3 +1,5 @@
+using Reacao.Catalogs.Materials;
+
 namespace Reacao.Codes.Concrete.Detailing;
 
 /// <summary>Extremidade da barra ancorada (9.4.2.5).</summary>
@@ -20,23 +22,23 @@ public enum AnchorageEnd
 /// Ancoragem de armaduras passivas por aderência pela ABNT NBR 6118:2023: fbd = η1·η2·η3·fctd (9.3.2.1, η1 da Tabela 8.2,
 /// fctd = 0,7·fct,m/γc), comprimento básico ℓb = (φ/4)·(fyd/fbd) ≥ 25φ (9.4.2.4) e necessário
 /// ℓb,nec = α·ℓb·As,calc/As,ef ≥ ℓb,mín = máx(0,3·ℓb; 10φ; 100 mm) (9.4.2.5). Diâmetros e comprimentos em m.
-/// shortcut: emendas por traspasse (9.5.2) ainda não.
+/// Sem fyk, o aço sai da bitola (<see cref="ReinforcingSteels.Of"/>): CA-60, com η1 = 1,00, no φ 5; CA-50 nas demais.
 /// </summary>
 public static class Anchorage
 {
     /// <param name="goodBond">Boa aderência (9.3.1): η2 = 1,0; má: 0,7.</param>
-    public static double Fbd(double diameter, ConcreteDesignParameters concrete, double fyk = 500_000, bool goodBond = true)
+    public static double Fbd(double diameter, ConcreteDesignParameters concrete, double? fyk = null, bool goodBond = true)
     {
         var phiMm = diameter * 1000;
         var eta3 = phiMm < 32 ? 1.0 : (132 - phiMm) / 100;
         var fctd = 0.7 * concrete.Fctm / concrete.GammaC;
-        return Beams.BeamCracking.Eta1(fyk) * (goodBond ? 1.0 : 0.7) * eta3 * fctd;
+        return Beams.BeamCracking.Eta1(fyk ?? ReinforcingSteels.Of(diameter).Fyk) * (goodBond ? 1.0 : 0.7) * eta3 * fctd;
     }
 
     /// <summary>ℓb = (φ/4)·(fyd/fbd) ≥ 25φ (9.4.2.4).</summary>
-    public static double Basic(double diameter, ConcreteDesignParameters concrete, double fyk = 500_000, bool goodBond = true,
+    public static double Basic(double diameter, ConcreteDesignParameters concrete, double? fyk = null, bool goodBond = true,
         DesignSituation situation = DesignSituation.Normal) =>
-        Math.Max(diameter / 4 * Nbr6118.Fyd(fyk, situation) / Fbd(diameter, concrete, fyk, goodBond), 25 * diameter);
+        Math.Max(diameter / 4 * Nbr6118.Fyd(fyk ?? ReinforcingSteels.Of(diameter).Fyk, situation) / Fbd(diameter, concrete, fyk, goodBond), 25 * diameter);
 
     /// <summary>
     /// α médio de <paramref name="bars"/> barras com gancho (9.4.2.5): 0,7 só com cobrimento de 3φ ou mais no plano normal ao do
@@ -48,7 +50,7 @@ public static class Anchorage
     /// <summary>ℓb,nec = α·ℓb·As,calc/As,ef ≥ máx(0,3·ℓb; 10φ; 100 mm) (9.4.2.5).</summary>
     /// <param name="hookAlpha">α do gancho (<see cref="HookAlpha"/>).</param>
     public static double Necessary(double diameter, ConcreteDesignParameters concrete, double asRequired, double asProvided,
-        AnchorageEnd end = AnchorageEnd.Straight, double fyk = 500_000, bool goodBond = true, double hookAlpha = 0.7)
+        AnchorageEnd end = AnchorageEnd.Straight, double? fyk = null, bool goodBond = true, double hookAlpha = 0.7)
     {
         if (!(asProvided > 0 && asRequired >= 0)) throw new ArgumentException("Exige As,ef > 0 e As,calc ≥ 0.");
         var lb = Basic(diameter, concrete, fyk, goodBond);

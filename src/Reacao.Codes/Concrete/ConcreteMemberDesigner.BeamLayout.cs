@@ -905,7 +905,7 @@ public sealed partial class ConcreteMemberDesigner
                 var phi = bar.Diameter;
                 // Da linha da barra à ponta da perna: raio da dobra + perna (8φ do gancho ou a que desce pelo pilar de extremidade).
                 double Leg(double straight, double bend) => bend / 2 + phi / 2 + (straight > 0 ? straight : 8 * phi);
-                var lb = Anchorage.Basic(phi, concrete, 500_000, goodBond: bottom);
+                var lb = Anchorage.Basic(phi, concrete, goodBond: bottom);
                 var (passStart, passEnd) = (bar.HookStart && continuesStart, bar.HookEnd && continuesEnd);
                 var (stopStart, stopEnd) = (passStart ? RunEnd(true, bottom, lb) : null, passEnd ? RunEnd(false, bottom, lb) : null);
                 var (from, to) = (passStart ? -(stopStart?.Reach ?? lb) : bar.Start, passEnd ? m.Length + (stopEnd?.Reach ?? lb) : bar.End);
