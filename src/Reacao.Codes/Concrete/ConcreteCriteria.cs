@@ -200,6 +200,20 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Critério da laje: <see cref="ForSlabs(StructuralModel, double?)"/> na cota média dela.</summary>
     public static ConcreteCriteria ForSlab(StructuralModel model, Plate plate) => ForSlabs(model, plate.Outline.Average(p => p.Z));
 
+    /// <summary>Critério das paredes, que não têm critério próprio: o primeiro de concreto do modelo, com o cobrimento das barras.</summary>
+    public static ConcreteCriteria ForWalls(StructuralModel model)
+    {
+        try
+        {
+            return model.DesignCriteria.FirstOrDefault(c => c.Material is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete)?.Options is { } o
+                ? FromOptions(o) : Default;
+        }
+        catch (FormatException)
+        {
+            return Default;
+        }
+    }
+
     /// <summary>Critério efetivo da barra: o do critério com os ajustes da própria barra por cima.</summary>
     public static ConcreteCriteria For(StructuralModel model, Member member) =>
         FromOptions(model.EffectiveDesignOptions(member));

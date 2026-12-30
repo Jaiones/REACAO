@@ -70,6 +70,9 @@ public static partial class AssistantReports
             "NBR 6118:2023 nas combinações últimas do cálculo; quantitativo com as armaduras gravadas ou automáticas.")
         {
             Protendidas = prestressed,
+            Paredes = [.. SlabChecks.Walls(model, set).Select(r => new WallInfo(r.Plate, r.Name, R(r.Thickness * 1000, 1), $"{r.Front} / {r.Back}",
+                Cm2(r.VerticalFront), Cm2(r.VerticalBack), Cm2(r.HorizontalFront), Cm2(r.HorizontalBack), r.BarText, R(r.Compression, 1), R(r.Lambda, 1),
+                R(r.Wk * 1000, 3), R(r.ShearUtilization), r.Issue))],
         };
     }
 }
@@ -130,7 +133,17 @@ public sealed record ConcreteReport(string Arquivo, IReadOnlyList<ConcreteMember
 {
     /// <summary>Verificações das lajes com cabos de pós-tração; vazia sem cabos.</summary>
     public IReadOnlyList<PrestressedSlabInfo> Protendidas { get; init; } = [];
+
+    /// <summary>Paredes de concreto do modelo; vazia sem elas.</summary>
+    public IReadOnlyList<WallInfo> Paredes { get; init; } = [];
 }
+
+/// <summary>
+/// Parede de concreto: espessura (mm), para que lado cada face olha, armaduras (cm²/m) na ordem dessas faces, barras sugeridas, maior
+/// compressão vertical (kN/m), esbeltez, fissura (mm), VSd/VRd1 e o que não atende. Flecha não verificada.
+/// </summary>
+public sealed record WallInfo(int Parede, string Nome, double Espessura, string Faces, double AsVerticalFace1, double AsVerticalFace2,
+    double AsHorizontalFace1, double AsHorizontalFace2, string Barras, double Compressao, double Esbeltez, double Fissura, double Cortante, string? Problema);
 
 /// <summary>
 /// Uma verificação de laje protendida: o que é, combinação ou situação, direção dos cabos, aproveitamento (nulo no ELU,

@@ -62,6 +62,17 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Fissuração e flecha | 17.3 | não se aplica: peça comprimida; o deslocamento horizontal da estrutura é conferido no resultado do Motor |
 | Fogo | NBR 15200:2024, 8.2, 8.3.2 e Anexo E | verificado com o TRRF no critério (`INCENDIO`); fora do método, pendência `INCENDIO_NAO_VERIFICADO` |
 
+## Parede do modelo
+
+| Estado-limite | Item | Situação |
+|---|---|---|
+| Flexão e tração no plano, por face | 14.7, 17.2.2 | verificado (Wood-Armer, N + módulo de Nxy), com a mínima de 19.3.3.2 em cada face |
+| Compressão com 2ª ordem | 11.3.3.4.3, 15.8.3.3.2, 13.2.3 | verificado por faixa de 1 m; acima de 0,10·fcd·Ac, mínimas de pilar, γn abaixo de 19 cm e recusa com λ > 90 |
+| Fissuras | 17.3.3.2 | verificado na frequente |
+| Cortante fora do plano | 19.4.1 | verificado, com a tração reduzindo VRd1 |
+| Cortante no plano | 17.4.2.2 | biela a 45° e armadura nas duas direções |
+| Flecha e incêndio | 17.3.2, NBR 15200 | não verificados; a tela e o memorial avisam da flecha |
+
 ## Laje maciça
 
 | Estado-limite | Item | Situação |

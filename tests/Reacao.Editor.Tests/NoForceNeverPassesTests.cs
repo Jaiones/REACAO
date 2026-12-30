@@ -36,6 +36,7 @@ public sealed class NoForceNeverPassesTests
         prestressed.AddCombination(new LoadCombination("QP", [(prestressed.LoadCases.Single(c => c.Name == "Q"), 0.3)]) { Kind = CombinationKind.ServiceQuasiPermanent });
         yield return prestressed;
         yield return SlabChecksTests.RibbedOneWay();
+        yield return WallDesignTests.Wall(0.25).Model;
 
         // Solo fraco: a sapata não passa, para o ajuste automático ter o que propor.
         var small = ProjectMemorialTests.Building();

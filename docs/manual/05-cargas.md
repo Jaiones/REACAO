@@ -60,7 +60,8 @@ de ação excepcional; depois gere as combinações.
 Selecione as paredes da cortina de subsolo (ou do reservatório) e abra **Cargas > Gerar > Empuxo em parede**. Dê o nível
 da terra, o peso específico, o coeficiente K, a sobrecarga no terreno e, se houver, a cota do lençol. O empuxo entra num
 caso permanente e empurra para dentro do prédio; se uma parede ficar trocada, inverta na lista de cargas dela. Na parede
-segura pelas lajes, use o K em repouso (1 − sen φ).
+segura pelas lajes, use o K em repouso (1 − sen φ). Depois de calcular, a armadura de cada face sai na aba **Paredes** da
+tela do concreto e no memorial.
 
 ## Sismo (NBR 15421)
 

@@ -236,6 +236,11 @@ public sealed partial class MemberChecksViewModel : Document
                 if (run != _run)
                     return;
                 FillFire(fire);
+                var walls = await Task.Run(() => SlabChecks.Walls(model, set));
+                if (run != _run)
+                    return;
+                FillWalls(walls);
+                _slabStatus = [.. _slabStatus, .. WallStatus(walls)];
                 _slabStatus = [.. _slabStatus, .. FireStatus(fire)];
                 var floor = await Task.Run(() => SlabChecks.Vibration(model, service, ribbed, set));
                 if (run != _run)

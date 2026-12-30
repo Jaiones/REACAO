@@ -7,6 +7,9 @@ namespace Reacao.App.ViewModels.Panes;
 /// <summary>Laje maciça: momentos de cálculo (kN·m/m) e armaduras adotadas (cm²/m) por face e direção, já formatados.</summary>
 public sealed record SlabRow(string Slab, string Thickness, string MdBottom, string MdTop, string AsBottom, string AsTop, string AsMin, string Status);
 
+/// <summary>Parede de concreto: armaduras (cm²/m) na ordem das duas faces, já formatadas.</summary>
+public sealed record WallCheckRow(string Wall, string Thickness, string Faces, string Vertical, string Horizontal, string Bars, string Compression, string Crack, string Shear, string Status);
+
 /// <summary>Nervurada, treliçada ou vigota: a nervura mais solicitada, por nervura (kN·m, kN, cm²), já formatada.</summary>
 public sealed record RibbedRow(string Slab, string Type, string Ribs, string MdPositive, string AsPositive, string MdNegative, string AsNegative,
     string Vd, string Shear, string Status);
@@ -98,6 +101,30 @@ public sealed partial class MemberChecksViewModel
         r.Error ?? _l.Format("slabFloor.fails", r.Frequency.ToString("0.0", _l.Culture), r.Limit.ToString("0.0", _l.Culture)), null));
 
     /// <summary>Linhas do Status para as lajes que não atendem ou não foram verificadas em incêndio.</summary>
+    /// <summary>Paredes de concreto (SlabChecks.Walls); a aba só aparece quando o modelo tem alguma.</summary>
+    public ObservableCollection<WallCheckRow> WallRows { get; } = [];
+
+    public bool HasWalls => WallRows.Count > 0;
+
+    private void FillWalls(IReadOnlyList<WallRow> rows)
+    {
+        WallRows.Clear();
+        var c = _l.Culture;
+        string Cm2(double m2) => (m2 * 1e4).ToString("0.00", c);
+        foreach (var r in rows)
+            WallRows.Add(r.Error is { } e ? new(WallName(r), (r.Thickness * 100).ToString("0.#", c), "", "", "", "", "", "", "", e)
+                : new(WallName(r), (r.Thickness * 100).ToString("0.#", c), $"{r.Front} / {r.Back}", $"{Cm2(r.VerticalFront)} / {Cm2(r.VerticalBack)}",
+                    $"{Cm2(r.HorizontalFront)} / {Cm2(r.HorizontalBack)}", r.BarText, $"{r.Compression.ToString("0", c)} · {r.Lambda.ToString("0", c)}",
+                    $"{(r.Wk * 1000).ToString("0.00", c)} / {(r.WkLimit * 1000).ToString("0.0", c)}", r.ShearUtilization.ToString("0.00", c),
+                    r.Issue ?? _l["checks.status.Ok"]));
+        OnPropertyChanged(nameof(HasWalls));
+    }
+
+    private string WallName(WallRow r) => string.IsNullOrEmpty(r.Name) ? _l.Format("slab.wall", r.Plate) : r.Name;
+
+    private IEnumerable<ElementStatusRow> WallStatus(IReadOnlyList<WallRow> rows) => rows.Where(r => !r.Ok).Select(r => new ElementStatusRow(
+        WallName(r), _l["concrete.status.kind." + (r.Error is null || r.Error.StartsWith("Não atende", StringComparison.Ordinal) ? "Fails" : "Error")], "PAREDE", r.Issue!, null));
+
     private IEnumerable<ElementStatusRow> FireStatus(IReadOnlyList<SlabFireRow> rows) => rows.Where(r => !r.Ok).Select(r => new ElementStatusRow(
         string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, _l["concrete.status.kind." + (r.Error is null ? "Fails" : "Note")], "LAJE_INCENDIO",
         r.Error ?? _l.Format("slabFire.fails", r.Minutes, r.Utilization.ToString("0.00", _l.Culture)), null));

@@ -10,7 +10,7 @@ public static class DesignCoverage
 {
     /// <summary>
     /// O que o modelo tem e as verificações de barras não cobrem, para que "todas as barras atendem" não seja lido como "o
-    /// projeto atende": lajes e paredes, apoios sem fundação gravada e nós de aço sem ligação gravada. Com
+    /// projeto atende": lajes, paredes, apoios sem fundação gravada e nós de aço sem ligação gravada. Com
     /// <paramref name="slabsChecked"/> (a tela e o memorial, que verificam as lajes na aba e no capítulo próprios), as lajes
     /// ficam fora da lista.
     /// </summary>
@@ -20,7 +20,12 @@ public static class DesignCoverage
         var slabs = model.Plates.Count(p => p.Kind == Core.Model.PlateKind.Slab);
         if (slabs > 0 && !slabsChecked)
             list.Add($"{slabs} laje(s): flexão e punção pela NBR 6118 em reacao_concreto (só lajes maciças de concreto).");
-        var walls = model.Plates.Count(p => p.Kind == Core.Model.PlateKind.Wall);
+        var checkedWalls = model.Plates.Count(Results.SlabChecks.IsConcreteWall);
+        if (checkedWalls > 0 && !slabsChecked)
+            list.Add($"{checkedWalls} parede(s) de concreto: armadura pela NBR 6118 em reacao_concreto.");
+        if (checkedWalls > 0)
+            list.Add($"{checkedWalls} parede(s) de concreto: flecha não verificada e barras fora da lista de ferros.");
+        var walls = model.Plates.Count(p => p.Kind == Core.Model.PlateKind.Wall) - checkedWalls;
         if (walls > 0)
             list.Add($"{walls} parede(s): sem verificação de norma no Reação; confira à parte.");
         foreach (var s in model.Stairs)
