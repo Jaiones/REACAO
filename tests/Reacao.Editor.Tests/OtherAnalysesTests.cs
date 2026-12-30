@@ -61,6 +61,31 @@ public sealed class OtherAnalysesTests
         Assert.Equal(2, free.Running);
     }
 
+    /// <summary>
+    /// Computador cheio por outros programas não põe o cálculo em fila se o que sobra dá para os casos rodando juntos; e,
+    /// apertado de verdade, a coleta completa não se repete a cada combinação (Beachlife, 30/12: 15 s viravam mais de 10 min).
+    /// </summary>
+    [Fact]
+    public void A_full_computer_only_queues_the_jobs_when_what_is_left_is_not_enough()
+    {
+        const long gb = 1L << 30;
+        var (load, reserve, now, collections) = (13 * gb, 1 * gb, 0L, 0);
+        var watch = new MemoryWatch(() => reserve, () => (load, 16 * gb), () => collections++, () => now);
+        Assert.False(watch.Tight()); // 81% em uso, mas 3 GB livres para 1 GB
+        Assert.Equal(0, collections);
+
+        reserve = 4 * gb;
+        for (var i = 0; i < 100; i++)
+            Assert.True(watch.Tight());
+        Assert.Equal(1, collections);
+        now = MemoryWatch.CollectEvery;
+        Assert.True(watch.Tight());
+        Assert.Equal(2, collections);
+
+        load = 11 * gb; // menos de 3/4 em uso
+        Assert.False(watch.Tight());
+    }
+
     [Fact]
     public void Modal_gives_one_state_per_mode_with_frequency_and_a_drawn_shape()
     {

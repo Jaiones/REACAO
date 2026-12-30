@@ -110,6 +110,7 @@ public sealed partial class MainWindowViewModel
             return;
         IsRunning = true;
         Ribbon.RefreshState();
+        _previousRun = null; // o penúltimo cálculo (1 GB numa casa com 1 484 combinações) sai antes; o último passa a ser o anterior
         _analysisCancel = new CancellationTokenSource();
         var combined = GenerateMissingCombinations();
         var doc = Session.Document;
