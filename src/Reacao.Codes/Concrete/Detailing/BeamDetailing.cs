@@ -99,6 +99,7 @@ public readonly record struct EndSupport(double Outer, double Inner, bool Beam =
 /// fireNegatives: TRRF de 90 min ou mais (NBR 15200:2024, 8.2.2) — as negativas cobrem As(0)·(1 − 2,5·x/ℓ) até 0,3·ℓ de cada apoio, com x
 /// recuado de ℓb.
 /// deepTie: tirante da viga-parede, m² (22.4) — nenhuma barra de baixo é cortada e cada apoio ancora o tirante inteiro.
+/// runningTop: barras de cima que vão de ponta a ponta (metade na viga-parede contínua, Araújo, v. 4).
 /// transverse: estribos pedidos, m²/m pelo número de ramos, no lugar da cortante com torção (suspensão, 18.3.6, e malha da viga-parede).
 /// torsion: aço de torção somado às faces e aos estribos em todo o vão; as barras das laterais saem em BeamRebars.
 /// </summary>
@@ -111,7 +112,7 @@ public static class BeamDetailing
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
         double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default,
         (double Bottom, double Top)? flexure = null, int? maxLayers = null, double vibrator = 0, bool fireNegatives = false,
-        double deepTie = 0, Func<BeamShearResult, int, double>? transverse = null)
+        double deepTie = 0, int runningTop = 2, Func<BeamShearResult, int, double>? transverse = null)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -200,7 +201,7 @@ public static class BeamDetailing
                 upper.Area >= asNeg - 1e-12));
         var lbFire = Anchorage.Basic(upper.Diameter, concrete, Fyk, goodBond: false);
         double Burning(double moment, double x) => x - lbFire is var at && at > 0.3 * length ? 0 : moment * (1 - 2.5 * Math.Max(0, at) / length);
-        bars.AddRange(Face(false, upper, 2, x => Math.Max(Shifted(points, x, shift, p => -p.MNegative),
+        bars.AddRange(Face(false, upper, Math.Max(2, runningTop), x => Math.Max(Shifted(points, x, shift, p => -p.MNegative),
             fireNegatives ? Math.Max(Burning(-points[0].MNegative, x), Burning(-points[^1].MNegative, length - x)) : 0)));
 
         // Negativo no apoio extremo com pilar: a barra de cima vai à face de fora, dobra e desce pelo nó. A ancoragem conta ao
