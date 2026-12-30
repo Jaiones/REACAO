@@ -37,7 +37,7 @@ public static class PendingReasons
         [PendingChecks.Fire] = U("Verifique a peça em situação de incêndio por outro método da NBR 15200, ou mude a seção para entrar nos limites do método."),
         [PendingChecks.CompositeSlabPunching] = U("Confira à mão a punção da carga concentrada na laje mista."),
         [PendingChecks.CompositeSlabHogging] = U("Detalhe a armadura negativa da laje mista contínua e confira a fissuração."),
-        ["VIGA_MISTA_OMISSOES"] = U("Confira o cisalhamento longitudinal da laje e a fissuração da viga mista à mão."),
+        ["VIGA_MISTA_OMISSOES"] = U("Informe no critério a armadura da laje que cruza a viga mista (a ficha diz quanto precisa) e confira a fissuração à mão."),
         ["ESFORCOS_SEM_2A_ORDEM"] = U("Calcule com P-Delta (2ª ordem): a estrutura é de média ou grande deslocabilidade."),
         ["FADIGA_PONTE_NAO_VERIFICADA"] = U("Informe as chaves de fadiga da ponte rolante (Anexo H) no critério."),
         ["ENRIJECEDOR_NECESSARIO"] = D("Detalhe o par de enrijecedores indicado sob a carga."),

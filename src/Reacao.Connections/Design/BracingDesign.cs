@@ -159,6 +159,9 @@ public static class BracingDesign
     private const string Prefix = "ligacao.contraventamento";
     internal const string Grade = "ASTM F3125 A325", Steel = "ASTM A36";
 
+    /// <summary>Calço mais grosso (m) que só reduz a resistência do parafuso (NBR 8800:2024, 6.5.7.2-a).</summary>
+    private const double MaxFiller = 0.019;
+
     /// <summary>
     /// K da cartela comprimida na largura de Whitmore. A cartela é soldada numa borda só e a ponta desloca de lado junto
     /// com a diagonal (modo com deslocamento lateral), então K = 1,2, o mesmo k_amp do SCI P358 8.5 (<see cref="LapBuckling"/>),
@@ -546,7 +549,25 @@ public static class BracingDesign
         }
 
         var bolt = n * share / l.Bolts;
-        root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, 2, force: bolt).Trail.Titled("Parafuso, corte duplo"));
+        // A alma e a cartela têm espessuras diferentes: as chapas de emenda pedem calço na mais fina, e o parafuso perde resistência.
+        var filler = Math.Abs(l.Gusset - s.Thickness);
+        root.Add(Nbr8800Connections.BoltShear(l.Diameter, ConnectionMaterials.Bolt(Grade), true, 2, 2 * l.Tab + Math.Max(l.Gusset, s.Thickness), Math.Min(filler, MaxFiller), force: bolt)
+            .Trail.Titled("Parafuso, corte duplo"));
+        if (filler > MaxFiller)
+        {
+            root.Add(new CalcStep
+            {
+                Id = Prefix + ".emenda-i.calco",
+                Title = "Calço entre a alma e as chapas de emenda",
+                Formula = "|t_cartela − t_w| ≤ 19 mm",
+                Value = filler,
+                Unit = "m",
+                Norm = Nbr8800.Ref("6.5.7.2"),
+                Comment = "Acima de 19 mm o calço precisa ser prolongado e parafusado à parte. Use cartela com espessura mais perto da alma.",
+                Verdict = new TrailVerdict(false, filler / MaxFiller),
+            });
+        }
+
         var group = new BoltGroup(l.Diameter, Grade, 1, l.Bolts, 0, l.Pitch, l.EndDistance, l.EndDistance);
         Parts.Spacing(root, group, Math.Min(Math.Min(l.Gusset, s.Thickness), l.Tab), Prefix + ".emenda-i");
         var std = Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width;

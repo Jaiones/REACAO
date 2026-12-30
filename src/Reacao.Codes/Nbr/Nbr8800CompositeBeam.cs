@@ -740,6 +740,20 @@ public static class Nbr8800CompositeBeam
         /// <summary>Seções a-a (laje maciça, por fora da mesa): A_cv/s = 2·t_c, A_blc = b_fs·t_c.</summary>
         public static ShearSurface SectionAA(double slabThickness, double flangeWidth) => new("a-a", 2 * slabThickness, flangeWidth * slabThickness);
 
+        /// <summary>
+        /// Seções d-d (fôrma com nervuras perpendiculares): A_cv/s = 2·h_ef, A_blc = b_fs·t_c.
+        /// shortcut: h_ef = t_c, sem a parcela das nervuras (N.3.2.1.3), a favor da segurança; somar com a geometria da fôrma.
+        /// </summary>
+        public static ShearSurface SectionDD(double slabThickness, double flangeWidth) => new("d-d", 2 * slabThickness, flangeWidth * slabThickness);
+
+        /// <summary>Superfície que contorna a mesa do perfil no tipo de laje.</summary>
+        public static ShearSurface For(CompositeSlab slab, double flangeWidth) => slab.Kind switch
+        {
+            SlabKind.DeckPerpendicular => SectionDD(slab.Thickness, flangeWidth),
+            SlabKind.DeckParallel => SectionEE(slab.Thickness, slab.FormHeight, flangeWidth),
+            _ => SectionAA(slab.Thickness, flangeWidth),
+        };
+
         /// <summary>Seções e-e (fôrma com nervuras paralelas, simplificada): A_cv/s = 2·t_c, A_blc = b_fs·(t_c + h_F).</summary>
         public static ShearSurface SectionEE(double slabThickness, double formHeight, double flangeWidth) => new("e-e", 2 * slabThickness, flangeWidth * (slabThickness + formHeight));
     }
@@ -797,7 +811,7 @@ public static class Nbr8800CompositeBeam
             Value = vrd,
             Unit = "kN/m",
             Norm = Nbr8800.Ref("L.5.3.4 a L.5.3.6"),
-            Verdict = new TrailVerdict(ok, vsd / vrd),
+            Verdict = new TrailVerdict(ok, minimumOk ? vsd / vrd : Math.Max(vsd / vrd, minimumRatio * acv / transverseSteel)),
             Comment = minimumOk ? null : $"Armadura de costura abaixo do mínimo de {minimumRatio * 100:0.#} % da área de cisalhamento (L.5.3.6).",
         };
     }

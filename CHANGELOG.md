@@ -166,6 +166,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 152. #1662: Ligações com chapa de cisalhamento: verifique de novo as chapas a mais de 89 mm do apoio (espessura máxima, flambagem e torção da chapa não eram verificadas) e as com força normal (o rasgamento era visto para a cortante e para a normal em separado).
 153. #1661: Lajes maciças de concreto em balanço (sacadas) com menos de 19 cm, também as lançadas na mesma placa da laje: verifique de novo e refaça as barras e as folhas de laje (os esforços não levavam o γn da NBR 6118:2023, 13.2.4.1, de até 1,45, e a espessura abaixo de 10 cm passava sem aviso).
 154. #1663: Ligações com chapa de cisalhamento na alma do pilar ou da viga de apoio e força normal na viga: verifique de novo (a flexão da alma do apoio, puxada ou empurrada pela chapa, não era verificada).
+155. #1665: Vigas mistas: verifique de novo e confira na ficha a armadura da laje que cruza a viga (o cisalhamento longitudinal da laje, NBR 8800:2024, L.5.3.4, não era calculado, nem quando o concreto não o resiste).
+156. #1665: Diagonais em perfil I emendadas na cartela e emendas de viga ou pilar: verifique de novo (o calço entre a alma e a cartela, 6.5.7.2, a pega acima de 5 diâmetros, 6.3.7, e a ligação longa, 6.3.8, não reduziam os parafusos, NBR 8800:2024).
 
 ### Aço e estabilidade (v0.4)
 

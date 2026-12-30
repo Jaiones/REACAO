@@ -209,6 +209,24 @@ public class BracingDesignTests
         Assert.Contains(trail.All(), x => x.Title == "Cada chapa de emenda à tração");
     }
 
+    /// <summary>
+    /// Calço da diferença entre a cartela e a alma de 4,3 mm (NBR 8800:2024, 6.5.7.2-a): até 6,3 mm o parafuso não perde
+    /// nada; com cartela de 12,5 mm, 1 − 0,0154·(8,2 − 6,3) = 0,971 de 2·0,45·201,1·830/1,35 = 111,3 kN; acima de 19 mm reprova.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0095, 111.3, false)]
+    [InlineData(0.0125, 108.0, false)]
+    [InlineData(0.0250, 89.5, true)]
+    public void Calco_entre_a_cartela_e_a_alma_reduz_o_parafuso(double gusset, double bolt, bool tooThick)
+    {
+        var s = new BraceSection(BraceShape.ISection, 16.6e-4, 0.148, 0.0043, 0.016, 0.100, 0.0049);
+        var trail = BracingDesign.Check(s, new BraceLayout(2, 0.016, 0.050, 0.035, gusset, 0, 0, 0.008, 0.0095, true),
+            new BraceGeometry(0.1, 0.135, 0.22, 0.235, 0.2, 0.06, 0.3, 0.08), SteelGrades.MR250.ToCoreMaterial().Name, 50, 30);
+        Assert.Equal(bolt, trail.All().Single(x => x.Title == "Parafuso, corte duplo").Value, 0.1);
+        Assert.Equal(tooThick, trail.Find("ligacao.contraventamento.emenda-i.calco") is not null);
+        Assert.Equal(!tooThick, trail.Verdict!.Ok);
+    }
+
     /// <summary>Diagonal I (marcada como contraventamento) gerada com chapas de emenda, lida de volta e verificada pelo modelo.</summary>
     [Fact]
     public void Gera_diagonal_I_emendada_na_cartela()
