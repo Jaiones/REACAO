@@ -222,6 +222,7 @@
               <DataGridTextColumn Header="{l:Tr slab.col.wallCrack}" Binding="{Binding Crack}" Width="100" />
               <DataGridTextColumn Header="{l:Tr slab.col.wallDeflection}" Binding="{Binding Deflection}" Width="110" />
               <DataGridTextColumn Header="{l:Tr slab.col.ribShear}" Binding="{Binding Shear}" Width="80" />
+              <DataGridTextColumn Header="{l:Tr slab.col.wallFire}" Binding="{Binding Fire}" Width="*" MinWidth="170" />
               <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.6*" MinWidth="120" />
               </DataGrid.Columns>
             </DataGrid>

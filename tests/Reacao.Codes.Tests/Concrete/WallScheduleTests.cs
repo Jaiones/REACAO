@@ -89,4 +89,24 @@ public class WallScheduleTests
         // Área do triângulo: a soma das verticais sem as pontas é perto de 9 m² / 0,15 m.
         Assert.InRange(v.Sum(b => b.TotalLength - 0.08 * b.Quantity), 9 / 0.15 * 0.95, 9 / 0.15 * 1.05);
     }
+
+    [Theory]
+    // φ 10 a cada 15 cm: com φt 8, 20φt = 16 cm segura a vizinha de cada lado, 1 grampo a cada 3; φt 5 e 6,3 (10 e 12,6 cm) só a própria barra.
+    [InlineData(0.010, 0.15, 0.008, 0.008, 3, 0.12)]
+    // Com a horizontal de 6,3, φt 8 sairia para o cobrimento: 5 mm em cada vertical.
+    [InlineData(0.010, 0.15, 0.0063, 0.005, 1, 0.12)]
+    // φ 12,5 a cada 10 cm: φt 5 já alcança a vizinha; na altura, 12φ = 15 cm.
+    [InlineData(0.0125, 0.10, 0.008, 0.005, 3, 0.15)]
+    public void Ties_hold_the_bars_within_twenty_diameters(double phi, double spacing, double horizontal, double tie, int every, double up)
+    {
+        SlabLayer?[] mesh = [new(phi, spacing), new(phi, spacing), new(horizontal, 0.15), new(horizontal, 0.15)];
+        Assert.Equal((tie, every, up), ConcreteMemberDesigner.WallTies(0.20, mesh));
+        var m = Model(Wall(1, 0, 6, 0, 3));
+        var ties = Assert.Single(ConcreteMemberDesigner.WallSchedule(m, m.Plates.First(), mesh, 0.03, tied: true), b => b.Mark == "N8");
+        // Todas as verticais têm um grampo nela ou a até uma barra de distância.
+        var bars = Marks(m, 1, mesh: mesh).Single().Quantity;
+        Assert.Equal((int)Math.Ceiling(bars / (double)every) * (int)Math.Ceiling(3 / up - 1e-9), ties.Quantity);
+        Assert.Equal((tie, Cm(0.20 - 0.06 - tie + 2 * Math.Max(5 * tie, 0.05))), (ties.Diameter, Math.Round(ties.Length, 6)));
+        Assert.Empty(Marks(m, 8, mesh: mesh));
+    }
 }

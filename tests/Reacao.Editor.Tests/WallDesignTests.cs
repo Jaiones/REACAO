@@ -162,6 +162,65 @@ public class WallDesignTests
         Assert.Contains("λ = 139", Assert.Single(SlabChecks.Walls(free, freeSet)).Issue);
     }
 
+    private static WallRow WithFire(StructuralModel model, ResultSet set, int minutes)
+    {
+        model.SetDesignCriterion(new DesignCriterion("Concreto", MaterialKind.CastInPlaceConcrete, new MemberDesign())
+        { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.FireMinutes] = $"{minutes}" } });
+        return Assert.Single(SlabChecks.Walls(model, set));
+    }
+
+    [Fact]
+    public void Loaded_wall_has_pillar_bars_ties_and_the_fire_table_of_the_wall_column()
+    {
+        var (model, set) = Wall(0.15, top: 700, slab: true, water: false);
+        var r = Assert.Single(SlabChecks.Walls(model, set));
+        Assert.True(r.Loaded);
+        Assert.Null(r.Fire);
+        // 18.4.2.1: φ 10 ou mais, e o mesmo passo nas duas faces, para o grampo pegar uma barra em cada.
+        Assert.True(r.Layers[0]!.Diameter >= 0.010 && r.Layers[1]!.Diameter >= 0.010 && r.Layers[0]!.Spacing == r.Layers[1]!.Spacing);
+        Assert.Contains("grampos φ", r.BarText);
+        var q = ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set), TestContext.Current.CancellationToken, wallLayers: SlabChecks.WallLayers([r]));
+        Assert.Contains(q.Walls.SelectMany(w => w.Marks), b => b.Mark == "N8");
+
+        // μfi = 0,7/λ, com λ o múltiplo de Nd e do momento total que esgota a seção com as barras adotadas, em conta à parte; Tabela 13 da
+        // NBR 15200 com 60 min: 120 mm até μfi = 0,35 e 140 em 0,70, c1 = 10 mm.
+        // O critério com o TRRF muda o cobrimento do modelo sem critério: as barras são as da verificação com ele.
+        r = WithFire(model, set, 60);
+        var f = r.Fire!;
+        // 15.8.3.3.2: ν + 0,5 abaixo de 1, vale a curvatura-limite 0,005/h. A normal a meia altura é a do pé menos o peso de meia parede (0,8 %).
+        var concrete = new ConcreteDesignParameters(30);
+        var arm = 0.15 / 2 - r.Cover - 1.5 * r.Layers[0]!.Diameter;
+        var section = new RectangularColumnSection(1, 0.15, [new(0, -arm, r.Layers[0]!.AreaPerMeter), new(0, arm, r.Layers[1]!.AreaPerMeter)], concrete);
+        double Width(double n)
+        {
+            var total = n * (0.015 + 0.03 * 0.15) + n * Height * Height / 10 * 0.005 / 0.15;
+            var scale = Enumerable.Range(0, 3000).Select(i => i / 1000.0).Last(k => section.Utilization(k * 1.2 * n, k * 1.2 * total, 0) <= 1);
+            return 0.12 + 0.02 * (0.7 / scale - 0.35) / 0.35;
+        }
+
+        Assert.True(f.Ok, f.Error);
+        Assert.InRange(f.HeightNeeded, Width(0.99 * r.Compression), Width(r.Compression));
+        Assert.Equal((0.15, 0.010), (f.Height, f.C1Needed));
+        Assert.Equal(r.Cover + r.Layers[2]!.Diameter + r.Layers[0]!.Diameter / 2, f.C1, 9);
+        // 120 min pede 160 mm ou mais: 15 cm não atende, e o memorial diz.
+        Assert.False(WithFire(model, set, 120).Fire!.Ok);
+        var table = ProjectMemorial.Build(model, set, ApostilaLevel.Technical).Chapters.SelectMany(c => c.Tables).Single(t => t.Title.StartsWith("Lajes e paredes em situação de incêndio", StringComparison.Ordinal));
+        Assert.Contains(table.Rows, row => row[0] == "Parede 1" && row[^1] == "NÃO ATENDE");
+    }
+
+    [Fact]
+    public void Bent_wall_takes_the_slab_axis_distance_in_fire()
+    {
+        // Cortina em balanço, quase sem compressão: a Tabela 13 daria c1 = 25 mm em 90 min, e a laje em uma direção dá 30; em 180, 55.
+        var (model, set) = Wall(0.25);
+        var f = WithFire(model, set, 90).Fire!;
+        Assert.True(f.Ok, f.Error);
+        Assert.Contains("laje em uma direção", f.Kind);
+        Assert.Equal(0.030, f.C1Needed);
+        Assert.InRange(f.C1, 0.030, 0.055);
+        Assert.False(WithFire(model, set, 180).Fire!.Ok);
+    }
+
     [Fact]
     public void Thin_wall_fails_and_coverage_follows()
     {

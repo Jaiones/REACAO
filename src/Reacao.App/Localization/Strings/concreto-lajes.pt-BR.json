@@ -11,6 +11,7 @@
   "slab.col.wallLoad": "Nd (kN/m) · λ",
   "slab.col.wallCrack": "wk / limite (mm)",
   "slab.col.wallDeflection": "Flecha / limite (mm)",
+  "slab.col.wallFire": "Incêndio: h · c1 / mínimo (mm)",
   "slab.walls.note": "Armadura por metro em cada face, com flexão, tração no plano, compressão com 2ª ordem, fissura e flecha (NBR 6118:2023). A face leva o nome do lado para onde olha. As barras vão para a lista de ferros, não para as folhas do Revit.",
   "slab.col.slab": "Laje",
   "slab.col.h": "h (cm)",

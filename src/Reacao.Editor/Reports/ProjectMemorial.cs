@@ -768,9 +768,9 @@ public static partial class ProjectMemorial
             {
                 Failing = walls.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             });
-            var marks = SlabChecks.WallLayers(walls).SelectMany(w => ConcreteMemberDesigner.WallSchedule(model, model.Plates.First(p => p.Id == w.Key), w.Value.Layers, w.Value.Cover).Select(b => (Wall: w.Key, Bar: b))).ToList();
+            var marks = SlabChecks.WallLayers(walls).SelectMany(w => ConcreteMemberDesigner.WallSchedule(model, model.Plates.First(p => p.Id == w.Key), w.Value.Layers, w.Value.Cover, w.Value.Tied).Select(b => (Wall: w.Key, Bar: b))).ToList();
             if (marks.Count > 0)
-                tables.Add(new MemorialTable("Paredes: lista de ferros. N1 e N2 são as verticais da primeira e da segunda face, N3 e N4 as horizontais, N5 e N6 as esperas do pé, N7 o reforço das aberturas; grampos entre as faces fora da lista",
+                tables.Add(new MemorialTable("Paredes: lista de ferros. N1 e N2 são as verticais da primeira e da segunda face, N3 e N4 as horizontais, N5 e N6 as esperas do pé, N7 o reforço das aberturas, N8 os grampos entre as faces da parede comprimida (18.2.4)",
                     ["Parede", "Posição", "φ (mm)", "Quantidade", "Comprimento (m)", "Massa (kg)"],
                     marks.Select(m => (IReadOnlyList<string>)[walls.First(w => w.Plate == m.Wall) is { Name: { Length: > 0 } name } ? name : $"Parede {m.Wall}", m.Bar.Mark, N(m.Bar.Diameter * 1000, "0.#"), N(m.Bar.Quantity, "0"), N(m.Bar.Length), N(m.Bar.Mass, "0.0")]).ToList()));
         }
@@ -787,10 +787,10 @@ public static partial class ProjectMemorial
             });
         }
 
-        if (SlabChecks.Fire(model, flexure, ribbed) is { Count: > 0 } fire)
+        if (SlabChecks.Fire(model, flexure, ribbed).WithWalls(walls) is { Count: > 0 } fire)
         {
-            tables.Add(new MemorialTable($"Lajes em situação de incêndio: método tabular (ABNT NBR 15200:2024, 8.2.3), TRRF de {fire[0].Minutes} min",
-                ["Laje", "Tabela", "h ou capa / mínimo (mm)", "Nervura / mínimo (mm)", "c1 / mínimo (mm)", "Situação"],
+            tables.Add(new MemorialTable($"{(walls.Any(w => w.Fire is not null) ? "Lajes e paredes" : "Lajes")} em situação de incêndio: método tabular (ABNT NBR 15200:2024, 8.2.3{(walls.Any(w => w.Fire is not null) ? " e 8.2.4" : "")}), TRRF de {fire[0].Minutes} min",
+                [walls.Any(w => w.Fire is not null) ? "Elemento" : "Laje", "Tabela", "h ou capa / mínimo (mm)", "Nervura / mínimo (mm)", "c1 / mínimo (mm)", "Situação"],
                 fire.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [Slab(r.Plate, r.Name), "", "", "", "", e]
                     : [Slab(r.Plate, r.Name), r.Kind, $"{N(r.Height * 1000, "0")} / {N(r.HeightNeeded * 1000, "0")}",
                         r.RibWidth is { } bw ? $"{N(bw * 1000, "0")} / {N(r.RibWidthNeeded!.Value * 1000, "0")}" : "—",

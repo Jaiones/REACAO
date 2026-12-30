@@ -2,6 +2,7 @@ using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Columns;
 using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Concrete.Fire;
 using Reacao.Codes.Concrete.Slabs;
 using Reacao.Codes.Concrete.Tanks;
 using Reacao.Core.Model;
@@ -26,6 +27,12 @@ public sealed record WallRow(int Plate, string Name, double Thickness, string Fr
 
     /// <summary>Cobrimento nominal usado (m), na barra de fora.</summary>
     public double Cover { get; init; }
+
+    /// <summary>Compressão acima de 0,10·fcd·Ac: mínimas de pilar e grampos entre as faces (18.2.4).</summary>
+    public bool Loaded { get; init; }
+
+    /// <summary>Situação de incêndio (NBR 15200:2024), com o TRRF do critério; nula sem ele. Sai junto com a das lajes, por <see cref="SlabChecks.WithWalls"/>.</summary>
+    public SlabFireRow? Fire { get; init; }
 
     /// <summary>Maior momento de cálculo (kN·m/m) que traciona cada face, na vertical e na horizontal.</summary>
     public (double VerticalFront, double VerticalBack, double HorizontalFront, double HorizontalBack) Md { get; init; }
@@ -64,7 +71,10 @@ public sealed record WallRow(int Plate, string Name, double Thickness, string Fr
 
     /// <summary>As barras em texto: "vertical −Y φ 8 c/ 15; …", igual na tela, no memorial e no assistente.</summary>
     public string BarText => Layers.Count < 4 ? "" : string.Join("; ", new[] { $"vertical {Front}", $"vertical {Back}", $"horizontal {Front}", $"horizontal {Back}" }
-        .Zip(Layers, (n, l) => l is null ? $"{n} —" : $"{n} φ {(l.Diameter * 1000).ToString("0.#", PtBr)} c/ {(l.Spacing * 100).ToString("0.#", PtBr)}"));
+        .Zip(Layers, (n, l) => l is null ? $"{n} —" : $"{n} φ {(l.Diameter * 1000).ToString("0.#", PtBr)} c/ {(l.Spacing * 100).ToString("0.#", PtBr)}")) + TieText;
+
+    private string TieText => Loaded && Layers.All(l => l is not null) && ConcreteMemberDesigner.WallTies(Thickness, Layers) is var t
+        ? $"; grampos φ {(t.Diameter * 1000).ToString("0.#", PtBr)} {(t.Every > 1 ? $"a cada {t.Every} verticais" : "em cada vertical")}, c/ {(t.Spacing * 100).ToString("0.#", PtBr)} na altura" : "";
 
     private static readonly System.Globalization.CultureInfo PtBr = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
     private static string Pt(double v) => double.IsFinite(v) ? v.ToString("0.00", PtBr) : "∞";
@@ -79,9 +89,12 @@ public static partial class SlabChecks
     public static IReadOnlyList<WallRow> Walls(StructuralModel document, ResultSet set) =>
         [.. document.Plates.Where(IsConcreteWall).OrderBy(p => p.Id).Select(p => WallOf(document, set, p))];
 
-    /// <summary>Barras e cobrimento das paredes, para o quantitativo.</summary>
-    public static IReadOnlyDictionary<int, (IReadOnlyList<SlabLayer?> Layers, double Cover)> WallLayers(IEnumerable<WallRow> walls) =>
-        walls.Where(w => w.Error is null).ToDictionary(w => w.Plate, w => (w.Layers, w.Cover));
+    /// <summary>As linhas de incêndio das lajes com as das paredes, para a mesma tabela.</summary>
+    public static IReadOnlyList<SlabFireRow> WithWalls(this IReadOnlyList<SlabFireRow> slabs, IEnumerable<WallRow> walls) => [.. slabs, .. walls.Select(w => w.Fire).OfType<SlabFireRow>()];
+
+    /// <summary>Barras, cobrimento e se há grampos nas paredes, para o quantitativo.</summary>
+    public static IReadOnlyDictionary<int, (IReadOnlyList<SlabLayer?> Layers, double Cover, bool Tied)> WallLayers(IEnumerable<WallRow> walls) =>
+        walls.Where(w => w.Error is null).ToDictionary(w => w.Plate, w => (w.Layers, w.Cover, w.Loaded));
 
     public static bool IsConcreteWall(Plate plate) => plate.Kind == PlateKind.Wall && ConcreteMemberDesigner.IsConcrete(plate.Material);
 
@@ -155,32 +168,32 @@ public static partial class SlabChecks
             // Áreas e momentos na ordem vertical frente, vertical verso, horizontal frente, horizontal verso.
             var (steel, md, wk) = (Enumerable.Repeat(minimum, 4).ToArray(), new double[4], 0.0);
             var own = new Dictionary<int, double[]>();
-            var cases = new List<(double N, double M)>(); // compressão e momento total; M > 0 traciona o verso
+            var cases = new List<(string Combination, double N, double M)>(); // compressão e momento total; M > 0 traciona o verso
             var (compression, tension, lambda, strut) = (0.0, 0.0, 0.0, 0.0);
             var all = ultimate.SelectMany(st => shells.Select(sh => (Key: (Combination: st.Name, Shell: sh.Id), F: st.State.Shell(sh.Id)))).ToDictionary(t => t.Key, t => t.F);
             foreach (var sh in shells)
             {
                 var steps = toFace.GetValueOrDefault(sh.Id);
-                var (le, shape) = Buckling(levels, z0, z1, sh.LocalAxes().Center.Z);
+                var (le, shape) = Buckling(levels, z0, z1, sh.LocalAxes().Center.Z, (sh.Nodes.Max(n => n.Z) - sh.Nodes.Min(n => n.Z)) / 2);
                 lambda = Math.Max(lambda, le * Math.Sqrt(12) / h);
                 // Envoltória da casca: momento que traciona cada face e tração no plano com a parcela da cortante (N + |Nxy|).
-                (double[] M, double[] N) Envelope(IEnumerable<Reacao.Solver.ShellForces> forces, Action<Reacao.Solver.ShellForces, SlabDesignMoments>? each)
+                (double[] M, double[] N) Envelope(IEnumerable<(string Name, Reacao.Solver.ShellForces F)> forces, Action<string, Reacao.Solver.ShellForces, SlabDesignMoments>? each)
                 {
                     var (m, n) = (new double[4], new double[2]);
-                    foreach (var f in forces)
+                    foreach (var (name, f) in forces)
                         foreach (var g in AtFaces(f, sh, steps, x))
                         {
                             var w = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
                             (m[0], m[1]) = (Math.Max(m[0], -w.TopY), Math.Max(m[1], w.BottomY));
                             (m[2], m[3]) = (Math.Max(m[2], -w.TopX), Math.Max(m[3], w.BottomX));
                             (n[0], n[1]) = (Math.Max(n[0], g.Ny + Math.Abs(g.Nxy)), Math.Max(n[1], g.Nx + Math.Abs(g.Nxy)));
-                            each?.Invoke(g, w);
+                            each?.Invoke(name, g, w);
                         }
 
                     return (m, n);
                 }
 
-                var u = Envelope(ultimate.Select(st => all[(st.Name, sh.Id)]), (g, w) =>
+                var u = Envelope(ultimate.Select(st => (st.Name, all[(st.Name, sh.Id)])), (name, g, w) =>
                 {
                     strut = Math.Max(strut, 2 * Math.Abs(g.Nxy) / h / (0.6 * (1 - fck / 250.0) * concrete.Fcd));
                     tension = Math.Max(tension, g.Ny);
@@ -194,10 +207,10 @@ public static partial class SlabChecks
                     var second = le * Math.Sqrt(12) / h > 35 ? nd * le * le / 10 * Math.Min(0.005 / (h * (nu + 0.5)), 0.005 / h) * shape
                         * ColumnSecondOrder.GammaN1(le * Math.Sqrt(12) / h) : 0;
                     var least = nd * (0.015 + 0.03 * h);
-                    cases.Add((nd, Math.Max(w.BottomY, least) + second));
-                    cases.Add((nd, -Math.Max(-w.TopY, least) - second));
+                    cases.Add((name, nd, Math.Max(w.BottomY, least) + second));
+                    cases.Add((name, nd, -Math.Max(-w.TopY, least) - second));
                 });
-                var s = Envelope(frequent.Select(f => f.State.Shell(sh.Id)), null);
+                var s = Envelope(frequent.Select(f => ("", f.State.Shell(sh.Id))), null);
                 own[sh.Id] = new double[4];
                 for (var i = 0; i < 4; i++)
                 {
@@ -225,6 +238,8 @@ public static partial class SlabChecks
                 return row with { Error = "Não atende: parede com compressão acima de 0,10·fcd·Ac pede ao menos 14 cm (13.2.3). Aumente a espessura." };
             var gammaN = loaded ? ColumnSecondOrder.GammaN(h) : 1;
             var worst = Hull([.. cases.Select(c => (gammaN * c.N, gammaN * c.M))]);
+            var bent = own.Values.Any(a => a.Any(v => v > minimum * (1 + 1e-9)));
+            var bentAcross = own.Values.Any(a => Math.Max(a[2], a[3]) > minimum * (1 + 1e-9));
             for (var i = 0; !Resists(worst); i++)
             {
                 if (i == 100 || steel[0] + steel[1] > 0.04 * h)
@@ -254,14 +269,62 @@ public static partial class SlabChecks
             }
 
             var (vf, vb, hf, hb) = ConcreteMemberDesigner.SlabLayers(document, plate.Id, (steel[0], steel[1], steel[2], steel[3]));
+            if (loaded)
+            {
+                // Vertical de parede comprimida é barra de pilar, a partir de φ 10 (18.4.2.1), com o mesmo espaçamento nas duas faces para o grampo pegar uma em cada.
+                SlabLayer? Pillar(SlabLayer? layer, double area) => layer is null or { Diameter: >= 0.010 - 1e-9 } ? layer : SlabDetailing.Choose(area, h, true, [0.010, 0.0125, 0.016], criteria.SlabSpacing);
+                (vf, vb) = (Pillar(vf, steel[0]), Pillar(vb, steel[1]));
+                if (vf is not null && vb is not null && Math.Min(vf.Spacing, vb.Spacing) is var pitch)
+                    (vf, vb) = (vf with { Spacing = pitch }, vb with { Spacing = pitch });
+            }
+
             var (deflection, allowed) = vf is null || vb is null || hf is null || hb is null ? (0, 0) : WallDeflection(vf, vb, hf, hb);
             return row with
             {
-                Deflection = deflection, DeflectionLimit = allowed,
+                Deflection = deflection, DeflectionLimit = allowed, Loaded = loaded,
+                Fire = criteria.FireMinutes is { } minutes && vf is not null && vb is not null && hf is not null && hb is not null ? WallFire(minutes, vf, vb, hf, hb) : null,
                 VerticalFront = steel[0], VerticalBack = steel[1], HorizontalFront = steel[2], HorizontalBack = steel[3],
                 Layers = [vf, vb, hf, hb], Cover = cover, Md = (md[0], md[1], md[2], md[3]), Compression = compression, Tension = tension, Lambda = lambda, GammaN = gammaN,
                 Wk = wk, WkLimit = limit, ShearUtilization = shearU, ShearCombination = shearCombination, StrutUtilization = strut,
             };
+
+            // Tabela 13 da NBR 15200 (duas faces expostas), com 70 % dos esforços de cálculo sem vento nem sismo, como no pilar. Ela é de parede
+            // comprimida: abaixo de 0,10·fcd·Ac, a face que pede mais que a mínima (flexão ou tração) leva também o c1 da laje em uma direção (8.2.3).
+            SlabFireRow WallFire(int minutes, SlabLayer vf, SlabLayer vb, SlabLayer hf, SlabLayer hb)
+            {
+                var name = row.Name.Length > 0 ? row.Name : $"Parede {plate.Id}";
+                SlabFireRow Fail(string why) => new(plate.Id, name, minutes, "", 0, 0, null, null, 0, 0, $"Incêndio não verificado: {why}.");
+                if (fck > 50)
+                    return Fail("concreto acima de C50, fora do alcance da NBR 15200");
+                var windy = document.Combinations.Where(c => c.Terms.Any(t => t.Factor != 0 && t.Case.Nature is LoadNature.Wind or LoadNature.Seismic)).Select(c => c.Name).ToHashSet();
+                var quiet = cases.Where(c => !windy.Contains(c.Combination)).ToList();
+                var section = Section(vf.AreaPerMeter, vb.AreaPerMeter);
+                var scale = double.PositiveInfinity;
+                foreach (var (n, m) in Hull([.. (quiet.Count > 0 ? quiet : cases).Select(c => (gammaN * c.N, gammaN * c.M))]))
+                {
+                    bool Fits(double k) => section.Utilization(k * n, k * m, 0) <= 1;
+                    if (double.IsFinite(scale) && Fits(scale))
+                        continue;
+                    var (low, high) = (0.0, 1.0);
+                    while (Fits(high) && high < 1e3)
+                        (low, high) = (high, 2 * high);
+                    for (var i = 0; i < 25; i++)
+                        if ((low + high) / 2 is var mid && Fits(mid)) low = mid; else high = mid;
+                    scale = low;
+                }
+
+                var mu = double.IsFinite(scale) ? 0.7 / scale : 0;
+                var free = levels.Prepend(z0).Append(z1).Zip(levels.Append(z1), (a, b) => b - a).Max();
+                var table = FireDesign.Wall(minutes, mu, free / h);
+                if (table.Problem is { } outside)
+                    return Fail($"a tabela do pilar-parede não vale porque {outside}");
+                var slab = !loaded && bent;
+                var c1 = cover + Math.Min(hf.Diameter + vf.Diameter / 2, hb.Diameter + vb.Diameter / 2);
+                if (slab && bentAcross)
+                    c1 = cover + Math.Min(hf.Diameter, hb.Diameter) / 2;
+                return new(plate.Id, name, minutes, string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"parede, μfi {mu:0.00}{(slab ? ", com c1 de laje em uma direção" : "")}"),
+                    h, table.Width, null, null, c1, slab ? Math.Max(table.C1, FireDesign.Slab(minutes, FireSlab.OneWay, 1).C1) : table.C1, null);
+            }
 
             // Flecha elástica dos nós contra os níveis travados (o prédio que anda leva a parede junto), vezes a fissuração trecho a
             // trecho e a fluência, como na laje. A normal da parede não entra na rigidez.
@@ -306,11 +369,13 @@ public static partial class SlabChecks
                 return worst;
             }
 
+            RectangularColumnSection Section(double front, double back) => new(1, h, [new(0, dv - h / 2, front), new(0, h / 2 - dv, back)], concrete);
+
             bool Resists(IReadOnlyList<(double N, double M)> points)
             {
                 if (points.Count == 0)
                     return true;
-                var section = new RectangularColumnSection(1, h, [new(0, dv - h / 2, steel[0]), new(0, h / 2 - dv, steel[1])], concrete);
+                var section = Section(steel[0], steel[1]);
                 return points.All(p => section.Below(p.N, p.M, 0, 1) || section.Utilization(p.N, p.M, 0) <= 1);
             }
         }
@@ -348,16 +413,16 @@ public static partial class SlabChecks
             .Where(g => g.Count() > 1 && 2 * g.Count(n => others.Contains(n.Id)) >= g.Count()).Select(g => g.Key).Order()];
     }
 
-    // Comprimento de flambagem na cota z e quanto da 2ª ordem vale nela. shortcut: sem o alívio das paredes que travam as bordas
+    // Comprimento de flambagem na cota z e quanto da 2ª ordem vale nela, no ponto mais desfavorável do trecho z ± half. shortcut: sem o alívio das paredes que travam as bordas
     // verticais (15.9.2), a favor da segurança; usar o βs da Tabela 15 se parede curta reprovar pela esbeltez.
-    private static (double Length, double Shape) Buckling(List<double> levels, double z0, double z1, double z)
+    private static (double Length, double Shape) Buckling(List<double> levels, double z0, double z1, double z, double half = 0)
     {
         double? below = levels.Where(l => l <= z).Select(l => (double?)l).LastOrDefault(), above = levels.Where(l => l > z).Select(l => (double?)l).FirstOrDefault();
         if (below is { } a && above is { } b)
-            return (b - a, Math.Sin(Math.PI * (z - a) / (b - a)));
+            return (b - a, Math.Sin(Math.PI * (Math.Clamp((a + b) / 2, z - half, z + half) - a) / (b - a)));
         if ((below ?? above) is not { } held)
             return (2 * (z1 - z0), 1);
         var free = below is null ? held - z0 : z1 - held;
-        return (2 * free, Math.Cos(Math.PI / 2 * Math.Abs(z - held) / free));
+        return (2 * free, Math.Cos(Math.PI / 2 * Math.Max(Math.Abs(z - held) - half, 0) / free));
     }
 }

@@ -241,7 +241,7 @@ public sealed partial class MemberChecksViewModel : Document
                     return;
                 FillWalls(walls);
                 _slabStatus = [.. _slabStatus, .. WallStatus(walls)];
-                _slabStatus = [.. _slabStatus, .. FireStatus(fire)];
+                _slabStatus = [.. _slabStatus, .. FireStatus(fire.WithWalls(walls))];
                 var floor = await Task.Run(() => SlabChecks.Vibration(model, service, ribbed, set));
                 if (run != _run)
                     return;

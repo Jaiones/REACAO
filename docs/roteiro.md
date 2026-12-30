@@ -1022,3 +1022,4 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Parede do modelo pela NBR 6118 (30/12): `SlabChecks.Walls`, com aba Paredes na tela do concreto, tabela no memorial e `paredes` no reacao_concreto. Faltam as barras no Revit.
 - [x] Flecha da parede (30/12): quase permanente com fissuração trecho a trecho e fluência, contra a reta entre os níveis travados, conferida em conta fechada (`WallDesignTests`).
 - [x] Barras da parede na lista de ferros (30/12): `ConcreteMemberDesigner.WallSchedule`, com dobras, ancoragem nos cantos, esperas, emendas e reforço das aberturas; volume, fôrma e aço das paredes no quantitativo, na planilha e no memorial (`WallScheduleTests`).
+- [x] Grampos e incêndio da parede (30/12): grampos entre as faces da parede comprimida (`ConcreteMemberDesigner.WallTies`, NBR 6118, 18.2.4) e situação de incêndio pela NBR 15200, 8.2.4 (`WallRow.Fire`), com o TRRF do critério.

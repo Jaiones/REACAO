@@ -525,13 +525,13 @@ public sealed partial class ConcreteMemberDesigner
     /// automática, como na tela das lajes; sem ela, só as lajes gravadas têm barras.</param>
     /// <param name="slabMoments">Momentos das lajes, para os negativos sobre os apoios, como na tela das lajes.</param>
     /// <param name="slabStuds">Conectores de punção por laje, da verificação dos pilares sem viga no nó.</param>
-    /// <param name="wallLayers">Barras e cobrimento de cada parede, da verificação dela; a que falta entra só com volume e fôrma.</param>
+    /// <param name="wallLayers">Barras, cobrimento e se há grampos em cada parede, da verificação dela; a que falta entra só com volume e fôrma.</param>
     public static ConcreteQuantities Quantities(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default,
         IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? slabSteel = null,
         IReadOnlyList<SlabMoment>? slabMoments = null,
         IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)>? ribbedSteel = null,
         IReadOnlyDictionary<int, IReadOnlyList<BarMark>>? slabStuds = null,
-        IReadOnlyDictionary<int, (IReadOnlyList<SlabLayer?> Layers, double Cover)>? wallLayers = null)
+        IReadOnlyDictionary<int, (IReadOnlyList<SlabLayer?> Layers, double Cover, bool Tied)>? wallLayers = null)
     {
         // Em paralelo como as verificações (MemberChecksRunner): o detalhe de cada pilar refaz a verificação dele.
         ConcreteMemberQuantity? Member(Member m)
@@ -593,7 +593,7 @@ public sealed partial class ConcreteMemberDesigner
         var walls = model.Plates.Where(p => p.Kind == PlateKind.Wall && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>
         {
             var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
-            return new ConcreteElementQuantity(p.Id, area * p.Thickness, 2 * area, wallLayers?.TryGetValue(p.Id, out var w) == true ? WallSchedule(model, p, w.Layers, w.Cover) : []);
+            return new ConcreteElementQuantity(p.Id, area * p.Thickness, 2 * area, wallLayers?.TryGetValue(p.Id, out var w) == true ? WallSchedule(model, p, w.Layers, w.Cover, w.Tied) : []);
         }).ToList();
 
         return new ConcreteQuantities(list) { Slabs = slabs, Walls = walls, Foundations = foundations };
