@@ -61,6 +61,8 @@ public sealed partial class ConcreteMemberDesigner
             {
                 double Raw(string name) => c.Trail.Symbols.First(s => s.Name == name).Value;
                 Compare(c, Raw("As"), Area(saved.Bottom), "inferior (tirante da viga-parede)");
+                if (c.Trail.Symbols.FirstOrDefault(s => s.Name == "As,sup") is { } upper)
+                    Compare(c, upper.Value, Area(saved.Top), "superior (tirante da viga-parede no apoio)");
                 if (saved.Stirrups is { } mesh)
                     Compare(c, Raw("As,malha"), Math.PI * mesh.Diameter * mesh.Diameter / 4 / mesh.Spacing, "estribos (um ramo, por metro, na malha da viga-parede)");
             }

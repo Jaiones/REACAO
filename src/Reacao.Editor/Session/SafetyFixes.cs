@@ -237,6 +237,7 @@ public static class SafetyFixes
             return m.Members.Where(x => ConcreteMemberDesigner.IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column && ConcreteMemberDesigner.FckOf(x.Material) > 1.17 * around)
                 .Select(x => new EntityRef(EntityKind.Member, x.Id));
         }, "pilares de concreto mais forte que o do piso ou da fundação: verifique de novo e refaça as barras e as folhas de pilar (o nó no concreto do piso e o contato com a sapata ou o bloco não eram verificados nem avisados)"),
+        new(1653, 61, DeepBeams, "vigas-parede de concreto: verifique de novo e refaça as barras e as folhas (com mesa, seção T ou L, elas passavam pela conta de viga esbelta, sem aviso, e o tirante e a malha saíam a menos; nas ligadas a pilares, a barra de cima do momento no apoio não usava o braço de viga-parede)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).

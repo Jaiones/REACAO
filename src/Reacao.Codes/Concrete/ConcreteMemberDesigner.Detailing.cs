@@ -112,16 +112,15 @@ public sealed partial class ConcreteMemberDesigner
         catch (ArgumentException) { return null; }
         var cross = CrossOffsets(model, m, forces);
         // Viga-parede: a que a verificação calcula leva o tirante das bielas; a que ela recusa não sai com as barras de viga esbelta.
-        var deepTie = 0.0;
-        if (FlangeOf(m) is null)
+        var (deepTie, deepTop) = (0.0, 0.0);
+        var (issue, deepSpan) = DeepBeam(model, m, h, h - cover - 0.015 - Math.Max(cross.Bottom, cross.Top));
+        if (issue?.Kind == CriteriaIssueKind.Error || deepSpan is { Detailed: false })
+            return null;
+        if (deepSpan is not null)
         {
-            var (issue, simple) = DeepBeam(model, m, h, h - cover - 0.015 - Math.Max(cross.Bottom, cross.Top));
-            if (issue?.Kind == CriteriaIssueKind.Error)
-                return null;
-            if (simple)
-                deepTie = ultimate.Select(s => (Md: s.Max(f => f.My), R: Math.Max(Math.Abs(s.MinBy(f => f.X)!.Vz), Math.Abs(s.MaxBy(f => f.X)!.Vz))))
-                    .Where(x => x.Md > 0 && x.R > 0).Select(x => Beams.DeepBeam.SimplySupported(m.Length, h, b, x.Md, x.R, b, concrete).As).DefaultIfEmpty(0).Max();
-            if (!double.IsFinite(deepTie))
+            var cases = DeepCases(deepSpan, b, h, concrete, b, b, _ => ultimate.SelectMany((s, i) => s.Select(f => ($"{i}", f)))); // a largura do apoio não entra no tirante
+            (deepTie, deepTop) = (cases.Select(c => c.As).DefaultIfEmpty(0).Max(), cases.Select(c => c.TopAs).DefaultIfEmpty(0).Max());
+            if (!double.IsFinite(deepTie + deepTop))
                 return null;
         }
 
@@ -196,7 +195,7 @@ public sealed partial class ConcreteMemberDesigner
             var ms = frequent.Count > 0 ? frequent.Max(f => (low ? 1 : -1) * f.My) : 0;
             AdoptedBars For(double at)
             {
-                var steel = torsion.Face + Math.Max(low ? deepTie : 0, governing.Max(f => low ? Need(f, low, at, other) : Need(f, low, other, at)));
+                var steel = torsion.Face + Math.Max(low ? deepTie : deepTop, governing.Max(f => low ? Need(f, low, at, other) : Need(f, low, other, at)));
                 var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars, vibrator);
                 var edge = cover + phiT + c.Diameter / 2;
                 if (ms > 0 && CrackWidth(c, ms, b, b, h, h - at, edge, concrete) > limit
@@ -273,7 +272,7 @@ public sealed partial class ConcreteMemberDesigner
             (SectionForces Worst, double U)? oblique = null;
             bottom ??= Choose(below, true, nominal);
             var constructive = new AdoptedBars(2, criteria.HangerDiameter ?? 0.008);
-            top ??= envelope.Min(p => p.MNegative) < -1e-6 || torsion.Face + above.Max(f => Need(f, false, nominal, nominal)) > constructive.Area ? Choose(above, false, Edge(bottom, true))
+            top ??= envelope.Min(p => p.MNegative) < -1e-6 || torsion.Face + Math.Max(deepTop, above.Max(f => Need(f, false, nominal, nominal))) > constructive.Area ? Choose(above, false, Edge(bottom, true))
                 : criteria.HangerDiameter is null ? null : constructive;
             // As camadas de uma face mudam o braço da outra (compressão embaixo no apoio, em cima no vão): as automáticas sobem até
             // as duas cobrirem a As com os centros reais.
@@ -289,7 +288,7 @@ public sealed partial class ConcreteMemberDesigner
             if (flange is null && all.Max(f => Math.Abs(f.Mz)) > 0.05 * Math.Max(all.Max(f => Math.Abs(f.My)), 1e-9))
                 (bottom, top, oblique) = ForOblique(bottom, top, autoBottom, autoTop) is var o ? (o.Bottom, o.Top, (o.Worst, o.U)) : default;
             var (bottomEdge, topEdge) = (Edge(bottom, true), Edge(top ?? constructive, false));
-            var needs = (Math.Max(deepTie, below.Max(f => Need(f, true, bottomEdge, topEdge))), above.Max(f => Need(f, false, bottomEdge, topEdge)));
+            var needs = (Math.Max(deepTie, below.Max(f => Need(f, true, bottomEdge, topEdge))), Math.Max(deepTop, above.Max(f => Need(f, false, bottomEdge, topEdge))));
             // Estribos só entre as faces dos pilares: dentro do nó quem cinta é o estribo do pilar, e o da viga bateria nas barras dele.
             var faces = (Start: Math.Max(0, ColumnFace(model, m, m.Start)), End: Math.Max(0, ColumnFace(model, m, m.End)));
             if (faces.Start + faces.End >= m.Length - Math.Max(stirrups.Spacing, 2 * cover))

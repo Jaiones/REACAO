@@ -83,7 +83,7 @@ public sealed class BeamSpanTests
         }
 
         // Com 0,90 m entre os pilares (ℓ/h = 1,8) é viga-parede mesmo.
-        Assert.Contains(Run(0.40, 0.90).Checks.Single(r => r.MemberId == 1).Notes, n => n.Id == "VIGA_PAREDE");
+        Assert.Contains(Run(0.40, 0.90).Checks.Single(r => r.MemberId == 1).Checks, c => c.Id == "VIGA_PAREDE");
     }
 
     [Theory]

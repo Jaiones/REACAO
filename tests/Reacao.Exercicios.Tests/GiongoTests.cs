@@ -47,10 +47,30 @@ public sealed class GiongoTests(ITestOutputHelper output)
     public void Viga_parede_biapoiada()
     {
         const double q = 1.4 * 45, l = 4.05;
-        var r = DeepBeam.SimplySupported(l, 2.70, .15, q * l * l / 8, q * l / 2, .15, C20);
+        var r = DeepBeam.Design(l, 2.70, .15, q * l * l / 8, q * l / 2, .15, C20);
         Near("Ex. 4.1: tirante", 69.3, r.Tie, 0.10);
         Near("Ex. 4.1: As do tirante", 1.60, r.As * 1e4, 0.10);
         Near("Ex. 4.1: tensão no apoio (kN/cm²)", 0.57, r.NodeStress / 1e4, 0.01);
+        Assert.True(r.Ok);
+    }
+
+    /// <summary>
+    /// Exemplo 4.2 (p. 119 a 123): viga-parede de dois vãos de 6,60 m, 20 × 300 cm, com 261,8 kN no meio de cada um, C20. O livro usa
+    /// braço de 0,9·h; o do CEB dá 0,69·h.
+    /// </summary>
+    [Fact]
+    public void Viga_parede_continua()
+    {
+        const double p = 261.8, l = 6.60, h = 3.0;
+        var (end, positive, negative) = (5 * p / 16, 5 * p * l / 32, 3 * p * l / 16);
+        Near("Ex. 4.2: reação da ponta", 81.8, end, 0.001);
+        var r = DeepBeam.Design(l, h, .20, positive, p - end, .10, C20, negative, continuousEnds: 1);
+        Near("Ex. 4.2: tirante de baixo, com o braço do livro", 100, r.Tie * r.Arm / (.9 * h), 0.01);
+        Near("Ex. 4.2: tirante sobre o apoio, com o braço do livro", 120, r.TopAs * 500e3 / 1.15 * r.Arm / (.9 * h), 0.01);
+        Assert.InRange(r.Tie / 100, 1, 1.35);
+        // Tensão no apoio interno, 360 kN em 20 × 20 cm: cada vão na metade dele.
+        Near("Ex. 4.2: tensão no apoio interno (kN/cm²)", 0.9, r.NodeStress / 1e4, 0.01);
+        Near("Ex. 4.2: parte da armadura do apoio nos 20 % de cima", 0.6, DeepBeam.TopShare(l, h), 1e-9);
         Assert.True(r.Ok);
     }
 

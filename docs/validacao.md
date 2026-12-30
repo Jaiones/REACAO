@@ -778,7 +778,7 @@ R. C. da Silva e J. S. Giongo, *Modelos de Bielas e Tirantes Aplicados a Estrutu
 | 6.2, dente Gerber, tirante | 106,3 kN; 2,5 cm² | 96,2; 2,2 | Braço de 12 cm arbitrado no livro, 13,2 cm pelo nó comprimido aqui |
 | 6.3, viga com abertura de 40 × 20 cm | treliça completa | fica pendente | O Reação não calcula a seção furada |
 
-O dente Gerber estava errado: a biela ia só até a face da viga, e no exemplo 6.2 o tirante sairia com 52 kN. Pela NBR 6118:2023, 22.5.2.2 a, ela vai até a armadura de suspensão, dentro da viga. Não comparados: viga-parede contínua (exemplo 4.2), que o Reação dá como não verificada, e nós de pórtico (capítulo 5), que ele não verifica.
+O dente Gerber estava errado: a biela ia só até a face da viga, e no exemplo 6.2 o tirante sairia com 52 kN. Pela NBR 6118:2023, 22.5.2.2 a, ela vai até a armadura de suspensão, dentro da viga. A viga-parede contínua (exemplo 4.2) entrou em 30/12: reações iguais e, com o braço de 0,9·h do livro, os mesmos 100 e 120 kN nos tirantes; com o do CEB, 0,69·h, saem 30 % maiores. Não comparados: nós de pórtico (capítulo 5), que ele não verifica.
 
 ## Décima terceira rodada: volume 2 de Carvalho e Pinheiro (29/12/2026)
 
@@ -815,7 +815,7 @@ J. K. Wight e J. G. MacGregor, *Reinforced Concrete: Mechanics and Design*, 6ª 
 | 15-5, sapata associada: cortante e momento negativo | 2.220 kN e 2.847 kN·m | 2.219 kN e 2.863 kN·m | |
 | 15-5, As de cima | 74,6 cm² | 76,4 cm² | |
 | 17-2, viga-parede: tirante | 1.966 kN | 2.562 kN | Braço do CEB, menor que o do livro: 30 % a favor da segurança. As barras saíam pela viga esbelta (48 cm² contra 59 pedidos). Corrigido |
-| 17-3, viga-parede contínua | 12,4 pol² embaixo, 13,7 em cima | não verificada | O Reação não calcula; saía com barras de viga esbelta, e agora sai sem barras |
+| 17-3, viga-parede contínua: tirantes embaixo e no apoio | 2.482 e 2.745 kN | 3.679 e 4.044 kN | Braço do CEB, 78 pol. contra 96 do livro; o negativo é o do eixo do apoio, e o positivo sobe com a deformação por cortante. Conta desde 30/12; as barras ficam por fazer |
 | 17-4, consolo: tirante | 587 kN | 573 kN | Com γn 1,2 (NBR 6118, 22.2) |
 | 17-6, dente Gerber: tirante | 342 kN | 383 kN | O γn 1,2 responde pela diferença |
 
