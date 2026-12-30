@@ -220,6 +220,12 @@ public static class ConnectionChecks
                 Parts.Close(trail);
             }
 
+            if (trail is not null && c is ShearPlateConnection plate && WebPull(model, forces, plate, scale) is { } webPull)
+            {
+                trail.Add(webPull);
+                Parts.Close(trail);
+            }
+
             Uncovered(model, forces, c, beam.Id, trail, axial: c is ShearPlateConnection, flat: false, weak: true);
 
             return new(c, governing.Name.Length > 0 ? governing.Name : null, governing.V, trail, problem);
@@ -763,6 +769,61 @@ public static class ConnectionChecks
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Alma do apoio empurrada ou puxada fora do plano pela chapa soldada no meio dela: linhas de escoamento da alma presa nas
+    /// mesas, a expressão da chapa longitudinal em parede de tubo retangular (AISC 360-16, Tabela K1.2; a mesma ideia de
+    /// Tamboli, 3. ed., cap. 2, Fig. 2.52). A força é a soma, em cada combinação, do que todas as barras do nó dão na normal da alma:
+    /// a viga do outro lado e a diagonal que devolvem a força aliviam.
+    /// </summary>
+    /// <remarks>
+    /// shortcut: sem reduzir pela tensão do próprio apoio e sem contar enrijecedor perto da chapa; com um dos dois no
+    /// modelo, vale a análise da ligação por elementos finitos.
+    /// </remarks>
+    internal static CalcStep? WebPull(StructuralModel model, IDesignForces forces, ShearPlateConnection c, double scale)
+    {
+        if (c.Face == SupportFace.ColumnFlange || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support
+            || Dimension(support, "tw") is not { } tw || Dimension(support, "d") is not { } d || Dimension(support, "tf") is not { } tf)
+        {
+            return null;
+        }
+
+        var axes = support.LocalAxes();
+        var row = support.Section.AxisOnLocalY == SectionAxis.Y ? 2 : 1;
+        var normal = new Vector3(axes[row, 0], axes[row, 1], axes[row, 2]);
+        var along = (support.EndPoint - support.StartPoint).Normalized();
+        Vector3 Away(Member m) => (m.Start.Id == c.Node ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
+        var others = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && Math.Abs(Vector3.Dot(Away(m), along)) < 0.99)
+            .Select(m => (Member: m, Lever: Vector3.Dot(Away(m), normal))).Where(t => Math.Abs(t.Lever) > 1e-3).ToList();
+        var worst = forces.Combinations.Where(x => x.Ultimate)
+            .Select(x => (x.Name, Force: Math.Abs(others.Sum(t => forces.Stations(t.Member.Id, x.Name) is { Count: > 0 } f ? (t.Member.Start.Id == c.Node ? f[0] : f[^1]).N * t.Lever : 0))))
+            .DefaultIfEmpty().MaxBy(x => x.Force);
+        var force = worst.Force * scale;
+        if (force <= 0.5)
+        {
+            return null;
+        }
+
+        var (steel, h) = (ConnectionMaterials.Steel(support.Material), d - 2 * tf);
+        var beta = c.Plate.Thickness / h;
+        var rd = steel.Fy * tw * tw / (1 - beta) * (2 * c.Plate.Height / h + 4 * Math.Sqrt(1 - beta)) / Nbr8800.GammaA1;
+        return new CalcStep
+        {
+            Id = "ligacao.chapa-cisalhamento.alma-do-apoio",
+            Title = "Escoamento da alma do apoio pela força normal da viga",
+            Formula = "N ≤ f_y·t_w²/(1 − t_p/h)·(2·h_p/h + 4·√(1 − t_p/h))/γ_a1",
+            Symbols =
+            [
+                new TrailSymbol("N", force, "kN", $"força fora do plano da alma, {worst.Name}"), new TrailSymbol("t_w", tw, "m", "alma do apoio"), new TrailSymbol("h", h, "m", "alma entre as mesas"),
+                new TrailSymbol("h_p", c.Plate.Height, "m", "altura da chapa"), new TrailSymbol("t_p", c.Plate.Thickness, "m", "espessura da chapa"),
+            ],
+            Value = rd,
+            Unit = "kN",
+            Books = [new BookReference("tamboli-2017", "cap. 2, Fig. 2.52, com a Tabela K1.2 do AISC 360-16")],
+            Comment = "Soma das barras do nó na direção normal à alma. Se não atende, ligue a viga a enrijecedores soldados nas mesas ou engrosse a alma.",
+            Verdict = new TrailVerdict(force <= rd, force / rd),
+        };
     }
 
     /// <summary>

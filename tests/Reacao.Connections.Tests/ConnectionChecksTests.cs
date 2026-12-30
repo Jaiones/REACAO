@@ -49,6 +49,50 @@ public class ConnectionChecksTests
         }
     }
 
+    private sealed class Normal(double beam, double other) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            var n = memberId switch { 2 => beam, 3 => other, _ => 0 };
+            return [new(0, n, 0, 50, 0, 0, 0), new(6, n, 0, 50, 0, 0, 0)];
+        }
+    }
+
+    /// <summary>
+    /// Viga na alma do pilar CS 300 × 62 (t_w = 8 mm, h = 281 mm) com chapa de 9,5 × 200 mm: linhas de escoamento da alma
+    /// (AISC 360-16, Tabela K1.2, chapa longitudinal). À mão: 250·8²/0,966·(2·200/281 + 4·√0,966)/1,1 = 80,6 kN.
+    /// </summary>
+    [Theory]
+    [InlineData(60, 0, 60)]
+    [InlineData(-100, 0, 100)]
+    [InlineData(100, 90, 10)] // a viga do outro lado puxa de volta
+    [InlineData(100, -30, 130)]
+    public void Forca_normal_da_viga_na_alma_do_pilar(double beam, double other, double net)
+    {
+        var (source, _) = Model();
+        var (column, girder) = (source.GetMember(1), source.GetMember(2));
+        var model = new StructuralModel();
+        var (top, a, b, foot) = (model.AddNode(1, 0, 0, 3), model.AddNode(2, 0, 6, 3), model.AddNode(3, 0, -6, 3), model.AddNode(4, 0, 0, 0));
+        var post = model.AddMember(new Member(1, foot, top, column.Section, column.Material));
+        model.AddMember(new Member(2, top, a, girder.Section, girder.Material));
+        model.AddMember(new Member(3, top, b, girder.Section, girder.Material));
+        Assert.Equal(SupportFace.ColumnWeb, ConnectionGenerator.FaceAt(post, model.GetMember(2), 1));
+        SteelConnection Plate(SupportFace face) => new ShearPlateConnection(7, 1, 1, 2, face, new ConnectionPlate(0.0095, 0.090, 0.200, "MR250"),
+            new BoltGroup(0.016, "ASTM F3125 A325", 3, 1, 0.060, 0, 0.040, 0.035), new FilletWeld(0.007, 0.200, 485e3));
+        CalcStep? Web(SupportFace face)
+        {
+            model.Connections = [Plate(face)];
+            return Assert.Single(ConnectionChecks.Run(model, new Normal(beam, other))).Trail!.Find("ligacao.chapa-cisalhamento.alma-do-apoio");
+        }
+
+        var step = Web(SupportFace.ColumnWeb)!;
+        Assert.Equal(80.6, step.Value, 0.2);
+        Assert.Equal(net / step.Value, step.Verdict!.Utilization, 1e-6);
+        Assert.Null(Web(SupportFace.ColumnFlange));
+    }
+
     private sealed class NoResults : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELS", false) };
