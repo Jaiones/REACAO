@@ -165,6 +165,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 151. #1660: Barras de madeira de telhado e que travam pilares, banzos e vigas: verifique de novo (a força de 1 kN de obra em terças e caibros, NBR 7190-1:2022, 10.2.1, e a do contraventamento das peças comprimidas, 6.6, não eram verificadas).
 152. #1662: Ligações com chapa de cisalhamento: verifique de novo as chapas a mais de 89 mm do apoio (espessura máxima, flambagem e torção da chapa não eram verificadas) e as com força normal (o rasgamento era visto para a cortante e para a normal em separado).
 153. #1661: Lajes maciças de concreto em balanço (sacadas) com menos de 19 cm, também as lançadas na mesma placa da laje: verifique de novo e refaça as barras e as folhas de laje (os esforços não levavam o γn da NBR 6118:2023, 13.2.4.1, de até 1,45, e a espessura abaixo de 10 cm passava sem aviso).
+154. #1663: Ligações com chapa de cisalhamento na alma do pilar ou da viga de apoio e força normal na viga: verifique de novo (a flexão da alma do apoio, puxada ou empurrada pela chapa, não era verificada).
 
 ### Aço e estabilidade (v0.4)
 

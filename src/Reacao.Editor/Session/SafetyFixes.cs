@@ -244,6 +244,7 @@ public static class SafetyFixes
         new(1662, 61, m => m.Connections.OfType<ShearPlateConnection>().Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "ligações com chapa de cisalhamento: verifique de novo as chapas a mais de 89 mm do apoio (espessura máxima, flambagem e torção da chapa não eram verificadas) e as com força normal (o rasgamento era visto para a cortante e para a normal em separado)"),
         new(1661, 61, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null or { Type: SlabType.Solid } && IsConcrete(p.Material) && p.Thickness < 0.19 - 1e-9
             && Results.SlabChecks.Overhangs(m, p).Count > 0).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes maciças de concreto em balanço (sacadas) com menos de 19 cm, também as lançadas na mesma placa da laje: verifique de novo e refaça as barras e as folhas de laje (os esforços não levavam o γn da NBR 6118:2023, 13.2.4.1, de até 1,45, e a espessura abaixo de 10 cm passava sem aviso)"),
+        new(1663, 61, m => m.Connections.OfType<ShearPlateConnection>().Where(c => c.Face != SupportFace.ColumnFlange).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "ligações com chapa de cisalhamento na alma do pilar ou da viga de apoio e força normal na viga: verifique de novo (a flexão da alma do apoio, puxada ou empurrada pela chapa, não era verificada)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
