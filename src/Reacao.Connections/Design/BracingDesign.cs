@@ -179,6 +179,27 @@ public static class BracingDesign
                 ? new BraceSection(BraceShape.ISection, m.Section.Area, d, tw, 0, bf, tf)
                 : null);
 
+    /// <summary>A conta do nó de treliça de U com a força de cada barra de alma dada por <paramref name="axial"/>, e a combinação da mais carregada.</summary>
+    internal static (string Combination, CalcStep Trail) ChannelJointTrail(StructuralModel model, GenericConnection c,
+        Func<Member, (string Combination, double Tension, double Compression)> axial)
+    {
+        var joint = BracingTemplates.ReadChannelJoint(model, c)!.Value;
+        var axis = BracingTemplates.Direction(joint.Chord, c.Node);
+        var plate = BracingTemplates.ReadChannelPlate(model, c);
+        var widths = plate is null ? null : BracingTemplates.ChannelNetWidths(model, c);
+        var webs = joint.Webs.Select(x =>
+        {
+            var (name, tension, compression) = axial(x.Brace);
+            var cos = Reacao.Core.Model.Vector3.Dot(BracingTemplates.Direction(x.Brace, c.Node), axis);
+            var (e, w) = BracingTemplates.ChannelEccentricity(model, c, x.Brace) ?? (0, 0);
+            var notch = plate is null ? null : BracingTemplates.ChannelNotchWeld(model, c, joint.Chord, x.Brace, plate.Height);
+            return (Name: name, F: new ChannelWebForce(x.Brace.Id, Section(x.Brace)!, x.Brace.Material, Math.Sqrt(Math.Max(0, 1 - cos * cos)), x.Web, tension, compression, e, w)
+                { Cos = cos, Notch = notch?.NotchLength ?? 0, PlateWidth = widths?.GetValueOrDefault(x.Brace.Id) ?? 0 });
+        }).ToList();
+        return (webs.MaxBy(w => Math.Max(w.F.Tension, w.F.Compression)).Name,
+            ChannelJointDesign.Check(Section(joint.Chord)!, joint.Chord.Material, webs.Select(w => w.F).ToList(), c.Id, plate));
+    }
+
     /// <summary>A seção da diagonal pelo perfil de catálogo; nula fora das formas aceitas.</summary>
     public static BraceSection? Section(Member m)
     {
@@ -2028,22 +2049,13 @@ public static class BracingDesign
                         + "Gire o banzo 180° (abas para as barras de alma) e gere a ligação de novo.");
                 }
 
-                var axis = BracingTemplates.Direction(uj.Chord, c.Node);
-                var webs = uj.Webs.Select(x =>
-                {
-                    var (name, tension, compression) = MinimumForce.Axial(model, forces, x.Brace, c.Node);
-                    var cos = Reacao.Core.Model.Vector3.Dot(BracingTemplates.Direction(x.Brace, c.Node), axis);
-                    var (e, w) = BracingTemplates.ChannelEccentricity(model, c, x.Brace) ?? (0, 0);
-                    return (Name: name, F: new ChannelWebForce(x.Brace.Id, Section(x.Brace)!, x.Brace.Material, Math.Sqrt(Math.Max(0, 1 - cos * cos)), x.Web, tension, compression, e, w));
-                }).ToList();
-                var trail = ChannelJointDesign.Check(Section(uj.Chord)!, uj.Chord.Material, webs.Select(w => w.F).ToList(), c.Id);
+                var (governing, trail) = ChannelJointTrail(model, c, m => MinimumForce.Axial(model, forces, m, c.Node));
                 foreach (var x in uj.Webs)
                 {
                     trail = Flag(trail, forces, x.Brace, c.Node);
                 }
 
-                var worst = webs.MaxBy(w => Math.Max(w.F.Tension, w.F.Compression)).Name;
-                return (worst.Length > 0 ? worst : null, trail, null);
+                return (governing.Length > 0 ? governing : null, trail, null);
             }
 
             if (BracingTemplates.ReadTensionBolt(model, c) is { } bolt)

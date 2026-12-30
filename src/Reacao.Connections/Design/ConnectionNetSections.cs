@@ -81,6 +81,13 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
         // pelo nó, e a ponta do banzo soldada em todo o contorno no pilar ficam sem furo e com todos os elementos ligados.
         if (c is GenericConnection cj && BracingTemplates.ReadChannelJoint(model, cj) is { } nest)
         {
+            // Com chapas prolongando as abas, a solda é longitudinal e a seção inteira conta, com o C_t de ChannelJointDesign.
+            if (BracingTemplates.ReadChannelPlate(model, cj) is { } extension && nest.Webs.FirstOrDefault(w => w.Brace.Id == member) is { Brace: { } lapped, Web: { } bead }
+                && BracingDesign.Section(m) is { } us && BracingTemplates.ChannelNotchWeld(model, cj, nest.Chord, lapped, extension.Height) is { } notch)
+            {
+                return new NetSectionData(0, [], ConnectedArea: us.Area * new ChannelWebForce(member, us, m.Material, 1, bead, 0, 0) { Notch = notch.NotchLength }.NetCoefficient, Welded: true);
+            }
+
             return nest.Webs.Any(w => w.Brace.Id == member) && BracingDesign.Section(m) is { } ws
                 ? new NetSectionData(0, [], ConnectedArea: 2 * ws.Depth * ws.Thickness, Welded: true)
                 : new NetSectionData(0, [], Welded: true);
