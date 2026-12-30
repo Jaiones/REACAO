@@ -17,8 +17,8 @@ public sealed partial class ConcreteMemberDesigner
         public string Mark => mark;
         public double Phi => phi;
         public bool Bottom => bottom;
-        public double From => from + RetreatFrom;
-        public double To => to - RetreatTo;
+        public double From => from + RetreatFrom - ShiftFrom;
+        public double To => to - RetreatTo + ShiftTo;
         public bool HookFrom => hookFrom;
         public bool HookTo => hookTo;
         // O que a ponta recua além do que sobrava de ancoragem, a perna de cima desce a mais.
@@ -30,6 +30,10 @@ public sealed partial class ConcreteMemberDesigner
         // Quanto a ponta com gancho recua da face de fora do pilar; até quanto pode (Limit) e até quanto sem descer a perna (Spare).
         public double RetreatFrom { get; set; }
         public double RetreatTo { get; set; }
+        // Quanto a ponta reta avança para a barra sair do tamanho da gêmea, que recuou o gancho da outra ponta; e até quanto pode.
+        public double ShiftFrom { get; set; }
+        public double ShiftTo { get; set; }
+        public (double From, double To) Free { get; init; }
         public (double Limit, double Spare, double Bed) SlackFrom { get; init; }
         public (double Limit, double Spare, double Bed) SlackTo { get; init; }
         public int Layer { get; set; }
@@ -186,6 +190,7 @@ public sealed partial class ConcreteMemberDesigner
         var aggregate = AggregateOf(model, first);
         var (stock, _) = BarLengthsOf(model, first);
         var result = new List<RunBar>();
+        var nearPost = Leg; // perna perto demais da barra do pilar; Even baixa
         var beside = new Dictionary<RunBar, List<(Vector3 Low, Vector3 High, double Phi)>>(ReferenceEqualityComparer.Instance);
         var across = new Dictionary<RunBar, List<(Vector3 A, Vector3 B, double Phi, double Hit)>>(ReferenceEqualityComparer.Instance);
         var lying = new Dictionary<RunBar, List<(Vector3 A, Vector3 B, double Phi)>>(ReferenceEqualityComparer.Instance);
@@ -347,37 +352,80 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         // A mesma barra com o mesmo recuo: a busca recua só a que bate no pilar, e a gêmea saía 6 cm maior, com outro comprimento na lista. Fica como
-        // estava onde igualar aperta ou cruza alguma barra.
+        // estava onde igualar aperta ou cruza alguma barra; a perna mais perto da barra do pilar só desempata, porque as duas se amarram.
         void Even(List<RunBar> all)
         {
+            nearPost = TopLeg;
             double Worth() => all.Sum(r => Cost(r, r.Bar.Y, r.Bar.Depth, all) - 100 * (r.Bar.RetreatFrom + r.Bar.RetreatTo));
-            foreach (var twins in all.GroupBy(r => (r.Bar.Member, r.Bar.Mark, r.Bar.Phi, r.Bar.HookFrom, r.Bar.HookTo,
-                         Math.Round(r.Bar.From - r.Bar.RetreatFrom, 3), Math.Round(r.Bar.To + r.Bar.RetreatTo, 3))).Select(g => g.ToList()).ToList())
+            static bool Uneven(List<RunBar> twins) =>
+                twins.Any(r => Math.Abs(r.Bar.RetreatFrom - twins[0].Bar.RetreatFrom) > 1e-4 || Math.Abs(r.Bar.RetreatTo - twins[0].Bar.RetreatTo) > 1e-4);
+            var groups = all.GroupBy(r => (r.Bar.Member, r.Bar.Mark, r.Bar.Phi, r.Bar.HookFrom, r.Bar.HookTo,
+                         Math.Round(r.Bar.From - r.Bar.RetreatFrom, 3), Math.Round(r.Bar.To + r.Bar.RetreatTo, 3))).Select(g => g.ToList()).ToList();
+            foreach (var twins in groups.Where(Uneven))
             {
-                if (twins.All(r => Math.Abs(r.Bar.RetreatFrom - twins[0].Bar.RetreatFrom) < 1e-4 && Math.Abs(r.Bar.RetreatTo - twins[0].Bar.RetreatTo) < 1e-4))
+                double[] Tries(Func<RunBar, double> retreat) => [.. twins.Select(retreat).Append(0).DistinctBy(d => Math.Round(d, 4)).Order()];
+                if (Best([.. from a in Tries(r => r.Bar.RetreatFrom) from b in Tries(r => r.Bar.RetreatTo) select new[] { (twins, (a, b)) }]))
                     continue;
-                var limit = Worth() + Leg; // aceita uma perna mais perto da barra do pilar, nunca um cruzamento
-                var before = Snapshot(twins);
-                var most = (From: twins.Min(r => r.Bar.SlackFrom.Limit), To: twins.Min(r => r.Bar.SlackTo.Limit));
-                double[] Tries(Func<RunBar, double> retreat, double top) => [.. twins.Select(retreat).Append(0).Where(d => d <= top + 1e-9).DistinctBy(d => Math.Round(d, 4)).Order()];
-                (double Cost, List<(RunBar, double, double, int, double, double)> State)? best = null;
-                foreach (var from in Tries(r => r.Bar.RetreatFrom, most.From))
-                foreach (var to in Tries(r => r.Bar.RetreatTo, most.To))
-                {
-                    Restore(before);
-                    foreach (var r in twins)
-                    {
-                        var tried = r.Retreats;
-                        r.Retreats = [(from, to)];
-                        Place(r, all);
-                        r.Retreats = tried;
-                    }
+                // Uma face de cada vez não sai do lugar quando as duas têm uma barra em cada recuo: os ganchos de uma passam inteiros por dentro dos da outra.
+                (double, double)[] Seen(List<RunBar> g) => [.. g.Select(r => (r.Bar.RetreatFrom, r.Bar.RetreatTo)).Append((0, 0)).DistinctBy(d => (Math.Round(d.Item1, 4), Math.Round(d.Item2, 4)))];
+                if (!groups.Where(g => g[0].Bar.Member == twins[0].Bar.Member && g[0].Up != twins[0].Up && g.All(r => r.Bar.ShiftFrom + r.Bar.ShiftTo < 1e-9))
+                        .Any(other => Best([.. from a in Seen(twins) from b in Seen(other) select new[] { (twins, a), (other, b) }])))
+                    Shift(twins);
+            }
 
-                    if (Worth() is var cost && cost <= limit && (best is null || cost < best.Value.Cost - 1e-9))
-                        best = (cost, Snapshot(twins));
+            // O melhor dos recuos dados, um por grupo de gêmeas; falso, e tudo como estava, onde nenhum cabe.
+            bool Best(List<(List<RunBar> Twins, (double From, double To) Retreat)[]> tries)
+            {
+                var limit = Worth() + Leg; // aceita sair da grade, nunca um cruzamento
+                var before = Snapshot(tries[0].SelectMany(g => g.Twins));
+                (double Cost, List<(RunBar, double, double, int, double, double)> State)? best = null;
+                foreach (var groups in tries.Where(t => t.All(g => g.Twins.All(r => g.Retreat.From <= r.Bar.SlackFrom.Limit + 1e-9 && g.Retreat.To <= r.Bar.SlackTo.Limit + 1e-9))))
+                {
+                    // Primeiro sem sair do lugar na seção: refeitas uma por vez, a primeira pega o lugar que só servia à outra.
+                    Restore(before);
+                    foreach (var (twins, retreat) in groups)
+                        foreach (var r in twins)
+                            r.Retreat(retreat.From, retreat.To);
+                    Keep();
+                    Restore(before);
+                    foreach (var (twins, retreat) in groups)
+                        foreach (var r in twins)
+                        {
+                            var tried = r.Retreats;
+                            r.Retreats = [retreat];
+                            Place(r, all);
+                            r.Retreats = tried;
+                        }
+
+                    Keep();
                 }
 
                 Restore(best?.State ?? before);
+                return best is not null;
+
+                void Keep()
+                {
+                    if (Worth() is var cost && cost <= limit && (best is null || cost < best.Value.Cost - 1e-9))
+                        best = (cost, Snapshot(before.Select(b => b.Run)));
+                }
+            }
+        }
+
+        // Gêmeas com gancho numa ponta só que não couberam com o mesmo recuo: a que recuou avança a ponta reta o mesmo tanto. É a mesma barra, deslocada.
+        void Shift(List<RunBar> twins)
+        {
+            var (hookFrom, hookTo) = (twins[0].Bar.HookFrom, twins[0].Bar.HookTo);
+            if (hookFrom == hookTo)
+                return;
+            double Back(RunBar r) => hookFrom ? r.Bar.RetreatFrom : r.Bar.RetreatTo;
+            var least = twins.Min(Back);
+            var length = twins.Max(r => r.Bar.To - r.Bar.From) + twins.Max(r => hookFrom ? r.Bar.LegFrom : r.Bar.LegTo);
+            if (length > stock + 1e-9 || twins.Any(r => Back(r) - least > (hookFrom ? r.Bar.Free.To : r.Bar.Free.From) + 1e-9))
+                return;
+            foreach (var r in twins)
+            {
+                (r.Bar.ShiftFrom, r.Bar.ShiftTo) = hookFrom ? (0.0, Back(r) - least) : (Back(r) - least, 0.0);
+                r.Retreat(r.Bar.RetreatFrom, r.Bar.RetreatTo);
             }
         }
 
@@ -651,7 +699,7 @@ public sealed partial class ConcreteMemberDesigner
                     if (clear < -1e-4)
                         cost += 3 * Tight;
                     else if (clear > Contact - 1e-4 && clear < ClearNeed(r.Bar.Phi, c.Phi, vertical: false, aggregate) - 5e-5)
-                        cost += Leg;
+                        cost += nearPost;
                 }
             }
 
@@ -960,14 +1008,14 @@ public sealed partial class ConcreteMemberDesigner
                     if (skip)
                         continue;
                     var (legFrom, legTo) = (Leg(straightFrom, bend), Leg(straightTo, bend));
+                    var lowest = barFrom < 0 && (neighbourStart ?? ContinuesAt(model, m, m.Start, anyWidth: true)) is { } ns ? c - model.GetMember(ns).Length : c;
+                    var highest = m.Length - c + (barTo > m.Length && (neighbourEnd ?? ContinuesAt(model, m, m.End, anyWidth: true)) is { } ne ? model.GetMember(ne).Length : 0);
                     // Comprimento em múltiplo do critério: a ponta livre (sem gancho) se estende, sem sair da viga em que termina
                     // nem passar da barra comercial. Barra com gancho nas duas pontas fica como está: a medida é a da gaiola.
                     if (lengthStep > 0)
                     {
                         var exact = barTo - barFrom + (hookFrom ? legFrom : 0) + (hookTo ? legTo : 0);
                         var more = Math.Ceiling(exact / lengthStep - 1e-6) * lengthStep - exact;
-                        var lowest = barFrom < 0 && (neighbourStart ?? ContinuesAt(model, m, m.Start, anyWidth: true)) is { } ns ? c - model.GetMember(ns).Length : c;
-                        var highest = m.Length - c + (barTo > m.Length && (neighbourEnd ?? ContinuesAt(model, m, m.End, anyWidth: true)) is { } ne ? model.GetMember(ne).Length : 0);
                         if (exact + more <= stock + 1e-9)
                         {
                             if (!hookTo && barTo + more <= highest + 1e-9)
@@ -982,7 +1030,7 @@ public sealed partial class ConcreteMemberDesigner
                     var depth = c + t + phi / 2 + layer * (phiMax + gap) + (bottom ? cross.Bottom : cross.Top);
                     list.Add(new BeamBar(m, bar.Mark, phi, bottom, barFrom, barTo, hookFrom, hookTo, legFrom, legTo)
                         { Layer = layer, Pitch = phiMax + gap, Y = y, Depth = depth, Low = c + t + phi / 2, High = b - c - t - phi / 2,
-                            SlackFrom = slackFrom, SlackTo = slackTo, Spans = spans, Bend = bend });
+                            SlackFrom = slackFrom, SlackTo = slackTo, Free = (barFrom - lowest, highest - barTo), Spans = spans, Bend = bend });
                 }
             }
         }

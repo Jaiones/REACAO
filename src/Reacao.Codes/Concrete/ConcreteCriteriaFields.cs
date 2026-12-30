@@ -30,6 +30,9 @@ public static class ConcreteCriteriaKeys
     /// <summary>Múltiplo do comprimento das barras das vigas em m, até 0,5: a ponta livre se estende até ele; ausente = medida exata.</summary>
     public const string BarLengthStep = "concrete.beam.barLengthStep";
 
+    /// <summary>Barras das vigas cujos comprimentos diferem até isto, em m, saem iguais, na medida da maior, de 0 a 1; ausente = 0,20.</summary>
+    public const string EqualBars = "concrete.beam.equalBars";
+
     /// <summary>
     /// Menor folga em m entre as pontas dos negativos dos dois apoios de um vão para a barra virar uma por apoio, de 0,1
     /// a 10; ausente = a barra necessária nos dois apoios corre o vão.

@@ -78,6 +78,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Múltiplo do comprimento das barras das vigas, m; 0 = medida exata (<see cref="ConcreteCriteriaKeys.BarLengthStep"/>).</summary>
     public double BarLengthStep { get; init; }
 
+    /// <summary>Diferença de comprimento até a qual as barras das vigas saem iguais, m; 0 = cada uma na sua medida (<see cref="ConcreteCriteriaKeys.EqualBars"/>).</summary>
+    public double EqualBars { get; init; } = 0.20;
+
     /// <summary>Folga a partir da qual o negativo do vão vira uma barra por apoio, m; nulo = corrida (<see cref="ConcreteCriteriaKeys.SplitNegatives"/>).</summary>
     public double? SplitNegatives { get; init; }
 
@@ -372,6 +375,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             FootingMinHeight = Within(ConcreteCriteriaKeys.FootingMinHeight, 0.2, 2, 0),
             FootingSideStep = Within(ConcreteCriteriaKeys.FootingSideStep, 0, 0.5, 0),
             BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
+            EqualBars = Within(ConcreteCriteriaKeys.EqualBars, 0, 1, c.EqualBars),
             SplitNegatives = options.ContainsKey(ConcreteCriteriaKeys.SplitNegatives) ? Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, 0) : null,
             StirrupSingleBand = options.TryGetValue(ConcreteCriteriaKeys.StirrupSingleBand, out var one) && one == "true",
             SkinHeight = Within(ConcreteCriteriaKeys.SkinHeight, 0.3, 0.6, c.SkinHeight),

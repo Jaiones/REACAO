@@ -446,6 +446,7 @@ public sealed class BarPreferenceTests
     [InlineData(ConcreteCriteriaKeys.StockLength, "4")]
     [InlineData(ConcreteCriteriaKeys.BarLengthStep, "0.6")]
     [InlineData(ConcreteCriteriaKeys.SplitNegatives, "0.05")]
+    [InlineData(ConcreteCriteriaKeys.EqualBars, "1.5")]
     [InlineData(ConcreteCriteriaKeys.SlabNegativeReach, "0.05")]
     [InlineData(ConcreteCriteriaKeys.SlabEdgeReach, "0.6")]
     [InlineData(ConcreteCriteriaKeys.StrutAngle, "25")]
