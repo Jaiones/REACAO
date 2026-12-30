@@ -705,17 +705,17 @@ public class ConcreteBeamDetailTests
     [Fact]
     public void SpacingOfOneBeamMatchesTheWholeModel()
     {
-        // Corrida 20 + 24 + 24 + 24 cm com 34 φ 20 em cima nas pontas: as barras da quarta viga atravessam a terceira,
+        // Corrida 20 + 24 + 24 + 24 cm com 28 φ 20 em cima nas pontas, de 8 m para que os 17 m não caibam numa barra comercial: as barras da quarta viga atravessam a terceira,
         // de 45 cm, e barras de vigas vizinhas ficam apertadas. Os avisos pedidos viga a viga são os do modelo inteiro (NBR 6118:2023, 18.3.2.2).
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
-        double[] x = [0, 4, 4.6, 5.05, 9];
+        double[] x = [0, 8, 8.6, 9.05, 17];
         for (var i = 0; i < x.Length; i++)
             m.AddNode(i + 1, x[i], 0, 0);
         for (var i = 1; i < x.Length; i++)
             m.AddMember(new(i, m.GetNode(i), m.GetNode(i + 1), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(i == 1 ? 0.20 : 0.24, 0.50)), concrete)
                 { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
-        m.Reinforcements = [.. new[] { 1, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = new Reacao.Core.Model.BarSet(34, 0.020) })];
+        m.Reinforcements = [.. new[] { 1, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = new Reacao.Core.Model.BarSet(28, 0.020) })];
         var forces = new SpanForces((_, _) => (20, -60), id => x[id] - x[id - 1]);
         var all = ConcreteMemberDesigner.SpacingIssues(m, forces);
         Assert.Contains(all, i => i.Member != i.OtherMember);
@@ -1557,12 +1557,9 @@ public class ConcreteBeamDetailTests
         Assert.Empty(ConcreteMemberDesigner.BarClashes(m, forces));
     }
 
-    [Theory]
-    [InlineData(2, 0.12, 1, 0.020)] // A de φ 12,5 vira uma só com a de φ 20 do vão vizinho.
-    [InlineData(4, 0.40, 2, 0.0063)] // Grampos de ancoragem e estribos de dentro na mesma viga.
-    public void One_mark_stands_for_one_kind_of_bar_and_one_diameter(int legs, double width, int beam, double renamed)
+    // Duas vigas em linha de 50 cm de altura, vãos de 4 m, pilares da largura delas por 20 cm.
+    private static (Reacao.Core.Model.StructuralModel Model, SpanForces Forces) TwoSpans(double width, int legs, double phi1, double phi2)
     {
-        // Duas vigas em linha, vãos de 4 m, pilares da largura delas por 20 cm: a lista de ferros não pode ter a mesma marca com duas bitolas.
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
         void Add(int id, int a, int b, double height, Reacao.Core.Model.MemberRole role) => m.AddMember(new(id, m.GetNode(a), m.GetNode(b),
@@ -1576,8 +1573,38 @@ public class ConcreteBeamDetailTests
 
         Add(1, 11, 12, 0.50, Reacao.Core.Model.MemberRole.Beam);
         Add(2, 12, 13, 0.50, Reacao.Core.Model.MemberRole.Beam);
-        m.Reinforcements = [new(1) { Bottom = new(legs, 0.0125), Top = new(legs, 0.0125), Stirrups = new(0.005, 0.15, legs) }, new(2) { Bottom = new(legs, 0.020), Top = new(legs, 0.020), Stirrups = new(0.005, 0.15, legs) }];
-        var forces = new SpanForces((id, x) => id < 10 ? (20 - 10 * x, -10 + 20 * x - 5 * x * x) : (0, 0), id => id < 10 ? 4 : 3);
+        m.Reinforcements = [new(1) { Bottom = new(legs, phi1), Top = new(legs, phi1), Stirrups = new(0.005, 0.15, legs) }, new(2) { Bottom = new(legs, phi2), Top = new(legs, phi2), Stirrups = new(0.005, 0.15, legs) }];
+        return (m, new SpanForces((id, x) => id < 10 ? (20 - 10 * x, -10 + 20 * x - 5 * x * x) : (0, 0), id => id < 10 ? 4 : 3));
+    }
+
+    [Theory]
+    [InlineData(0.20, 0.0125, 0.0125)] // Mesma bitola: o par corre os dois vãos (8,20 m) sem emenda no pilar do meio.
+    [InlineData(0.12, 0.0125, 0.020)] // As quatro não cabem no apoio: viram duas, na bitola maior. Antes só uma do par virava.
+    public void Corner_pair_runs_through_the_spans_with_two_equal_bars(double width, double phi1, double phi2)
+    {
+        // Cada canto do estribo leva uma barra (NBR 6118:2023, 18.3.4), e as duas saem iguais, numa posição só, até a barra comercial de 12 m
+        // (Bastos, "Vigas de concreto armado", UNESP: a mesma armadura negativa serve aos dois vãos vizinhos do apoio).
+        var (m, forces) = TwoSpans(width, 2, phi1, phi2);
+        var bars = new[] { 1, 2 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal).Select(b => (id, Bar: b))).ToList();
+        foreach (var top in new[] { false, true })
+        {
+            // As que passam pelo meio dos dois vãos (x = 2 e x = 6), em cima ou embaixo.
+            var through = bars.Where(b => b.Bar.Points.Min(p => p.X) < 2 && b.Bar.Points.Max(p => p.X) > 6 && b.Bar.Points.Average(p => p.Z) > 3 == top).ToList();
+            Assert.Equal(2, through.Count);
+            Assert.Single(through.Select(b => (b.id, b.Bar.Mark, b.Bar.Diameter, Math.Round(ConcreteMemberDesigner.BarLength(b.Bar), 3))).Distinct());
+            Assert.Equal(Math.Max(phi1, phi2), through[0].Bar.Diameter, 9);
+            Assert.InRange(ConcreteMemberDesigner.BarLength(through[0].Bar), 8, 12);
+        }
+
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
+    }
+
+    [Theory]
+    [InlineData(4, 0.40, 2, 0.0063)] // Grampos de ancoragem e estribos de dentro na mesma viga.
+    public void One_mark_stands_for_one_kind_of_bar_and_one_diameter(int legs, double width, int beam, double renamed)
+    {
+        // A lista de ferros não pode ter a mesma marca com duas bitolas.
+        var (m, forces) = TwoSpans(width, legs, 0.0125, 0.020);
 
         foreach (var id in new[] { 1, 2 })
         {

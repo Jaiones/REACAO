@@ -70,6 +70,7 @@ public sealed partial class ConcreteMemberDesigner
         public double IdealY { get; }
         public double IdealDepth { get; }
         public int IdealLayer { get; }
+        public bool OneRow { get; set; } // as iguais a ela vão numa camada só: o par dos cantos, ou mais, se couberem
         public double S0 { get; private set; }
         public double S1 { get; private set; }
         public (double S, double Length)[] Legs { get; private set; } = [];
@@ -155,10 +156,12 @@ public sealed partial class ConcreteMemberDesigner
         // E o trecho dela na corrida e os y das barras encostadas nos dois cantos do estribo.
         var extent = new Dictionary<int, (double From, double To)>();
         var corner = new Dictionary<(int Member, bool Bottom), (double A, double B)>();
+        var vibrator = new Dictionary<int, double>(); // folga do vibrador em cima, por viga
         foreach (var m in members)
         {
             if (SavedBeamDetail(model, m.Id, forces) is not { } detail)
                 continue;
+            vibrator[m.Id] = detail.VibratorGap;
             var cross = CrossOffsets(model, m, forces);
             foreach (var (bottom, set) in new[] { (true, detail.Bottom), (false, detail.Top) })
                 if (set is not null && detail.Result.Checks.FirstOrDefault(k => k.Id == (bottom ? "AS_INFERIOR" : "AS_SUPERIOR")) is { Ok: true } check)
@@ -188,14 +191,16 @@ public sealed partial class ConcreteMemberDesigner
                     .Select(y => like.At(side == 0 ? y : twisted.Width - y, 0).Y).Where(y => !pillars.Any(c => Math.Abs(c.Low.Y - y) < (SideBar + c.Phi) / 2 - 5e-4)));
 
         var aggregate = AggregateOf(model, first);
-        var (stock, _) = BarLengthsOf(model, first);
+        var (stock, lengthStep, equal) = BarLengthsOf(model, first);
         var result = new List<RunBar>();
         var nearPost = Leg; // perna perto demais da barra do pilar; Even baixa
+        var nudge = false; // a barra que entra pouco na do pilar custa na proporção; só para o par que não achou outro lugar
         var beside = new Dictionary<RunBar, List<(Vector3 Low, Vector3 High, double Phi)>>(ReferenceEqualityComparer.Instance);
         var across = new Dictionary<RunBar, List<(Vector3 A, Vector3 B, double Phi, double Hit)>>(ReferenceEqualityComparer.Instance);
         var lying = new Dictionary<RunBar, List<(Vector3 A, Vector3 B, double Phi)>>(ReferenceEqualityComparer.Instance);
-        foreach (var face in bars.GroupBy(r => r.Up))
+        foreach (var face in bars.GroupBy(r => r.Up).Select(g => Joined([.. g])).ToList())
         {
+            Rows(face);
             var placed = new List<RunBar>();
             var done = result.ToList(); // a outra face, já resolvida: só as pernas dos ganchos podem encontrar estas
             foreach (var bar in face)
@@ -209,13 +214,25 @@ public sealed partial class ConcreteMemberDesigner
             Untangle(placed, done, 15);
             while (Bad(placed, done) is { Count: > 0 } bad && Fusion(placed, bad) is { } pair)
             {
-                pair.A.Retreat(0, 0);
-                pair.B.Retreat(0, 0);
-                var single = Fuse(pair.A, pair.B);
-                placed.Remove(pair.A);
-                placed.Remove(pair.B);
-                Place(single, [.. placed, .. done]);
-                placed.Add(single);
+                // As gêmeas das duas também: unir só uma deixava o canto do estribo com duas barras diferentes.
+                var (left, right) = (Row(pair.A, placed), Row(pair.B, placed));
+                // A barra avulsa do vão vizinho entra nas duas do par, se o que ela acrescenta cabe na diferença que o critério iguala.
+                var fewer = left.Count < right.Count ? left : right;
+                var more = fewer == left ? right : left;
+                if (fewer.Count < more.Count && Fuse(more[0], fewer[0]).Bar is var both && both.To - both.From - (more[0].Bar.To - more[0].Bar.From) <= equal + 1e-9)
+                    fewer.AddRange(Enumerable.Repeat(fewer[^1], more.Count - fewer.Count));
+                foreach (var (a, b) in left.Zip(right))
+                {
+                    a.Retreat(0, 0);
+                    b.Retreat(0, 0);
+                    var single = Fuse(a, b);
+                    placed.Remove(a);
+                    placed.Remove(b);
+                    Place(single, [.. placed, .. done]);
+                    placed.Add(single);
+                }
+
+                Rows(placed);
                 Untangle(placed, done, 8);
             }
 
@@ -229,6 +246,11 @@ public sealed partial class ConcreteMemberDesigner
         for (var seed = 1; seed <= 6 && result.Any(r => result.Any(o => Squeezed(r, o))); seed++)
             Untangle(result, [], 60, heat: 50, seed);
         Spread(result);
+        Level(result);
+        // A barra que corre vários vãos tem mais em que esbarrar: insiste também onde só sobrou cruzamento.
+        for (var seed = 7; seed <= 12 && !result.Any(r => result.Any(o => Squeezed(r, o))) && result.Any(r => Cost(r, r.Bar.Y, r.Bar.Depth, result) >= Tight); seed++)
+            Untangle(result, [], 60, heat: 50, seed);
+
         Even(result);
 
         return ids.ToDictionary(id => id, id => result.Where(r => r.Bar.Member.Id == id).Select(r => r.Bar).ToList());
@@ -278,6 +300,65 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
+        // O par igual que saiu em duas camadas: a busca, uma barra de cada vez, não acha o caminho de volta aos cantos. Aqui as duas vão juntas, na
+        // mesma altura e com o mesmo recuo, e as da mesma face se acomodam depois; só fica se o total cai.
+        // shortcut: refaz as vizinhas só nas disposições mais baratas para o par, porque recolocar todas em cada uma dobrava o tempo do detalhamento.
+        void Level(List<RunBar> all)
+        {
+            nudge = true;
+            foreach (var (one, other) in all.SelectMany((a, i) => all.Skip(i + 1).Where(b => Stacked(a, b)).Select(b => (a, b))).ToList())
+            {
+                if (!Stacked(one, other))
+                    continue;
+                var free = one.Bar.Phi + ClearNeed(one.Bar.Phi, one.Bar.Phi, vertical: false, aggregate);
+                var moved = all.Where(o => o != one && o != other && o.Up == one.Up && Overlap(one, o) > 0.1).OrderByDescending(o => o.Bar.Phi).ToList();
+                var still = all.Except(moved).ToList();
+                var best = (Cost: Total(), State: Snapshot([one, other, .. moved]));
+                var depths = Across(one).SelectMany(c => new[] { c.A.Z, c.B.Z }).Select(z => one.Up * (z - one.Z0) + (one.Bar.Phi + 0.008) / 2)
+                    .Where(d => d > one.IdealDepth && d < one.IdealDepth + one.Bar.Pitch).Append(one.IdealDepth).Append(one.Bar.Depth).Append(other.Bar.Depth).DistinctBy(d => Math.Round(d, 3)).ToList();
+                var tries = new List<(double Cost, double Y, double Gap, double Depth, (double From, double To) Retreat)>();
+                foreach (var retreat in Retreats(one))
+                foreach (var depth in depths)
+                for (var y = one.Bar.Low; y <= one.Bar.High - free + 1e-9; y += 0.002)
+                for (var gap = one.Bar.High - y; gap >= free - 1e-9; gap -= 0.004)
+                {
+                    Set(y, gap, depth, retreat);
+                    tries.Add((Cost(one, one.Bar.Y, depth, still) + Cost(other, other.Bar.Y, depth, still), y, gap, depth, retreat));
+                }
+
+                foreach (var (_, y, gap, depth, retreat) in tries.OrderBy(t => t.Cost).Take(12))
+                {
+                    Set(y, gap, depth, retreat);
+                    var others = still.ToList();
+                    foreach (var bar in moved)
+                    {
+                        Place(bar, others);
+                        others.Add(bar);
+                    }
+
+                    if (Total() is var cost && cost < best.Cost - 1e-9)
+                        best = (cost, Snapshot([one, other, .. moved]));
+                }
+
+                Restore(best.State);
+
+                void Set(double y, double gap, double depth, (double From, double To) retreat)
+                {
+                    foreach (var (bar, at) in new[] { (one, y), (other, y + gap) })
+                    {
+                        (bar.Bar.Y, bar.Bar.Depth) = (at, depth);
+                        bar.Bar.Layer = Math.Max(0, (int)Math.Round((depth - bar.IdealDepth) / bar.Bar.Pitch) + bar.IdealLayer);
+                        bar.Retreat(retreat.From, retreat.To);
+                    }
+                }
+            }
+
+            nudge = false;
+            double Total() => all.Sum(r => Cost(r, r.Bar.Y, r.Bar.Depth, all));
+        }
+
+        static bool Stacked(RunBar r, RunBar o) => r != o && Math.Abs(o.Seat.Z - r.Seat.Z) > 0.005 && SameRow(r, o);
+
         static double Overlap(RunBar r, RunBar o) => Math.Min(o.S1, r.S1) - Math.Max(o.S0, r.S0);
 
         bool Overlaps(RunBar r, RunBar o) => r != o && Overlap(r, o) > 0.1
@@ -295,15 +376,54 @@ public sealed partial class ConcreteMemberDesigner
 
         List<RunBar> Bad(List<RunBar> placed, List<RunBar> done) => placed.Where(r => Cost(r, r.Bar.Y, r.Bar.Depth, [.. placed, .. done]) >= Tight).ToList();
 
+        // A barra e as iguais a ela na mesma viga (mesma posição, mesmo trecho), ela primeiro.
+        static bool Twin(RunBar r, RunBar o) => o.Bar.Member == r.Bar.Member && o.Up == r.Up && o.Bar.Mark == r.Bar.Mark && Math.Abs(o.Bar.Phi - r.Bar.Phi) < 1e-9
+            && Math.Abs(o.Bar.From - o.Bar.RetreatFrom - r.Bar.From + r.Bar.RetreatFrom) < 1e-3 && Math.Abs(o.Bar.To + o.Bar.RetreatTo - r.Bar.To - r.Bar.RetreatTo) < 1e-3;
+
+        // E devem ficar na mesma camada, se todas as iguais cabem numa só com a folga do vibrador do critério.
+        static bool SameRow(RunBar r, RunBar o) => r.OneRow && o.OneRow && Twin(r, o);
+
+        // As que se unem juntas: de mais de quatro que não cabem numa camada, uma de cada vez, só onde aperta; o feixe todo pelo apoio não teria lugar.
+        static List<RunBar> Row(RunBar r, List<RunBar> all) => Twins(r, all) is var twins && (r.OneRow || twins.Count <= 4) ? twins : [r];
+
+        void Rows(List<RunBar> face)
+        {
+            foreach (var r in face)
+                r.OneRow = Twins(r, face).Count is > 1 and var n && (n == 2 || BarChoice.PerLayer(r.Bar.High - r.Bar.Low + r.Bar.Phi, r.Bar.Phi, aggregate, r.Bar.Bottom ? 0 : vibrator[r.Bar.Member.Id]) >= n);
+        }
+
+        static List<RunBar> Twins(RunBar r, List<RunBar> all) => [.. all.Where(o => Twin(r, o)).OrderBy(o => o == r ? 0 : 1)];
+
+        // Emendadas sobre um apoio: vãos diferentes, mesma altura de face, uma faixa de largura comum, e a barra única cabe na comercial.
+        bool Joinable(RunBar a, RunBar b) => !a.Bar.Spans.Intersect(b.Bar.Spans).Any()
+            && Overlap(a, b) > 1e-6 && Math.Abs(a.Z0 - b.Z0) < 1e-3 && Room(a, b) is var (low, high) && low <= high
+            && Fuse(a, b).Bar is var f && f.To - f.From + (f.HookFrom ? f.LegFrom : 0) + (f.HookTo ? f.LegTo : 0) <= stock + 1e-9;
+
+        // Pares de mesma bitola de vãos vizinhos viram um par só, de uma ponta da corrida para a outra, até a barra comercial: as duas
+        // barras dos cantos saem iguais e sem emenda nos apoios do caminho. A barra que está sozinha na posição fica por vão.
+        List<RunBar> Joined(List<RunBar> face)
+        {
+            Rows(face);
+            while (face.OrderBy(r => r.S0).ThenByDescending(r => r.S1).Select(a => (A: Row(a, face), B: face.Where(b => b.S1 > a.S1 + 1e-6 && Math.Abs(b.Bar.Phi - a.Bar.Phi) < 1e-9 && Joinable(a, b))
+                       .OrderByDescending(b => b.S1 - b.S0).Select(b => Row(b, face)).FirstOrDefault(t => t.Count > 1))).FirstOrDefault(p => p.A.Count > 1 && p.B is not null) is { A: not null } pairs)
+                foreach (var (a, b) in pairs.A.Zip(pairs.B!).ToList())
+                {
+                    // No lugar da primeira das duas: as corridas escolhem o canto antes das outras.
+                    face[Math.Min(face.IndexOf(a), face.IndexOf(b))] = a.Bar.Member.Id < b.Bar.Member.Id ? Fuse(a, b) : Fuse(b, a);
+                    face.RemoveAll(r => r == a || r == b);
+                    Rows(face);
+                }
+
+            return face;
+        }
+
         // Par que pode virar uma barra: vãos diferentes, mesma altura de face, com pelo menos uma das barras apertada.
         (RunBar A, RunBar B)? Fusion(List<RunBar> placed, List<RunBar> bad)
         {
             var tight = bad.ToHashSet();
             var pairs = placed.SelectMany((a, i) => placed.Skip(i + 1).Select(b => a.Bar.Member.Id < b.Bar.Member.Id ? (A: a, B: b) : (A: b, B: a)))
-                .Where(p => (tight.Contains(p.A) || tight.Contains(p.B)) && !p.A.Bar.Spans.Intersect(p.B.Bar.Spans).Any()
-                    && Math.Min(p.A.S1, p.B.S1) - Math.Max(p.A.S0, p.B.S0) > 1e-6 && Math.Abs(p.A.Z0 - p.B.Z0) < 1e-3 && Room(p.A, p.B) is var (low, high) && low <= high
-                    && Fuse(p.A, p.B).Bar is var f && f.To - f.From + (f.HookFrom ? f.LegFrom : 0) + (f.HookTo ? f.LegTo : 0) <= stock + 1e-9)
-                .OrderBy(p => Math.Abs(p.A.Bar.Phi - p.B.Bar.Phi)).ThenBy(p => (tight.Contains(p.A) ? 0 : 1) + (tight.Contains(p.B) ? 0 : 1)).ToList();
+                .Where(p => (tight.Contains(p.A) || tight.Contains(p.B)) && Joinable(p.A, p.B))
+                .OrderBy(p => Twins(p.A, placed).Count == Twins(p.B, placed).Count ? 0 : 1).ThenBy(p => Math.Abs(p.A.Bar.Phi - p.B.Bar.Phi)).ThenBy(p => (tight.Contains(p.A) ? 0 : 1) + (tight.Contains(p.B) ? 0 : 1)).ToList();
             return pairs.Count > 0 ? pairs[0] : null;
         }
 
@@ -316,26 +436,37 @@ public sealed partial class ConcreteMemberDesigner
                 Math.Min(a.Bar.High - (thicker - a.Bar.Phi) / 2, Math.Max(p, q) - (thicker - b.Bar.Phi) / 2));
         }
 
-        static RunBar Fuse(RunBar a, RunBar b)
+        RunBar Fuse(RunBar a, RunBar b)
         {
             var (low, high) = Room(a, b);
             var phi = Math.Max(a.Bar.Phi, b.Bar.Phi);
             var bend = Math.Max(BeamDetailing.MandrelDiameter(phi), Math.Max(a.Bar.Bend, b.Bar.Bend));
             // Ponta de cada lado (em s) com o gancho de quem chega mais longe; a perna de 8φ cresce com o φ.
-            (double S, bool Hook, double Leg, (double Limit, double Spare, double Bed) Slack) End(bool start)
+            (double S, bool Hook, double Leg, (double Limit, double Spare, double Bed) Slack, double Free) End(bool start)
             {
                 var far = start ? a.S0 <= b.S0 ? a : b : a.S1 >= b.S1 ? a : b;
                 var s = start ? far.S0 : far.S1;
                 var from = far.Along > 0 == start;
                 var curve = bend / 2 + phi / 2 + 8 * phi;
-                return (s, from ? far.Bar.HookFrom : far.Bar.HookTo, Math.Max((from ? far.Bar.LegFrom : far.Bar.LegTo) + (bend - far.Bar.Bend) / 2, curve), from ? far.Bar.SlackFrom : far.Bar.SlackTo);
+                return (s, from ? far.Bar.HookFrom : far.Bar.HookTo, Math.Max((from ? far.Bar.LegFrom : far.Bar.LegTo) + (bend - far.Bar.Bend) / 2, curve), from ? far.Bar.SlackFrom : far.Bar.SlackTo, from ? far.Bar.Free.From : far.Bar.Free.To);
             }
 
             var (first, last) = a.Along > 0 ? (End(true), End(false)) : (End(false), End(true));
-            var bar = new BeamBar(a.Bar.Member, a.Bar.Mark, phi, a.Bar.Bottom, a.Along * (first.S - a.Origin), a.Along * (last.S - a.Origin), first.Hook, last.Hook, first.Leg, last.Leg)
+            var (start, end) = (a.Along * (first.S - a.Origin), a.Along * (last.S - a.Origin));
+            var exact = end - start + (first.Hook ? first.Leg : 0) + (last.Hook ? last.Leg : 0);
+            // O múltiplo de comprimento do critério, como em StraightBars, na ponta reta.
+            if (lengthStep > 0 && Math.Ceiling(exact / lengthStep - 1e-6) * lengthStep - exact is var more && exact + more <= stock + 1e-9)
+            {
+                if (!last.Hook && more <= last.Free)
+                    (end, last.Free) = (end + more, last.Free - more);
+                else if (!first.Hook && more <= first.Free)
+                    (start, first.Free) = (start - more, first.Free - more);
+            }
+
+            var bar = new BeamBar(a.Bar.Member, a.Bar.Mark, phi, a.Bar.Bottom, start, end, first.Hook, last.Hook, first.Leg, last.Leg)
             {
                 Layer = Math.Min(a.IdealLayer, b.IdealLayer), Pitch = Math.Max(a.Bar.Pitch, b.Bar.Pitch), Y = Math.Clamp(a.Bar.Y, low, high),
-                Depth = Math.Min(a.IdealDepth, b.IdealDepth) + (phi - Math.Min(a.Bar.Phi, b.Bar.Phi)) / 2, Low = low, High = high, SlackFrom = first.Slack, SlackTo = last.Slack, Spans = [.. a.Bar.Spans, .. b.Bar.Spans], Bend = bend,
+                Depth = Math.Min(a.IdealDepth, b.IdealDepth) + (phi - Math.Min(a.Bar.Phi, b.Bar.Phi)) / 2, Low = low, High = high, SlackFrom = first.Slack, SlackTo = last.Slack, Free = (first.Free, last.Free), Spans = [.. a.Bar.Spans, .. b.Bar.Spans], Bend = bend,
             };
             return new RunBar(bar, a.Y0, a.Side, a.Z0, a.Up, a.Origin, a.Along);
         }
@@ -630,6 +761,9 @@ public sealed partial class ConcreteMemberDesigner
                 var need = ClearNeed(r.Bar.Phi, o.Bar.Phi, vertical: false, aggregate);
                 var reach = (r.Bar.Phi + o.Bar.Phi) / 2;
                 var (dy, dz) = (o.Seat.Y - at.Y, o.Seat.Z - at.Z);
+                // O par igual fica na mesma camada: uma sobre a outra, as duas saíam do canto, que ia para a barra avulsa.
+                if (Math.Abs(dz) > 0.005 && SameRow(r, o))
+                    cost += Leg;
                 if (overlap > 1e-6)
                 {
                     var d = Math.Sqrt(dy * dy + dz * dz);
@@ -687,8 +821,8 @@ public sealed partial class ConcreteMemberDesigner
                 if (cost >= limit)
                     return cost;
                 var reach = (r.Bar.Phi + c.Phi) / 2;
-                if (at.Z > c.Low.Z && at.Z < c.High.Z && Along(c.Low, c.High, at.Z) is var p && p.X > r.S0 && p.X < r.S1 && Math.Abs(p.Y - at.Y) < reach - 1e-4)
-                    cost += 3 * Tight;
+                if (at.Z > c.Low.Z && at.Z < c.High.Z && Along(c.Low, c.High, at.Z) is var p && p.X > r.S0 && p.X < r.S1 && reach - Math.Abs(p.Y - at.Y) is > 1e-4 and var into)
+                    cost += nudge && into < Nudge ? 3 * Tight * into / Nudge : 3 * Tight;
                 foreach (var (s, length) in r.Legs)
                 {
                     var (from, to) = (Math.Max(c.Low.Z, Math.Min(at.Z, at.Z + r.Up * length)), Math.Min(c.High.Z, Math.Max(at.Z, at.Z + r.Up * length)));
@@ -801,6 +935,9 @@ public sealed partial class ConcreteMemberDesigner
     private const double Corner = 100;
     private const double CornerReach = 0.035;
 
+    // Barra que entra menos que isto na do pilar se afasta na montagem: não vale pôr o par igual fora dos cantos no vão inteiro.
+    private const double Nudge = 0.006;
+
     // Perna deitada do topo do pilar no caminho da barra: é a mais fácil de afastar na montagem, então só desempata.
     private const double TopLeg = 5;
 
@@ -826,7 +963,7 @@ public sealed partial class ConcreteMemberDesigner
         var (b, c, t) = (detail.Width, detail.Cover, detail.Stirrups.Diameter);
         var list = new List<BeamBar>();
         var aggregate = AggregateOf(model, m);
-        var (stock, lengthStep) = BarLengthsOf(model, m);
+        var (stock, lengthStep, _) = BarLengthsOf(model, m);
         var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
         // Apoio intermediário (outra viga de concreto alinhada no nó): as barras que chegam a ele passam sem gancho e
         // entram ℓb no vizinho; o vizinho faz o mesmo, e a sobreposição de 2ℓb ≥ ℓ0t emenda as duas sobre o apoio

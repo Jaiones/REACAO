@@ -303,7 +303,7 @@
               <TextBox Text="{Binding BarLengthStep}" PlaceholderText="{l:Tr concreteModule.barLengthStep.exact}" />
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.equalBars}" Tag="{l:Tr concreteModule.equalBars.note}" IsEnabled="{Binding HasBeamCriteria}">
-              <TextBox Text="{Binding EqualBars}" PlaceholderText="20" />
+              <TextBox Text="{Binding EqualBars}" PlaceholderText="40" />
             </HeaderedContentControl>
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.splitNegatives}" Tag="{l:Tr concreteModule.splitNegatives.note}" IsEnabled="{Binding HasBeamCriteria}">
               <TextBox Text="{Binding SplitNegatives}" PlaceholderText="{l:Tr concreteModule.splitNegatives.never}" />

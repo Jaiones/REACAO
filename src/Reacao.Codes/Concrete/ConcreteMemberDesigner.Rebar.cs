@@ -119,10 +119,10 @@ public sealed partial class ConcreteMemberDesigner
         return list;
     }
 
-    private static (double Stock, double Step) BarLengthsOf(StructuralModel model, Member m)
+    private static (double Stock, double Step, double Equal) BarLengthsOf(StructuralModel model, Member m)
     {
-        try { return ConcreteCriteria.For(model, m) is var c ? (c.StockLength, c.BarLengthStep) : default; }
-        catch (FormatException) { return (ConcreteCriteria.Default.StockLength, 0); }
+        try { return ConcreteCriteria.For(model, m) is var c ? (c.StockLength, c.BarLengthStep, c.EqualBars) : default; }
+        catch (FormatException) { return (ConcreteCriteria.Default.StockLength, 0, 0); }
     }
 
     private static double AggregateOf(StructuralModel model, Member m)

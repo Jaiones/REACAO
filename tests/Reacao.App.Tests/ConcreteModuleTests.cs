@@ -308,7 +308,7 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal((true, false), (beam.BeamFewestBars, column.BeamFewestBars));
         Assert.Equal((true, 0.010, 0.45, 0.0063), (beam.StirrupSingleBand, beam.HangerDiameter, beam.SkinHeight, beam.SkinDiameter));
         Assert.Equal((false, null, 0.60, 0.008), (column.StirrupSingleBand, column.HangerDiameter, column.SkinHeight, column.SkinDiameter));
-        Assert.Equal((0, null, false, 0.20), (column.BarLengthStep, column.SplitNegatives, column.FullBottomBars, column.EqualBars));
+        Assert.Equal((0, null, false, 0.40), (column.BarLengthStep, column.SplitNegatives, column.FullBottomBars, column.EqualBars));
         Assert.Equal((35, null, 0.85, 1), (beam.StrutAngle, column.StrutAngle, beam.Redistribution, column.Redistribution));
         Assert.Equal([0.010, 0.0125], beam.BarDiameters);
         Assert.Equal([0.020], column.BarDiameters);
