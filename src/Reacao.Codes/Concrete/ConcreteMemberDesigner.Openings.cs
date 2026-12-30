@@ -18,29 +18,16 @@ public sealed partial class ConcreteMemberDesigner
     /// do pilar; a condição d (armadura não cortada) fica com quem detalha, como em <see cref="BeamHoles.Check"/>.
     /// </summary>
     private static List<MemberCheck> WebHoles(Member m, double b, double h, ConcreteDesignParameters concrete, ConcreteCriteria criteria,
-        List<(string Combination, SectionForces F)> stations, IDesignForces forces, List<CriteriaIssue> notes)
+        List<(string Combination, SectionForces F)> stations, IDesignForces forces, List<CriteriaIssue> notes, Func<IReadOnlyList<OpeningSteel>> drawn)
     {
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         var holes = m.WebOpenings.OrderBy(o => o.Position).ToList();
         var face = Math.Max(0.05, 2 * cover);
         var checks = new List<MemberCheck>();
         var pending = new List<string>();
-        for (var k = 0; k < holes.Count; k++)
+        foreach (var o in holes)
         {
-            var o = holes[k];
-            var gap = holes.Where((_, j) => j != k).Select(n => Math.Abs(n.Position - o.Position) - (n.Width + o.Width) / 2)
-                .DefaultIfEmpty(double.PositiveInfinity).Min();
-            var x = stations.MinBy(s => Math.Abs(s.F.X - o.Position)).F.X;
-            var at = stations.Where(s => Math.Abs(s.F.X - x) < 1e-9).MaxBy(s => Math.Abs(s.F.My));
-            // Zona tracionada: o furo inteiro abaixo da linha neutra, tomada no limite de ductilidade x = 0,45·d (14.6.4.3),
-            // o maior x da viga; My positivo traciona a face de baixo e Offset positivo sobe. Furo no eixo cabe quando a
-            // borda de cima dele fica a 0,45·d ou mais da face comprimida.
-            var d = h - cover - 0.015;
-            var fromCompressed = h / 2 - (at.F.My >= 0 ? o.Offset : -o.Offset) - o.Height / 2;
-            var tension = fromCompressed >= 0.45 * d - 1e-9;
-            var toFace = Math.Max(h / 2 - Math.Abs(o.Offset) - o.Height / 2, 0);
-            var toSupport = Math.Max(Math.Min(o.Position, m.Length - o.Position) - o.Width / 2, 0);
-            var r = BeamHoles.Check(new BeamHole(Math.Max(o.Width, o.Height), toFace, toSupport, Math.Max(gap, 1e-9), tension), h, cover);
+            var (r, at, toFace, toSupport, why) = Hole(m, o, b, h, cover, concrete, stations);
             var u = toFace > 0 ? face / toFace : double.PositiveInfinity;
             // A distância à face sai sempre como verificação (assim não fica a nota genérica de furo não verificado).
             checks.Add(new MemberCheck("FURO.nbr6118", $"Furo na alma em x = {o.Position:0.##} m", Norm with { Item = "13.2.5.1" }, at.Combination, o.Position, u,
@@ -50,13 +37,13 @@ public sealed partial class ConcreteMemberDesigner
                 { Forces = at.F });
             if (!r.Allowed || r.Exempt)
                 continue;
-            if (OutOfReach(o, b, h, cover, toSupport, gap, concrete, stations) is { } why)
+            if (why is not null)
             {
                 pending.Add($"x = {o.Position:0.##} m (falha {string.Join(", ", r.Failed)}; {why})");
                 continue;
             }
 
-            var (check, steel) = Chords(m, o, b, h, cover, concrete, criteria, stations, forces);
+            var (check, steel, _) = Chords(m, o, b, h, cover, concrete, criteria, stations, forces, drawn().FirstOrDefault(p => p.Opening == o));
             checks.Add(check);
             notes.Add(steel);
         }
@@ -65,6 +52,26 @@ public sealed partial class ConcreteMemberDesigner
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FURO_SECAO_REMANESCENTE",
                 $"Furo(s) na alma sem a dispensa da 13.2.5.1 ({string.Join("; ", pending)}): a seção remanescente não foi verificada."));
         return checks;
+    }
+
+    // A dispensa de um furo, a seção que a decide, as distâncias e, se for o caso, por que a conta dos banzos não vale para ele.
+    private static (BeamHoleResult Result, (string Combination, SectionForces F) At, double ToFace, double ToSupport, string? Why) Hole(Member m, MemberWebOpening o,
+        double b, double h, double cover, ConcreteDesignParameters concrete, List<(string Combination, SectionForces F)> stations)
+    {
+        var gap = m.WebOpenings.Where(n => !ReferenceEquals(n, o)).Select(n => Math.Abs(n.Position - o.Position) - (n.Width + o.Width) / 2)
+            .DefaultIfEmpty(double.PositiveInfinity).Min();
+        var x = stations.MinBy(s => Math.Abs(s.F.X - o.Position)).F.X;
+        var at = stations.Where(s => Math.Abs(s.F.X - x) < 1e-9).MaxBy(s => Math.Abs(s.F.My));
+        // Zona tracionada: o furo inteiro abaixo da linha neutra, tomada no limite de ductilidade x = 0,45·d (14.6.4.3),
+        // o maior x da viga; My positivo traciona a face de baixo e Offset positivo sobe. Furo no eixo cabe quando a
+        // borda de cima dele fica a 0,45·d ou mais da face comprimida.
+        var d = h - cover - 0.015;
+        var fromCompressed = h / 2 - (at.F.My >= 0 ? o.Offset : -o.Offset) - o.Height / 2;
+        var tension = fromCompressed >= 0.45 * d - 1e-9;
+        var toFace = Math.Max(h / 2 - Math.Abs(o.Offset) - o.Height / 2, 0);
+        var toSupport = Math.Max(Math.Min(o.Position, m.Length - o.Position) - o.Width / 2, 0);
+        var r = BeamHoles.Check(new BeamHole(Math.Max(o.Width, o.Height), toFace, toSupport, Math.Max(gap, 1e-9), tension), h, cover);
+        return (r, at, toFace, toSupport, r.Allowed && !r.Exempt ? OutOfReach(o, b, h, cover, toSupport, gap, concrete, stations) : null);
     }
 
     /// <summary>Altura do banzo de cima e do de baixo, e a distância do centro das barras às faces deles.</summary>
@@ -93,10 +100,11 @@ public sealed partial class ConcreteMemberDesigner
     /// banzos, a cortante repartida entre eles e momento V·a/2 nas pontas de cada um (Silva e Giongo, 2000, p. 166 a 169). O
     /// banzo comprimido é dimensionado para a cortante toda e o tracionado para a parte da rigidez da seção bruta, a favor da
     /// segurança: a soma passa de V. Ao lado da abertura, estribos para 2·V, como na treliça de Cook e Mitchell do Exemplo 6.3
-    /// do livro. A mesa da viga T e L não conta. As áreas saem na nota FURO_ARMADURA, porque as barras não são desenhadas.
+    /// do livro. A mesa da viga T e L não conta. <paramref name="drawn"/>: as barras da abertura no detalhamento (<see cref="OpeningBars"/>); sem elas, as áreas
+    /// saem na nota FURO_ARMADURA, para armar à mão.
     /// </summary>
-    private static (MemberCheck Check, CriteriaIssue Steel) Chords(Member m, MemberWebOpening o, double b, double h, double cover,
-        ConcreteDesignParameters concrete, ConcreteCriteria criteria, List<(string Combination, SectionForces F)> stations, IDesignForces forces)
+    private static (MemberCheck Check, CriteriaIssue Steel, (Chord Upper, Chord Lower, double Hang) Need) Chords(Member m, MemberWebOpening o, double b, double h, double cover,
+        ConcreteDesignParameters concrete, ConcreteCriteria criteria, List<(string Combination, SectionForces F)> stations, IDesignForces forces, OpeningSteel? drawn = null)
     {
         var (top, bottom, edge) = ChordSizes(o, h, cover);
         var lever = o.Height + (top + bottom) / 2;
@@ -133,8 +141,11 @@ public sealed partial class ConcreteMemberDesigner
                 Sym("hinf", bottom, "m", "altura do banzo de baixo"), Sym("As,inf", lower.Face * 1e4, "cm²", "em cada face do banzo de baixo"), Sym("Asw,inf/s", lower.Hoops * 1e4, "cm²/m", "estribos do banzo de baixo"),
                 Sym("As,susp", hang * 1e4, "cm²", "estribos de cada lado da abertura, 2·Vd/fyd"))) { Forces = worst.F };
         string Bars(string name, Chord c) => string.Create(PtBr, $"no banzo de {name} ({c.Height * 100:0.#} cm), {c.Face * 1e4:0.0#} cm² em cada face e estribos de {c.Hoops * 1e4:0.0#} cm²/m");
-        return (check, new CriteriaIssue(CriteriaIssueKind.Note, "FURO_ARMADURA", string.Create(PtBr,
-            $"Abertura em x = {o.Position:0.##} m ({o.Width * 100:0.#} × {o.Height * 100:0.#} cm) verificada, mas as barras desenhadas ignoram a abertura. Arme à mão: {Bars("cima", upper)}; {Bars("baixo", lower)}, já com a flexão da viga; de cada lado, {hang * 1e4:0.0#} cm² de estribos da altura da viga em {h / 3 * 100:0} cm; e barras inclinadas nos cantos. Passe as barras dos banzos além da abertura pela altura do banzo mais a ancoragem. A flecha é a da viga sem a abertura."), norm));
+        var note = drawn is not null ? new CriteriaIssue(CriteriaIssueKind.Note, "FURO_FLECHA", string.Create(PtBr,
+            $"Abertura em x = {o.Position:0.##} m com as barras no detalhamento{(drawn.Corner > 0 ? "" : ", menos as inclinadas dos cantos, que não cabem no banzo")}. A flecha é a da viga sem a abertura."), norm)
+            : new CriteriaIssue(CriteriaIssueKind.Note, "FURO_ARMADURA", string.Create(PtBr,
+            $"Abertura em x = {o.Position:0.##} m ({o.Width * 100:0.#} × {o.Height * 100:0.#} cm) verificada, mas as barras dela não cabem no detalhamento automático. Arme à mão: {Bars("cima", upper)}; {Bars("baixo", lower)}, já com a flexão da viga; de cada lado, {hang * 1e4:0.0#} cm² de estribos da altura da viga em {h / 3 * 100:0} cm; e barras inclinadas nos cantos. Passe as barras dos banzos além da abertura pela altura do banzo mais a ancoragem. A flecha é a da viga sem a abertura."), norm);
+        return (check, note, (upper, lower, hang));
     }
 
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
@@ -161,6 +172,14 @@ public sealed partial class ConcreteMemberDesigner
         public double Hoops { get; private set; }
         public double Ratio => Face / _most;
 
+        /// <summary>Maior VSd/VRd2, que limita o passo dos estribos (18.3.3.2).</summary>
+        public double Strut { get; private set; }
+
+        /// <summary>Área por face com o centro das barras a outra distância da face: o binário entre elas encurta.</summary>
+        public double FaceAt(double at) => Face * (height - 2 * edge) / Math.Max(height - edge - at, 0.02);
+
+        public double HoopsAt(double at) => Hoops * Math.Max(1, (height - edge) / Math.Max(height - at, 0.02));
+
         /// <summary>Junta uma combinação (normal, tração positiva, e cortante) e devolve o aproveitamento dela sem contar a armadura das outras.</summary>
         public double Add(double n, double v, double opening)
         {
@@ -168,6 +187,7 @@ public sealed partial class ConcreteMemberDesigner
             var shear = BeamShear.Design(b, height - edge, v, concrete, strutAngle, BeamShear.FullTension(n, moment, b, height, height / 2 - edge, concrete) ? v : 0);
             Hoops = Math.Max(Hoops, shear.AswPerS);
             var strut = v / shear.VRd2;
+            Strut = Math.Max(Strut, strut);
             if (n >= 0)
             {
                 var flex = BeamBend(new SectionForces(0, n, 0, 0, 0, moment, 0), b, height, null, edge, edge, concrete);

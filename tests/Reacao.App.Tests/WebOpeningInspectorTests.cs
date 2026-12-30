@@ -120,9 +120,9 @@ public sealed class ConcreteWebOpeningTests : IDisposable
         await vm.LastOperation;
         var row = vm.ConcreteChecks!.Rows.Single(r => r.Member == beams[0]);
         // O furo no eixo cumpre a distância à face (16,5 cm ≥ 5 cm) e a medida (b), mas não está na zona tracionada (a): os banzos
-        // são verificados e as barras deles ficam à mão.
+        // são verificados e as barras deles saem no detalhamento.
         Assert.Contains(row.Result.Checks, c => c.Id == "FURO_BANZOS.nbr6118" && c.Ok);
-        Assert.Contains(row.Result.Notes, n => n.Id == "FURO_ARMADURA");
+        Assert.Contains(row.Result.Notes, n => n.Id == "FURO_FLECHA");
         Assert.DoesNotContain(row.Result.Checks, c => c.Id == "FURO.nbr6118" && !c.Ok);
     }
 }

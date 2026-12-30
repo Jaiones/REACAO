@@ -61,14 +61,14 @@ public class ConcreteMemberDesignerTests
         var axis = Run(new MemberWebOpening(2.5, 0, 0.08, 0.08, WebOpeningShape.Circle));
         Assert.DoesNotContain(axis.Notes, n => n.Id is "FURO_SECAO_REMANESCENTE" or PendingChecks.WebOpeningsNote);
         // Ø15 cm no eixo: maior que 12 cm (b) e com a borda a 0,175 m da face de cima (a): distância à face conferida (6/17,5)
-        // e banzos de 17,5 cm verificados, com z = 0,15 + 0,175 = 0,325 m e N = 120/0,325 = 369 kN; as barras ficam à mão.
+        // e banzos de 17,5 cm verificados, com z = 0,15 + 0,175 = 0,325 m e N = 120/0,325 = 369 kN; as barras saem no detalhamento.
         var big = Run(new MemberWebOpening(2.5, 0, 0.15, 0.15, WebOpeningShape.Circle));
         Assert.Equal(0.06 / 0.175, big.Checks.Single(k => k.Id == "FURO.nbr6118").Utilization, 9);
         var chords = big.Checks.Single(k => k.Id == "FURO_BANZOS.nbr6118");
         double Value(MemberCheck k, string symbol) => k.Trail.Symbols.Single(y => y.Name == symbol).Value;
         Assert.Equal(120 / 0.325, Value(chords, "Ninf"), 6);
         Assert.Equal(-120 / 0.325, Value(chords, "Nsup"), 6);
-        Assert.True(PendingChecks.IsPending(Assert.Single(big.Notes, n => n.Id == "FURO_ARMADURA")));
+        Assert.True(PendingChecks.IsPending(Assert.Single(big.Notes, n => n.Id == "FURO_FLECHA")));
         Assert.DoesNotContain(big.Notes, n => n.Id is "FURO_SECAO_REMANESCENTE" or PendingChecks.WebOpeningsNote);
 
         // Fora do alcance da conta (perto do apoio, banzo esbelto, outro furo ao lado): segue como não verificada.
@@ -87,6 +87,73 @@ public class ConcreteMemberDesignerTests
         var sheared = Run(new MemberWebOpening(1.25, 0, 0.30, 0.20, WebOpeningShape.Rectangle)).Checks.Single(k => k.Id == "FURO_BANZOS.nbr6118");
         Assert.Equal(56, Value(sheared, "Vd"), 6); // 100·(1 − 1,10/2,5)
         Assert.Equal(2 * 56 / 43.478, Value(sheared, "As,susp"), 3);
+    }
+
+    [Fact]
+    public void Abertura_grande_sai_com_as_barras()
+    {
+        // Viga 20 × 50 de 5 m com 20 kN/m e abertura de 30 × 20 cm no eixo, a 1,75 m do apoio: banzos de 15 cm.
+        const double q = 20, l = 5;
+        var forces = new Forces([.. Enumerable.Range(0, 51).Select(i => i * l / 50).Select(x => new SectionForces(x, 0, 0, q * (l / 2 - x), 0, q * x * (l - x) / 2, 0))]);
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.AddNode(2, l, 0, 0);
+        model.AddMember(new Member(1, model.GetNode(1), model.GetNode(2), new RectangleSection(0.20, 0.50).ToCoreSection(),
+            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam }, WebOpenings = [new(1.75, 0, 0.30, 0.20, WebOpeningShape.Rectangle)] });
+        var r = new ConcreteMemberDesigner().Check(model, forces).Single();
+        double Value(string symbol) => r.Checks.Single(k => k.Id == "FURO_BANZOS.nbr6118").Trail.Symbols.Single(y => y.Name == symbol).Value;
+        Assert.True(PendingChecks.IsPending(Assert.Single(r.Notes, n => n.Id == "FURO_FLECHA")));
+        Assert.DoesNotContain(r.Notes, n => n.Id == "FURO_ARMADURA");
+
+        // As barras no meio da abertura cobrem cada face dos banzos, e os estribos, o banzo e a suspensão de cada lado.
+        var bars = ConcreteMemberDesigner.BeamRebars(model, 1, forces)!.Bars;
+        double Steel(double from, double to) => bars.Where(x => x.Kind == RebarKind.Longitudinal && x.Points.Zip(x.Points.Skip(1)).Any(p => Math.Abs(p.First.Z - p.Second.Z) < 1e-6
+                && Math.Min(p.First.X, p.Second.X) < 1.60 && Math.Max(p.First.X, p.Second.X) > 1.90 && p.First.Z > from && p.First.Z < to)).Sum(x => Math.PI * x.Diameter * x.Diameter / 4) * 1e4;
+        Assert.InRange(Steel(.175, .25) / Value("As,sup"), 1, 2.5);
+        Assert.InRange(Steel(.10, .175) / Value("As,sup"), 1, 2.5);
+        Assert.InRange(Steel(-.25, -.175) / Value("As,inf"), 1, 2.5);
+        Assert.InRange(Steel(-.175, -.10) / Value("As,inf"), 1, 2.5);
+        var hoops = bars.Where(x => x.Kind == RebarKind.Stirrup).ToList();
+        double Tall(RebarPlacement x) => x.Points.Max(p => p.Z) - x.Points.Min(p => p.Z);
+        double Hoops(double from, double to, bool full) => hoops.Where(x => Tall(x) > .40 == full).Sum(x => Enumerable.Range(0, x.Count).Count(i => x.Points[0].X + i * x.Spacing is var at && at > from && at < to))
+            * 2 * Math.PI * hoops[0].Diameter * hoops[0].Diameter / 4 * 1e4;
+        Assert.InRange(Hoops(1.60 - .5 / 3 - 1e-6, 1.60, true) / Value("As,susp"), 1, 3);
+        Assert.InRange(Hoops(1.90, 1.90 + .5 / 3 + 1e-6, true) / Value("As,susp"), 1, 3);
+        Assert.True(Hoops(1.60, 1.90, false) >= .30 * (Value("Asw,sup/s") + Value("Asw,inf/s")));
+        // Nada atravessa o vazio.
+        Assert.DoesNotContain(bars, x => x.Points.Append(x.Points[0]).Zip(x.Points.Skip(1)).Any(p => Enumerable.Range(0, 41).Select(i => p.First + (p.Second - p.First) * (i / 40.0))
+            .Any(q => q.X > 1.60 && q.X < 1.90 && q.Z > -.10 && q.Z < .10)));
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(model, forces));
+        Assert.Empty(ConcreteMemberDesigner.BarClashes(model, forces));
+        Assert.Contains(bars, x => x.Points.Count > 2 && x.Points.Zip(x.Points.Skip(1)).Any(p => Math.Abs(p.First.Z - p.Second.Z) > .05 && Math.Abs(p.First.X - p.Second.X) > .05)); // inclinadas
+
+        // Armadura gravada sem os banzos: o detalhamento cobra.
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new(2, 0.010), Top = new(2, 0.005) }];
+        Assert.True(new ConcreteMemberDesigner().Check(model, forces).Single().Checks.Single(k => k.Id == "ARMADURA_ADOTADA").Utilization > 1);
+    }
+
+    [Fact]
+    public void Armadura_de_pele_para_no_cobrimento_da_abertura()
+    {
+        // Viga 20 × 80 de 6 m, com pele, e abertura de 40 × 35 cm: as laterais da altura dela saem em dois pedaços.
+        const double q = 30, l = 6;
+        var forces = new Forces([.. Enumerable.Range(0, 61).Select(i => i * l / 60).Select(x => new SectionForces(x, 0, 0, q * (l / 2 - x), 0, q * x * (l - x) / 2, 0))]);
+        StructuralModel Beam(params MemberWebOpening[] holes)
+        {
+            var model = new StructuralModel();
+            model.AddNode(1, 0, 0, 0);
+            model.AddNode(2, l, 0, 0);
+            model.AddMember(new Member(1, model.GetNode(1), model.GetNode(2), new RectangleSection(0.20, 0.80).ToCoreSection(),
+                Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam }, WebOpenings = holes });
+            return model;
+        }
+
+        var bars = ConcreteMemberDesigner.BeamRebars(Beam(new MemberWebOpening(3, 0, 0.40, 0.35, WebOpeningShape.Rectangle)), 1, forces)!.Bars;
+        bool Side(RebarPlacement x) => x.Kind == RebarKind.Longitudinal && x.Points.Count == 2 && Math.Abs(x.Points[0].Z) < 0.175;
+        var plain = ConcreteMemberDesigner.BeamRebars(Beam(), 1, forces)!.Bars.Where(Side).ToList();
+        Assert.NotEmpty(plain);
+        Assert.Equal(2 * plain.Count, bars.Count(Side));
+        Assert.All(bars.Where(Side), x => Assert.True(x.Points.Max(p => p.X) <= 2.80 - 0.029 || x.Points.Min(p => p.X) >= 3.20 + 0.029));
     }
 
     [Fact]

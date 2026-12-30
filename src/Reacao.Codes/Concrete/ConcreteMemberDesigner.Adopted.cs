@@ -66,6 +66,11 @@ public sealed partial class ConcreteMemberDesigner
                 if (saved.Stirrups is { } mesh)
                     Compare(c, Raw("As,malha"), Math.PI * mesh.Diameter * mesh.Diameter / 4 / mesh.Spacing, "estribos (um ramo, por metro, na malha da viga-parede)");
             }
+            else if (c.Id == "FURO_BANZOS.nbr6118")
+            {
+                Compare(c, Cm2(c, "As,inf"), Area(saved.Bottom), "inferior (banzo da abertura)");
+                Compare(c, Cm2(c, "As,sup"), Area(saved.Top), "superior (banzo da abertura)");
+            }
             else if (c.Id == "CORTANTE" && saved.Stirrups is { } st)
                 Compare(c, Cm2(c, "Asw/s"), st.Legs * Math.PI * st.Diameter * st.Diameter / 4 / st.Spacing, "estribos (por metro)");
             else if (c.Id == "TORCAO" && saved.Stirrups is { } tie && Cm2(c, "Aramo/s") is var ram && double.IsFinite(ram))

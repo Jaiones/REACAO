@@ -312,7 +312,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         notes.AddRange(BeamProportions(model, m, b, h, flange));
         if (DeepBeam(model, m, h, d).Issue is { } deep)
             notes.Add(deep);
-        checks.AddRange(WebHoles(m, b, h, concrete, criteria, stations, forces, notes));
+        checks.AddRange(WebHoles(m, b, h, concrete, criteria, stations, forces, notes, () => SavedBeamDetail(model, m.Id, forces)?.Openings ?? []));
 
         // Compressão relevante pede flexo-compressão (17.2.5), que a viga não faz: não verificada, em vez de "atende".
         if (-stations.Min(s => s.F.N) > 0.1 * concrete.Fcd * ac)

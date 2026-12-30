@@ -136,6 +136,7 @@ public sealed class GiongoTests(ITestOutputHelper output)
         // Suspensão: 2·V no livro (18,2 kN para V = 9,1), no meio da abertura; aqui na ponta dela e com o 1,4.
         Near("Ex. 6.3: estribos ao lado da abertura, em V do meio e sem o 1,4", 0.42, Value("As,susp") * 9.1 / Value("Vd"), 0.01);
         Assert.True(k.Ok);
+        // No banzo de 10 cm os estribos pediriam ramos a 4 cm (18.3.3.2): as barras ficam para armar à mão.
         Assert.Contains(r.Notes, n => n.Id == "FURO_ARMADURA");
     }
 

@@ -33,6 +33,9 @@ public sealed record ConcreteBeamDetail(double Width, double Height, double Cove
     /// <summary>Parte da armadura do apoio da viga-parede contínua que vai nas laterais, nas duas somadas, de 0,2 a 0,8 da altura (22.4.4.1), m².</summary>
     public double DeepMiddle { get; init; }
 
+    /// <summary>Barras das aberturas na alma que a verificação cobre (21.3); vazia sem abertura ou onde elas não cabem.</summary>
+    public IReadOnlyList<OpeningSteel> Openings { get; init; } = [];
+
     /// <summary>Do nó à face do pilar em cada ponta, m: os estribos ficam entre as faces. Zero sem pilar.</summary>
     public (double Start, double End) Faces { get; init; }
 
@@ -135,6 +138,11 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
+        var holes = m.WebOpenings.Count == 0 || deepSpan is not null ? [] : OpeningNeeds(m, b, h, cover, concrete, criteria,
+            [.. UltimateStations(model, m, forces, forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name), criteria).Lists.SelectMany(l => l.Stations.Select(f => (l.Combination, f)))], forces);
+        // A face de fora de cada banzo é a da viga: as barras dela cobrem também o banzo.
+        double ChordNeed(bool low, double at) => holes.Select(o => (low ? o.Lower : o.Upper).FaceAt(at)).DefaultIfEmpty(0).Max();
+
         var hung = HungBeams(model, m, h, forces).ToList();
         var suspension = hung.GroupBy(x => x.Node.Id).Select(g => g.Sum(x => x.Area / x.Zone)).DefaultIfEmpty(0).Max();
         double HungReach(Node n) => hung.Where(x => x.Node.Id == n.Id).Select(x => x.Reach).DefaultIfEmpty(0).Max();
@@ -208,7 +216,7 @@ public sealed partial class ConcreteMemberDesigner
             var ms = frequent.Count > 0 ? frequent.Max(f => (low ? 1 : -1) * f.My) * (inBands && !low ? deepTop / (deepTop + deepMiddle) : 1) : 0;
             AdoptedBars For(double at)
             {
-                var steel = torsion.Face + (low ? Math.Max(deepTie, governing.Max(f => Need(f, low, at, other))) : TopNeed(governing.Max(f => Need(f, low, other, at))));
+                var steel = torsion.Face + Math.Max(ChordNeed(low, at), low ? Math.Max(deepTie, governing.Max(f => Need(f, low, at, other))) : TopNeed(governing.Max(f => Need(f, low, other, at))));
                 var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars, vibrator);
                 var edge = cover + phiT + c.Diameter / 2;
                 if (ms > 0 && CrackWidth(c, ms, b, b, h, h - at, edge, concrete) > limit
@@ -285,7 +293,7 @@ public sealed partial class ConcreteMemberDesigner
             (SectionForces Worst, double U)? oblique = null;
             bottom ??= Choose(below, true, nominal);
             var constructive = new AdoptedBars(2, criteria.HangerDiameter ?? 0.008);
-            top ??= envelope.Min(p => p.MNegative) < -1e-6 || torsion.Face + TopNeed(above.Max(f => Need(f, false, nominal, nominal))) > constructive.Area ? Choose(above, false, Edge(bottom, true))
+            top ??= envelope.Min(p => p.MNegative) < -1e-6 || torsion.Face + Math.Max(ChordNeed(false, nominal), TopNeed(above.Max(f => Need(f, false, nominal, nominal)))) > constructive.Area ? Choose(above, false, Edge(bottom, true))
                 : criteria.HangerDiameter is null ? null : constructive;
             // As camadas de uma face mudam o braço da outra (compressão embaixo no apoio, em cima no vão): as automáticas sobem até
             // as duas cobrirem a As com os centros reais.
@@ -301,7 +309,7 @@ public sealed partial class ConcreteMemberDesigner
             if (flange is null && all.Max(f => Math.Abs(f.Mz)) > 0.05 * Math.Max(all.Max(f => Math.Abs(f.My)), 1e-9))
                 (bottom, top, oblique) = ForOblique(bottom, top, autoBottom, autoTop) is var o ? (o.Bottom, o.Top, (o.Worst, o.U)) : default;
             var (bottomEdge, topEdge) = (Edge(bottom, true), Edge(top ?? constructive, false));
-            var needs = (Math.Max(deepTie, below.Max(f => Need(f, true, bottomEdge, topEdge))), TopNeed(above.Max(f => Need(f, false, bottomEdge, topEdge))));
+            var needs = (Math.Max(ChordNeed(true, bottomEdge), Math.Max(deepTie, below.Max(f => Need(f, true, bottomEdge, topEdge)))), Math.Max(ChordNeed(false, topEdge), TopNeed(above.Max(f => Need(f, false, bottomEdge, topEdge)))));
             // Estribos só entre as faces dos pilares: dentro do nó quem cinta é o estribo do pilar, e o da viga bateria nas barras dele.
             var faces = (Start: Math.Max(0, ColumnFace(model, m, m.Start)), End: Math.Max(0, ColumnFace(model, m, m.End)));
             if (faces.Start + faces.End >= m.Length - Math.Max(stirrups.Spacing, 2 * cover))
@@ -310,6 +318,8 @@ public sealed partial class ConcreteMemberDesigner
                     EndSupportOf(model, m, m.Start, forces), EndSupportOf(model, m, m.End, forces), cross.Bottom, cross.Top, criteria.Aggregate, criteria.StrutAngle,
                     // A folga nunca fica menor que dois arredondamentos: as duas pontas ainda se estendem (BeamRebars).
                     criteria.SplitNegatives is { } gap ? Math.Max(gap, 2 * criteria.BarLengthStep) : null, criteria.FullBottomBars, torsion, needs, criteria.MaxLayers, criteria.VibratorGap, fireNegatives: criteria.FireMinutes >= 90,
+                    openings: [.. holes.Select(o => (o.Opening.Position - o.Opening.Width / 2 - o.Upper.Height, o.Opening.Position + o.Opening.Width / 2 + o.Upper.Height, false, o.Upper.FaceAt(topEdge))),
+                        .. holes.Select(o => (o.Opening.Position - o.Opening.Width / 2 - o.Lower.Height, o.Opening.Position + o.Opening.Width / 2 + o.Lower.Height, true, o.Lower.FaceAt(bottomEdge)))],
                     deepTie: deepTie, runningTop: inBands ? (top!.Count + 1) / 2 : 2, transverse: deepTie > 0 || suspension > 0 ? Hoops : null);
             var detailed = Detailed(stirrups);
             // O passo saiu com o d de uma barra de 20 mm; onde o centro real das camadas pede mais estribo, ele fecha até cobrir.
@@ -324,7 +334,9 @@ public sealed partial class ConcreteMemberDesigner
                     ? Math.Max(1, (int)Math.Ceiling(clear / stirrups.Spacing - 1e-9))
                     : (int)Math.Floor((clear - 2 * cover) / stirrups.Spacing + 1e-9) + 1 };
             }
-            return new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, HungZone = (HungReach(m.Start), HungReach(m.End)), DeepTie = deepTie, DeepMiddle = deepMiddle, Torsion = torsion, TorsionCorner = torsion == default ? null : c1, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand || deepTie > 0, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate, VibratorGap = criteria.VibratorGap, Oblique = oblique };
+            var result = new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, HungZone = (HungReach(m.Start), HungReach(m.End)), DeepTie = deepTie, DeepMiddle = deepMiddle, Torsion = torsion, TorsionCorner = torsion == default ? null : c1, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand || deepTie > 0, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate, VibratorGap = criteria.VibratorGap, Oblique = oblique };
+            var (outerLow, outerHigh) = OuterLayers(result);
+            return result with { Openings = [.. holes.Select(o => OpeningBars(o, m.Length, b, h, cover, concrete, criteria, stirrups, outerLow, outerHigh, Math.Min(bottom.Diameter, top?.Diameter ?? 0.008))).OfType<OpeningSteel>()] };
         }
         catch (ArgumentException)
         {
