@@ -45,6 +45,40 @@ public class AssistantProposalsTests
         return (window, vm);
     }
 
+    /// <summary>
+    /// Fechar a última aba do grupo ao lado do 3D desmonta o grupo: o painel seguinte ia para o grupo solto e o botão
+    /// Assistente não abria mais nada até reiniciar (João, 30/12/2026).
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void O_painel_abre_depois_de_fechar_o_ultimo_painel_do_grupo_ao_lado(bool floated)
+    {
+        var (w, vm) = Open();
+        bool Shown() => w.GetVisualDescendants().OfType<Reacao.App.Views.Panes.AssistantProposalsView>().Any(v => v.IsEffectivelyVisible);
+        var messages = vm.Dock.Bottom!.Proportion;
+        vm.OpenUnderlays();
+        Dispatch();
+        if (floated)
+            vm.Dock.FloatDockable(vm.Underlays!);
+        else
+            vm.Dock.CloseDockable(vm.Underlays!);
+        Dispatch();
+
+        vm.OpenProposals();
+        Dispatch();
+        Assert.True(Shown());
+
+        vm.Dock.CloseDockable(vm.Proposals!);
+        Dispatch();
+        Assert.False(Shown());
+        Assert.Equal(messages, vm.Dock.Bottom.Proportion, 6); // o espaço volta para o 3D, não para as mensagens
+        vm.OpenProposals();
+        Dispatch();
+        Assert.True(Shown());
+        w.Close();
+    }
+
     private static void Dispatch()
     {
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
