@@ -125,4 +125,47 @@ public sealed class PanelSharesTests
         Assert.Equal(0, share.Unassigned);
         Assert.Empty(share.Unloaded);
     }
+
+    [Fact]
+    public void Memorial_shows_the_vertical_load_of_each_storey_per_square_metre()
+    {
+        // Dois pavimentos de 6 × 4 m, lajes de 10 cm (25 kN/m³) e, só no de cima, 1,5 kN/m² de uso em dobro num arranjo que não soma.
+        // À mão: laje 2,5·24 = 60 kN; pilares 4·25·0,04·3 = 12 kN por andar; vigas (0,15 × 0,40) 20·25·0,06 = 30 kN: 102 kN, 4,25 kN/m².
+        // Uso: 1,5·24 = 36 kN em cima. A viga baldrame de 6 m entre apoios (9 kN) vai direto a eles: linha da base.
+        var m = new StructuralModel();
+        var c = new Material("C25", 2.4e7, 25, 1.0e7, 1e-5, 2.5) { Kind = MaterialKind.CastInPlaceConcrete };
+        static Section Rectangle(double b, double h) => new("r", b * h, b * h * h * h / 12, h * b * b * b / 12, b * b * b * h / 4) { Bounds = new SectionBounds(-b / 2, b / 2, -h / 2, h / 2) };
+        var corners = new[] { (0.0, 0.0), (6.0, 0.0), (6.0, 4.0), (0.0, 4.0) };
+        var id = 1;
+        for (var k = 0; k < 3; k++)
+            foreach (var (x, y) in corners)
+                m.AddNode(id++, x, y, 3 * k);
+        for (var i = 1; i <= 4; i++)
+            m.AddSupport(Support.Fixed(m.GetNode(i)));
+        id = 1;
+        for (var k = 1; k <= 2; k++)
+        {
+            for (var i = 1; i <= 4; i++)
+                m.AddMember(new Member(id++, m.GetNode(4 * (k - 1) + i), m.GetNode(4 * k + i), Rectangle(0.2, 0.2), c));
+            for (var i = 0; i < 4; i++)
+                m.AddMember(new Member(id++, m.GetNode(4 * k + i + 1), m.GetNode(4 * k + (i + 1) % 4 + 1), Rectangle(0.15, 0.4), c));
+            m.SetPlate(new Plate(k, [.. corners.Select(p => new Vector3(p.Item1, p.Item2, 3 * k))], 0.10, c, 1.0));
+        }
+
+        m.AddMember(new Member(id, m.GetNode(1), m.GetNode(2), Rectangle(0.15, 0.4), c));
+        var g = new LoadCase("G", includeSelfWeight: true) { Nature = LoadNature.Permanent };
+        var q = new LoadCase("Q") { Nature = LoadNature.Variable };
+        var half = new LoadCase("Q arranjo") { Nature = LoadNature.Variable };
+        q.Add(new PlatePressure(2, -1.5));
+        half.Add(new PlatePressure(2, -1.5));
+        foreach (var l in new[] { g, q, half })
+            m.AddLoadCase(l);
+        m.AddLoadGroup(LoadGroup.ArrangementPrefix + "Q", LoadGroupRelation.Alternative, q, half);
+        var document = ModelBridge.FromModel(m);
+        var table = ProjectMemorial.LoadsPerStorey(ModelBridge.ToModel(document), AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken))!;
+        Assert.Equal(["6", "24,0", "102,0", "36,0", "4,3", "1,5", "5,8"], table.Rows[0]);
+        Assert.Equal(["3", "24,0", "102,0", "0,0", "4,3", "0,0", "4,3"], table.Rows[1]);
+        Assert.Equal(["base", "—", "9,0", "0,0", "—", "—", "—"], table.Rows[2]);
+        Assert.Equal(["total", "48,0", "213,0", "36,0", "4,4", "0,8", "5,2"], table.Rows[3]);
+    }
 }

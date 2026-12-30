@@ -37,6 +37,82 @@ public static class StoreyBuilder
     /// <summary>Cota da base e cotas dos pavimentos (<see cref="StoreyLevels.Of"/>).</summary>
     public static (double Base, IReadOnlyList<double> Levels) Levels(StructuralModel model) => StoreyLevels.Of(model);
 
+    private sealed record Section(List<Node> Nodes, List<Member> Members, List<ShellElement> Shells, List<Member> Through, bool Frame);
+
+    // Apoios do primeiro andar, também os acima da base mais funda (fundações em cotas diferentes): o corte do primeiro
+    // andar passa por todos eles, senão só o pilar mais fundo entra em ΣN e ΣH e o γz, o B2 e o α saem errados.
+    private static HashSet<int> LowSupports(StructuralModel model, IReadOnlyList<double> levels) =>
+        model.Supports.Select(sp => sp.Node).Where(n => n.Z < levels[0] - Tolerance).Select(n => n.Id).ToHashSet();
+
+    // O corte na base de cada andar; nulo quando algum não tem nó.
+    private static List<Section>? Sections(StructuralModel model, IReadOnlyList<double> below, IReadOnlyList<double> levels)
+    {
+        var supportedIds = LowSupports(model, levels);
+        var sections = new List<Section>();
+        for (var i = 0; i < levels.Count; i++)
+        {
+            var zb = below[i];
+            var cutNodes = model.Nodes.Where(n => Math.Abs(n.Z - zb) < Tolerance || i == 0 && supportedIds.Contains(n.Id)).ToList();
+            // O andar e tudo acima dele, sem as barras e cascas deitadas no próprio pavimento de baixo.
+            var members = model.Members.Where(m => Math.Min(m.Start.Z, m.End.Z) > zb - Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance).ToList();
+            var shells = model.Shells.Where(s => s.Nodes.All(n => n.Z > zb - Tolerance) && s.Nodes.Any(n => n.Z > zb + Tolerance)).ToList();
+            if (cutNodes.Count == 0)
+                return null;
+            // Barras que atravessam o pavimento sem nó nele (pilar do galpão que passa pelo mezanino): a força que a parte
+            // de baixo faz na de cima sai do esforço interno na cota do corte.
+            var through = model.Members.Where(m => Math.Min(m.Start.Z, m.End.Z) < zb - Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance).ToList();
+            // Pórtico: o andar não tem diagonal (barra inclinada que nasce no pavimento de baixo); senão, contraventado.
+            var braced = members.Any(m => Math.Min(m.Start.Z, m.End.Z) < zb + Tolerance && Inclined(m));
+            sections.Add(new(cutNodes, members, shells, through, !braced));
+        }
+
+        return sections;
+    }
+
+    // Força que passa pelo corte para o que está acima dele; nulo com resultado de outro motor.
+    private static Resultant? Through(IResultState state, Section section, double z)
+    {
+        Resultant r;
+        try
+        {
+            r = state switch
+            {
+                AnalysisResult a => a.SectionCut(section.Nodes, section.Shells, section.Members),
+                CombinedResult c => c.SectionCut(section.Nodes, section.Shells, section.Members),
+                _ => throw new NotSupportedException(),
+            };
+        }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
+
+        foreach (var m in section.Through)
+        {
+            if (Across(state, m, z, inside: true) is { } g)
+                r = new Resultant(r.Fx + g[0], r.Fy + g[1], r.Fz + g[2], r.Mx, r.My, r.Mz);
+        }
+
+        return r;
+    }
+
+    /// <summary>
+    /// Carga vertical que entra em cada pavimento, de baixo para cima (kN): a força no corte da base do andar menos a do andar
+    /// de cima, com o peso dos pilares do andar no pavimento de cima deles. Nulo sem pavimentos ou com resultado de outro motor.
+    /// </summary>
+    public static Func<IResultState, IReadOnlyList<double>?> VerticalLoads(StructuralModel model)
+    {
+        var (z0, levels) = Levels(model);
+        var below = new[] { z0 }.Concat(levels).ToList();
+        if (levels.Count == 0 || Sections(model, below, levels) is not { } sections)
+            return _ => null;
+        return state =>
+        {
+            var cuts = sections.Select((s, i) => Through(state, s, below[i])?.Fz).ToList();
+            return cuts.Any(c => c is null) ? null : cuts.Select((c, i) => c!.Value - (i + 1 < cuts.Count ? cuts[i + 1]!.Value : 0)).ToList();
+        };
+    }
+
     /// <summary>
     /// Dados da combinação na direção global X (<paramref name="axis"/> = 0) ou Y (1), com o sentido trocado quando a
     /// força horizontal total é negativa (o γz e o B2 pedem forças positivas). Nulo sem pavimentos, sem força horizontal
@@ -55,26 +131,9 @@ public static class StoreyBuilder
         if (levels.Count == 0)
             return _ => null;
         var below = new[] { z0 }.Concat(levels).ToList();
-        // Apoios do primeiro andar, também os acima da base mais funda (fundações em cotas diferentes): o corte do primeiro
-        // andar passa por todos eles, senão só o pilar mais fundo entra em ΣN e ΣH e o γz, o B2 e o α saem errados.
-        var supportedIds = model.Supports.Select(sp => sp.Node).Where(n => n.Z < levels[0] - Tolerance).Select(n => n.Id).ToHashSet();
-        var sections = new List<(List<Node> Nodes, List<Member> Members, List<ShellElement> Shells, List<Member> Through, bool Frame)>();
-        for (var i = 0; i < levels.Count; i++)
-        {
-            var zb = below[i];
-            var cutNodes = model.Nodes.Where(n => Math.Abs(n.Z - zb) < Tolerance || i == 0 && supportedIds.Contains(n.Id)).ToList();
-            // O andar e tudo acima dele, sem as barras e cascas deitadas no próprio pavimento de baixo.
-            var members = model.Members.Where(m => Math.Min(m.Start.Z, m.End.Z) > zb - Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance).ToList();
-            var shells = model.Shells.Where(s => s.Nodes.All(n => n.Z > zb - Tolerance) && s.Nodes.Any(n => n.Z > zb + Tolerance)).ToList();
-            if (cutNodes.Count == 0)
-                return _ => null;
-            // Barras que atravessam o pavimento sem nó nele (pilar do galpão que passa pelo mezanino): a força que a parte
-            // de baixo faz na de cima sai do esforço interno na cota do corte.
-            var through = model.Members.Where(m => Math.Min(m.Start.Z, m.End.Z) < zb - Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance).ToList();
-            // Pórtico: o andar não tem diagonal (barra inclinada que nasce no pavimento de baixo); senão, contraventado.
-            var braced = members.Any(m => Math.Min(m.Start.Z, m.End.Z) < zb + Tolerance && Inclined(m));
-            sections.Add((cutNodes, members, shells, through, !braced));
-        }
+        if (Sections(model, below, levels) is not { } sections)
+            return _ => null;
+        var supportedIds = LowSupports(model, levels);
 
         // Pavimento rígido (laje plana ou diafragma): os nós andam juntos e vale a média. Sem ele (cobertura de galpão,
         // pórticos soltos) cada pórtico anda o seu: a média dos nós subestimaria o deslocamento do pórtico mais flexível
@@ -133,30 +192,9 @@ public static class StoreyBuilder
             var cuts = new List<(double N, double H, bool Frame)>();
             for (var i = 0; i < levels.Count; i++)
             {
-                var zb = below[i];
-                var (cutNodes, members, shells, through, frame) = sections[i];
-                Resultant r;
-                try
-                {
-                    r = state switch
-                    {
-                        AnalysisResult a => a.SectionCut(cutNodes, shells, members),
-                        CombinedResult c => c.SectionCut(cutNodes, shells, members),
-                        _ => throw new NotSupportedException(),
-                    };
-                }
-                catch (NotSupportedException)
-                {
+                if (Through(state, sections[i], below[i]) is not { } r)
                     return null;
-                }
-
-                foreach (var m in through)
-                {
-                    if (Across(state, m, zb, inside: true) is { } g)
-                        r = new Resultant(r.Fx + g[0], r.Fy + g[1], r.Fz + g[2], r.Mx, r.My, r.Mz);
-                }
-
-                cuts.Add((r.Fz, axis == 0 ? -r.Fx : -r.Fy, frame));
+                cuts.Add((r.Fz, axis == 0 ? -r.Fx : -r.Fy, sections[i].Frame));
             }
 
             // Força horizontal que é só resíduo numérico da soma (combinação sem vento nessa direção) não conta.
