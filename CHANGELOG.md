@@ -154,6 +154,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 140. #1639: Vigas e pilares de concreto com estribo de 12,5 mm: refaça as barras e as folhas (o pino da dobra saía com 4φ, e a Tabela 9.2 da NBR 6118 pede 5φ).
 141. #1640: Lajes maciças de concreto com borda livre ou abertura, ou com barra maior que a comercial: refaça as barras e as folhas (faltava o U da Figura 20.1 da NBR 6118, item 20.2, e a barra comprida saía inteira, sem o traspasse e a armadura transversal de 9.5.2).
 142. #1640: Blocos sobre estacas: refaça as barras e as folhas (faltava a malha de distribuição com 20 % dos tirantes em cada direção, NBR 6118, 22.7.4.1.2).
+143. #1632: Ligações com pouca força: verifique de novo (a força mínima não era aplicada; agora é 45 kN no perfil laminado ou soldado, NBR 8800:2024, 6.1.5.2, menos na terça e no tirante redondo, e metade da resistência axial da barra no formado a frio, NBR 14762:2010, 10.1-a).
 
 ### Aço e estabilidade (v0.4)
 
@@ -294,6 +295,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Ligações e fundações (v0.8, módulos auxiliares)
 
+- Nó soldado de treliça de U formado a frio: quando a solda na borda da aba do banzo não leva a força mínima da NBR 14762, o gerador põe duas chapas que prolongam as abas, com um rasgo de solda ao longo de cada barra, e verifica a solda, a barra e a chapa. Nenhum perfil muda.
+- Ligações iguais (tipo, perfis, aços e face) formam um grupo: a geração dá a todas o mesmo detalhe, pela mais solicitada ou pela força mínima da norma, também nas bases com chumbadores; a lista de resultados e o memorial mostram a conta uma vez por grupo, com os números das ligações que ela cobre. Cada ligação segue verificada com os esforços dela.
 - Fundações: a geração parte da menor sapata que atende, em vez de começar em h = 40 cm, e compara altura constante e piramidal sob pilar de concreto (opção na janela). O botão "Otimizar as sapatas", no lugar de "Ajustar", propõe a mais econômica para cada uma das gravadas, com ou sem folga, e o assistente usa a mesma busca. Quando o que falta não é solo, o ajuste sobe a altura antes de alargar a base. Em três projetos de teste, o concreto caiu 36 % no prédio e na casa e 9 % no galpão, que segue com altura constante
 - Módulo de Ligações em janela própria (ADR 0100, 0160 a 0165), num fluxo inspirado no CYPE Connect: árvore de operações, esforços automáticos das combinações, geração automática com modelos prontos, dimensionamento automático, emendas, bases de pilar, contraventamentos e tubos; elementos finitos de casca da ligação (linear, elastoplástico, rigidez à rotação, flambagem) e verificação por eles; rigidez das ligações de volta à análise.
 - Perfil inclinado cortado pela face de uma chapa (pé de escada, cumeeira, viga quebrada) chega inteiro nela, no 3D, no Revit e nos elementos finitos; antes, a parte da seção além do nó parava no nó. Um teste novo confere pelo sólido onde a solda encosta, por onde o parafuso passa e se as peças se cruzam.
@@ -311,11 +314,12 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
-- Sobrecarga alternada entre vãos: Gerar combinações cria os casos com vãos alternados, dois vãos vizinhos e xadrez nos pisos em que a NBR 6118 (14.6.6.3) não os dispensa, e os refaz quando a carga ou o piso muda. Critério "Sobrecarga alternada entre vãos" para gerar sempre ou não gerar. O aviso de falta de alternância passa a olhar só as lajes que chegam na viga (ADR 0285).
+- Barras corridas de vigas alinhadas que a busca das posições deixava uma dentro da outra, com o aviso ESPACAMENTO_LIVRE, passam a ser separadas: as duas percorrem a largura juntas, e as vizinhas se acomodam.
 - Barra de cima da viga e barra do topo do pilar que dobram tracionadas no nó de pórtico saem com o diâmetro de dobra de 18.2.2 (15φ·σs/fyd), a perna mais longa que ele pede e a verificação DOBRA_NO_PORTICO; estribos do pilar com cortante ou torção seguem também o passo das vigas (18.4.3).
 - Choque de veículo em pilar de garagem ou ao lado de via (NBR 6120:2019, 6.6.1): os pilares selecionados ganham os casos excepcionais das Tabelas 13 e 14, em Cargas > Choque de veículo ou pelo assistente.
 - Estribos de suspensão no apoio de viga em viga e armadura da viga-parede (tirante inteiro até os apoios e malha das duas faces) saem no detalhamento, na lista de ferros e nas folhas; antes só um aviso dizia para fazer à mão
 - Barras automáticas de viga estreita: menos camadas quando nenhuma bitola cabe nas do critério, e a compressão e os estribos cobrem o que a altura útil dessas camadas pede.
+- Sobrecarga alternada entre vãos: Gerar combinações cria os casos com vãos alternados, dois vãos vizinhos e xadrez nos pisos em que a NBR 6118 (14.6.6.3) não os dispensa, e os refaz quando a carga ou o piso muda. Critério "Sobrecarga alternada entre vãos" para gerar sempre ou não gerar. O aviso de falta de alternância passa a olhar só as lajes que chegam na viga (ADR 0285).
 - Flecha de viga medida e limitada pelo vão entre os apoios, mesmo com a viga dividida em várias barras; pilar que nasce na viga deixa de contar como apoio dela.
 - Flecha da laje em duas verificações: em relação às vigas, com o vão dela, e do conjunto até os pilares, com a diagonal dos dois vãos.
 - Desaprumo nas quatro direções (+X, −X, +Y e −Y) num cálculo só, em Configurações do concreto, na aba Estabilidade global e no assistente: as combinações saem com os dois sinais e cada barra fica com o pior caso.

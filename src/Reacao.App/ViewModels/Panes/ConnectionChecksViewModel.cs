@@ -10,8 +10,15 @@ using Reacao.App.ViewModels;
 
 namespace Reacao.App.ViewModels.Panes;
 
-/// <summary>Uma ligação na aba de resultados: tipo, nó, combinação que governa, aproveitamento e a trilha.</summary>
-public sealed record ConnectionCheckLine(int Id, string Kind, int Node, string Combination, string Shear, double? Utilization, string Status, string Trail);
+/// <summary>Uma ligação na aba de resultados: tipo, nó, combinação que governa, aproveitamento e a trilha. Agrupada, é a mais solicitada das iguais.</summary>
+public sealed record ConnectionCheckLine(int Id, string Kind, int Node, string Combination, string Shear, double? Utilization, string Status, string Trail)
+{
+    /// <summary>"12: 3, 5 a 9…" com o número de ligações iguais e quais são; vazio quando a linha é de uma só.</summary>
+    public string Alike { get; init; } = "";
+
+    /// <summary>Nós das ligações que a linha representa.</summary>
+    public IReadOnlyList<int> Nodes { get; init; } = [Node];
+}
 
 /// <summary>
 /// Verificação das ligações do modelo na aba Resultados (pendência da Interface B, depois da 8.4): chama
@@ -47,8 +54,28 @@ public sealed partial class ConnectionChecksViewModel : Document
     [ObservableProperty]
     private IReadOnlyDictionary<int, uint>? _nodeColors;
 
-    /// <summary>Seleciona o nó da ligação nas vistas.</summary>
-    public Action<int>? SelectNode { get; set; }
+    /// <summary>Uma linha por grupo de ligações iguais, a da mais solicitada; desligado, uma por ligação.</summary>
+    [ObservableProperty]
+    private bool _grouped = true;
+
+    private List<(ConnectionCheckLine Line, bool Leads)> _lines = [];
+
+    partial void OnGroupedChanged(bool value) => Fill();
+
+    private void Fill()
+    {
+        Rows.Clear();
+        foreach (var (line, leads) in _lines)
+        {
+            if (!Grouped)
+                Rows.Add(line with { Alike = "", Nodes = [line.Node] });
+            else if (leads)
+                Rows.Add(line);
+        }
+    }
+
+    /// <summary>Seleciona os nós das ligações da linha nas vistas.</summary>
+    public Action<IReadOnlyList<int>>? SelectNodes { get; set; }
 
     /// <summary>Abre o módulo Ligações na ligação (duplo clique).</summary>
     public Action<int>? OpenConnection { get; set; }
@@ -56,7 +83,7 @@ public sealed partial class ConnectionChecksViewModel : Document
     partial void OnSelectedChanged(ConnectionCheckLine? value)
     {
         if (value is not null)
-            SelectNode?.Invoke(value.Node);
+            SelectNodes?.Invoke(value.Nodes);
     }
 
     private int _run;
@@ -68,6 +95,7 @@ public sealed partial class ConnectionChecksViewModel : Document
     public async Task RunAsync(ResultSet set)
     {
         var run = ++_run; // só a última verificação preenche a tela
+        _lines = [];
         Rows.Clear();
         NodeColors = null;
         if (set.Model is not { } model)
@@ -93,17 +121,21 @@ public sealed partial class ConnectionChecksViewModel : Document
             var results = await Work.RunAsync(_l["progress.stage.connections"], (_, _) => forces.ConnectionChecks());
             if (run != _run)
                 return;
-            var lines = results.Select(Line).OrderByDescending(r => r.Utilization ?? -1).ToList();
+            var groups = ConnectionGroups.Of(model, results);
+            var all = groups.SelectMany(g => g.All.Select(r => (Line: Line(r, g), Leads: r == g.Governing))).OrderByDescending(r => r.Line.Utilization ?? -1).ToList();
+            var lines = all.Select(x => x.Line).ToList();
             // Nó com mais de uma ligação fica com a pior (a lista já vem da pior para a melhor).
             NodeColors = lines.GroupBy(r => r.Node).ToDictionary(g => g.Key, g => g.First().Utilization is { } u
                 ? MemberChecksViewModel.BandOf(u) : MemberChecksViewModel.Unchecked);
-            foreach (var line in lines)
-                Rows.Add(line);
+            _lines = all;
+            Fill();
             Message = _l.Format("checks.summary", lines.Count(r => r.Utilization <= 1), lines.Count(r => r.Utilization > 1),
-                lines.Count(r => r.Utilization is null));
+                lines.Count(r => r.Utilization is null))
+                + " " + _l.Format("connchecks.groups", lines.Count, groups.Count);
         }
         catch (OperationCanceledException) when (run == _run)
         {
+            _lines = [];
             Rows.Clear();
             NodeColors = null;
             Message = _l["checks.cancelled"];
@@ -117,6 +149,20 @@ public sealed partial class ConnectionChecksViewModel : Document
 
     /// <summary>Quem mostra o andamento e o Cancelar (a janela principal); sem janela, roda direto.</summary>
     public ILongWork Work { get; set; } = DirectWork.Instance;
+
+    private ConnectionCheckLine Line(ConnectionCheckResult r, ConnectionCheckGroup g)
+    {
+        if (g.All.Count < 2)
+            return Line(r);
+        var ids = ConnectionGroups.Ids(g.All.Select(x => x.Connection.Id));
+        var line = Line(r);
+        return line with
+        {
+            Alike = $"{g.All.Count}: {ids}",
+            Nodes = [.. g.All.Select(x => x.Connection.Node).Distinct()],
+            Trail = r == g.Governing ? _l.Format("connchecks.group.trail", g.All.Count, ids) + "\n\n" + line.Trail : line.Trail,
+        };
+    }
 
     private ConnectionCheckLine Line(ConnectionCheckResult r)
     {

@@ -301,7 +301,35 @@ public static partial class ProjectMemorial
             yield return e;
     }
 
+    /// <summary>
+    /// Uma linha por ligação nos quadros; por extenso, uma conta por grupo de ligações iguais, a da que governa, com os números
+    /// das outras (pedido do João, 29/12/2026).
+    /// </summary>
     private static IEnumerable<ApostilaElement> ConnectionElements(StructuralModel model, IReadOnlyList<ConnectionCheckResult> checks, bool preliminary)
+    {
+        var groups = ConnectionGroups.Of(model, checks).Where(g => g.All.Count > 1).SelectMany(g => g.All.Select(r => (r.Connection.Id, g))).ToDictionary(x => x.Id, x => x.g);
+        foreach (var (r, e) in checks.Zip(SingleConnections(model, checks, preliminary)))
+        {
+            if (!groups.TryGetValue(r.Connection.Id, out var g))
+                yield return e;
+            else if (g.Governing.Connection.Id != r.Connection.Id)
+                yield return e with { Covered = true };
+            else
+            {
+                var others = g.All.Where(x => x != g.Governing).ToList();
+                var lowest = g.All.Where(x => x.Trail!.All().Any(s => s.Id.StartsWith(MinimumForce.StepId, StringComparison.Ordinal))).Select(x => x.Connection.Id).ToList();
+                yield return e with
+                {
+                    Alike = $"Grupo de {g.All.Count} ligações iguais (geometria, perfis, tipo e detalhe). Esta é a mais solicitada, e a conta dela vale para "
+                        + (preliminary ? $"as dos nós {ConnectionGroups.Ids(others.Select(x => x.Connection.Node))}" : $"as ligações {ConnectionGroups.Ids(others.Select(x => x.Connection.Id))}")
+                        + ". Cada uma foi conferida com os esforços dela, com aproveitamento igual ou menor que este."
+                        + (lowest.Count > 0 && !preliminary ? $" Dimensionadas pela força mínima da norma, por terem força de cálculo menor: {ConnectionGroups.Ids(lowest)}." : ""),
+                };
+            }
+        }
+    }
+
+    private static IEnumerable<ApostilaElement> SingleConnections(StructuralModel model, IReadOnlyList<ConnectionCheckResult> checks, bool preliminary)
     {
         foreach (var r in checks)
         {

@@ -19,12 +19,16 @@ public sealed partial class MainWindowViewModel
             ConnectionChecks = new ConnectionChecksViewModel(_l)
             {
                 Work = this,
-                SelectNode = node =>
+                SelectNodes = nodes =>
                 {
                     Interaction.Tool = ToolMode.Select;
-                    Interaction.Selection = SelectionSet.Of(nodes: [node]);
+                    Interaction.Selection = SelectionSet.Of(nodes: nodes);
                 },
-                OpenConnection = _ => OpenConnections(), // a seleção do nó já leva o módulo à ligação
+                OpenConnection = node =>
+                {
+                    Interaction.Selection = SelectionSet.Of(nodes: [node]); // a seleção do nó já leva o módulo à ligação
+                    OpenConnections();
+                },
             };
             var checks = ConnectionChecks;
             checks.PropertyChanged += (_, e) =>

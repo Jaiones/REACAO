@@ -96,7 +96,7 @@ public class TensionBoltTests
     private static CalcStep Step(CalcStep root, string title) => root.All().First(x => x.Title.StartsWith(title, StringComparison.Ordinal));
 
     /// <summary>
-    /// Conta fechada, chata 50,8 × 6,35 com 30 kN e as medidas usuais (d = 16, furo-padrão de 18 mm, U de 19 mm com h = 48 mm,
+    /// Conta fechada, chata 50,8 × 6,35 com 30 kN e as medidas (d = 16, furo-padrão de 18 mm, U de 19 mm com h = 48 mm,
     /// batente de 16 mm e 88,8 mm, A36: f_y = 250 MPa, γ_a1 = 1,10): e = 24 + 2 = 26 mm; batente M = 30·0,026 = 0,78 kN·m contra
     /// (0,0888 − 0,018)·0,016²/4·250e3/1,10 = 1,0298 kN·m; fundo do U M = 30·(0,0508 + 0,019)/4 = 0,5235 kN·m contra
     /// (0,048 − 0,018)·0,019²/4·250e3/1,10 = 0,6153 kN·m; cordão do batente √(15² + (0,78/0,016)²) = 51,006 kN.
@@ -104,7 +104,7 @@ public class TensionBoltTests
     [Fact]
     public void Parafuso_de_tracao_em_conta_fechada()
     {
-        var k = TensionBoltDesign.Default(0.0508);
+        var k = TensionBoltDesign.Default(0.0508) with { Stop = 0.016, StopWidth = 0.0888, Bracket = 0.019 };
         var r = TensionBoltDesign.Check(k, 0.0508, 0.00635, 0.15, "ASTM A36", 30, 0);
         double Force(string title) => Step(r, title).Verdict!.Utilization * Step(r, title).Value;
         Assert.Equal(0.026, k.Arm, 9);

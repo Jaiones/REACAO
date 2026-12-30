@@ -5,5 +5,10 @@
   "connchecks.col.id": "Conn.",
   "connchecks.col.node": "Node",
   "connchecks.col.shear": "V_Sd (kN)",
-  "tip.design.connections": "Checks the model's connections for the computed ultimate combinations: utilization, governing combination and calculation trail of each connection."
+  "tip.design.connections": "Checks the model's connections for the computed ultimate combinations: utilization, governing combination and calculation trail of each connection.",
+  "connchecks.col.alike": "Alike",
+  "connchecks.grouped": "One row per group of equal connections",
+  "connchecks.grouped.tip": "Equal in geometry, shapes, type and detail. The row shows the most loaded one; each was checked with its own forces.",
+  "connchecks.groups": "{0} connections in {1} groups of equals.",
+  "connchecks.group.trail": "Group of {0} equal connections ({1}). This is the most loaded one, and its calculation holds for all."
 }

@@ -35,6 +35,12 @@ public sealed record ApostilaElement(string Name, string? Code, IReadOnlyList<Me
     /// <summary>Figura do elemento em SVG inline, gerada pelo programa (ligação); vai antes das verificações por extenso.</summary>
     public string? Figure { get; init; }
 
+    /// <summary>Elementos iguais que a conta deste cobre (ligações), em texto para o leitor; nulo quando ele está sozinho.</summary>
+    public string? Alike { get; init; }
+
+    /// <summary>A conta por extenso está no elemento igual que governa o grupo (<see cref="Alike"/>): este só entra nos quadros.</summary>
+    public bool Covered { get; init; }
+
     /// <summary>Barra do modelo a que o elemento se refere (para levar a tela até ela); nula nos outros.</summary>
     public int? Member { get; init; }
 
@@ -472,7 +478,7 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
                 h.Append("</ul>");
             }
 
-            foreach (var e in Elements)
+            foreach (var e in Elements.Where(e => !e.Covered))
                 Element(h, e, groups.Count > 1 ? $"{e.Group}: {e.Name}" : e.Name, e.Notes.Where(n => !common.ContainsKey(n)).ToList());
 
             // 5. Referências: só o que foi citado.
@@ -512,6 +518,8 @@ public sealed partial record ApostilaDocument(ApostilaLevel Level, MemorialData 
         h.Append("<h3>").Append(E(title)).Append("</h3>");
         if (e.Figure is { } figure)
             h.Append("<figure class=\"fig\">").Append(figure).Append("</figure>");
+        if (e.Alike is { } alike)
+            h.Append("<p>").Append(E(alike)).Append("</p>");
         Notes(h, notes);
         foreach (var check in Detailed(e))
         {

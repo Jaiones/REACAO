@@ -436,10 +436,14 @@ public sealed class AssistantRoutesTests
                 TestContext.Current.TestOutputHelper?.WriteLine("antes da troca: maior aproveitamento das ligações " + c0.Max(c => c.Aproveitamento ?? 0).ToString("0.00"));
                 // À mão, nó T do montante de apoio (50 × 50 × 2 a 90° no banzo 100 × 100 × 3, β = η = 0,5, k_n = 1, ZAR 250):
                 // N_1,Rd = f_y0·t₀²/(1 − β)·(2η + 4·√(1 − β))/γ_a1 = 250·3²/0,5·(1 + 2,828)/1,1 = 15,66 kN (EN 1993-1-8:2005,
-                // 7.5.2.1, Tabela 7.11), menor que a reação: os nós dos apoios não atendem com os tubos que o usuário deu.
+                // 7.5.2.1, Tabela 7.11), menor que a reação e que a força mínima.
                 var hand = 250 * 9 / 0.5 * (2 * 0.5 + 4 * Math.Sqrt(0.5)) / 1.1 / 1000;
                 Assert.Contains($"{hand:0.0000}".Replace(',', '.')[..5], ConnectionTools.Connections(p0, ligacao: 1).Ligacoes.Single().Trilha!);
-                Assert.All(c0, c => Assert.Equal(c.No is 1 or 7 ? false : true, c.Atende));
+                // Força mínima da ligação do formado a frio (NBR 14762:2010, 10.1-a): metade da resistência da barra. No montante,
+                // de A = 2·(5 + 5)·0,2 = 4 cm² menos os cantos, passa de 40 kN, 2,6 vezes o N_1,Rd do nó T: com β = 0,5 e banzo de
+                // 3 mm nenhum nó desta treliça atende, mesmo com esforço de cálculo pequeno.
+                Assert.All(c0, c => Assert.False(c.Atende));
+                Assert.InRange(c0.Min(c => c.Aproveitamento!.Value), 1.5, 3);
             }
             finally
             {

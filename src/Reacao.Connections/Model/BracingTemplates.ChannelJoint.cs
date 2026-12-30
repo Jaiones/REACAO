@@ -12,8 +12,24 @@ namespace Reacao.Connections.Model;
 /// <param name="Leg">Perna do filete.</param>
 public sealed record ChannelWeb(int Brace, double WeldLength, double Leg);
 
+/// <summary>Chapas que prolongam as abas do banzo U no nó (uma por aba, de topo na borda dela, com penetração total).</summary>
+/// <param name="Height">Quanto passam da borda da aba (m).</param>
+/// <param name="Thickness">Espessura (m).</param>
+/// <param name="Length">Comprimento ao longo do banzo (m); na criação, o mínimo, porque ela cobre pelo menos as barras do nó.</param>
+/// <param name="Start">Começo da chapa ao longo do banzo, a partir do nó (m).</param>
+public sealed record ChannelPlate(double Height, double Thickness, double Length = 0, double Start = 0);
+
 public static partial class BracingTemplates
 {
+    /// <summary>Rasgo de solda da chapa do nó de U: largura (cabe o filete nos dois lados) e a faixa inteira que fica entre ele e a borda da aba (m).</summary>
+    private const double ChannelNotch = 0.015, ChannelStrip = 0.015;
+
+    /// <summary>Maior rasgo (m): na chapa mais alta ele para antes, onde as barras vizinhas já se afastaram.</summary>
+    private const double ChannelNotchLimit = 0.070;
+
+    /// <summary>Quanto a chapa do nó de U passa da faixa da barra de cada ponta (m).</summary>
+    private const double ChannelMargin = 0.015;
+
     private const string ChannelWeldName = "nas abas do banzo";
 
     /// <summary>
@@ -23,8 +39,12 @@ public static partial class BracingTemplates
     /// </summary>
     /// <param name="through">A outra ponta do banzo, quando ele segue pelo nó (fica na ligação, sem verificação própria).</param>
     /// <param name="weights">Força de cada barra de alma (kN, pelo número), que divide a borda das abas entre as que se sobrepõem.</param>
+    /// <param name="plate">
+    /// Chapas que prolongam as abas do banzo: o cordão de cada barra passa à borda da chapa e aos dois lados de um rasgo aberto
+    /// nela, ao longo da barra, e o comprimento e a perna dados em <paramref name="webs"/> são refeitos.
+    /// </param>
     public static GenericConnection ChannelJoint(StructuralModel model, int id, int node, int chord, IReadOnlyList<ChannelWeb> webs, int? through = null,
-        IReadOnlyDictionary<int, double>? weights = null)
+        IReadOnlyDictionary<int, double>? weights = null, ChannelPlate? plate = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(webs);
@@ -49,8 +69,207 @@ public static partial class BracingTemplates
             }
         }
 
-        return new GenericConnection(id, node, chord, webs[0].Brace, SupportFace.ColumnFlange, ops,
+        var joint = new GenericConnection(id, node, chord, webs[0].Brace, SupportFace.ColumnFlange, ops,
             [.. webs.Skip(1).Select(w => w.Brace), .. through is { } t ? new[] { t } : []]) { Template = nameof(ChannelJoint) };
+        return plate is null ? joint : Extended(model, joint, plate) ?? joint;
+    }
+
+    /// <summary>O nó de U com as chapas que prolongam as abas do banzo; nulo se alguma barra não tem onde levar o rasgo.</summary>
+    private static GenericConnection? Extended(StructuralModel model, GenericConnection c, ChannelPlate plate)
+    {
+        var (chord, webs) = ReadChannelJoint(model, c)!.Value;
+        if (Span(chord) is not { } cs || BracingDesign.Section(chord) is not { } section)
+        {
+            return null;
+        }
+
+        var tip = Math.Max(Math.Abs(cs.Lo), Math.Abs(cs.Hi));
+        var welds = webs.Select(w => (w.Brace, Weld: ChannelNotchWeld(model, c, chord, w.Brace, plate.Height))).ToList();
+        if (welds.Any(w => w.Weld is null))
+        {
+            return null;
+        }
+
+        var feet = webs.SelectMany(w => new[] { 0, ChannelStrip, plate.Height }.Select(h => ChannelFoot(model, c, chord, w.Brace, h))).OfType<(double Lo, double Hi)>().ToList();
+        var (from, to) = (Math.Floor((feet.Min(f => f.Lo) - ChannelMargin) * 200) / 200, Math.Ceiling((feet.Max(f => f.Hi) + ChannelMargin) * 200) / 200);
+        if (plate.Length > to - from)
+        {
+            // Mais comprida que as barras: metade para cada lado, ou toda para dentro do banzo quando ele acaba no nó.
+            var more = plate.Length - (to - from);
+            (from, to) = ChordContinues(model, c, chord) ? (from - more / 2, to + more / 2) : (from, to + more);
+        }
+
+        // Contorno em (x do banzo, distância à borda da aba), com os rasgos da direita para a esquerda na borda de fora.
+        var outline = new List<(double U, double V)> { (from, 0), (to, 0), (to, plate.Height) };
+        outline.AddRange(welds.Select(w => w.Weld!.Value.Notch.OrderByDescending(p => p.V).ToList())
+            // Os dois pontos da borda e os dois do fundo; na ordem do contorno: borda direita, fundo do mesmo lado, outro fundo, borda esquerda.
+            .Select(q => (Right: q[0].U > q[1].U ? q[0] : q[1], Left: q[0].U > q[1].U ? q[1] : q[0], Bottom: new[] { q[2], q[3] }))
+            .OrderByDescending(q => q.Right.U)
+            .SelectMany(q => Crossed(q.Right, q.Bottom[0], q.Left, q.Bottom[1]) ? new[] { q.Right, q.Bottom[1], q.Bottom[0], q.Left } : [q.Right, q.Bottom[0], q.Bottom[1], q.Left]));
+        outline.Add((from, plate.Height));
+
+        var sigma = Math.Sign(cs.Lo + cs.Hi);
+        var lying = chord.Section.AxisOnLocalY == SectionAxis.Y;
+        var contour = outline.Select(p => (Math.Round(p.U, 5), Math.Round(sigma * (tip + p.V), 5))).ToList();
+        if (sigma < 0)
+        {
+            contour.Reverse();
+        }
+
+        // Face de dentro da chapa no plano da face de dentro da aba, onde a barra encosta; espessura para fora.
+        var inner = section.Width / 2 - section.Thickness;
+        var ops = c.Operations.Select(o => o is WeldOperation w && welds.FirstOrDefault(x => x.Brace.Id == -w.Part) is { Brace: not null } x
+            ? w with { Weld = w.Weld with { Leg = ChannelLeg(plate.Thickness, BracingDesign.Section(x.Brace)!.Thickness), Length = 2 * x.Weld!.Value.Length },
+                Name = $"Solda da barra {x.Brace.Id} na borda e no rasgo das chapas" } : o).ToList();
+        foreach (var normal in new[] { inner, -(inner + plate.Thickness) })
+        {
+            // Normal do plano: −y local no XZ, +z local no XY.
+            var at = lying ? new PartPlacement(chord.Id, 0, -normal, 0, PartPlane.XZ) : new PartPlacement(chord.Id, 0, 0, normal, PartPlane.XY);
+            ops.Add(new PlateOperation(ops.Count + 1, contour, plate.Thickness, BracingDesign.Steel, at) { Name = $"Chapa prolongando a aba do banzo {chord.Id}" });
+        }
+
+        return new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, ops, c.OtherMembers) { Template = c.Template };
+
+        static bool Crossed((double U, double V) a, (double U, double V) b, (double U, double V) c, (double U, double V) d)
+        {
+            static double Side((double U, double V) p, (double U, double V) q, (double U, double V) r) => (q.U - p.U) * (r.V - p.V) - (q.V - p.V) * (r.U - p.U);
+            return Side(a, b, c) * Side(a, b, d) < 0 && Side(c, d, a) * Side(c, d, b) < 0;
+        }
+    }
+
+    /// <summary>As chapas que prolongam as abas do banzo no nó de U gravado; nulo sem elas.</summary>
+    public static ChannelPlate? ReadChannelPlate(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        if (ReadChannelJoint(model, c) is not { } joint || Span(joint.Chord) is not { } cs
+            || c.Operations.OfType<PlateOperation>().Where(p => p.Enabled && p.At.Member == joint.Chord.Id).ToList() is not { Count: 2 } plates)
+        {
+            return null;
+        }
+
+        // Só solda na aba o trecho em que há banzo: quando ele acaba no nó, a sobra além da ponta não conta.
+        var (from, to) = (plates.Max(p => p.Outline.Min(q => q.U)), plates.Min(p => p.Outline.Max(q => q.U)));
+        from = ChordContinues(model, c, joint.Chord) ? from : Math.Max(0, from);
+        return new ChannelPlate(Math.Round(plates.Min(p => p.Outline.Max(q => Math.Abs(q.V))) - Math.Max(Math.Abs(cs.Lo), Math.Abs(cs.Hi)), 4), plates.Min(p => p.Thickness),
+            to - from, from);
+    }
+
+    /// <summary>O banzo segue pelo nó, reto ou com a dobra da cumeeira, mesmo que a outra ponta dele esteja em outra ligação.</summary>
+    private static bool ChordContinues(StructuralModel model, GenericConnection c, Member chord) =>
+        model.Members.Any(m => m != chord && (m.Start.Id == c.Node || m.End.Id == c.Node) && SameChord(m, chord, c.Node));
+
+    /// <summary>
+    /// Largura útil da chapa dos dois lados do rasgo de cada barra, no fundo dele e perpendicular à barra: até onde a força se
+    /// espalha a 30° ao longo do rasgo, sem passar da ponta da chapa nem do meio do caminho ao rasgo vizinho (m, pelo número).
+    /// </summary>
+    internal static IReadOnlyDictionary<int, double> ChannelNetWidths(StructuralModel model, GenericConnection c)
+    {
+        var (chord, webs) = ReadChannelJoint(model, c)!.Value;
+        var plate = ReadChannelPlate(model, c)!;
+        var outline = c.Operations.OfType<PlateOperation>().First(p => p.Enabled && p.At.Member == chord.Id).Outline;
+        var notches = webs.Select(w => (w.Brace.Id, Weld: ChannelNotchWeld(model, c, chord, w.Brace, plate.Height), Cos: Vector3.Dot(Direction(w.Brace, c.Node), Direction(chord, c.Node))))
+            .Where(x => x.Weld is not null).Select(x => (x.Id, x.Weld!.Value.NotchLength, x.Cos, Lo: x.Weld.Value.Notch.Skip(2).Min(p => p.U), Hi: x.Weld.Value.Notch.Skip(2).Max(p => p.U)))
+            .OrderBy(x => x.Lo).ToList();
+        return notches.Select((x, i) =>
+        {
+            var (sin, spread) = (Math.Sqrt(1 - x.Cos * x.Cos), x.NotchLength * Math.Tan(Math.PI / 6));
+            var left = i == 0 ? x.Lo - outline.Min(p => p.U) : (x.Lo - notches[i - 1].Hi) / 2;
+            var right = i == notches.Count - 1 ? outline.Max(p => p.U) - x.Hi : (notches[i + 1].Lo - x.Hi) / 2;
+            return (x.Id, Width: Math.Clamp(left * sin, 0, spread) + Math.Clamp(right * sin, 0, spread));
+        }).ToDictionary(x => x.Id, x => x.Width);
+    }
+
+    /// <summary>
+    /// Trecho (x ao longo do banzo, a partir do nó) que a barra de alma cobre na linha paralela à borda das abas, a
+    /// <paramref name="beyond"/> dela para fora, recortado pelos planos de corte gravados na ligação; nulo sem trecho.
+    /// </summary>
+    private static (double Lo, double Hi)? ChannelFoot(StructuralModel model, GenericConnection c, Member chord, Member web, double beyond)
+    {
+        if (Span(chord) is not { } cs || Math.Abs(cs.Lo + cs.Hi) < 1e-4 || Span(web) is not { } s)
+        {
+            return null;
+        }
+
+        var (x, y) = (Direction(chord, c.Node), WebNormal(chord) * Math.Sign(cs.Lo + cs.Hi));
+        var tip = y * (Math.Max(Math.Abs(cs.Lo), Math.Abs(cs.Hi)) + beyond);
+        var (d, n) = (Direction(web, c.Node), WebNormal(web));
+        double At(double e) => Vector3.Dot(d * (Vector3.Dot(tip - n * e, y) / Vector3.Dot(d, y)) + n * e, x);
+        var (lo, hi) = (Math.Min(At(s.Lo), At(s.Hi)), Math.Max(At(s.Lo), At(s.Hi)));
+        foreach (var (normal, offset) in ChannelCuts(model, c, web))
+        {
+            // Fica onde p·N ≥ offset, com p na linha.
+            var (k, m0) = (Vector3.Dot(normal, x), Vector3.Dot(tip, normal) - offset);
+            if (Math.Abs(k) < 1e-9)
+            {
+                continue;
+            }
+
+            (lo, hi) = k > 0 ? (Math.Max(lo, -m0 / k), hi) : (lo, Math.Min(hi, -m0 / k));
+        }
+
+        return hi > lo ? (lo, hi) : null;
+    }
+
+    /// <summary>Planos que cortam a barra de alma no nó: normal para o lado que fica e distância ao nó, com a folga.</summary>
+    private static IEnumerable<(Vector3 Normal, double Offset)> ChannelCuts(StructuralModel model, GenericConnection c, Member web)
+    {
+        var node = model.Nodes.First(n => n.Id == c.Node);
+        var origin = new Vector3(node.X, node.Y, node.Z);
+        var d = Direction(web, c.Node);
+        foreach (var cut in c.Operations.OfType<CutOperation>().Where(o => o.Member == web.Id && o.Part is > 0))
+        {
+            if (c.Operations.OfType<ReferencePlaneOperation>().FirstOrDefault(p => p.Id == cut.Part) is not { } plane)
+            {
+                continue;
+            }
+
+            var f = ConnectionGeometry.Frame(model, c.Node, plane.At);
+            var normal = Vector3.Dot(f.N, d) < 0 ? f.N * -1 : f.N;
+            yield return (normal, Vector3.Dot(f.Origin - origin, normal) + cut.Distance);
+        }
+    }
+
+    /// <summary>
+    /// Solda de uma barra de alma na chapa que prolonga a aba do banzo: a borda de fora da chapa, os dois lados do rasgo ao longo
+    /// da barra e o fundo dele. Comprimento por aba, comprimento do rasgo ao longo da barra (o lado menor, para o C_t),
+    /// distância do centro dos cordões ao eixo da barra e os quatro cantos do rasgo em (x do banzo, distância à borda da aba).
+    /// </summary>
+    internal static (double Length, double NotchLength, double Eccentricity, IReadOnlyList<(double U, double V)> Notch)? ChannelNotchWeld(
+        StructuralModel model, GenericConnection c, Member chord, Member web, double height)
+    {
+        if (Span(chord) is not { } cs || Span(web) is not { } s || ChannelFoot(model, c, chord, web, height) is not { } foot || BracingDesign.Section(web) is not { } section)
+        {
+            return null;
+        }
+
+        var (x, y) = (Direction(chord, c.Node), WebNormal(chord) * Math.Sign(cs.Lo + cs.Hi));
+        var tip = Math.Max(Math.Abs(cs.Lo), Math.Abs(cs.Hi));
+        var (d, n) = (Direction(web, c.Node), WebNormal(web));
+        // Fibra do meio do rasgo: o eixo da barra, afastado da dobra da alma dela.
+        var back = Math.Abs(s.Lo) < Math.Abs(s.Hi) ? s.Lo : s.Hi;
+        var bend = back - Math.Sign(back) * (section.Thickness + (InnerRadius(web) ?? section.Thickness) + ChannelNotch / 2);
+        var middle = back < 0 ? Math.Max(0, bend) : Math.Min(0, bend);
+        var fibers = new[] { middle - ChannelNotch / 2, middle + ChannelNotch / 2 };
+        double Out(double e) => (tip + height - e * Vector3.Dot(n, y)) / Vector3.Dot(d, y); // ao longo da barra, na borda de fora
+        // Fundo: perpendicular à barra, dentro dos cortes dela e acima da faixa inteira junto à aba.
+        var bottom = fibers.Max(e => ChannelCuts(model, c, web).Select(p => (p.Offset - e * Vector3.Dot(n, p.Normal)) / Vector3.Dot(d, p.Normal))
+            .Append((tip + ChannelStrip - e * Vector3.Dot(n, y)) / Vector3.Dot(d, y)).Max());
+        bottom = Math.Max(bottom, fibers.Min(Out) - ChannelNotchLimit);
+        var sides = fibers.Select(e => Out(e) - bottom).ToList();
+        (double U, double V) Point(double along, double e) => (Vector3.Dot(d * along + n * e, x), Vector3.Dot(d * along + n * e, y) - tip);
+        var notch = fibers.Select(e => Point(Out(e), e)).Concat(fibers.Select(e => Point(bottom, e))).ToList();
+        if (sides.Min() < 0.02 || notch.Take(2).Any(p => p.U < foot.Lo || p.U > foot.Hi))
+        {
+            return null;
+        }
+
+        var (left, right) = (notch.Take(2).Min(p => p.U), notch.Take(2).Max(p => p.U));
+        // Fibra em que o ponto x da borda de fora fica: linear em x.
+        double Fiber(double u) => Vector3.Dot(x * u + y * (tip + height), n);
+        var beads = new (double L, double E)[] { (sides[0], fibers[0]), (sides[1], fibers[1]), (ChannelNotch, middle), (left - foot.Lo, Fiber((left + foot.Lo) / 2)), (foot.Hi - right, Fiber((foot.Hi + right) / 2)) };
+        var total = beads.Sum(b => b.L);
+        return (Math.Round(total, 4), sides.Min(), Math.Abs(beads.Sum(b => b.L * b.E)) / total, notch);
     }
 
     /// <summary>O nó montado por <see cref="ChannelJoint"/>: banzo e barras de alma com os cordões; nulo se não for um.</summary>
@@ -252,47 +471,25 @@ public static partial class BracingTemplates
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(web);
-        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || Span(chord) is not { } cs
-            || Math.Abs(cs.Lo + cs.Hi) < 1e-4 || Span(web) is not { } s)
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || Span(chord) is not { } cs || Span(web) is not { } s)
         {
             return null;
         }
 
-        var node = model.Nodes.First(n => n.Id == c.Node);
-        var origin = new Vector3(node.X, node.Y, node.Z);
-        var (x, y) = (Direction(chord, c.Node), WebNormal(chord) * Math.Sign(cs.Lo + cs.Hi));
-        var tip = y * Math.Max(Math.Abs(cs.Lo), Math.Abs(cs.Hi));
-        var (d, n) = (Direction(web, c.Node), WebNormal(web));
-        double At(double e) => Vector3.Dot(d * (Vector3.Dot(tip - n * e, y) / Vector3.Dot(d, y)) + n * e, x);
-        var (lo, hi) = (Math.Min(At(s.Lo), At(s.Hi)), Math.Max(At(s.Lo), At(s.Hi)));
-        foreach (var cut in c.Operations.OfType<CutOperation>().Where(o => o.Member == web.Id && o.Part is { } p && p > 0))
+        var modulus = Math.Min(web.Section.InertiaY, web.Section.InertiaZ) / Math.Max(Math.Abs(s.Lo), Math.Abs(s.Hi));
+        if (ReadChannelPlate(model, c) is { } plate)
         {
-            if (c.Operations.OfType<ReferencePlaneOperation>().FirstOrDefault(p => p.Id == cut.Part) is not { } plane)
-            {
-                continue;
-            }
-
-            var f = ConnectionGeometry.Frame(model, c.Node, plane.At);
-            var normal = Vector3.Dot(f.N, d) < 0 ? f.N * -1 : f.N;
-            // Fica onde (p − O)·N ≥ folga, com p na borda das abas.
-            var (k, m0) = (Vector3.Dot(normal, x), Vector3.Dot(origin + tip - f.Origin, normal) - cut.Distance);
-            if (Math.Abs(k) < 1e-9)
-            {
-                continue;
-            }
-
-            (lo, hi) = k > 0 ? (Math.Max(lo, -m0 / k), hi) : (lo, Math.Min(hi, -m0 / k));
+            return ChannelNotchWeld(model, c, chord, web, plate.Height) is { } weld ? (weld.Eccentricity, modulus) : null;
         }
 
-        if (hi <= lo)
+        if (ChannelFoot(model, c, chord, web, 0) is not { } foot)
         {
             return null;
         }
 
-        var mid = tip + x * ((lo + hi) / 2);
-        var e = (mid - d * Vector3.Dot(mid, d)).Length;
-        var inertia = Math.Min(web.Section.InertiaY, web.Section.InertiaZ);
-        return (e, inertia / Math.Max(Math.Abs(s.Lo), Math.Abs(s.Hi)));
+        var (x, y, d) = (Direction(chord, c.Node), WebNormal(chord) * Math.Sign(cs.Lo + cs.Hi), Direction(web, c.Node));
+        var mid = y * Math.Max(Math.Abs(cs.Lo), Math.Abs(cs.Hi)) + x * ((foot.Lo + foot.Hi) / 2);
+        return ((mid - d * Vector3.Dot(mid, d)).Length, modulus);
     }
 
     /// <summary>Raio interno de dobra do perfil formado a frio (m), do catálogo; nulo sem ele.</summary>
@@ -350,11 +547,19 @@ public static partial class BracingTemplates
             && Math.Abs(Vector3.Dot(Direction(web, node), Direction(chord, node))) < Math.Cos(15 * Math.PI / 180);
     }
 
+    /// <summary>Chapas do nó de U, da mais leve para a mais pesada (m).</summary>
+    private static readonly ChannelPlate[] ChannelPlates =
+        [.. from h in new[] { 0.060, 0.075, 0.090, 0.110, 0.130 }
+            from t in new[] { 0.00475, 0.0063 }
+            from l in new[] { 0, 0.200, 0.250 }
+            orderby h * t * Math.Max(l, 0.150)
+            select new ChannelPlate(h, t, l)];
+
     /// <summary>
     /// Treliça leve de U (banzo U deitado com diagonais e montantes U encaixados): um <see cref="ChannelJoint"/> por nó, com o
     /// banzo que segue pelo nó (ou, sem pilar, o mais deitado que termina nele) e as barras U que cabem nele.
     /// </summary>
-    private static void ChannelTruss(StructuralModel model, IDesignForces? forces, int node, List<Member> here, HashSet<(int, int)> existing,
+    private static void ChannelTruss(StructuralModel model, Func<Member, (string Combination, double Tension, double Compression)>? level, int node, List<Member> here, HashSet<(int, int)> existing,
         List<SteelConnection> created, Dictionary<int, string> keys, ref int next)
     {
         var channels = here.Where(m => m.Design?.Role is not (MemberRole.Purlin or MemberRole.Column)
@@ -390,13 +595,37 @@ public static partial class BracingTemplates
                 continue;
             }
 
-            var weights = forces is null ? null : webs.ToDictionary(w => w.Id, w => BracingDesign.GoverningAxial(forces, w, node) is var g ? Math.Max(g.Tension, g.Compression) : 0);
+            var weights = level is null ? null : webs.ToDictionary(w => w.Id, w => level(w) is var g ? Math.Max(g.Tension, g.Compression) : 0);
             var feet = ChannelFootprints(model, a, node, webs, weights);
             var cs = BracingDesign.Section(a)!;
             var list = feet.Select(f => new ChannelWeb(f.Brace.Id, f.Length, ChannelLeg(cs.Thickness, BracingDesign.Section(f.Brace)!.Thickness))).ToList();
             int? through = b is not null && !existing.Contains((node, b.Id)) ? b.Id : null;
-            created.Add(ChannelJoint(model, next, node, a.Id, list, through, weights));
-            keys[next++] = $"no-u|{a.Section.Name}|{through is not null}|{string.Join("|", webs.Zip(list).Select(z => $"{z.First.Section.Name}|{z.Second.WeldLength}"))}";
+            var joint = ChannelJoint(model, next, node, a.Id, list, through, weights);
+            // Quando a solda na borda da aba não basta, chapas prolongam as abas (escolha do João, 29/12/2026): a menor que atende, ou a melhor.
+            if (level is not null && !Fits(joint, out var best))
+            {
+                foreach (var plate in ChannelPlates)
+                {
+                    var with = ChannelJoint(model, next, node, a.Id, list, through, weights, plate);
+                    var ok = Fits(with, out var u);
+                    (joint, best) = u < best ? (with, u) : (joint, best);
+                    if (ok)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            bool Fits(GenericConnection c, out double utilization)
+            {
+                var verdict = BracingDesign.ChannelJointTrail(model, c, w => level!(w)).Trail.Verdict!;
+                utilization = verdict.Utilization;
+                return verdict.Ok;
+            }
+
+            created.Add(joint);
+            var size = ReadChannelPlate(model, joint) is { } used ? $"{used.Height}x{used.Thickness}x{used.Length:0.000}" : "";
+            keys[next++] = $"no-u|{size}|{a.Section.Name}|{through is not null}|{string.Join("|", webs.Zip(list).Select(z => $"{z.First.Section.Name}|{z.Second.WeldLength}"))}";
             existing.Add((node, a.Id));
             if (b is not null)
             {

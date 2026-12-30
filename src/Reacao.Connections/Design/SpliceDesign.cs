@@ -179,6 +179,17 @@ public static class SpliceDesign
         return null;
     }
 
+    /// <summary>
+    /// Maior força da barra na emenda (kN), para a força mínima de 6.1.5.2: a resultante de N e das cortantes mais a força das
+    /// mesas, M/d, porque o momento passa pela emenda como par de forças.
+    /// </summary>
+    internal static double LargestForce(StructuralModel model, IDesignForces forces, SpliceConnection c, Member member)
+    {
+        var depth = ConnectionChecks.Dimension(member, "d") ?? double.PositiveInfinity;
+        return ConnectionForces.At(model, forces, c, ForceFilter.All).Where(x => x.Member == member.Id).Select(x => x.Forces)
+            .Select(f => Math.Sqrt(f.N * f.N + f.Vy * f.Vy + f.Vz * f.Vz) + Math.Max(Math.Abs(f.My), Math.Abs(f.Mz)) / depth).DefaultIfEmpty(0).Max();
+    }
+
     /// <summary>A emenda na combinação última de maior aproveitamento, com os esforços da barra A no nó.</summary>
     public static (string? Combination, CalcStep? Trail, string? Problem) Governing(StructuralModel model, IDesignForces forces, SpliceConnection c)
     {
@@ -190,10 +201,11 @@ public static class SpliceDesign
 
         var lying = member.Section.AxisOnLocalY == SectionAxis.Y;
         (string? Combination, CalcStep? Trail, string? Problem) worst = (null, null, $"Ligação {c.Id}: sem combinação última com esforços na barra {c.MemberA}.");
+        var scale = MinimumForce.Scale(model, forces, member, LargestForce(model, forces, c, member));
         foreach (var e in ConnectionForces.At(model, forces, c, ForceFilter.All).Where(x => x.Member == c.MemberA))
         {
             var f = e.Forces;
-            var (trail, problem) = Check(model, c, f.N, lying ? f.Vy : f.Vz, lying ? f.Mz : f.My);
+            var (trail, problem) = Check(model, c, f.N * scale, (lying ? f.Vy : f.Vz) * scale, lying ? f.Mz : f.My);
             if (trail is null)
             {
                 return (null, null, problem);

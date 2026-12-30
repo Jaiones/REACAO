@@ -12,7 +12,7 @@ public partial class ConnectionChecksView : UserControl
         ConnectionGrid.DoubleTapped += (_, _) =>
         {
             if (ConnectionGrid.SelectedItem is ConnectionCheckLine line && DataContext is ConnectionChecksViewModel { OpenConnection: { } open })
-                open(line.Id);
+                open(line.Node);
         };
     }
 }
