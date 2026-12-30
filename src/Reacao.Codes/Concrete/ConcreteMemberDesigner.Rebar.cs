@@ -215,14 +215,15 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>
     /// Estribos a mais na emenda do pé do pilar (NBR 6118:2023, 9.5.2.4): no pilar todas as barras emendam na mesma seção, então em
     /// cada terço extremo os ramos somam metade da força de uma barra emendada, a 15 cm no máximo, e há um estribo até 4φ além da
-    /// ponta de cima. Entram entre os do lance, na malha s/(k+1), em conjuntos de passo s: distância ao primeiro deles e quantidade.
+    /// ponta de cima. Entram entre os do lance, na malha s/(k+1), em conjuntos de passo s: distância ao primeiro deles e quantidade. O estribo
+    /// além da ponta de baixo é o último do lance de baixo ou o da fundação. <c>Enough</c> é falso no estribo fino demais para a barra, que
+    /// só fecha a conta com passo que não se monta (<see cref="LeastLapPitch"/>), ou nem assim.
     /// </summary>
-    // shortcut: a ponta de baixo da emenda cai no nó ou na fundação, sem o estribo 4φ além dela; pôr quando o nó tiver estribos.
-    private static IEnumerable<(double Offset, int Count)> LapStirrups(StructuralModel model, ColumnGeometry frame, IDesignForces forces, double first)
+    private static (IReadOnlyList<(double Offset, int Count)> Sets, bool Enough) LapStirrups(StructuralModel model, ColumnGeometry frame, IDesignForces forces, double first)
     {
         var (d, m) = (frame.Detail, frame.Member);
         if (d.Stirrups.Spacing <= 0 || Fck(m.Material) is not { } fck || FootLap(model, frame, forces) is not (> 0 and var lap))
-            return [];
+            return ([], true);
         var (phi, t, s) = (d.Bars.Diameter, d.Stirrups.Diameter, d.Stirrups.Spacing);
         var ratio = Math.Min(1, Math.Max(double.IsFinite(d.RequiredArea) ? d.RequiredArea / d.Bars.Area : 1,
             FootTension(frame, forces, new ConcreteDesignParameters(fck))));
@@ -230,23 +231,40 @@ public sealed partial class ConcreteMemberDesigner
         var (low, high) = (d.Cover + t / 2, Math.Min(lap + 4 * phi, m.Length - d.Cover - t / 2));
         // Pé e topo de cada terço; o de cima vai até o estribo além da ponta.
         (double From, double To)[] thirds = [(low, lap / 3), (2 * lap / 3, high)];
-        for (var k = 0; k < 50; k++)
+        for (var k = 0; ; k++)
         {
             var pitch = s / (k + 1);
             int Within(double from, double to) => Math.Max(0, (int)Math.Floor((to - first) / pitch + 1e-6) - (int)Math.Ceiling((from - first) / pitch - 1e-6) + 1);
-            if (pitch > 0.15 + 1e-9 || Within(low, lap / 3) < needed || Within(2 * lap / 3, Math.Min(lap, high)) < needed || (lap < high && Within(lap, high) < 1))
+            var enough = pitch <= 0.15 + 1e-9 && Within(low, lap / 3) >= needed && Within(2 * lap / 3, Math.Min(lap, high)) >= needed && (lap >= high || Within(lap, high) >= 1);
+            if (!enough && s / (k + 2) >= 0.015)
                 continue;
-            return [.. from range in thirds
+            return ([.. from range in thirds
                     from j in Enumerable.Range(1, k)
                     let start = first + j * pitch
                     let i0 = (int)Math.Ceiling((range.From - start) / s - 1e-6)
                     let count = (int)Math.Floor((range.To - start) / s + 1e-6) - i0 + 1
                     where count > 0
-                    select (j * pitch + i0 * s, count)];
+                    select (j * pitch + i0 * s, count)], enough && pitch >= LeastLapPitch - 1e-9);
         }
-
-        return [];
     }
+
+    // Menor passo dos estribos do pilar, m: com φ 5 sobram 2 cm livres.
+    private const double LeastLapPitch = 0.025;
+
+    /// <summary>
+    /// Primeiro estribo do lance, a partir do pé. Centrados nele; se o de cima fica a menos do cobrimento do topo, o conjunto desce até
+    /// guardá-lo (7.4.7). Com emenda no nó de cima o último fica a até 4φ do topo, além da ponta das barras comprimidas do lance de cima (9.5.2.4.2).
+    /// </summary>
+    private static double FirstStirrup(ConcreteColumnDetail detail, double length, double phiUp)
+    {
+        var slack = length - (ColumnDetailing.StirrupCount(length, detail.Stirrups.Spacing) - 1) * detail.Stirrups.Spacing;
+        return slack - Math.Max(detail.Lap > 0 ? Math.Min(slack / 2, 4 * phiUp) : slack / 2, detail.Cover + detail.Stirrups.Diameter / 2);
+    }
+
+    /// <summary>Estribos do pilar finos demais para a emenda do pé (<see cref="LapStirrups(StructuralModel, ColumnGeometry, IDesignForces, double)"/>): os terços extremos não somam a força de uma barra emendada.</summary>
+    internal static bool ThinLapStirrups(StructuralModel model, int memberId, IDesignForces forces) =>
+        ColumnFrame(model, memberId, forces) is { } frame && !LapStirrups(model, frame, forces,
+            FirstStirrup(frame.Detail, frame.Member.Length, Above(model, frame.Member) is { } up ? ColumnFrame(model, up.Id, forces)?.Detail.Bars.Diameter ?? 0 : 0)).Enough;
 
     // O pilar de concreto que sai do nó de cima e sobe (o lance de cima).
     private static Member? Above(StructuralModel model, Member m)
@@ -408,9 +426,7 @@ public sealed partial class ConcreteMemberDesigner
         var t = stirrups.Diameter;
         var e = c + t / 2;
         var count = ColumnDetailing.StirrupCount(m.Length, stirrups.Spacing);
-        // Centrados no lance; se o de cima fica a menos do cobrimento do topo, o conjunto desce até guardá-lo (7.4.7).
-        var slack = m.Length - (count - 1) * stirrups.Spacing;
-        var first = bottom + ex * (slack - Math.Max(slack / 2, e));
+        var first = bottom + ex * FirstStirrup(detail, m.Length, phiUp);
         var hook = Math.Max(5 * t, 0.05);
         var pin = BeamDetailing.StirrupMandrel(t);
         list.Add(detail.Circle
@@ -420,7 +436,7 @@ public sealed partial class ConcreteMemberDesigner
 
         // Emenda com o lance de baixo ou com as esperas: mais estribos nos terços extremos dela, na mesma malha dos outros.
         var regular = list[^1];
-        foreach (var (offset, n) in LapStirrups(model, frame, forces, Vector3.Dot(first - bottom, ex)))
+        foreach (var (offset, n) in LapStirrups(model, frame, forces, Vector3.Dot(first - bottom, ex)).Sets)
             list.Add(regular with { Points = [.. regular.Points.Select(v => v + ex * offset)], Count = n });
 
         // Canto de cobertura: mais estribos entre os do nó, na altura do braço da viga.
@@ -981,6 +997,7 @@ public sealed partial class ConcreteMemberDesigner
         var extra = new List<(double, int, double)>();
         var stations = forces.Combinations.Where(c => c.Ultimate).SelectMany(c => forces.Stations(m.Id, c.Name)).ToList();
         var thirds = new List<(double From, double To, int Needed)>();
+        var tips = new List<(double From, double To)>();
         foreach (var face in NearBars(model, m, detail, forces).GroupBy(x => x.Bottom))
         {
             var bars = face.ToList();
@@ -997,6 +1014,9 @@ public sealed partial class ConcreteMemberDesigner
                     try
                     {
                         var near = stations.Where(f => f.X >= x0 - detail.Result.Shift && f.X <= x1 + detail.Result.Shift).ToList();
+                        // Emenda comprimida (9.5.2.4.2): também um estribo até 4φ além de cada ponta.
+                        if (near.Any(f => f.My >= 0 != p.Bottom && BeamBend(f, b, h, null, p.Depth, p.Depth, concrete).AsCompression > 0))
+                            tips.AddRange([(x0 - 4 * phi, x0), (x1, x1 + 4 * phi)]);
                         if (near.Count > 0)
                             ratio = (near.Max(f => BeamBend(f, b, h, null, p.Depth, p.Depth, concrete) is var r && f.My >= 0 == p.Bottom ? r.AsRequired : r.AsCompression)
                                 + detail.Torsion.Face) / Math.Max(Math.Min(Area(x0 - 1e-6), Area(x1 + 1e-6)), 1e-9);
@@ -1043,6 +1063,15 @@ public sealed partial class ConcreteMemberDesigner
                 at.Sort();
                 break;
             }
+        }
+
+        foreach (var tip in tips.Distinct())
+        {
+            var (low, high) = (Math.Max(tip.From, detail.Faces.Start), Math.Min(tip.To, m.Length - detail.Faces.End));
+            if (high - low <= 1e-6 || at.Any(x => x >= low - 1e-6 && x <= high + 1e-6))
+                continue;
+            extra.Add(((low + high) / 2, 1, 0.15));
+            at.Add((low + high) / 2);
         }
 
         return extra;
@@ -1411,9 +1440,8 @@ public sealed partial class ConcreteMemberDesigner
             var inset = top && inLine != ' ' ? wrap + sideLoop : 0;
             var z = top ? f.H - c - wrap - (inLine != ' ' ? sideLoop : 0) - (alongA ? 0 : phiTopA) - phi / 2
                 : c + wrap + (alongA ? 0 : phiA + liftA) + phi / 2;
-            // Na piramidal o gancho fica na borda, onde a altura é h0.
-            var leg = (top ? -1 : 1) * Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi,
-                top ? z - c - wrap : (f.IsSloped ? f.EdgeHeight!.Value : f.H) - c - wrap - (ties is null ? 0 : phiTop) - z);
+            // Na piramidal o gancho fica na borda, onde a altura é h0: sem lugar para os 8φ do ângulo reto, sai semicircular.
+            var room = top ? z - c - wrap : (f.IsSloped ? f.EdgeHeight!.Value : f.H) - c - wrap - (ties is null ? 0 : phiTop) - z;
             var half = length / 2 - c - inset - phi / 2;
 
             var rows = Rows(alongA);
@@ -1430,7 +1458,8 @@ public sealed partial class ConcreteMemberDesigner
                     var spacing = n > 1 ? free / (n - 1) : 0;
                     var start = center + across * (row.Center - (n > 1 ? free / 2 : 0)) + up * (z + (top ? -1 : 1) * (layer - 1) * (phi + Gap(phi)));
                     list.Add(new RebarPlacement($"F{f.Id}.{i + 1}", RebarKind.Longitudinal, phi,
-                        [start - dir * half + up * leg, start - dir * half, start + dir * half, start + dir * half + up * leg],
+                        [.. HookPoints(start - dir * half, dir, across, up * (top ? -1 : 1), phi, room).Reverse(), start - dir * half, start + dir * half,
+                            .. HookPoints(start + dir * half, dir * -1, across, up * (top ? -1 : 1), phi, room)],
                         0, 0, BeamDetailing.MandrelDiameter(phi), n, spacing, across) { Layer = piles.Count > 0 ? layer : 0 });
                 }
             }
@@ -1597,14 +1626,15 @@ public sealed partial class ConcreteMemberDesigner
                         [bottom + outward * leg, bottom, new Vector3(x, y, top.Z + lap)], 0, 0, BeamDetailing.MandrelDiameter(phi)));
                 }
 
-                // Estribos do arranque dentro da fundação: os do pilar, do topo da malha + 5 cm até o nó, no espaçamento do
-                // pilar (no mínimo dois), para segurar as esperas na concretagem.
+                // Estribos do arranque dentro da fundação: os do pilar, do topo da malha + 5 cm até 4φ do nó, além da ponta das barras
+                // comprimidas do pilar (9.5.2.4.2), no máximo no espaçamento do pilar (no mínimo dois).
                 // No pilar em L, T ou U, o de cada lâmina.
                 foreach (var stirrup in rebars.Bars.Where(x => x is { Kind: RebarKind.Stirrup, Spacing: > 0 }).DistinctBy(x => core is null ? "" : string.Join('|', x.Points.Select(p => $"{p.X:0.0000};{p.Y:0.0000}"))))
                 {
                     var from = center.Z + mesh + 0.05;
-                    var count = Math.Max(2, (int)Math.Floor((top.Z - from) / stirrup.Spacing + 1e-9) + 1);
-                    var pitch = count > 1 ? Math.Min(stirrup.Spacing, (top.Z - from) / (count - 1)) : stirrup.Spacing;
+                    var run = top.Z - 4 * rebars.Bars.Where(x => x.Mark == "N1").Min(x => x.Diameter) - from;
+                    var count = Math.Max(2, (int)Math.Ceiling(run / stirrup.Spacing - 1e-9) + 1);
+                    var pitch = Math.Max(run / (count - 1), LeastLapPitch);
                     var shift = new Vector3(0, 0, from - stirrup.Points[0].Z);
                     list.Add(stirrup with
                     {

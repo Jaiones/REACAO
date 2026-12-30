@@ -222,7 +222,8 @@ public static class BeamDetailing
         {
             var hooked = Anchorage.Necessary(upper.Diameter, concrete, asEnd, provided, AnchorageEnd.Hook, Fyk, goodTop,
                 Anchorage.HookAlpha(upper.Diameter, cover + stirrups.Diameter + support.Beside, reaching.Sum(x => x.Quantity), 2));
-            var needed = support.Width - cover - upper.Diameter / 2 >= hooked - 1e-9 ? 0 : FrameBend(upper.Diameter, asEnd / provided);
+            var needed = support.Width - cover - upper.Diameter / 2 >= hooked - 1e-9 ? 0 : FrameBend(upper.Diameter, asEnd / provided,
+                (reaching.Sum(x => x.Quantity) - 1) / PerLayer(upper.Diameter, b, cover, stirrups.Diameter, aggregate, vibrator) + 1);
             if (needed <= MandrelDiameter(upper.Diameter) + 1e-9)
                 continue;
             var fits = 2 * Math.Min(support.Width - cover - upper.Diameter, h - 2 * cover - 2 * stirrups.Diameter - 8.5 * upper.Diameter - (support.Beam ? crossTop + upper.Diameter / 2 : 0));
@@ -463,11 +464,11 @@ public static class BeamDetailing
 
     /// <summary>
     /// Pino da barra longitudinal dobrada no nó de pórtico (18.2.2): 15φ no CA-50 (18φ no fio de 5 mm, CA-60) na proporção de σs/fyd
-    /// (<paramref name="stress"/>), e nunca menos que o do gancho.
-    /// shortcut: não aumenta o pino das barras em camadas que dobram no mesmo plano com menos do dobro do espaçamento mínimo; fazer quando a segunda camada chegar ao apoio de extremidade.
+    /// (<paramref name="stress"/>), e nunca menos que o do gancho. Vezes o número de <paramref name="layers"/> que dobram juntas: ficam no
+    /// mesmo plano, à distância mínima uma da outra.
     /// </summary>
-    public static double FrameBend(double diameter, double stress) =>
-        Math.Max(MandrelDiameter(diameter), (diameter <= 0.005 + 1e-9 ? 18 : 15) * diameter * Math.Clamp(stress, 0, 1));
+    public static double FrameBend(double diameter, double stress, int layers = 1) =>
+        layers * Math.Max(MandrelDiameter(diameter), (diameter <= 0.005 + 1e-9 ? 18 : 15) * diameter * Math.Clamp(stress, 0, 1));
 
     /// <summary>Acréscimo de um gancho em ângulo reto ao comprimento reto: arco de 90° pelo eixo da barra e ponta de 8φ (9.4.2.3-c).</summary>
     public static double HookExtra(double diameter) => Math.PI / 4 * (MandrelDiameter(diameter) + diameter) + 8 * diameter;

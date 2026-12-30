@@ -149,6 +149,15 @@ public class BeamDetailingTests
         Assert.Equal(Need(0.40, 4), low.Required, 6);
         Assert.False(low.Ok);
 
+        // As mesmas barras em duas camadas (8 φ 12,5 em 20 cm, 4 por camada) dobram no mesmo plano a menos de duas vezes a distância mínima: o
+        // pino dobra (18.2.2).
+        var both = Run(0.35, 8, column);
+        var arriving = both.Bars.Where(b => !b.Bottom && b.HookStart).Sum(b => b.Quantity);
+        Assert.True(arriving > 4, $"{arriving}");
+        var twice = both.Checks.First(c => c.Id == "DOBRA_NO_PORTICO").Required;
+        Assert.InRange(twice, 2 * 5 * 0.0125, 2 * 15 * 0.0125);
+        Assert.Equal(twice, both.Bars.First(b => !b.Bottom && b.HookStart).Bend, 9);
+
         // Pilar de 80 cm: o trecho reto passa de ℓb,nec do gancho, a barra ancora como gancho e o pino é o da Tabela 9.1.
         var wide = Run(0.50, 3, new EndSupport(0.40, 0.40));
         Assert.All(wide.Bars.Where(b => !b.Bottom), b => Assert.Equal(5 * 0.0125, b.Bend, 9));

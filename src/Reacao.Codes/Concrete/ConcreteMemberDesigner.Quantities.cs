@@ -206,7 +206,7 @@ public sealed partial class ConcreteMemberDesigner
             return (D: At("d"), Shear: At("VSd") > At("Vc"), Step: BeamDetailing.MaxSpacing(At("d"), At("VSd"), At("VRd2")));
         }).OrderByDescending(x => x.D).ToList();
         var shearStep = directions.Where((x, i) => x.Shear || leg > 0 && i == 0).Select(x => x.Step).DefaultIfEmpty(double.PositiveInfinity).Min();
-        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, Math.Max(leg, shearLeg), shearStep);
+        stirrups ??= ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, Math.Max(leg, shearLeg), shearStep, Fck(m.Material) > 50);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
         try
         {

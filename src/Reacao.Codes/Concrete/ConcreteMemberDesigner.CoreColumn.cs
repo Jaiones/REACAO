@@ -223,7 +223,7 @@ public sealed partial class ConcreteMemberDesigner
                 var guess = CoreInset(cover, phi, new AdoptedStirrups(criteria.StirrupDiameter, 1, 2));
                 var face = core.Walls.Max(w => core.Lines(w, guess, spacing).Count * Math.PI * phi * phi / 4 / w.Length);
                 // 18.5: a horizontal, por metro de face, é ao menos 25 % da vertical da maior face da lâmina.
-                var hoops = ColumnDetailing.AutoStirrups(core.Thinnest, core.Thinnest, phi, criteria.StirrupDiameter, 0, criteria.StirrupSpacing, false, Math.Max(0.25 * face, shear.Leg), shear.MaxSpacing);
+                var hoops = ColumnDetailing.AutoStirrups(core.Thinnest, core.Thinnest, phi, criteria.StirrupDiameter, 0, criteria.StirrupSpacing, false, Math.Max(0.25 * face, shear.Leg), shear.MaxSpacing, concrete.Fck > 50);
                 var inset = CoreInset(cover, phi, hoops);
                 if (core.Thinnest - 2 * inset - phi < ColumnLimits.MinClearSpacing(phi, criteria.Aggregate) - 1e-9)
                     continue;

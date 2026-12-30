@@ -364,9 +364,9 @@ public class FoundationRecordTests
             var thin = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
             var (upper, lower, other) = (thin.Single(b => b.Mark == "F1.3"), thin.Single(b => b.Mark is "F1.1" or "F1.2" && Math.Abs(b.Direction.Y) > 0.5),
                 thin.Single(b => b.Mark is "F1.1" or "F1.2" && Math.Abs(b.Direction.X) > 0.5));
-            var meshTop = new[] { lower, other }.Max(b => b.Points[1].Z + b.Diameter / 2);
-            Assert.True(upper.Points[0].Z >= meshTop - 1e-9 && upper.Points[0].Z < upper.Points[1].Z);
-            Assert.All(new[] { lower, other }, b => Assert.True(b.Points[0].Z <= upper.Points[1].Z - upper.Diameter / 2 + 1e-9));
+            var meshTop = new[] { lower, other }.Max(b => b.Points.Min(p => p.Z) + b.Diameter / 2);
+            Assert.True(upper.Points[0].Z >= meshTop - 1e-9 && upper.Points[0].Z < upper.Points.Max(p => p.Z));
+            Assert.All(new[] { lower, other }, b => Assert.True(b.Points.Max(p => p.Z) <= upper.Points.Max(p => p.Z) - upper.Diameter / 2 + 1e-9));
             Assert.True(lower.Points.Max(p => p.X) - upper.Points.Max(p => p.X) >= (lower.Diameter + upper.Diameter) / 2 - 1e-9);
 
             var drawing = Reacao.Codes.Concrete.ConcreteMemberDesigner.DrawCombined(model, h, placed, -0.8)!;

@@ -1502,7 +1502,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             {
                 if (bars is null || bars.Area > 0.04 * ac * (1 + 1e-9)) return null;
                 double Hoop(double leg) => saved?.Stirrups?.Diameter
-                    ?? Detailing.ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, leg).Diameter;
+                    ?? Detailing.ColumnDetailing.AutoStirrups(b, h, bars.Diameter, criteria.StirrupDiameter, circle ? 0 : bars.Count, criteria.StirrupSpacing, criteria.ColumnLongFaces, leg, highStrength: Fck(m.Material) > 50).Diameter;
                 var t = Hoop(shearLeg);
                 if (Twist(t, bars.Diameter) is { } first) t = Hoop(Math.Max(first.Leg, shearLeg));
                 var own = Twist(t, bars.Diameter);

@@ -141,14 +141,8 @@ public sealed partial class ConcreteMemberDesigner
 
         // Gancho para cima na ponta da barra de baixo (9.4.2.3): 90° com 8φ retos se cabe na laje; na fina, semicircular com 2φ,
         // inclinado para side quando nem ele cabe em pé.
-        IEnumerable<Vector3> Upturn(Vector3 end, Vector3 inward, Vector3 side, double phi, double z)
-        {
-            var (bend, room) = (BeamDetailing.MandrelDiameter(phi) + phi, h - 2 * cover - phi - (z - (cover + phi / 2 - h / 2)));
-            if (bend / 2 + 8 * phi <= room + 1e-9)
-                return [end + ez * (bend / 2 + 8 * phi)];
-            var top = end + ez * Math.Min(bend, room) + side * Math.Sqrt(Math.Max(0, bend * bend - room * room));
-            return [top, top + inward * (bend / 2 + 2 * phi)];
-        }
+        IEnumerable<Vector3> Upturn(Vector3 end, Vector3 inward, Vector3 side, double phi, double z) =>
+            HookPoints(end, inward, side, ez, phi, h - 2 * cover - phi - (z - (cover + phi / 2 - h / 2)));
 
         void Mesh(string mark, SlabLayer? layer, bool alongX, double z, double extension, bool bottomBars = false)
         {
@@ -374,11 +368,15 @@ public sealed partial class ConcreteMemberDesigner
                 var z = alongX ? top - layer.Diameter / 2 : top - (tx?.Diameter ?? 0) - layer.Diameter / 2;
                 var first = list.Count;
                 Mesh("N5", layer, alongX, z, SlabDetailing.SupportExtension);
-                // Nas bordas livres a barra vira para baixo (gancho de 90°), para ancorar junto do pilar do canto.
-                var leg = ez * (z + h / 2 - cover - layer.Diameter / 2);
+                // Nas bordas livres a barra vira para baixo com gancho (9.4.2.3), para ancorar junto do pilar do canto.
                 for (var i = first; i < list.Count; i++)
                     if (list[i].Mark == "N5")
-                        list[i] = list[i] with { Points = [list[i].Points[0] - leg, .. list[i].Points, list[i].Points[^1] - leg] };
+                    {
+                        var (p, room) = (list[i].Points, z + h / 2 - cover - layer.Diameter / 2);
+                        var along = (p[^1] - p[0]).Normalized();
+                        list[i] = list[i] with { Points = [.. HookPoints(p[0], along, list[i].Direction, ez * -1, layer.Diameter, room).Reverse(), .. p,
+                            .. HookPoints(p[^1], along * -1, list[i].Direction, ez * -1, layer.Diameter, room)] };
+                    }
             }
         }
 
@@ -453,6 +451,31 @@ public sealed partial class ConcreteMemberDesigner
             return b with { Points = [.. b.Points[0] == first ? Leg(first) : [], .. b.Points, .. b.Points[^1] == last ? Leg(last) : []] };
         }
 
+        // Na borda com apoio o negativo ancora com o gancho: a perna que não tem os 8φ retos dá lugar ao semicircular (9.4.2.3).
+        RebarPlacement Anchored(RebarPlacement b)
+        {
+            if (!IsNegative(b)) return b;
+            var (first, last) = Run(b);
+            var alongX = Math.Abs(Vector3.Dot((last - first).Normalized(), ex)) > 0.5;
+            var (lo, hi) = alongX ? (rect.X0, rect.X1) : (rect.Y0, rect.Y1);
+            var points = b.Points.ToList();
+            foreach (var atStart in new[] { true, false })
+            {
+                var end = atStart ? first : last;
+                var at = alongX ? Local(frame, end).X : Local(frame, end).Y;
+                var line = Math.Abs(at - lo) < Math.Abs(at - hi) ? lo : hi;
+                var tip = atStart ? b.Points[0] : b.Points[^1];
+                var leg = (tip - end).Length;
+                if (leg < 1e-6 || Math.Min(at - lo, hi - at) > cover + b.Diameter || anyHeld && !Held(alongX, line) || Continues(alongX, line))
+                    continue;
+                var hook = HookPoints(end, (atStart ? last - first : first - last).Normalized(), b.Direction, ez * -1, b.Diameter, leg);
+                points.RemoveAt(atStart ? 0 : points.Count - 1);
+                points.InsertRange(atStart ? 0 : points.Count, atStart ? hook.Reverse() : hook);
+            }
+
+            return b with { Points = points };
+        }
+
         // A malha que cruza a emenda é a da mesma face, do lado de dentro.
         (SlabLayer?, Vector3) Crossing(RebarPlacement b)
         {
@@ -460,7 +483,7 @@ public sealed partial class ConcreteMemberDesigner
             return (upper ? alongX ? ty : tx : alongX ? by : bx, ez * (upper ? -1 : 1));
         }
 
-        return new MemberRebars(plateId, cover, Distinct([.. Joined(list).Select(Legged).SelectMany(b => Stocked(b, criteria.StockLength, lb, Crossing(b)))]));
+        return new MemberRebars(plateId, cover, Distinct([.. Joined(list).Select(Legged).Select(Anchored).SelectMany(b => Stocked(b, criteria.StockLength, lb, Crossing(b)))]));
     }
 
     /// <summary>Barra de laje mais longa que a comercial, em trechos iguais emendados por traspasse na mesma seção (9.5.2.2, 100 % das barras,
@@ -506,6 +529,17 @@ public sealed partial class ConcreteMemberDesigner
             }
 
         return list;
+    }
+
+    // Gancho na ponta (9.4.2.3), para o lado "up": ângulo reto com 8φ retos se cabe em room; senão semicircular com 2φ, inclinado para
+    // side quando nem ele cabe em pé.
+    private static Vector3[] HookPoints(Vector3 end, Vector3 inward, Vector3 side, Vector3 up, double phi, double room)
+    {
+        var bend = BeamDetailing.MandrelDiameter(phi) + phi;
+        if (bend / 2 + 8 * phi <= room + 1e-9)
+            return [end + up * (bend / 2 + 8 * phi)];
+        var top = end + up * Math.Min(bend, room) + side * Math.Sqrt(Math.Max(0, bend * bend - room * room));
+        return [top, top + inward * (bend / 2 + 2 * phi)];
     }
 
     private static bool IsNegative(RebarPlacement b) => b.Mark.StartsWith("N3", StringComparison.Ordinal) || b.Mark.StartsWith("N4", StringComparison.Ordinal);
