@@ -81,7 +81,8 @@ public static class StairEdits
 
     /// <summary>Casos que podem receber a carga de uso da escada: os variáveis de uso normal.</summary>
     public static IReadOnlyList<LoadCaseEntry> LiveCases(ModelDocument d) =>
-        d.LoadCases.Where(c => c.Nature == LoadNature.Variable && c.Occurrence == LoadOccurrence.Normal && c.Imperfection is null).ToList();
+        CombinationEdits.PartialKeys(d) is var partial
+            ? d.LoadCases.Where(c => c.Nature == LoadNature.Variable && c.Occurrence == LoadOccurrence.Normal && c.Imperfection is null && !partial.Contains(c.Key)).ToList() : [];
 
     /// <summary>
     /// Lance entre duas vigas horizontais e paralelas, na perpendicular delas, a partir de <see cref="StairSpec.Offset"/> do início

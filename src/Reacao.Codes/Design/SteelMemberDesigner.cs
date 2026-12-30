@@ -152,7 +152,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 deflection.Add(fatigue);
             // Barra carregada pelas posições de uma ponte (grupo de casos alternativos com cargas concentradas nela): a fadiga
             // é obrigatória e, sem as chaves fatigue.*, fica como pendência (achado da Interface B).
-            else if (result.Code == SteelDesignCode.Nbr8800 && model.LoadGroups.Any(g => g.Relation == LoadGroupRelation.Alternative
+            else if (result.Code == SteelDesignCode.Nbr8800 && model.LoadGroups.Any(g => g.Relation == LoadGroupRelation.Alternative && !g.IsArrangement
                 && g.Cases.Any(c => c.PointLoads.Any(l => l.Member.Id == member.Id))))
                 notes.Add(new(CriteriaIssueKind.Note, "FADIGA_PONTE_NAO_VERIFICADA", "Fadiga não verificada numa barra carregada pelas posições de uma ponte: informe a categoria, os ciclos e os grupos de cargas nos critérios (fatigue.*).", Nbr8800.Ref("Anexo H")));
             // Fadiga sem ponte nem chaves fatigue.*: a nota genérica saía em todas as vigas de prédio e de cobertura, onde as
@@ -2383,7 +2383,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         double total = 0;
         foreach (var c in model.LoadCases)
         {
-            var psi = c.Nature switch { LoadNature.Permanent => 1.0, LoadNature.Variable => 0.1, _ => 0.0 };
+            var psi = model.IsPartialArrangement(c) ? 0 : c.Nature switch { LoadNature.Permanent => 1.0, LoadNature.Variable => 0.1, _ => 0.0 };
             if (psi == 0)
                 continue;
             var down = c.UniformLoads.Where(l => ids.Contains(l.Member.Id) && l.Direction == LoadDirection.GlobalZ).Sum(l => -l.Value * l.Member.Length)

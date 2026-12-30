@@ -900,6 +900,13 @@ public sealed class StructuralModel
     /// <summary>Grupo de cargas a que o caso pertence, ou nulo.</summary>
     public LoadGroup? GroupOf(LoadCase loadCase) => _loadGroups.FirstOrDefault(g => g.Cases.Any(c => ReferenceEquals(c, loadCase)));
 
+    /// <summary>
+    /// Arranjo parcial de uma sobrecarga que está inteira em outro caso (<see cref="LoadGroup.IsArrangement"/>): quem soma os casos
+    /// para achar a carga do piso não pode contá-lo.
+    /// </summary>
+    public bool IsPartialArrangement(LoadCase loadCase) =>
+        GroupOf(loadCase) is { IsArrangement: true } g && !ReferenceEquals(g.Cases[0], loadCase);
+
     /// <summary>Desfaz um grupo de cargas (os casos continuam no modelo).</summary>
     public bool RemoveLoadGroup(LoadGroup group) => _loadGroups.Remove(group);
 

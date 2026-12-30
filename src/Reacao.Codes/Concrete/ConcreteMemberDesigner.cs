@@ -7,6 +7,7 @@ using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Columns;
 using Reacao.Codes.Design;
 using Reacao.Codes.Trail;
+using Reacao.Codes.Wind;
 using Reacao.Core.Model;
 
 namespace Reacao.Codes.Concrete;
@@ -354,26 +355,42 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// <summary>
     /// Alternância da sobrecarga (14.6.6.3): só se dispensa com carga variável até 5 kN/m² e no máximo metade da total. Fora
     /// disso, viga contínua calculada com a sobrecarga em todos os vãos ao mesmo tempo sai com pendência. A proporção é a da
-    /// carga da própria viga, pela diferença de cortante entre as pontas em cada caso. Caso em grupo alternativo já alterna.
+    /// carga da própria viga, pela diferença de cortante entre as pontas em cada caso. Caso em grupo alternativo já alterna, e o que
+    /// tem os arranjos gerados (<see cref="LiveLoadArrangements"/>) também, desde que algum deles mude o momento desta viga.
     /// </summary>
     private static IEnumerable<CriteriaIssue> UnpatternedLive(StructuralModel model, Member m, IDesignForces forces)
     {
-        if (ContinuesAt(model, m, m.Start, anyWidth: true) is null && ContinuesAt(model, m, m.End, anyWidth: true) is null)
+        var run = new[] { ContinuesAt(model, m, m.Start, anyWidth: true), ContinuesAt(model, m, m.End, anyWidth: true) }.OfType<int>().Select(model.GetMember).ToList();
+        if (run.Count == 0)
             yield break;
-        var alternative = model.LoadGroups.Where(g => g.Relation == LoadGroupRelation.Alternative).SelectMany(g => g.Cases).ToHashSet();
-        var live = model.LoadCases.Where(c => c is { Nature: LoadNature.Variable, Occurrence: LoadOccurrence.Normal, Imperfection: null } && !alternative.Contains(c)).ToList();
-        double On(LoadCase c) => forces.CaseForcesAt(m.Id, c.Name, 0) is { } s && forces.CaseForcesAt(m.Id, c.Name, m.Length) is { } e ? Math.Max(s.Vz - e.Vz, 0) : 0;
+        double[] Moments(LoadCase c) => [.. new[] { 0, 0.5, 1 }.Select(t => forces.CaseForcesAt(m.Id, c.Name, t * m.Length)?.My ?? 0)];
+        // Laje de vários vãos numa placa só não alterna: os arranjos de outro piso quase não mudam o momento aqui.
+        bool Alternates(LoadGroup g) => !g.IsArrangement || Moments(g.Cases[0]) is var whole
+            && g.Cases.Skip(1).Any(c => Moments(c).Zip(whole).Any(p => Math.Abs(p.First - p.Second) > 0.05 * whole.Max(Math.Abs)));
+        var partial = model.LoadGroups.Where(g => g.IsArrangement).SelectMany(g => g.Cases.Skip(1)).ToHashSet();
+        var alternative = model.LoadGroups.Where(g => g.Relation == LoadGroupRelation.Alternative && Alternates(g)).SelectMany(g => g.Cases).ToHashSet();
+        var live = model.LoadCases.Where(c => c is { Nature: LoadNature.Variable, Occurrence: LoadOccurrence.Normal, Imperfection: null } && !alternative.Contains(c) && !partial.Contains(c)).ToList();
+        double OnBeam(Member o, LoadCase c) => forces.CaseForcesAt(o.Id, c.Name, 0) is { } s && forces.CaseForcesAt(o.Id, c.Name, o.Length) is { } e ? Math.Max(s.Vz - e.Vz, 0) : 0;
+        double On(LoadCase c) => OnBeam(m, c);
         var q = live.Sum(On);
-        if (q < 1e-6)
+        // Vizinhas sem sobrecarga: o único vão carregado já é o pior arranjo.
+        if (q < 1e-6 || !run.Any(o => live.Sum(c => OnBeam(o, c)) > 1e-3 * q))
             yield break;
         var g = model.LoadCases.Where(c => c is { Nature: LoadNature.Permanent, Imperfection: null }).Sum(On);
-        var area = live.SelectMany(c => c.PlatePressures.Where(p => p.Direction == ShellLoadDirection.GlobalZ).Select(p => (Key: (true, p.Plate), p.Value))
-                .Concat(c.PanelLoads.Where(p => p.Direction == LoadDirection.GlobalZ).Select(p => (Key: (false, p.Panel), p.Value))))
+        // Só as lajes e os panos que chegam nesta viga e nas vizinhas dela na corrida (30 cm de cada lado do eixo): uma laje mais
+        // carregada em outro canto do prédio não muda o momento daqui.
+        var sides = run.Append(m)
+            .SelectMany(o => (o.EndPoint - o.StartPoint).Normalized() is var u
+                ? new[] { 0.1, 0.3, 0.5, 0.7, 0.9 }.SelectMany(t => new[] { 0.3, -0.3 }.Select(s => o.StartPoint + u * (t * o.Length) + new Vector3(-u.Y, u.X, 0) * s)) : []).ToList();
+        bool Touches(IReadOnlyList<Vector3>? outline) => outline is not null && outline.Select(v => (v.X, v.Y)).ToList() is var ring
+            && sides.Any(p => outline.Any(v => Math.Abs(v.Z - p.Z) < 0.5) && WindIsopleths.Inside((p.X, p.Y), ring));
+        var area = live.SelectMany(c => c.PlatePressures.Where(p => p.Direction == ShellLoadDirection.GlobalZ && Touches(model.FindPlate(p.Plate)?.Outline)).Select(p => (Key: (true, p.Plate), p.Value))
+                .Concat(c.PanelLoads.Where(p => p.Direction == LoadDirection.GlobalZ && Touches(model.FindLoadPanel(p.Panel)?.Outline)).Select(p => (Key: (false, p.Panel), p.Value))))
             .GroupBy(p => p.Key).Select(k => -k.Sum(p => p.Value)).DefaultIfEmpty(0).Max();
         if (q <= g * (1 + 1e-6) && area <= 5 + 1e-9)
             yield break;
         yield return new CriteriaIssue(CriteriaIssueKind.Note, "SOBRECARGA_SEM_ALTERNANCIA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
-            $"A sobrecarga ({(q > g * (1 + 1e-6) ? $"{q / (g + q):0 %} da carga desta viga" : $"até {area:0.##} kN/m² no modelo")}) passa do limite em que a norma dispensa a alternância entre vãos, e foi aplicada em todos ao mesmo tempo: o momento positivo do vão pode estar abaixo do real, e pode haver negativo onde não há barra."),
+            $"A sobrecarga ({(q > g * (1 + 1e-6) ? $"{q / (g + q):0 %} da carga desta viga" : $"até {area:0.##} kN/m² nas lajes desta viga")}) passa do limite em que a norma dispensa a alternância entre vãos, e foi aplicada em todos ao mesmo tempo: o momento positivo do vão pode estar abaixo do real, e pode haver negativo onde não há barra."),
             Norm with { Item = "14.6.6.3" });
     }
 

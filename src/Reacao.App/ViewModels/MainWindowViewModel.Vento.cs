@@ -24,12 +24,12 @@ public sealed partial class MainWindowViewModel
     {
         Session.History.BeginTransaction("edit.windWithCombinations");
         Session.History.Execute(edit);
-        var (entries, _, failed) = Reacao.Editor.Editing.CombinationEdits.Nbr8681(Session.Document);
-        if (!failed && entries.Count > 0)
-            Session.History.Execute(Reacao.Editor.Editing.PropertyEdits.ReplaceGenerated(entries));
+        var generated = Reacao.Editor.Editing.CombinationEdits.Generate(Session.Document);
+        if (generated.Edit is { } combinations)
+            Session.History.Execute(combinations);
         Session.History.Commit();
         // O resumo e os avisos ficam no fim do painel, fora da vista: a barra diz que gerou e onde ler (percurso de 26/12).
         Message = _l.Format("wind.applied", Session.Document.LoadCases.Count(c => c.Nature == Reacao.Core.Model.LoadNature.Wind),
-            failed ? 0 : entries.Count);
+            generated.Count);
     }
 }

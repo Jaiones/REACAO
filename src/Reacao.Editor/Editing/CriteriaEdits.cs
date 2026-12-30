@@ -112,6 +112,7 @@ public static class CriteriaEdits
                 next = GeneratorEdits.NotionalCases(next, 1 / ratio);
             else if (d.Combinations.All(c => c.Kind == CombinationKind.User))
                 return next;
+            next = CombinationEdits.Arrange(next);
             var (entries, notes, failed) = CombinationEdits.Nbr8681(next);
             var added = next.LoadCases.Where(c => c.Imperfection is not null).Select(c => c.Key).ToHashSet();
             if (failed || envelope is not null && !entries.Any(e => e.Terms.Any(t => added.Contains(t.CaseKey))))

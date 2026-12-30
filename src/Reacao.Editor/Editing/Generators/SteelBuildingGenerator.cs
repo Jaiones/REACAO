@@ -32,7 +32,8 @@ public static partial class GeneratorEdits
     /// </summary>
     public static ModelDocument NotionalCases(ModelDocument d, double angle = 1.0 / 333)
     {
-        var sources = d.LoadCases.Where(c => c.Imperfection is null && c.WindOrigin is null && c.Nature is LoadNature.Permanent or LoadNature.Variable
+        var partial = CombinationEdits.PartialKeys(d);
+        var sources = d.LoadCases.Where(c => !partial.Contains(c.Key) && c.Imperfection is null && c.WindOrigin is null && c.Nature is LoadNature.Permanent or LoadNature.Variable
             && (c.IncludeSelfWeight || !c.Loads.IsEmpty)).ToList();
         foreach (var c in sources)
             foreach (var (dir, letter) in new[] { (LoadDirection.GlobalX, "X"), (LoadDirection.GlobalY, "Y") })

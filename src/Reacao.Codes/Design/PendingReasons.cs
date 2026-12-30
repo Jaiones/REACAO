@@ -58,7 +58,7 @@ public static class PendingReasons
         ["ESPACAMENTO_LIVRE"] = D("Ajuste as barras do trecho (bitola, número de camadas ou posição da emenda) até a folga mínima de 18.3.2.2."),
         ["ARMADURA_SUSPENSAO"] = D("Detalhe os estribos de suspensão do apoio indireto."),
         ["LIGACAO_MESA_ALMA"] = D("Confira se as barras da laje que cruzam a viga cobrem a armadura transversal pedida na mesa; se não, acrescente."),
-        ["SOBRECARGA_SEM_ALTERNANCIA"] = U("Alterne a sobrecarga entre os vãos e calcule de novo."),
+        ["SOBRECARGA_SEM_ALTERNANCIA"] = U("Gere as combinações de novo: os casos da sobrecarga alternada saem com elas. Se o aviso continuar, lance a laje dividida por vão, com viga ou parede entre as partes."),
         ["VIGA_ROTULADA_NO_EIXO"] = U("Leve a rótula da viga até o ponto de apoio pela excentricidade da ponta da barra, considerada no cálculo, ou digite o momento no nó, e calcule de novo."),
         ["VIGA_PARALELA_VIGOTA"] = D("Some à viga, como carga em linha, a faixa de laje indicada na nota, ou confira que ela tem folga para isso."),
         ["COMPOSTA_PRESILHAS_DIMENSIONAMENTO"] = U("Dimensione as presilhas e suas ligações à mão."),

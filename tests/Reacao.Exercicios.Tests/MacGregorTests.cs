@@ -8,6 +8,7 @@ using Reacao.Codes;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
 using Reacao.Solver.Tests;
 using Xunit.Abstractions;
@@ -260,5 +261,27 @@ public sealed class MacGregorTests(ITestOutputHelper output)
         Assert.False(Warned(0.596 / 3)); // três casos soltos somam 0,596, menos que a permanente
         Assert.True(Warned(1.5));
         Assert.False(Warned(1.5, grouped: true));
+
+        // Os arranjos que o programa cria sozinho a partir da sobrecarga em todos os vãos dão os momentos do livro.
+        ResultDesignForces Generated(double live, string mode, out StructuralModel arranged)
+        {
+            var frame = ModelBridge.FromModel(Frame(live).Model);
+            frame = frame with { Combinations = [], LoadCases = frame.LoadCases.RemoveAll(c => c.Name is "pontas" or "meio") };
+            var d = CriteriaEdits.SetOption("alternancia", mode).Apply(CriteriaEdits.SetLevel(CriteriaLevel.Advanced).Apply(frame));
+            d = CombinationEdits.Arrange(d);
+            var (dead, all) = (d.LoadCases.Single(c => c.Name == "G").Key, d.LoadCases.Where(c => c.Name != "G").Select(c => c.Key));
+            d = d with { Combinations = [.. all.Select(k => new CombinationEntry($"ELU {k}", [new(dead, 1.2), new(k, 1.6)]) { Kind = CombinationKind.UltimateNormal })] };
+            arranged = ModelBridge.ToModel(d);
+            return new(LinearStaticAnalysis.Calculate(d));
+        }
+
+        double Worst(ResultDesignForces r, int span) => r.Combinations.Max(c => Positive(r, span, c.Name));
+        Near("Ex. 5-1: positivo do vão da ponta pelos arranjos gerados, kip·ft", 105, Worst(Generated(0.596, "sempre", out _), 1), 0.10);
+        Near("Ex. 5-1: positivo do vão do meio pelos arranjos gerados, kip·ft", 56.9, Worst(Generated(0.63, "sempre", out _), 2), 0.15);
+        foreach (var (mode, warned) in new[] { ("norma", false), ("nao", true) })
+        {
+            var forces = Generated(1.5, mode, out var arranged);
+            Assert.Equal(warned, Check(arranged, forces, 1).Notes.Any(n => n.Id == "SOBRECARGA_SEM_ALTERNANCIA"));
+        }
     }
 }

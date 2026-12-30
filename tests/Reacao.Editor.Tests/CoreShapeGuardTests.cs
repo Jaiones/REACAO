@@ -111,7 +111,8 @@ public class CoreShapeGuardTests
     {
         // Frente de normas (PR #24): critérios, grupos, imperfeição e combinação gerada passam pela ponte campo a campo.
         Assert.Equal("Code,Level,Options,Overrides", Shape(typeof(ProjectCriteria)));
-        Assert.Equal("Cases,Name,Relation", Shape(typeof(LoadGroup)));
+        // IsArrangement é calculado do nome: não vai para o arquivo.
+        Assert.Equal("Cases,IsArrangement,Name,Relation", Shape(typeof(LoadGroup)));
         Assert.Equal("Angle,Direction,Source", Shape(typeof(ImperfectionLink)));
         Assert.Equal("Description,IsGenerated,Kind,Name,Terms", Shape(typeof(LoadCombination)));
     }
