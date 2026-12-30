@@ -40,7 +40,7 @@ public static partial class ProjectMemorial
             new("Carga por caso", ["Caso", "Panos, Σ|q|·A (kN)", "Dos panos ao cálculo (kN)", "Cargas aplicadas Fx; Fy; Fz (kN)", "Reações Fx; Fy; Fz (kN)", "Confere"], rows)
                 { Failing = failing },
         };
-        if (LoadsPerStorey(document, set) is { } storeys)
+        if (LoadsPerStorey(document, set, shares) is { } storeys)
             tables.Add(storeys);
         if (shares.Count > 0)
         {
@@ -60,18 +60,23 @@ public static partial class ProjectMemorial
     /// Carga vertical de cada pavimento, permanente e de uso, e a média por m² de laje: a conferência de Kimura (Informática
     /// aplicada em estruturas de concreto armado, 2007, cap. 5), em que laje esquecida ou carga em dobro salta à vista. O que
     /// não passa pelos pavimentos (viga baldrame, escada no térreo) fica na linha da base, e o total é a soma das reações.
-    /// Nulo sem pavimento ou sem laje.
+    /// Pavimento que recebe carga de pano sobre barras (telhado, piso sem laje no modelo) sai sem a média: a carga não é só da
+    /// laje. Nulo sem pavimento ou sem laje.
     /// </summary>
-    internal static MemorialTable? LoadsPerStorey(StructuralModel document, ResultSet set)
+    internal static MemorialTable? LoadsPerStorey(StructuralModel document, ResultSet set, IReadOnlyList<PanelShare> shares)
     {
         if (set.Plumb is not { } model)
             return null;
         var (z0, levels) = StoreyBuilder.Levels(model);
-        var areas = levels.Select((z, i) => document.Plates.Where(p => p.Kind == PlateKind.Slab && Math.Abs(PlaneGeometry.Normal(p.Outline).Z) > 0.7)
-            .Where(p => p.Outline.Average(v => v.Z) is var at && at > (i == 0 ? z0 : levels[i - 1]) + 1e-3 && at <= z + 1e-3)
+        bool Flat(IReadOnlyList<Vector3> outline) => Math.Abs(PlaneGeometry.Normal(outline).Z) > 0.7;
+        bool In(int i, IReadOnlyList<Vector3> outline) => outline.Average(v => v.Z) is var at && at > (i == 0 ? z0 : levels[i - 1]) + 1e-3 && at <= levels[i] + 1e-3;
+        var areas = levels.Select((_, i) => document.Plates.Where(p => p.Kind == PlateKind.Slab && Flat(p.Outline) && In(i, p.Outline))
             .Sum(p => PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(PlaneGeometry.Area))).ToList();
         if (areas.Sum() <= 0)
             return null;
+        var onBars = shares.Where(s => !s.OnPlates).Select(s => s.Panel).ToHashSet();
+        var panels = document.LoadPanels.Where(p => onBars.Contains(p.Id) && Flat(p.Outline)).ToList();
+        var mixed = levels.Select((_, i) => panels.Any(p => In(i, p.Outline))).ToList();
         var loads = StoreyBuilder.VerticalLoads(model);
         var (dead, live) = (new double[levels.Count + 1], new double[levels.Count + 1]); // o último é a base
         // Dos casos que se excluem (a sobrecarga inteira e os arranjos dela) conta só o primeiro.
@@ -93,12 +98,12 @@ public static partial class ProjectMemorial
         var total = dead.Sum() + live.Sum();
         if (total <= 0)
             return null;
-        IReadOnlyList<string> Row(string name, double area, double g, double q) => [name, area > 0 ? N(area, "0.0") : "—", N(g, "0.0"), N(q, "0.0"),
-            area > 0 ? N(g / area, "0.0") : "—", area > 0 ? N(q / area, "0.0") : "—", area > 0 ? N((g + q) / area, "0.0") : "—"];
-        var rows = Enumerable.Range(0, levels.Count).Reverse().Select(i => Row(N(levels[i]), areas[i], dead[i], live[i])).ToList();
+        IReadOnlyList<string> Row(string name, double area, double g, double q, bool rate) => [name, area > 0 ? N(area, "0.0") : "—", N(g, "0.0"), N(q, "0.0"),
+            rate && area > 0 ? N(g / area, "0.0") : "—", rate && area > 0 ? N(q / area, "0.0") : "—", rate && area > 0 ? N((g + q) / area, "0.0") : "—"];
+        var rows = Enumerable.Range(0, levels.Count).Reverse().Select(i => Row(N(levels[i]), areas[i], dead[i], live[i], !mixed[i])).ToList();
         if (Math.Abs(dead[^1] + live[^1]) > 1e-3 * total)
-            rows.Add(Row("base", 0, dead[^1], live[^1]));
-        rows.Add(Row("total", areas.Sum(), dead.Sum(), live.Sum()));
+            rows.Add(Row("base", 0, dead[^1], live[^1], false));
+        rows.Add(Row("total", areas.Sum(), dead.Sum(), live.Sum(), !mixed.Contains(true)));
         return new MemorialTable("Carga vertical por pavimento, sem coeficientes (vigas, paredes e os pilares de baixo incluídos)",
             ["Cota (m)", "Área de laje (m²)", "Permanente (kN)", "Uso (kN)", "Permanente (kN/m²)", "Uso (kN/m²)", "Soma (kN/m²)"], rows);
     }

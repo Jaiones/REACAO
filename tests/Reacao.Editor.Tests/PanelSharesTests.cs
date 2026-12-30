@@ -162,10 +162,19 @@ public sealed class PanelSharesTests
             m.AddLoadCase(l);
         m.AddLoadGroup(LoadGroup.ArrangementPrefix + "Q", LoadGroupRelation.Alternative, q, half);
         var document = ModelBridge.FromModel(m);
-        var table = ProjectMemorial.LoadsPerStorey(ModelBridge.ToModel(document), AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken))!;
+        var core = ModelBridge.ToModel(document);
+        var set = AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken);
+        var table = ProjectMemorial.LoadsPerStorey(core, set, PanelShares.Of(core))!;
         Assert.Equal(["6", "24,0", "102,0", "36,0", "4,3", "1,5", "5,8"], table.Rows[0]);
         Assert.Equal(["3", "24,0", "102,0", "0,0", "4,3", "0,0", "4,3"], table.Rows[1]);
         Assert.Equal(["base", "—", "9,0", "0,0", "—", "—", "—"], table.Rows[2]);
         Assert.Equal(["total", "48,0", "213,0", "36,0", "4,4", "0,8", "5,2"], table.Rows[3]);
+
+        // Um pano de telhado sobre as vigas do último andar: a média por m² de laje deixa de ter sentido ali e no total.
+        core.SetLoadPanel(new LoadPanel(1, [.. corners.Select(p => new Vector3(p.Item1, p.Item2, 6))]));
+        table = ProjectMemorial.LoadsPerStorey(core, set, [new PanelShare(1, null, 24, new Dictionary<int, double> { [5] = 24 }, 0, [])])!;
+        Assert.Equal(["6", "24,0", "102,0", "36,0", "—", "—", "—"], table.Rows[0]);
+        Assert.Equal("4,3", table.Rows[1][6]);
+        Assert.Equal("—", table.Rows[3][6]);
     }
 }
