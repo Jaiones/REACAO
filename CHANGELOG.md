@@ -149,6 +149,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 135. #1633: Pilares de concreto que recebem viga rotulada: verifique de novo (a reação entrava no eixo do pilar, sem o momento da excentricidade do apoio e sem aviso).
 136. #1638: Vigas contínuas de concreto com barras emendadas: refaça as barras e as folhas de viga (faltavam os estribos a mais nos terços extremos das emendas, NBR 6118, 9.5.2.4).
 137. #1638: Vigas de concreto paralelas a vigotas biapoiadas: verifique de novo e some a faixa de laje da nota (a parte da carga que a capa leva a elas, uns 12 % da laje por viga no painel quadrado, ficava fora sem aviso).
+138. #1639: Vigas de concreto que acabam em pilar e pilares do último lance: verifique de novo e refaça as barras e as folhas (a barra tracionada que dobra no nó saía com o pino do gancho, 5φ ou 8φ, e a NBR 6118, 18.2.2, pede 15φ com o aço em fyd, na proporção da tensão; em pilar estreito a dobra pode não caber).
+139. #1639: Pilares de concreto com cortante acima de Vc ou com torção: verifique de novo e refaça as barras (os estribos seguiam só os limites de pilar, e a NBR 6118, 18.4.3, pede também o passo das vigas).
+140. #1639: Vigas e pilares de concreto com estribo de 12,5 mm: refaça as barras e as folhas (o pino da dobra saía com 4φ, e a Tabela 9.2 da NBR 6118 pede 5φ).
 
 ### Aço e estabilidade (v0.4)
 
@@ -307,6 +310,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 ### Concreto (NBR 6118:2023)
 
 - Sobrecarga alternada entre vãos: Gerar combinações cria os casos com vãos alternados, dois vãos vizinhos e xadrez nos pisos em que a NBR 6118 (14.6.6.3) não os dispensa, e os refaz quando a carga ou o piso muda. Critério "Sobrecarga alternada entre vãos" para gerar sempre ou não gerar. O aviso de falta de alternância passa a olhar só as lajes que chegam na viga (ADR 0285).
+- Barra de cima da viga e barra do topo do pilar que dobram tracionadas no nó de pórtico saem com o diâmetro de dobra de 18.2.2 (15φ·σs/fyd), a perna mais longa que ele pede e a verificação DOBRA_NO_PORTICO; estribos do pilar com cortante ou torção seguem também o passo das vigas (18.4.3).
 - Choque de veículo em pilar de garagem ou ao lado de via (NBR 6120:2019, 6.6.1): os pilares selecionados ganham os casos excepcionais das Tabelas 13 e 14, em Cargas > Choque de veículo ou pelo assistente.
 - Estribos de suspensão no apoio de viga em viga e armadura da viga-parede (tirante inteiro até os apoios e malha das duas faces) saem no detalhamento, na lista de ferros e nas folhas; antes só um aviso dizia para fazer à mão
 - Barras automáticas de viga estreita: menos camadas quando nenhuma bitola cabe nas do critério, e a compressão e os estribos cobrem o que a altura útil dessas camadas pede.
