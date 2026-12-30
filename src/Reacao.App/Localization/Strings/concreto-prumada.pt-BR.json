@@ -10,7 +10,7 @@
   "concreteStack.bars.auto": "{0} · {1} cm² · {2} % da seção · automática",
   "concreteStack.bars.edited": "{0} · {1} cm² · {2} % da seção · editada à mão",
   "concreteStack.stirrups": "Estribo φ {0} c/{1}",
-  "concreteStack.stirrups.lap": "(c/{0} na emenda do pé)",
+  "concreteStack.stirrups.lap": "(c/{0} nas pontas da emenda do pé)",
   "concreteStack.governs.minimum": "Quem manda: a armadura mínima (17.3.5.3.1)",
   "concreteStack.governs.forces": "Quem manda: os esforços do lance",
   "concreteStack.governs.above": "O lance de cima pede {0} cm², mais que este, e estas barras são as esperas dele",

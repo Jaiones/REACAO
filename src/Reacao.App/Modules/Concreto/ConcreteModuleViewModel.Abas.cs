@@ -6,7 +6,7 @@ namespace Reacao.App.Modules.Concreto;
 // Abas por tipo de peça (pedido do João em 28/12). Pilares e Vigas usam a mesma tela do elemento, cada uma com a sua lista.
 public sealed partial class ConcreteModuleViewModel
 {
-    public const int ColumnsTab = 0, BeamsTab = 1;
+    public const int ColumnsTab = 0, BeamsTab = 1, SlabsTab = 2;
 
     /// <summary>Dentro de Pilares: por lance ou a prumada.</summary>
     public const int LiftView = 0, StackView = 1;
@@ -45,6 +45,8 @@ public sealed partial class ConcreteModuleViewModel
             FillMembers();
         }
 
+        if (_slabPending)
+            RecalculateSlab();
         ShowStack();
     }
 

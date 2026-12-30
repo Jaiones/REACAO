@@ -133,8 +133,8 @@ public sealed partial class ConcreteModuleViewModel
             return;
         }
 
-        var model = ModelBridge.ToModel(_document);
-        var stack = ConcreteMemberDesigner.DetailStack(model, item.Members, new ResultDesignForces(set));
+        var model = Model();
+        var stack = ConcreteMemberDesigner.DetailStack(model, item.Members, Forces(model, set));
         var levels = ConcreteLevelEdits.Levels(_document);
         string Level(double z) => levels.FirstOrDefault(l => Math.Abs(l.Elevation - z) < 0.01)?.Name ?? N(z, "+0.00;-0.00;0.00");
         for (var i = stack.Lifts.Count - 1; i >= 0; i--)

@@ -10,7 +10,7 @@
   "concreteStack.bars.auto": "{0} · {1} cm² · {2} % of the section · automatic",
   "concreteStack.bars.edited": "{0} · {1} cm² · {2} % of the section · edited by hand",
   "concreteStack.stirrups": "Stirrup φ {0} @ {1}",
-  "concreteStack.stirrups.lap": "(@ {0} at the foot lap)",
+  "concreteStack.stirrups.lap": "(@ {0} at the ends of the foot lap)",
   "concreteStack.governs.minimum": "Governed by minimum reinforcement (17.3.5.3.1)",
   "concreteStack.governs.forces": "Governed by the forces in this lift",
   "concreteStack.governs.above": "The lift above needs {0} cm², more than this one, and these bars are its starters",

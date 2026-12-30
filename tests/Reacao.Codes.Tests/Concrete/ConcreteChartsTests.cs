@@ -57,6 +57,31 @@ public class ConcreteChartsTests
         Assert.Equal(detail.Bottom.Area, chart.Points[100].HaveBottom, 1e-9);
     }
 
+    // Combinações de N de 100 a 900 kN com momentos em todas as direções.
+    private sealed class ManyForces : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [.. Enumerable.Range(0, 60).Select(i => new DesignCombination($"ELU {i}", true))];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            var i = int.Parse(combination[4..], System.Globalization.CultureInfo.InvariantCulture);
+            var (n, my, mz) = (-100 - 800 * (i * 37 % 60) / 59.0, 40 * Math.Cos(i), 15 * Math.Sin(i));
+            return [new(0, n, 0, 0, 0, my, mz), new(3, n, 0, 0, 0, -my / 2, -mz / 2)];
+        }
+    }
+
+    [Fact]
+    public void Only_the_combinations_that_may_govern_give_the_same_worst_as_all_of_them()
+    {
+        var (model, forces) = (Model(0.20, 0.40, 3, MemberRole.Column), new ManyForces());
+        var detail = ConcreteMemberDesigner.DetailColumn(model, 1, forces)!;
+        var all = ConcreteMemberDesigner.InteractionOf(model, 1, detail)!.Points;
+        var few = ConcreteMemberDesigner.InteractionOf(model, 1, detail, worstOnly: true)!.Points;
+
+        Assert.Equal(all[0], few[0]);
+        Assert.Equal(all.Where(p => p.Combination == all[0].Combination), few.Where(p => p.Combination == all[0].Combination));
+        Assert.True(few.Count < all.Count / 2, $"{few.Count} de {all.Count}");
+    }
+
     [Fact]
     public void Column_points_are_inside_the_contour_exactly_when_the_utilization_is_below_one()
     {

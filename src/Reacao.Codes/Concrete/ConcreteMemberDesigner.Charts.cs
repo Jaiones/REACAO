@@ -58,7 +58,8 @@ public sealed partial class ConcreteMemberDesigner
     private static readonly ConditionalWeakTable<CalcStep, IReadOnlyList<(string Combination, double Nd, Func<double, IReadOnlyList<ReinforcingBar>?, (double Y, double Z)[]?> Moments)>> ColumnDemands = [];
 
     /// <summary>Envoltória resistente e esforços do pilar detalhado por <see cref="DetailColumn"/>; null sem f_ck ou com barra fora da seção.</summary>
-    public static ColumnInteraction? InteractionOf(StructuralModel model, int memberId, ConcreteColumnDetail detail)
+    /// <param name="worstOnly">Deixa de fora as combinações que com certeza não são a pior: com milhares delas, a conta de todas leva perto de 1 s.</param>
+    public static ColumnInteraction? InteractionOf(StructuralModel model, int memberId, ConcreteColumnDetail detail, bool worstOnly = false)
     {
         if (Fck(model.GetMember(memberId).Material) is not { } fck || !ColumnDemands.TryGetValue(detail.Check.Trail, out var demands))
             return null;
@@ -70,9 +71,24 @@ public sealed partial class ConcreteMemberDesigner
         RectangularColumnSection section;
         try { section = detail.Circle ? RectangularColumnSection.Circular(b, placed, concrete) : new RectangularColumnSection(b, h, placed, concrete); }
         catch (ArgumentException) { return null; }
-        return new ColumnInteraction(section, [.. demands.SelectMany(d => d.Moments(bars.Area, placed) is { } cases
-            ? cases.Select((c, i) => (Worst: section.Worst(d.Nd, c.Y, c.Z), Minimum: i > 0)).Select(p => new ColumnInteractionPoint(d.Combination, d.Nd, p.Worst.Mx, p.Worst.My, p.Worst.Utilization, p.Minimum))
-            : [new ColumnInteractionPoint(d.Combination, d.Nd, double.NaN, double.NaN, double.PositiveInfinity, false)])]);
+        ColumnInteractionPoint[] Points(string combination, double nd, (double Y, double Z)[]? cases) => cases is null
+            ? [new ColumnInteractionPoint(combination, nd, double.NaN, double.NaN, double.PositiveInfinity, false)]
+            : [.. cases.Select((c, i) => (Worst: section.Worst(nd, c.Y, c.Z), Minimum: i > 0)).Select(p => new ColumnInteractionPoint(combination, nd, p.Worst.Mx, p.Worst.My, p.Worst.Utilization, p.Minimum))];
+        if (!worstOnly)
+            return new ColumnInteraction(section, [.. demands.AsParallel().AsOrdered().SelectMany(d => Points(d.Combination, d.Nd, d.Moments(bars.Area, placed)))]);
+
+        var (kept, most) = (new List<ColumnInteractionPoint>(), double.NegativeInfinity);
+        foreach (var d in demands)
+        {
+            var cases = d.Moments(bars.Area, placed);
+            if (cases is not null && cases.All(c => section.Senses.All(s => section.Below(d.Nd, s.X * c.Y, s.Y * c.Z, most))))
+                continue;
+            var points = Points(d.Combination, d.Nd, cases);
+            kept.AddRange(points);
+            most = Math.Max(most, points.Max(p => p.Utilization));
+        }
+
+        return new ColumnInteraction(section, kept);
     }
 
     /// <summary>
