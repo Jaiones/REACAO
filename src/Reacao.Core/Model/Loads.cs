@@ -284,7 +284,7 @@ public sealed class LoadCase
 
             foreach (var l in c.PlatePressures)
             {
-                merged.Add(l with { Value = f * l.Value });
+                merged.Add(l.Times(f));
             }
 
             foreach (var l in c.PlateLineLoads)

@@ -102,6 +102,9 @@
     <DataTemplate DataType="panes:VehicleImpactViewModel">
       <views:VehicleImpactView />
     </DataTemplate>
+    <DataTemplate DataType="panes:WallPressureViewModel">
+      <views:WallPressureView />
+    </DataTemplate>
     <DataTemplate DataType="panes:DynamicWindViewModel">
       <views:DynamicWindView />
     </DataTemplate>

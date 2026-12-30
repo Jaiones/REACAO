@@ -106,6 +106,7 @@
   "assistant.op.TowerOp": "Generated tower",
   "assistant.op.RemoveOp": "Remove",
   "assistant.op.PolarCopyOp": "Polar copy",
+  "assistant.op.WallPressureOp": "Wall pressure",
   "assistant.op.VehicleImpactOp": "Vehicle impact on columns",
   "assistant.op.LoadReductionOp": "Floor uses (NBR 6120 reduction)",
   "assistant.op.ProjectConnectionsOp": "Project connections from the analysis",

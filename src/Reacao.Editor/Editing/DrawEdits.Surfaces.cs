@@ -276,16 +276,20 @@ public static partial class DrawEdits
             : ShiftLines(after with { LoadPanels = panels, Plates = plates }, shifts.ContainsKey, id => shifts[id]);
     }
 
-    /// <summary>As cargas em linha das lajes que andaram inteiras vão junto.</summary>
+    /// <summary>As cargas em linha das lajes que andaram inteiras vão junto, e o nível do empuxo também.</summary>
     private static ModelDocument ShiftLines(ModelDocument d, Func<int, bool> moved, Func<int, Vec3> by)
     {
-        bool Moves(object l) => l is PlateLineLoad p && moved(p.Plate);
+        bool Moves(object l) => l is PlateLineLoad p && moved(p.Plate) || l is PlatePressure { Surface: not null } e && moved(e.Plate);
         return !d.LoadCases.Any(c => c.Loads.Any(Moves)) ? d : d with
         {
             LoadCases = d.LoadCases.Select(c => c with
             {
-                Loads = c.Loads.Select(l => Moves(l) && l is PlateLineLoad p
-                    ? p with { Start = Point(p.Start, v => v + by(p.Plate)), End = Point(p.End, v => v + by(p.Plate)) } : l).ToImmutableList(),
+                Loads = c.Loads.Select(l => !Moves(l) ? l : l switch
+                {
+                    PlateLineLoad p => p with { Start = Point(p.Start, v => v + by(p.Plate)), End = Point(p.End, v => v + by(p.Plate)) },
+                    PlatePressure e => e with { Surface = e.Surface + by(e.Plate).Z },
+                    _ => l,
+                }).ToImmutableList(),
             }).ToImmutableList(),
         };
     }
@@ -392,7 +396,7 @@ public static partial class DrawEdits
 
         object? Copy(object load) => load switch
         {
-            PlatePressure l when plateMap.TryGetValue(l.Plate, out var p) => l with { Plate = p },
+            PlatePressure l when plateMap.TryGetValue(l.Plate, out var p) => l with { Plate = p, Surface = l.Surface is { } s ? T(new Vec3(0, 0, s)).Z : null },
             PlateLineLoad l when plateMap.TryGetValue(l.Plate, out var p) => l with { Plate = p, Start = Point(l.Start, T), End = Point(l.End, T) },
             PanelLoad l when panelMap.TryGetValue(l.Panel, out var p) => l with { Panel = p },
             ShellPressure l when shellMap.TryGetValue(l.Shell.Id, out var s) =>

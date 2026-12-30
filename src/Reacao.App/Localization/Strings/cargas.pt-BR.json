@@ -91,6 +91,7 @@
   "loadText.shellTemperature": "Casca {0} · temperatura {1} °C, gradiente {2} °C",
   "loadText.shellPoint": "Casca {0} · pontual {1} kN",
   "loadText.stair": "Escada {0} · {1}",
+  "loadText.plateEarth": "Parede {0} · empuxo {4}: {1} kN/m² por metro abaixo da cota {2} m, mais {3} kN/m²",
   "loadText.plateLine": "Laje {0} · linha {1} kN/m em {2} m",
   "loadText.shellEdge": "Casca {0} · borda {1} · {2} kN/m",
   "loadText.solidFace": "Sólido {0} · face {1} · {2} kN/m²",

@@ -307,7 +307,7 @@ public static class IfcExporter
 
         // Pressão na placa: força por área na superfície, no z local (a normal do contorno) ou num eixo global.
         var platePressures = 0;
-        foreach (var l in c.PlatePressures.Where(l => plates.ContainsKey(l.Plate)))
+        foreach (var l in c.PlatePressures.Where(l => l.Gradient is null && plates.ContainsKey(l.Plate)))
         {
             var v = l.Value * Kilo;
             var force = new IfcStructuralLoadPlanarForce(db);

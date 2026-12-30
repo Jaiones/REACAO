@@ -666,9 +666,9 @@ public sealed partial class PropertiesPaneViewModel : Tool
             for (var i = 0; i < c.Loads.Count; i++)
             {
                 var (key, index) = (c.Key, i);
-                if (c.Loads[i] is PlateLineLoad line && line.Plate == plateId)
+                if (c.Loads[i] is PlateLineLoad line && line.Plate == plateId || c.Loads[i] is PlatePressure { Gradient: not null } earth && earth.Plate == plateId)
                 {
-                    rows.Add(new PanelLoadRow(LoadText.Describe(line, _l), c.Name,
+                    rows.Add(new PanelLoadRow(LoadText.Describe(c.Loads[i], _l), c.Name,
                         new RelayCommand(() => Run(PlateEdits.FlipPlatePressure(key, index))),
                         new RelayCommand(() => Run(PropertyEdits.DeleteLoads(key, [index])))));
                     continue;

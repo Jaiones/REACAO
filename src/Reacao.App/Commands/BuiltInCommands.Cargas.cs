@@ -17,6 +17,7 @@ public static partial class BuiltInCommands
         Ready(r, "loads.seismic", RibbonTab.Loads, "generate", "seismic", shell.OpenSeismic);
         Ready(r, "loads.dynamicWind", RibbonTab.Loads, "generate", "wind", shell.OpenDynamicWind);
         Ready(r, "loads.vehicleImpact", RibbonTab.Loads, "generate", "warning", shell.OpenVehicleImpact);
+        Ready(r, "loads.wallPressure", RibbonTab.Loads, "generate", "wall", shell.OpenWallPressure);
         Ready(r, "loads.windTunnel", RibbonTab.Loads, "generate", "tunnel", shell.OpenOpenFoam);
     }
 }

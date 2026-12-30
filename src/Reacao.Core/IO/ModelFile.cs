@@ -186,6 +186,10 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 62 (ADR 0286): empuxo de terra ou de água na placa (<c>loadCases[].platePressures[].gradient</c>, kN/m³, e
+/// <c>surface</c>, cota do nível em m), omitidos na carga uniforme.
+/// </para>
+/// <para>
 /// Versão 61 (ADR 0283): escadas (<c>stairs</c>: <c>id</c>, <c>start</c>, <c>end</c>, <c>width</c>, <c>risers</c>, <c>thickness</c>,
 /// patamares, cargas, fck e barra) e a carga delas nos casos (<c>loadCases[].stairLoads</c>: <c>stair</c>, <c>dead</c> e
 /// <c>live</c>, fatores), omitidas quando não há.
@@ -231,7 +235,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 61;
+    public const int FormatVersion = 62;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -859,6 +863,8 @@ public static class ModelFile
 
                 foreach (var l in c.PlatePressures ?? new())
                 {
+                    if (l.Gradient is not null && l.Surface is null)
+                        throw new InvalidDataException($"Caso \"{lc.Name}\": o empuxo na placa {l.Plate} não tem a cota do nível.");
                     lc.Add(l);
                 }
 

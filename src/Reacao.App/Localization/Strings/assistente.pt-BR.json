@@ -106,6 +106,7 @@
   "assistant.op.TowerOp": "Torre gerada",
   "assistant.op.RemoveOp": "Remover",
   "assistant.op.PolarCopyOp": "Cópia polar",
+  "assistant.op.WallPressureOp": "Empuxo em parede",
   "assistant.op.VehicleImpactOp": "Choque de veículo em pilar",
   "assistant.op.LoadReductionOp": "Usos dos pisos (redução da NBR 6120)",
   "assistant.op.ProjectConnectionsOp": "Ligações do projeto pelo cálculo",
