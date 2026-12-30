@@ -459,6 +459,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Viga-parede contínua, dividida em barras e com mesa, por bielas e tirantes (30/12; Wight e MacGregor, ex. 17-3; Giongo, ex. 4.2), com o negativo reduzido pela deformação por cortante e as barras automáticas; faltam as do vão dividido em barras
 - [x] Abertura grande em viga: banzos, estribos ao lado e aviso no que fica fora do alcance da conta (30/12; Giongo, ex. 6.3), com as barras automáticas; falta a viga-parede com abertura (21.3.2)
 - [x] Muro de arrimo com as barras, a fissuração e a ancoragem do fuste (30/12); falta o nó do fuste com a base
+- [x] γn da laje maciça em balanço e espessura mínima das lajes na verificação (30/12; 13.2.4.1); falta o balanço dentro de uma placa única
 - [x] Leitura de Hsu e Mo e do Curso de Araújo inteiros (29/12): cortante limitada a 0,7·VRd2 em trecho curto com torção (17.5.1.2) e estribos a mais na emenda do pé dos pilares (9.5.2.4)
 - [x] Leitura dos outros livros de concreto (29/12: Araújo, Edifícios; Carvalho e Figueiredo Filho; Carvalho e Pinheiro, vol. 2; Kimura; Maekawa): sem falha nova nas fórmulas
 - [x] Faltas achadas na leitura (29/12): aviso com a faixa de laje na viga paralela à vigota biapoiada, estribos nas emendas das vigas (9.5.2.4) e casos de choque de veículo em pilar (NBR 6120:2019, 6.6.1), pela tela e pelo assistente

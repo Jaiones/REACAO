@@ -357,7 +357,7 @@ public sealed class SlabChecksTests
         q.Add(new PlatePressure(1, -Q));
         m.AddLoadCase(q);
         m.AddCombination("ELU", (q, 1.4));
-        m.AddCombination(new LoadCombination("QP", [(q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("QP", [(q, 0.5)]) { Kind = CombinationKind.ServiceQuasiPermanent });
         m.AddCombination(new LoadCombination("FREQ", [(q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
 
         var row = Assert.Single(SlabChecks.Serviceability(m, Run(m)));
@@ -365,15 +365,98 @@ public sealed class SlabChecksTests
         Assert.Equal(2 * C, row.Lx, 9);
         Assert.Equal(2 * C / 250, row.DeflectionLimit, 12);
 
-        // Com 6 vezes a carga o balanço fissura em cima. Antes só o momento positivo contava: a flecha saía com a rigidez
+        // Com 5 vezes a carga o balanço fissura em cima. Antes só o momento positivo contava: a flecha saía com a rigidez
         // integral e a fissura, zero. M no engaste = p·C²/2 na face da viga (10 cm do eixo); wk pelas funções já conferidas.
-        q.Add(new PlatePressure(1, -5 * Q));
+        q.Add(new PlatePressure(1, -4 * Q));
         var set = Run(m);
         var cracked = Assert.Single(SlabChecks.Serviceability(m, set));
         Assert.Null(cracked.Error);
-        var face = 0.6 * 6 * Q * (C - 0.1) * (C - 0.1) / 2;
+        var face = 0.6 * 5 * Q * (C - 0.1) * (C - 0.1) / 2;
         Assert.Equal(face, cracked.MaFrequent, 0.12 * face);
         Assert.True(cracked.StiffnessFactor > 1.05 && cracked.Wk > 0, $"{cracked}");
+    }
+
+    [Theory]
+    [InlineData(0.09, 1.45, false)]
+    [InlineData(0.10, 1.45, true)]
+    [InlineData(0.12, 1.35, true)]
+    [InlineData(0.20, 1.00, true)]
+    public void Cantilever_slab_forces_carry_gamma_n(double h, double gammaN, bool thickEnough)
+    {
+        // NBR 6118:2023, 13.2.4.1 e Tabela 13.2: γn = 1,95 − 0,05·h (h em cm) em todos os esforços do balanço, e h ≥ 10 cm.
+        // Balanço de 1,2 m sob q: Md = γn·1,4·q·C²/2 no eixo da viga, armado pela face dela (conta própria pela estática;
+        // Martha, Análise de Estruturas, 2. ed., 2017, cap. 3). A cortante leva o mesmo γn.
+        const double C = 1.2;
+        var (m, _) = Balcony(C, h);
+        var row = Assert.Single(SlabChecks.Flexure(m, Run(m)));
+        Assert.True(row.Ok, row.Error);
+        Assert.Equal(gammaN, row.GammaN, 9);
+        Assert.Equal(0.10, row.MinimumThickness, 9);
+        Assert.Equal(thickEnough, row.ThicknessOk);
+        Assert.Equal(thickEnough, row.MeshOk);
+        Assert.Equal(gammaN > 1, Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Redo.Contains("(sacadas)")).Applies(m)); // aviso ao abrir
+        var face = gammaN * 1.4 * Q * (C - 0.1) * (C - 0.1) / 2;
+        Assert.Equal(face, -row.MdTopX, 0.12 * face);
+        var shear = gammaN * 1.4 * Q * (C - 0.1) / SlabShear.VRd1(1, row.D, row.AsTopX, new ConcreteDesignParameters(30));
+        Assert.InRange(row.ShearUtilization, 0.6 * shear, 1.05 * shear);
+    }
+
+    [Fact]
+    public void Slab_with_another_support_is_not_an_overhang()
+    {
+        const double C = 1.2, B = 3, h = 0.12;
+        double GammaN(Action<StructuralModel> change)
+        {
+            var (m, _) = Balcony(C, h);
+            change(m);
+            return SlabChecks.Flexure(m, Run(m))[0].GammaN;
+        }
+
+        var beam = new Section("viga", 0.12, 1e-3, 1e-3, 1e-3) { Bounds = new SectionBounds(-0.1, 0.1, -0.3, 0.3) };
+        Assert.Equal(1, GammaN(m => m.AddSupport(new Support(m.AddNode(50, C, 0, 0), [false, false, true, false, false, false])))); // apoio na ponta
+        Assert.Equal(1, GammaN(m => m.AddMember(new Member(50, m.GetNode(1), m.AddNode(50, C, 0, 0), beam, C30)))); // sobre viga em balanço
+        Assert.Equal(1.35, GammaN(m => m.AddMember(new Member(50, m.AddNode(50, C, 0, 0), m.AddNode(51, C, B, 0), beam, C30)))); // só a viga de ponta
+
+        // Laje de duas placas com uma viga em cada extremo: cada uma tem uma borda apoiada só, e nenhuma é balanço.
+        Assert.Equal(1, GammaN(m => Next(m, C, 2 * C, 2 * C)));
+        // Sacada ao lado, na mesma viga: as duas em balanço.
+        Assert.Equal(1.35, GammaN(m =>
+        {
+            m.SetPlate(new Plate(2, [new(0, B, 0), new(C, B, 0), new(C, 2 * B, 0), new(0, 2 * B, 0)], h, C30, 0.4) { LocalAxisX = new Vector3(1, 0, 0) });
+            var end = m.AddNode(60, 0, 2 * B, 0);
+            m.AddSupport(Support.Fixed(end));
+            m.AddMember(new Member(60, m.Nodes.Single(n => Math.Abs(n.Y - B) < 1e-9 && n.X == 0), end, beam, C30));
+        }));
+
+        void Next(StructuralModel m, double from, double to, double support)
+        {
+            m.SetPlate(new Plate(2, [new(from, 0, 0), new(to, 0, 0), new(to, B, 0), new(from, B, 0)], h, C30, 0.4) { LocalAxisX = new Vector3(1, 0, 0) });
+            var (a, b) = (m.AddNode(60, support, 0, 0), m.AddNode(61, support, B, 0));
+            m.AddSupport(Support.Fixed(a));
+            m.AddSupport(Support.Fixed(b));
+            m.AddMember(new Member(60, a, b, beam, C30));
+        }
+    }
+
+    // Laje em balanço de C × 3 m sobre uma viga presa em nós a cada 0,5 m, com 1,4·q.
+    private static (StructuralModel Model, LoadCase Load) Balcony(double c, double h)
+    {
+        const double B = 3;
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(c, 0, 0), new(c, B, 0), new(0, B, 0)], h, C30, 0.4) { Name = "L1", LocalAxisX = new Vector3(1, 0, 0) });
+        var beam = new Section("viga", 0.12, 1e-3, 1e-3, 1e-3) { Bounds = new SectionBounds(-0.1, 0.1, -0.3, 0.3) };
+        for (var i = 0; i <= 6; i++)
+        {
+            m.AddSupport(Support.Fixed(m.AddNode(i + 1, 0, i * 0.5, 0)));
+            if (i > 0)
+                m.AddMember(new Member(i, m.GetNode(i), m.GetNode(i + 1), beam, C30));
+        }
+
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -Q));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.4));
+        return (m, q);
     }
 
     [Fact]

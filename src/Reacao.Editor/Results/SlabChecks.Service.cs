@@ -526,7 +526,11 @@ public static partial class SlabChecks
 
     // Balanço: só uma borda do contorno tem viga (barra horizontal sobre ela) sem ponta livre (viga em balanço não apoia);
     // devolve a maior distância do contorno a essa borda. Nulo com duas ou mais bordas apoiadas ou nenhuma.
-    private static double? CantileverLength(StructuralModel document, Plate plate)
+    private static double? CantileverLength(StructuralModel document, Plate plate) => SupportedEdges(document, plate) is [var (a, e)]
+        ? plate.Outline.Max(v => OffLine(a, e, v)) : null;
+
+    // Bordas do contorno com viga em cima, sem ponta livre.
+    private static List<(Vector3 P, Vector3 Q)> SupportedEdges(StructuralModel document, Plate plate)
     {
         var o = plate.Outline;
         var beams = document.Members.Where(m => Math.Abs(m.End.Z - m.Start.Z) < 0.01 && Math.Abs(m.Start.Z - o[0].Z) < 0.01).ToList();
@@ -550,11 +554,60 @@ public static partial class SlabChecks
                 supported.Add((p, q));
         }
 
-        if (supported.Count != 1)
-            return null;
-        var (a, e) = supported[0];
-        var len = Distance2(a, e);
-        return o.Max(v => Math.Abs((e.X - a.X) * (v.Y - a.Y) - (e.Y - a.Y) * (v.X - a.X)) / len);
+        return supported;
+    }
+
+    private static double OffLine(Vector3 a, Vector3 b, Vector3 v) => Math.Abs((b.X - a.X) * (v.Y - a.Y) - (b.Y - a.Y) * (v.X - a.X)) / Distance2(a, b);
+
+    /// <summary>
+    /// Laje em balanço para o γn da Tabela 13.2: uma borda só com viga e nenhum outro apoio fora da linha dela, seja um nó
+    /// apoiado, um pilar ou tirante, uma viga que sai da borda de apoio (mesmo em balanço) ou uma laje vizinha, encostada noutra
+    /// borda, que se apoia noutro lugar.
+    /// </summary>
+    internal static bool IsOverhang(StructuralModel document, Plate plate)
+    {
+        if (SupportedEdges(document, plate) is not [var (a, b)])
+            return false;
+        bool OnRoot(Vector3 v) => OffLine(a, b, v) < 0.01;
+        bool Away(Node n) => !OnRoot(new(n.X, n.Y, n.Z)) && OnPlane(plate, n);
+        if (document.Supports.Any(s => Away(s.Node)))
+            return false;
+        // O pilarete que só sobe da laje e a viga de ponta, com as duas pontas nela, não apoiam.
+        if (document.Members.Any(m => new[] { (At: m.Start, Far: m.End), (At: m.End, Far: m.Start) }.Any(x => Away(x.At) && !Away(x.Far)
+                && !(IsColumn(document, m) && x.Far.Z > x.At.Z))))
+            return false;
+        foreach (var other in document.Plates.Where(p => p.Id != plate.Id && p.Kind == PlateKind.Slab))
+        {
+            if (!SharesEdge(plate.Outline, other.Outline, (p, q) => OnRoot(p) && OnRoot(q)))
+                continue;
+            // Sacada ao lado de sacada, na mesma viga ou em volta do canto, e o pedaço de canto sem viga seguem em balanço.
+            var edges = SupportedEdges(document, other);
+            if (edges.Count > 1 || edges is [var (c, d)] && !OnRoot(c) && Math.Abs((b.X - a.X) * (d.Y - c.Y) - (b.Y - a.Y) * (d.X - c.X)) < 1e-3 * Distance2(a, b) * Distance2(c, d))
+                return false;
+        }
+
+        return true;
+    }
+
+    // Trecho em comum, com mais de 1 cm e na mesma cota, entre uma borda de cada contorno, fora as bordas puladas do primeiro.
+    private static bool SharesEdge(IReadOnlyList<Vector3> one, IReadOnlyList<Vector3> other, Func<Vector3, Vector3, bool> skip)
+    {
+        for (var i = 0; i < one.Count; i++)
+        {
+            var (p, q) = (one[i], one[(i + 1) % one.Count]);
+            if (Distance2(p, q) is not (> 0.01 and var length) || skip(p, q))
+                continue;
+            double Along(Vector3 v) => ((v.X - p.X) * (q.X - p.X) + (v.Y - p.Y) * (q.Y - p.Y)) / length;
+            for (var j = 0; j < other.Count; j++)
+            {
+                var (r, s) = (other[j], other[(j + 1) % other.Count]);
+                if (Math.Abs(r.Z - p.Z) < 0.01 && Math.Abs(s.Z - p.Z) < 0.01 && OffLine(p, q, r) < 0.01 && OffLine(p, q, s) < 0.01
+                    && Math.Min(length, Math.Max(Along(r), Along(s))) - Math.Max(0, Math.Min(Along(r), Along(s))) > 0.01)
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private static double Distance2(Vector3 a, Vector3 b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));

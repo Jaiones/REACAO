@@ -845,6 +845,19 @@ U. R. Alonso, *Dimensionamento de fundações profundas*, 1989 (teste `AlonsoTes
 
 R. Eligehausen, R. Mallée e J. F. Silva, *Anchorage in Concrete Construction*, 2006, também lido por inteiro, não traz exemplo resolvido. A comparação dos modos de ruptura mostrou quatro que as bases não verificavam: arrancamento da cabeça do chumbador, rompimento lateral junto à borda, quebra da borda na frente do dente de cisalhamento e, nas bases de tubo, cantoneira e escada, quebra da borda pela cortante dos chumbadores. Entraram pelo ACI 318-19 (17.6.3, 17.6.4, 17.11.3, 17.7.2 e 17.8.3), com contas à mão em `ColumnBaseDesignTests`.
 
+## Laje em balanço com γn (30/12/2026)
+
+Balanço de 1,2 m com 10 kN/m² e 1,4 no ELU, sobre viga de 20 cm (conta própria pela estática, na face da viga: M = γn·1,4·10·1,1²/2). O teste aceita 12 % pela malha.
+
+| h | γn (Tabela 13.2) | Momento à mão | Situação no Reação |
+|---|---|---|---|
+| 9 cm | 1,45, o do limite | 12,3 kN·m/m | não atende: mínimo de 10 cm |
+| 10 cm | 1,45 | 12,3 kN·m/m | atende |
+| 12 cm | 1,35 | 11,4 kN·m/m | atende |
+| 20 cm | 1,00 | 8,5 kN·m/m | atende |
+
+No prédio da Paiva (UFRJ, 2023), as sacadas L3 e L9 de 12 cm passam a levar γn = 1,35: até 7,5 cm²/m em cima. Todas as lajes maciças seguem atendendo.
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.
