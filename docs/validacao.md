@@ -776,7 +776,9 @@ R. C. da Silva e J. S. Giongo, *Modelos de Bielas e Tirantes Aplicados a Estrutu
 | 6.1, consolo 80 × 80, tirante sem γn | 17,3 cm² (fórmula da NBR 9062) | 16,1 | Bielas e tirantes; a fórmula é valor inicial (NBR 9062, 7.3.5.3) |
 | O mesmo, com γn = 1,2 da NBR 6118:2023 | não tem | 19,6 cm² | O coeficiente faltava no Reação |
 | 6.2, dente Gerber, tirante | 106,3 kN; 2,5 cm² | 96,2; 2,2 | Braço de 12 cm arbitrado no livro, 13,2 cm pelo nó comprimido aqui |
-| 6.3, viga com abertura de 40 × 20 cm | treliça completa | fica pendente | O Reação não calcula a seção furada |
+| 6.3, viga com abertura de 40 × 20 cm: força nos banzos | 126 kN | 142,8 | Braço entre os eixos dos banzos, 35 cm; no livro, 45 e 30 cm até as duas camadas de tração |
+| O mesmo, aço do banzo de baixo | 2,90 cm² | 4,42 | Entra o momento V·a/2 nas pontas do banzo, que muda de face de uma ponta à outra |
+| O mesmo, estribos ao lado da abertura | 0,42 cm² | 0,77 | 2·V nos dois; o livro toma V no meio da abertura e sem o 1,4 |
 
 O dente Gerber estava errado: a biela ia só até a face da viga, e no exemplo 6.2 o tirante sairia com 52 kN. Pela NBR 6118:2023, 22.5.2.2 a, ela vai até a armadura de suspensão, dentro da viga. A viga-parede contínua (exemplo 4.2) entrou em 30/12: reações iguais e, com o braço de 0,9·h do livro, os mesmos 100 e 120 kN nos tirantes; com o do CEB, 0,69·h, saem 30 % maiores. Não comparados: nós de pórtico (capítulo 5), que ele não verifica.
 

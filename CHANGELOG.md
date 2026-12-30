@@ -325,6 +325,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Pilar cujo estribo cobre cortante ou torção, e pilar-parede: sai o par de bitola e passo mais leve, em vez de só engrossar a bitola.
 - Pilar-parede em L, T e U, de caixa de escada e elevador: verificação da seção inteira e de cada lâmina (NBR 6118, 15.9), com barras e estribos na lista de ferros. A punção da laje sobre ele usa o polígono circunscrito à seção (19.5.2.6). O empenamento fica de fora (docs/limitacoes.md).
 - Nó viga–pilar: a compressão diagonal é verificada no topo de cada lance, o canto de cobertura com viga alta ganha estribos no nó e o que abre avisa das barras inclinadas (NBR 6118, 21.4).
+- Abertura grande em viga: sem a dispensa da NBR 6118, 13.2.5.1, os banzos de cima e de baixo são verificados (21.3) e a nota traz as barras deles, dos estribos ao lado e dos cantos, a armar à mão; o que a conta não cobre segue "não verificada".
 - Choque de veículo em pilar de garagem ou ao lado de via (NBR 6120:2019, 6.6.1): os pilares selecionados ganham os casos excepcionais das Tabelas 13 e 14, em Cargas > Choque de veículo ou pelo assistente.
 - Estribos de suspensão no apoio de viga em viga e armadura da viga-parede (tirante inteiro até os apoios e malha das duas faces) saem no detalhamento, na lista de ferros e nas folhas; antes só um aviso dizia para fazer à mão
 - Barras automáticas de viga estreita: menos camadas quando nenhuma bitola cabe nas do critério, e a compressão e os estribos cobrem o que a altura útil dessas camadas pede.

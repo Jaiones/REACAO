@@ -119,9 +119,10 @@ public sealed class ConcreteWebOpeningTests : IDisposable
         Assert.True(vm.Registry.Run("design.concrete"));
         await vm.LastOperation;
         var row = vm.ConcreteChecks!.Rows.Single(r => r.Member == beams[0]);
-        // O furo no eixo cumpre a distância à face (16,5 cm ≥ 5 cm) e a medida (b), mas não está na zona tracionada nem a 2h
-        // do apoio (a): fica a pendência da seção remanescente.
-        Assert.Contains(row.Result.Notes, n => n.Id == "FURO_SECAO_REMANESCENTE");
+        // O furo no eixo cumpre a distância à face (16,5 cm ≥ 5 cm) e a medida (b), mas não está na zona tracionada (a): os banzos
+        // são verificados e as barras deles ficam à mão.
+        Assert.Contains(row.Result.Checks, c => c.Id == "FURO_BANZOS.nbr6118" && c.Ok);
+        Assert.Contains(row.Result.Notes, n => n.Id == "FURO_ARMADURA");
         Assert.DoesNotContain(row.Result.Checks, c => c.Id == "FURO.nbr6118" && !c.Ok);
     }
 }

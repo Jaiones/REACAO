@@ -40,7 +40,8 @@ public static class PendingChecks
         "ESFORCOS_SEM_2A_ORDEM", // análise linear em estrutura de média ou grande deslocabilidade (4.10.7)
         "FADIGA_PONTE_NAO_VERIFICADA", // barra de caminho de ponte sem as chaves da fadiga (Anexo H)
         "ENRIJECEDOR_NECESSARIO", // forças localizadas (5.7): atende só com o par de enrijecedores indicado
-        "FURO_SECAO_REMANESCENTE", // furo na alma de viga de concreto sem a dispensa da 13.2.5.1
+        "FURO_SECAO_REMANESCENTE", // furo na alma de viga de concreto sem a dispensa da 13.2.5.1 e fora do alcance da conta dos banzos
+        "FURO_ARMADURA", // abertura na viga de concreto verificada: as barras dos banzos e da suspensão não são desenhadas
         "VIGA_PAREDE_DETALHAMENTO", // viga-parede por bielas e tirantes: falta distribuir o tirante em 0,15·h e trocar o gancho em pé
         "VIGA_PAREDE_APOIO", // viga-parede sem pilar no apoio: tensão no apoio com a espessura como largura
         "VIGA_PAREDE_APOIO_INDIRETO", // trecho curto entre vigas transversais: viga-parede se elas a apoiam
