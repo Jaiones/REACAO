@@ -19,10 +19,12 @@ public sealed class FlatSlabColumnsTests
 
     // Três vãos de 6 m nas duas direções, pilares de 40 × 40 e 3 m embaixo, 12,6 kN/m² de cálculo; wind em cada nó, em x.
     // Pilar 2: borda x = 0; pilar 6: interno; pilar 14: borda x = 18.
-    private static (StructuralModel Model, ResultSet Set) Slab(double mesh, double wind = 0, bool flipped = false)
+    private static (StructuralModel Model, ResultSet Set) Slab(double mesh, double wind = 0, bool flipped = false, Func<Plate, Plate>? change = null)
     {
         var m = new StructuralModel();
         m.SetPlate(new Plate(1, [new(0, 0, 0), new(3 * L, 0, 0), new(3 * L, 3 * L, 0), new(0, 3 * L, 0)], H, C30, mesh) { LocalAxisX = new Vector3(1, 0, 0) });
+        if (change is not null)
+            m.SetPlate(change(m.Plates.Single()));
         var q = new LoadCase("Q");
         q.Add(new PlatePressure(1, -12.6));
         var section = new Section("Ret 40x40", C * C, C * C * C * C / 12, C * C * C * C / 12, 0.14 * C * C * C * C) { Bounds = new SectionBounds(-C / 2, C / 2, -C / 2, C / 2) };
@@ -119,5 +121,58 @@ public sealed class FlatSlabColumnsTests
         Assert.True(reversed.Utilization > usual.Utilization, $"{reversed.Utilization:0.00} {usual.Utilization:0.00}");
 
         static PunchingRow Row((StructuralModel Model, ResultSet Set) s, int column) => SlabChecks.PunchingChecks(s.Model, s.Set).Single(r => r.Column == column);
+    }
+
+    // Nervurada em duas direções, h = 30 cm, entre-eixo de 60, com região maciça até half do eixo de cada pilar.
+    private static Plate Ribbed(Plate p, double half) => p with
+    {
+        System = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.6, RibWidth = 0.12, TotalHeight = 0.30, Topping = 0.05 },
+        Regions = half <= 0 ? null : [.. from i in Enumerable.Range(0, 4)
+                                          from j in Enumerable.Range(0, 4)
+                                          let x0 = Math.Max(i * L - half, 0)
+                                          let x1 = Math.Min(i * L + half, 3 * L)
+                                          let y0 = Math.Max(j * L - half, 0)
+                                          let y1 = Math.Min(j * L + half, 3 * L)
+                                          select new SlabRegion(SlabRegionKind.Solid, [new(x0, y0, 0), new(x1, y0, 0), new(x1, y1, 0), new(x0, y1, 0)]) { Thickness = 0.30 }],
+    };
+
+    [Fact]
+    public void Solid_zone_of_a_ribbed_slab_does_not_follow_the_peak_at_the_node()
+    {
+        var (coarse, fine) = (Slab(0.5, change: p => Ribbed(p, 1.0)), Slab(0.25, change: p => Ribbed(p, 1.0)));
+        var (a, b) = (SlabChecks.Ribbed(coarse.Model, coarse.Set).Single(), SlabChecks.Ribbed(fine.Model, fine.Set).Single());
+        Assert.Null(a.Error);
+        Assert.Equal(1, b.SolidMd / a.SolidMd, 0.05);
+        // Fora de C' a média é a força do pilar interno, de uns 535 kN, no contorno a 2d, 4 × 0,40 + 4π·0,26 = 4,87 m: 110 kN/m.
+        Assert.InRange(a.SolidVd, 40, 160);
+        Assert.InRange(b.SolidVd, 40, 160);
+
+        // Equilíbrio do vão do meio, na largura toda, entre as faces dos pilares (889,1 kN·m, como na maciça): em cima, 6 m de região
+        // maciça e as nervuras dos outros 12 m; embaixo, 30 nervuras.
+        const double mo = 12.6 * 3 * L * (L - C) * (L - C) / 8;
+        foreach (var x in new[] { a, b })
+            Assert.True(6 * x.SolidMd + 12 / 0.6 * -x.MdNegative + 18 / 0.6 * x.MdPositive >= mo);
+    }
+
+    [Fact]
+    public void Ribbed_slab_on_columns_is_checked_for_punching_in_the_solid_zone()
+    {
+        var (model, set) = Slab(0.5, change: p => Ribbed(p, 1.0));
+        var slab = SlabChecks.Ribbed(model, set).Single();
+        var rows = SlabChecks.PunchingChecks(model, set);
+        Assert.Equal(16, rows.Count);
+        Assert.All(rows, r => Assert.Null(r.Error));
+        // Pilar interno: laje de 30 cm com a armadura de cima da região (19.5.2.2).
+        var row = rows.Single(r => r.Column == 6);
+        var (dx, dy) = (slab.D, slab.D - 0.01);
+        var hand = Punching.Interior(C, C, dx, dy, slab.SolidAs / dx, slab.SolidAs / dy, row.Fsd, new(30), row.Msd1, row.Msd2, 0.30);
+        Assert.Equal(hand.TauSdC1 / hand.TauRd1, row.Utilization, 6);
+        Assert.Equal(PunchingPosition.Corner, rows.Single(r => r.Column == 1).Position);
+
+        // Sem região maciça ou com ela mais curta que C', nada de número: não verificada.
+        var bare = Slab(0.5, change: p => Ribbed(p, 0));
+        Assert.All(SlabChecks.PunchingChecks(bare.Model, bare.Set), r => Assert.Contains("sem região maciça", r.Error));
+        var small = Slab(0.5, change: p => Ribbed(p, 0.6));
+        Assert.All(SlabChecks.PunchingChecks(small.Model, small.Set), r => Assert.Contains("0,52 m", r.Error));
     }
 }

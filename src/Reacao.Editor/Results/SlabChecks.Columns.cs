@@ -117,12 +117,10 @@ public static partial class SlabChecks
     private static double RowAverage(IReadOnlyList<List<RowPart>> rows, Func<int, double> value, double own) =>
         rows.Count == 0 ? own : rows.Max(r => r.Sum(p => p.Width * value(p.Shell)));
 
-    // Dentro do contorno C' (a 2d da face) o cortante é a punção (19.5), e não o de faixa de 19.4.1.
-    private static bool InsidePunching(SlabColumn column, Vector3 center, Vector3 ax, Vector3 ay, double d)
-    {
-        var r = center - column.Center;
-        return Math.Pow(Math.Max(Math.Abs(Vector3.Dot(r, ax)) - column.Hx, 0), 2) + Math.Pow(Math.Max(Math.Abs(Vector3.Dot(r, ay)) - column.Hy, 0), 2) < 4 * d * d;
-    }
+    // Cascas com o centro dentro do contorno C' (a 2d da face) de um pilar: ali o cortante é a punção (19.5), e não o de faixa de 19.4.1.
+    private static HashSet<int> Punched(IEnumerable<ShellElement> shells, IReadOnlyList<SlabColumn> columns, Vector3 ax, Vector3 ay, double d) =>
+        [.. shells.Where(s => columns.Any(c => s.LocalAxes().Center - c.Center is var r
+            && Math.Pow(Math.Max(Math.Abs(Vector3.Dot(r, ax)) - c.Hx, 0), 2) + Math.Pow(Math.Max(Math.Abs(Vector3.Dot(r, ay)) - c.Hy, 0), 2) < 4 * d * d)).Select(s => s.Id)];
 
     /// <summary>
     /// Momento que os pilares passam à laje, como vetor no plano dela (kN·m): aponta para o lado em que ela traciona a face de
