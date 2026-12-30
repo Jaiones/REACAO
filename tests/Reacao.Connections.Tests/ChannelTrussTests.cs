@@ -22,16 +22,17 @@ public class ChannelTrussTests
 
     /// <summary>Nó 1 no banzo (barras 1 e 2), diagonais 3 e 4 a 45°, pilar 5 sob a ponta esquerda do banzo (nó 2).</summary>
     /// <param name="vertical">Com montante 6 no nó 1 (do mesmo perfil das diagonais), que se sobrepõe a elas na borda da aba.</param>
-    internal static StructuralModel Truss(Section? lying = null, double roll = 0, bool vertical = false)
+    /// <param name="ridge">Inclinação das duas metades do banzo, que caem do nó 1 (cumeeira).</param>
+    internal static StructuralModel Truss(Section? lying = null, double roll = 0, bool vertical = false, double ridge = 0)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
         var chord = lying ?? Profile("U 150 x 50 x 4,75");
         var web = lying is null ? Profile("U 125 x 50 x 2,25") : ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 125 x 50 x 2,25").ToCoreSection(BendingAxis.Y);
         var o = model.AddNode(1, 0, 0, 0);
-        var left = model.AddNode(2, -1, 0, 0);
+        var left = model.AddNode(2, -1, 0, -ridge);
         model.AddMember(new Member(1, left, o, chord, steel) { RollAngle = roll });
-        model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, 0), chord, steel) { RollAngle = roll });
+        model.AddMember(new Member(2, o, model.AddNode(3, 1, 0, -ridge), chord, steel) { RollAngle = roll });
         model.AddMember(new Member(3, o, model.AddNode(4, -0.5, 0, -0.5), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
         model.AddMember(new Member(4, o, model.AddNode(5, 0.5, 0, -0.5), web, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
         var column = new Section("CS 300 x 62", 0.0079, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") };
@@ -502,6 +503,34 @@ public class ChannelTrussTests
         // A tração da barra usa o mesmo C_t.
         var (an, one) = new ConnectionNetSections(model).At(3, true)!.ColdFormed(web.Section.Area, 0.00225, false);
         Assert.Equal((ct * web.Section.Area, 1.0), (an, one));
+    }
+
+    /// <summary>
+    /// Na cumeeira a outra metade do banzo chega dobrada, e a chapa segue a borda da aba dela (galpão IBLab, nós 43, 83, 123,
+    /// 163 e 203: reta, ela entrava na aba). Conta: a borda da outra metade cruza a do banzo a t·tan(β/2) do nó e
+    /// sobe β, com t a distância da borda ao eixo e β a dobra.
+    /// </summary>
+    [Fact]
+    public void Chapa_na_cumeeira_segue_a_borda_da_outra_metade_do_banzo()
+    {
+        var model = Truss(ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y), Math.PI, ridge: 0.1);
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (30, 0), [4] = (-30, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        var joint = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>()
+            .Single(c => c.Template == nameof(BracingTemplates.ChannelJoint) && c.Node == 1);
+        var plates = joint.Operations.OfType<PlateOperation>().ToList();
+        Assert.Equal(2, plates.Count);
+        var bend = 2 * Math.Atan(0.1);
+        foreach (var edge in plates.Select(p => p.Outline.Select(q => (q.U, V: Math.Abs(q.V))).ToList()))
+        {
+            var tip = edge.Min(q => q.V);
+            var from = edge.Min(q => q.U);
+            Assert.Contains(edge, q => Math.Abs(q.U - tip * 0.1) < 2e-5 && Math.Abs(q.V - tip) < 2e-5);
+            Assert.Equal(tip + (tip * 0.1 - from) * Math.Tan(bend), edge.Where(q => q.U < from + 1e-9).Min(q => q.V), 4);
+        }
+
+        // Nenhuma chapa (número positivo) entra em outra peça.
+        model.Connections = [joint];
+        Assert.DoesNotContain(ConnectionSolidAudit.Check(model, joint), f => f.Kind == "peças se cruzam" && f.Where.Split('×').Any(p => p[0] != '-'));
     }
 
     /// <summary>
