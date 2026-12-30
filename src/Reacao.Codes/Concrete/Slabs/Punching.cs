@@ -26,7 +26,7 @@ public sealed record PunchingResult(double TauSdC, double TauRd2, double TauSdC1
 /// 19.4.2) e a armadura contra colapso progressivo (19.5.4). Unidades kN e m.
 /// Pilares de borda e de canto em <see cref="Edge"/> e <see cref="Corner"/>.
 /// Capitel em <see cref="InteriorWithCapital"/>.
-/// Aberturas próximas em <see cref="InteriorWithOpenings"/>.
+/// Aberturas próximas em <see cref="InteriorWithOpenings"/>. Seção em L, T ou U em <see cref="InteriorOutline"/> e nas de borda e canto.
 /// </summary>
 public static partial class Punching
 {

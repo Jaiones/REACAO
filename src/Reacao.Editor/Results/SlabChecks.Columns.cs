@@ -12,8 +12,8 @@ namespace Reacao.Editor.Results;
 // ligação (14.7.8), sem dar a faixa.
 public static partial class SlabChecks
 {
-    /// <summary>Pilar de concreto direto na laje; meios lados <paramref name="Hx"/> e <paramref name="Hy"/> nas direções das barras dela.</summary>
-    private sealed record SlabColumn(Node Node, IReadOnlyList<Member> Members, double Hx, double Hy);
+    /// <summary>Pilar de concreto direto na laje: centro da caixa da seção (fora do nó no L e no T) e meios lados nas direções das barras da laje.</summary>
+    private sealed record SlabColumn(Node Node, IReadOnlyList<Member> Members, Vector3 Center, double Hx, double Hy);
 
     /// <summary>Parte de uma casca na média de uma fila que cruza a faixa do pilar.</summary>
     private readonly record struct RowPart(int Shell, double Width);
@@ -36,7 +36,11 @@ public static partial class SlabChecks
                     double Along(int i) => Math.Abs(a[i, 0] * u.X + a[i, 1] * u.Y + a[i, 2] * u.Z);
                     return (Along(1) * (b.YMax - b.YMin) + Along(2) * (b.ZMax - b.ZMin)) / 2;
                 });
-                return new SlabColumn(g.Key, [.. g], Half(ax), Half(ay));
+                var first = g.OrderBy(m => Other(m, g.Key).Z).First();
+                var (axes, box) = (first.LocalAxes(), first.Section.Bounds!);
+                var center = new Vector3(g.Key.X, g.Key.Y, g.Key.Z) + new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]) * ((box.YMin + box.YMax) / 2)
+                    + new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]) * ((box.ZMin + box.ZMax) / 2);
+                return new SlabColumn(g.Key, [.. g], center, Half(ax), Half(ay));
             })];
     }
 
@@ -48,7 +52,7 @@ public static partial class SlabChecks
         var result = new Dictionary<int, ColumnRows>();
         foreach (var column in columns)
         {
-            var o = new Vector3(column.Node.X, column.Node.Y, column.Node.Z);
+            var o = column.Center;
             var (rx, ry) = (column.Hx + side, column.Hy + side);
             var near = shells.Select(s => (s.Id, Points: s.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z) - o).Select(p => (X: Vector3.Dot(p, ax), Y: Vector3.Dot(p, ay))).ToList()))
                 .Where(s => s.Points.Min(p => p.X) < rx && s.Points.Max(p => p.X) > -rx && s.Points.Min(p => p.Y) < ry && s.Points.Max(p => p.Y) > -ry).ToList();
@@ -116,7 +120,7 @@ public static partial class SlabChecks
     // Dentro do contorno C' (a 2d da face) o cortante é a punção (19.5), e não o de faixa de 19.4.1.
     private static bool InsidePunching(SlabColumn column, Vector3 center, Vector3 ax, Vector3 ay, double d)
     {
-        var r = center - new Vector3(column.Node.X, column.Node.Y, column.Node.Z);
+        var r = center - column.Center;
         return Math.Pow(Math.Max(Math.Abs(Vector3.Dot(r, ax)) - column.Hx, 0), 2) + Math.Pow(Math.Max(Math.Abs(Vector3.Dot(r, ay)) - column.Hy, 0), 2) < 4 * d * d;
     }
 
@@ -149,7 +153,7 @@ public static partial class SlabChecks
         IReadOnlyList<Plate> plates, Plate plate, SlabColumn column, double d)
     {
         var (ax, ay, _) = plate.DesignAxes();
-        var o = new Vector3(column.Node.X, column.Node.Y, column.Node.Z);
+        var o = column.Center;
         var (position, edges) = PositionOf([.. plates.Where(p => OnPlane(p, column.Node))], column.Node, p => (Vector3.Dot(p - o, ax), Vector3.Dot(p - o, ay)),
             2 * column.Hx, 2 * column.Hy, 2 * d);
         (double, double, double, double) result = default;

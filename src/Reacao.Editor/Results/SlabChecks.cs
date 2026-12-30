@@ -193,12 +193,8 @@ public static partial class SlabChecks
                 continue;
             }
 
-            if (ConcreteMemberDesigner.IsComposite(column))
-            {
-                rows.Add(Fail(column.Id, "Pilar em L, T ou U direto na laje: o retângulo em volta da seção não é o contorno crítico dela, e a punção não foi verificada."));
-                continue;
-            }
-
+            // Pilar em L, T ou U: contorno em volta do polígono circunscrito à seção (19.5.2.6).
+            var corners = ConcreteMemberDesigner.CompositeCorners(column);
             // c1 = largura (y local) e c2 = altura (z local) da seção; planta nos eixos dela, com o pilar girado ou não.
             var (c1, c2) = (b.YMax - b.YMin, b.ZMax - b.ZMin);
             // Pilar circular entra nas fórmulas com o quadrado de mesmo perímetro (πD/4): u0 = πD e u' = π(D + 4d), os do círculo, e
@@ -206,20 +202,28 @@ public static partial class SlabChecks
             var (p1, p2) = ConcreteMemberDesigner.CircleOf(column) is { } circle ? (Math.PI * circle / 4, Math.PI * circle / 4) : (c1, c2);
             var plan = PlanOf(node, column);
             var center = new Vector3(node.X, node.Y, node.Z);
-            var (position, edges) = PositionOf(around.Select(s => s.Plate).ToList(), node, plan, c1, c2, 2 * (dx + dy) / 2);
+            // A caixa da seção em L ou T não tem o centro no nó, que é o centroide.
+            (double X, double Y) Boxed(Vector3 p) => plan(p) is var q ? (q.X - (b.YMin + b.YMax) / 2, q.Y - (b.ZMin + b.ZMax) / 2) : default;
+            var (position, edges) = PositionOf(around.Select(s => s.Plate).ToList(), node, corners is null ? plan : Boxed, c1, c2, 2 * (dx + dy) / 2);
             var perShell = around.SelectMany(s => s.PerShell).ToDictionary(kv => kv.Key, kv => kv.Value);
             var (rhoTop, rhoBottom) = (Rho(set.Plumb, node, perShell, thinnest.Flexure, dx, dy, false), Rho(set.Plumb, node, perShell, thinnest.Flexure, dx, dy, true));
             var piles = below is null ? document.PileGroups.SelectMany(g => g.Nodes, (g, id) => (g.Diameter, Node: document.Nodes.FirstOrDefault(n => n.Id == id)))
                 .Where(p => p.Node is not null && around.Any(s => OnPlane(s.Plate, p.Node))).ToList() : [];
             // Capitel ou ábaco em volta do pilar interno; senão, aberturas a menos de 8d do contorno C (só pilar interno).
             // shortcut: capitel só quando está inteiro numa placa; repartido entre placas fica de fora, a favor da segurança.
-            var capital = position == PunchingPosition.Interior && around.Count == 1 ? Capital(plate, node, plan, c1, c2, dx) : null;
+            var capital = position == PunchingPosition.Interior && around.Count == 1 ? Capital(plate, node, corners is null ? plan : Boxed, c1, c2, dx) : null;
             var openings = position == PunchingPosition.Interior && capital is null
-                ? around.SelectMany(s => Openings(s.Plate, plan, c1, c2, (dx + dy) / 2)).ToArray() : [];
+                ? around.SelectMany(s => Openings(s.Plate, corners is null ? plan : Boxed, c1, c2, (dx + dy) / 2)).ToArray() : [];
+            if (corners is not null && (capital is not null || openings.Length > 0))
+            {
+                rows.Add(Fail(column.Id, "Pilar em L, T ou U com capitel ou com abertura na laje a menos de 8d da face: punção não verificada."));
+                continue;
+            }
+
             var kind = capital is not null ? PunchingCase.Capital : openings.Length > 0 ? PunchingCase.Openings : PunchingCase.Plain;
             // Laje protendida: os cabos inclinados que atravessam C' aliviam a força (19.5.5). Só no pilar interno; na borda
             // e no canto o contorno reduzido e a ancoragem perto pedem outro traçado, e a conta fica a favor da segurança.
-            var lift = position == PunchingPosition.Interior ? around.Sum(s => TendonLift(s.Plate, plan, p1, p2, (dx + dy) / 2)) : 0;
+            var lift = position == PunchingPosition.Interior && corners is null ? around.Sum(s => TendonLift(s.Plate, plan, p1, p2, (dx + dy) / 2)) : 0;
             PunchingRow? worst = null;
             PunchingResult? steel = null; // a maior armadura pode ser de outra combinação: a mínima segue FSd, não τSd/τRd1
             string? missing = ultimate.Count == 0 ? "Não há combinações últimas nos resultados: punção não verificada." : null;
@@ -239,7 +243,7 @@ public static partial class SlabChecks
                 var reaction = Math.Abs(upward);
                 var (rhoX, rhoY) = upward < 0 ? rhoBottom : rhoTop;
                 var tendons = upward < 0 ? 0 : lift; // o cabo que sobe junto ao pilar só alivia a laje que apoia nele
-                var relief = piles.Count == 0 || upward >= 0 ? 0 : PiledRaft.InsideC1(new RaftColumn(0, 0, p1, p2, reaction),
+                var relief = piles.Count == 0 || upward >= 0 || corners is not null ? 0 : PiledRaft.InsideC1(new RaftColumn(0, 0, p1, p2, reaction),
                     piles.Select(p => (At: plan(new(p.Node!.X, p.Node.Y, p.Node.Z)), p.Diameter, p.Node)).Select(p => new RaftPile(p.At.X, p.At.Y, p.Diameter, 0, PileReaction(set, combination, p.Node.Id) ?? 0, 0)),
                     (dx + dy) / 2).Sum(p => Math.Max(p.Design, 0));
                 var fsd = Math.Max(0, reaction - tendons - relief);
@@ -251,6 +255,12 @@ public static partial class SlabChecks
                 double Sense(double moment, (bool AlongC1, int Inward) e) => e.Inward * (e.AlongC1 ? slabX : slabY) > 0 ? moment : -moment;
                 (PunchingResult Result, double Utilization) At(double force) => position switch
                 {
+                    _ when corners is not null => OutlineCases(corners, position, edges, slabX, slabY).Select(o => Plain(position switch
+                    {
+                        PunchingPosition.Corner => Punching.CornerOutline(o.Corners, o.Center, dx, dy, rhoX, rhoY, force, concrete, o.M1, thickness, settings: settings),
+                        PunchingPosition.Edge => Punching.EdgeOutline(o.Corners, o.Center, dx, dy, rhoX, rhoY, force, concrete, o.M1, o.M2, thickness, settings: settings),
+                        _ => Punching.InteriorOutline(o.Corners, dx, dy, rhoX, rhoY, force, concrete, o.M1, o.M2, thickness, settings: settings),
+                    })).MaxBy(x => x.Item2),
                     // C1 é o lado perpendicular à borda livre, com o momento desse plano; no canto, cada borda é a adotada na sua vez.
                     PunchingPosition.Corner => edges.Select(e => Plain(e.AlongC1
                         ? Punching.Corner(p1, p2, dx, dy, rhoX, rhoY, force, concrete, Sense(msd1, e), thickness, settings: settings)
@@ -295,6 +305,28 @@ public static partial class SlabChecks
     /// <summary>Conectores de punção por laje, para o quantitativo e a lista de ferros.</summary>
     public static IReadOnlyDictionary<int, IReadOnlyList<BarMark>> Studs(IEnumerable<PunchingRow> rows) =>
         rows.Where(r => r.Studs is not null).GroupBy(r => r.Plate).ToDictionary(g => g.Key, g => (IReadOnlyList<BarMark>)[.. g.Select(r => r.Studs!)]);
+
+    // O pilar em L, T ou U visto de cada borda livre: x para dentro da laje a partir dela (e, no canto, y a partir da outra), com o
+    // centroide e os momentos nesses eixos. Borda sem sentido conhecido (0): os dois.
+    private static IEnumerable<(IReadOnlyList<(double X, double Y)> Corners, (double X, double Y) Center, double M1, double M2)> OutlineCases(
+        IReadOnlyList<(double X, double Y)> corners, PunchingPosition position, (bool AlongC1, int Inward)[] edges, double mx, double my)
+    {
+        if (position == PunchingPosition.Interior)
+        {
+            yield return (corners, (0, 0), mx, my);
+            yield break;
+        }
+
+        static int[] Senses(int inward) => inward == 0 ? [1, -1] : [inward];
+        foreach (var e in edges)
+            foreach (var s in Senses(e.Inward))
+                foreach (var t in position == PunchingPosition.Corner ? edges.Where(o => o.AlongC1 != e.AlongC1).SelectMany(o => Senses(o.Inward)) : [1])
+                {
+                    var turned = corners.Select(p => e.AlongC1 ? (X: s * p.X, Y: t * p.Y) : (X: s * p.Y, Y: t * p.X)).ToList();
+                    var (x0, y0) = (turned.Min(p => p.X), position == PunchingPosition.Corner ? turned.Min(p => p.Y) : 0);
+                    yield return ([.. turned.Select(p => (p.X - x0, p.Y - y0))], (-x0, -y0), s * (e.AlongC1 ? mx : my), t * (e.AlongC1 ? my : mx));
+                }
+    }
 
     private static Node Other(Member m, Node node) => m.Start == node ? m.End : m.Start;
 

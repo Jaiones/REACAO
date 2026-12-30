@@ -139,6 +139,55 @@ public class PunchingTests
     }
 
     [Fact]
+    public void OutlineOfARectangleIsTheClosedFormula()
+    {
+        // O contorno integrado em volta do retângulo reproduz 19.5.2.2, com os dois momentos e armadura.
+        IReadOnlyList<(double, double)> box = [(-0.20, -0.125), (0.20, -0.125), (0.20, 0.125), (-0.20, 0.125)];
+        var closed = Punching.Interior(0.40, 0.25, 0.15, 0.14, 0.01, 0.008, 500, C30, 40, 25);
+        var outline = Punching.InteriorOutline(box, 0.15, 0.14, 0.01, 0.008, 500, C30, -40, 25);
+        Assert.Equal(closed.TauSdC, outline.TauSdC, 6);
+        Assert.Equal(1, outline.TauSdC1 / closed.TauSdC1, 3);
+        Assert.Equal(1, outline.AswRequired / closed.AswRequired, 2);
+    }
+
+    [Fact]
+    public void LShapedColumnUsesTheCircumscribedPolygon()
+    {
+        // L de lâminas 20 × 60, d = 15 cm. Polígono circunscrito (NBR 6118:2023, 19.5.2.6): (0; 0), (60; 0), (60; 20), (20; 60), (0; 60) cm:
+        // u0 = 0,60·2 + 0,20·2 + 0,40·√2 = 2,1657 m; a 2d, u = 2,1657 + 2π·0,30 = 4,0507 m.
+        // Centroide da seção, com 0,12 + 0,08 = 0,20 m²: x = y = (0,12·0,10 + 0,08·0,40)/0,20 = 0,22 m.
+        // Centroide de u0: x = (0,60·0,30 + 0,20·0,60 + 0,5657·0,40 + 0,20·0,10 + 0,60·0)/2,1657 = 0,2522 m, 3,22 cm adiante.
+        const double g = 0.22;
+        IReadOnlyList<(double, double)> section = [(-g, -g), (0.6 - g, -g), (0.6 - g, 0.2 - g), (0.2 - g, 0.2 - g), (0.2 - g, 0.6 - g), (-g, 0.6 - g)];
+        const double e = 0.2522 - g;
+        // Força no centroide do contorno C (momentos F·e): na face só fica a parcela da força.
+        var r = Punching.InteriorOutline(section, 0.15, 0.15, 0.01, 0.01, 600, C30, 600 * e, 600 * e);
+        Assert.Equal(600 / (2.1657 * 0.15), r.TauSdC, 0);
+        // Pilar só com a força: os 3,2 cm viram momento e a tensão sobe; em C' o contorno é 4,0507 m.
+        var plain = Punching.InteriorOutline(section, 0.15, 0.15, 0.01, 0.01, 600, C30, 0, 0);
+        Assert.True(plain.TauSdC > r.TauSdC && plain.TauSdC1 > 600 / (4.0507 * 0.15));
+        // Menor que o retângulo de 60 × 60 em volta: ele estava contra a segurança.
+        Assert.True(plain.TauSdC1 > 1.05 * Punching.Interior(0.60, 0.60, 0.15, 0.15, 0.01, 0.01, 600, C30).TauSdC1);
+        // Espelhar o pilar e os momentos juntos não muda nada.
+        IReadOnlyList<(double, double)> mirrored = [.. section.Select(p => (-p.Item1, p.Item2))];
+        Assert.Equal(Punching.InteriorOutline(section, 0.15, 0.15, 0.01, 0.01, 600, C30, 30, -20).TauSdC1,
+            Punching.InteriorOutline(mirrored, 0.15, 0.15, 0.01, 0.01, 600, C30, -30, -20).TauSdC1, 9);
+    }
+
+    [Fact]
+    public void LShapedCornerColumnWithTheHeelAtTheCorner()
+    {
+        // Mesmo L com a quina de fora no canto da laje. Reduzido como no retângulo de 60 × 60 (19.5.2.4): a = min(22,5; 30) = 22,5 cm, e só
+        // conta o que passa de x = y = 0,375 m. A 2d ficam a diagonal, 0,5657, e de cada arco o que passa de sen t = 0,175/0,30, de 35,69°
+        // a 45°: u* = 0,5657 + 2·0,30·9,31°·π/180 = 0,6632 m, menos que os 0,9212 m do retângulo.
+        const double g = 0.22;
+        IReadOnlyList<(double, double)> section = [(0, 0), (0.6, 0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0, 0.6)];
+        var usual = Punching.CornerOutline(section, (g, g), 0.15, 0.15, 0.01, 0.01, 150, C30, 0).TauSdC1;
+        Assert.Equal(0.6632, 150 / (usual * 0.15), 3);
+        Assert.Equal(usual, Punching.CornerOutline([.. section.Select(p => (p.Item2, p.Item1))], (g, g), 0.15, 0.15, 0.01, 0.01, 150, C30, 0).TauSdC1, 9);
+    }
+
+    [Fact]
     public void CornerColumnReducedPerimeter()
     {
         // Pilar 40 × 40 no canto, d = 15 cm: u* = 0,20 + 0,20 + π·0,15 = 0,8712 m.

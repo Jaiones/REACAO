@@ -60,6 +60,29 @@ public sealed class FlatSlabColumnsTests
         Assert.InRange(-a.MdTopX, 52, 2.5 * 52);
     }
 
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.25)]
+    public void The_steel_carries_the_whole_static_moment_of_the_span(double mesh)
+    {
+        // Vão do meio, na largura toda (18 m), entre as faces dos pilares x = 6,20 e x = 11,80: corpo livre sem apoio dentro, simétrico.
+        // Mo = q·18·5,6²/8 = 12,6·18·31,36/8 = 889,1 kN·m, qualquer que seja a distribuição: o que resistem as barras de cima na
+        // face mais o que resistem as de baixo no meio do vão tem de chegar a ele.
+        var (model, set) = Slab(mesh);
+        var d = SlabChecks.FlexureOf(model, set, model.Plates.Single(), out var perShell).D;
+        double Resisted(double x, Func<(double Bx, double By, double Tx, double Ty), double> steel) => set.Plumb!.Shells.Sum(s =>
+        {
+            var cuts = s.Nodes.Select((n, i) => (A: n, B: s.Nodes[(i + 1) % s.Nodes.Count])).Where(e => (e.A.X - x) * (e.B.X - x) < 0)
+                .Select(e => e.A.Y + (e.B.Y - e.A.Y) * (x - e.A.X) / (e.B.X - e.A.X)).ToList();
+            var a = cuts.Count < 2 ? 0 : steel(perShell[s.Id]);
+            var force = a * 500_000 / 1.15;
+            return cuts.Count < 2 ? 0 : (cuts.Max() - cuts.Min()) * force * (d - force / (2 * 0.85 * 30_000 / 1.4));
+        });
+        var (top, bottom) = (Resisted(L + C / 2 + 1e-3, a => a.Tx), Resisted(1.5 * L + 1e-3, a => a.Bx));
+        const double mo = 12.6 * 3 * L * (L - C) * (L - C) / 8;
+        Assert.True(top + bottom >= mo, $"{top:0.0} + {bottom:0.0} = {top + bottom:0.0} < {mo:0.0} kN·m");
+    }
+
     [Fact]
     public void The_edge_strip_carries_the_flexural_share_of_the_transferred_moment()
     {
