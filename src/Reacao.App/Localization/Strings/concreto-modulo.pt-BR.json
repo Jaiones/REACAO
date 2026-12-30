@@ -111,6 +111,7 @@
   "concreteModule.negativeReach.note": "Alcance mínimo a partir do apoio, em fração do menor vão (entre lajes, a maior das duas). Com o cálculo feito, a barra vai além quando o diagrama de momentos pede.",
   "concreteModule.library.note": "Bitolas que o programa pode escolher em cada tipo de peça: vigas de φ8 para cima, pilares de φ10 (18.4.2.1) e lajes até φ20 (o limite h/8 de 20.1 continua valendo). Se nenhuma da lista cobre a área da laje, vale a série de φ5 a φ16. Massa linear com 7850 kg/m³.",
   "concreteModule.library.bar": "Bitola",
+  "concreteModule.library.steel": "Aço",
   "concreteModule.library.area": "Área (cm²)",
   "concreteModule.library.mass": "Massa (kg/m)",
   "edit.reinforcement": "Armaduras da barra {0}",

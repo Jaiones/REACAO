@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
+using Reacao.Catalogs.Materials;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Design;
@@ -26,7 +27,11 @@ public sealed record DetailingRow(string Title, string Item, string Required, st
 public sealed record BarRow(string Mark, string Face, int Quantity, string Diameter, string From, string To, string Hooks, string Length, string Role);
 
 /// <summary>Resumo por bitola: comprimento total e massa.</summary>
-public sealed record SummaryRow(string Diameter, string Length, string Mass);
+public sealed record SummaryRow(string Diameter, string Length, string Mass)
+{
+    public static SummaryRow Of(BarSummaryLine s, CultureInfo culture) =>
+        new($"φ {(s.Diameter * 1000).ToString("0.#", culture)} {ReinforcingSteels.Of(s.Diameter).Name}", s.Length.ToString("0.0", culture), s.Mass.ToString("0.0", culture));
+}
 
 /// <summary>Linha do quantitativo: barra, tipo, volume (m³), fôrma (m²) e aço (kg).</summary>
 public sealed record QuantityRow(int Id, string Kind, string Volume, string Formwork, string Steel);
@@ -40,6 +45,9 @@ public sealed partial class LibraryRow(double diameter, bool beam, bool column, 
     public double Diameter { get; } = diameter;
 
     public string Name => $"φ {Diameter * 1000:0.#}";
+
+    /// <summary>CA-60 no φ5, CA-50 nas demais.</summary>
+    public string Steel => ReinforcingSteels.Of(Diameter).Name;
 
     public string Area => (Math.PI * Diameter * Diameter / 4 * 1e4).ToString("0.000", CultureInfo.CurrentCulture);
 
@@ -846,7 +854,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         StirrupText = _l.Format("concreteModule.stirrups", $"N{detail.Result.Bars.Count + 1}", detail.Result.StirrupCount, detail.Stirrups.ToString(),
             Num(detail.Result.StirrupLength)) + (laps > 0 ? _l.Format("concreteModule.stirrups.lap", laps) : "");
         foreach (var s in BarSchedule.Summary(marks))
-            Summary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
+            Summary.Add(SummaryRow.Of(s, _l.Culture));
         TotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));
         if (!detail.Result.Ok)
             ElementMessage = _l["concreteModule.fails"];
@@ -871,7 +879,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             // Pilar em L, T ou U: sem editor de barras; ficam o consumo e o caminho para a verificação.
             var coreMarks = ConcreteMemberDesigner.ScheduleOf(core);
             foreach (var s in BarSchedule.Summary(coreMarks))
-                Summary.Add(new SummaryRow($"φ {(s.Diameter * 1000).ToString("0.#", _l.Culture)}", s.Length.ToString("0.0", _l.Culture), s.Mass.ToString("0.0", _l.Culture)));
+                Summary.Add(SummaryRow.Of(s, _l.Culture));
             TotalText = _l.Format("concreteModule.total", coreMarks.Sum(m => m.Mass).ToString("0.0", _l.Culture));
             ElementMessage = _l["concreteModule.composite"];
             return;
@@ -901,7 +909,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
 
         IReadOnlyList<BarMark> marks = ConcreteMemberDesigner.ColumnRebars(model, id, forces) is { } rebars ? ConcreteMemberDesigner.ScheduleOf(rebars) : [];
         foreach (var s in BarSchedule.Summary(marks))
-            Summary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
+            Summary.Add(SummaryRow.Of(s, _l.Culture));
         TotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));
         if (!detail.Ok)
             ElementMessage = _l["concreteModule.fails"];
@@ -941,7 +949,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             foreach (var e in rows)
                 QuantityRows.Add(new QuantityRow(e.Id, _l[kind], Num(e.Volume, "0.000"), Num(e.Formwork), e.Steel.Count == 0 ? "—" : Num(e.SteelMass, "0.0")));
         foreach (var s in q.Summary)
-            Quantities.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
+            Quantities.Add(SummaryRow.Of(s, _l.Culture));
         foreach (var r in q.Rates)
             Rates.Add(new RateRow(_l.Format(r.Unusual ? "concreteModule.rate.unusual" : "concreteModule.rate.row", _l["concreteModule.rate." + r.Kind],
                 Num(r.Rate, "0"), Num(r.Low, "0"), Num(r.High, "0")), r.Unusual));

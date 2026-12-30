@@ -177,8 +177,10 @@ public class MaterialTests
         Assert.Equal(500_000, ReinforcingSteels.Find("ca50")!.Fyk);
         Assert.Equal(210e6, ReinforcingSteels.CA60.ElasticModulus);
         Assert.Contains(12.5, ReinforcingSteels.CA50.Diameters);
-        Assert.Contains(4.2, ReinforcingSteels.CA60.Diameters);
-        Assert.DoesNotContain(4.2, ReinforcingSteels.CA50.Diameters);
+        // CA-60 só no 5,0, e o 5,0 só em CA-60.
+        Assert.Equal([5.0], ReinforcingSteels.CA60.Diameters);
+        Assert.DoesNotContain(5, ReinforcingSteels.CA50.Diameters);
+        Assert.Equal(("CA-60", "CA-50"), (ReinforcingSteels.Of(0.005).Name, ReinforcingSteels.Of(0.0063).Name));
         Assert.Null(ReinforcingSteels.Find("CA-32"));
     }
 

@@ -139,7 +139,7 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.ComputeQuantitiesCommand.Execute(null);
         var row = Assert.Single(vm.QuantityRows);
         Assert.Equal("0.188", row.Volume.Replace(',', '.'));
-        Assert.Contains(vm.Quantities, q => q.Diameter == "φ 12.5" || q.Diameter == "φ 12,5");
+        Assert.Contains(vm.Quantities, q => q.Diameter is "φ 12.5 CA-50" or "φ 12,5 CA-50");
         // Taxa dos pilares (ConcreteQuantities.Rates): uma linha, com aviso só fora da faixa usual.
         var rate = Assert.Single(vm.Rates);
         Assert.StartsWith("Pilares: ", rate.Text, StringComparison.Ordinal);
@@ -276,6 +276,7 @@ public sealed class ConcreteModuleTests : IDisposable
         (vm.ColumnStirrupStep, vm.ColumnStirrupMax, vm.SlabStep, vm.SlabMin, vm.SlabMax) = ("5", "15", "2.5", "12.5", "20");
         (vm.MaxLayers, vm.BeamSteelRatio, vm.ColumnSteelRatio) = ("2", "2.5", "3");
         vm.ReducedTorsion = true;
+        Assert.All(vm.LibraryRows, r => Assert.Equal(r.Diameter == 0.005 ? "CA-60" : "CA-50", r.Steel));
         foreach (var row in vm.LibraryRows)
             (row.Beam, row.Column, row.Slab) = (row.Diameter is 0.010 or 0.0125, row.Diameter is 0.020, row.Diameter is 0.008);
         vm.ApplySettingsCommand.Execute(null);

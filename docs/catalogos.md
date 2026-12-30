@@ -202,7 +202,7 @@ Retangular, circular, T, L, U, I, retangular vazada e circular vazada (ADR 0060)
 - **Massa linear:** concreto armado, 2.500 kg/m³ (ABNT NBR 6118:2023, item 8.2.2).
 - **Designação em centímetros, gerada pelas cotas:** `Ret 20x50` (b × h), `Cir Ø40` (d), `T 20x60 mesa 80x12` (bw × h, mesa bf × hf), `L 20x60 mesa 50x12`, `U 20x220 mesa 220x20`, `I 20x100 mesas 60x15 40x20` (bw × h, mesa superior, mesa inferior), `Ret 60x120 vazada 15` (b × h, parede t) e `Cir Ø80 vazada 15` (d, parede t). `ProfileCatalogs.FindAll` reconhece essas designações, e é assim que o documento guarda a seção.
 - **Vazadas:** parede de espessura única e cantos vivos. A torção do caixão é a de Bredt pela linha média da parede (aproximada para parede grossa); a do tubo é exata.
-- **Armadura:** `ReinforcingSteels` traz CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es = 210 GPa (NBR 6118:2023, item 8.3.5) e os diâmetros nominais de barras e fios; `ReinforcingSteel.MassPerMeter` dá a massa nominal pela área e 7850 kg/m³.
+- **Armadura:** `ReinforcingSteels` traz CA-25, CA-50 e CA-60 (NBR 7480) com fyk, Es = 210 GPa (NBR 6118:2023, item 8.3.5) e os diâmetros nominais: no CA-60 só o de 5 mm, que não existe em CA-50; `ReinforcingSteel.MassPerMeter` dá a massa nominal pela área e 7850 kg/m³.
 - **Orientação:** a viga L tem a mesa à direita da alma; T e L com a mesa embaixo (T invertido) se obtêm pelo giro da barra.
 - **Em arquivo:** os formatos também valem num catálogo JSON (`concreto-retangular` etc.), com fabricação `concreto` por padrão. Serve para séries de vigas e pilares pré-moldados.
 

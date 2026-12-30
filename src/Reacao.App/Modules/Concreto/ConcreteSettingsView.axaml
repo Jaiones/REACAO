@@ -395,24 +395,26 @@
           <StackPanel Classes="page">
             <TextBlock Classes="title" Text="{l:Tr concreteModule.page.bars.title}" />
             <TextBlock Text="{l:Tr concreteModule.library.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-            <Grid Margin="0,10,0,0" ColumnDefinitions="80,100,100,100,100,110">
+            <Grid Margin="0,10,0,0" ColumnDefinitions="80,80,100,100,100,100,110">
               <TextBlock Text="{l:Tr concreteModule.library.bar}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.for.beams}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="2" Text="{l:Tr concreteModule.for.columns}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="3" Text="{l:Tr concreteModule.for.slabs}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="4" Text="{l:Tr concreteModule.library.area}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="5" Text="{l:Tr concreteModule.library.mass}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.library.steel}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="2" Text="{l:Tr concreteModule.for.beams}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="3" Text="{l:Tr concreteModule.for.columns}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="4" Text="{l:Tr concreteModule.for.slabs}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="5" Text="{l:Tr concreteModule.library.area}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="6" Text="{l:Tr concreteModule.library.mass}" Classes="text2" FontSize="12" />
             </Grid>
             <ItemsControl ItemsSource="{Binding LibraryRows}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:LibraryRow">
-                  <Grid ColumnDefinitions="80,100,100,100,100,110">
+                  <Grid ColumnDefinitions="80,80,100,100,100,100,110">
                     <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                    <CheckBox Grid.Column="1" IsChecked="{Binding Beam}" IsEnabled="{Binding BeamAllowed}" />
-                    <CheckBox Grid.Column="2" IsChecked="{Binding Column}" IsEnabled="{Binding ColumnAllowed}" />
-                    <CheckBox Grid.Column="3" IsChecked="{Binding Slab}" IsEnabled="{Binding SlabAllowed}" />
-                    <TextBlock Grid.Column="4" Text="{Binding Area}" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="5" Text="{Binding Mass}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Steel}" VerticalAlignment="Center" />
+                    <CheckBox Grid.Column="2" IsChecked="{Binding Beam}" IsEnabled="{Binding BeamAllowed}" />
+                    <CheckBox Grid.Column="3" IsChecked="{Binding Column}" IsEnabled="{Binding ColumnAllowed}" />
+                    <CheckBox Grid.Column="4" IsChecked="{Binding Slab}" IsEnabled="{Binding SlabAllowed}" />
+                    <TextBlock Grid.Column="5" Text="{Binding Area}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="6" Text="{Binding Mass}" VerticalAlignment="Center" />
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
