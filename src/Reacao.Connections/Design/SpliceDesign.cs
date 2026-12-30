@@ -72,7 +72,7 @@ public static class SpliceDesign
         // Mesa: tala por fora, parafusos em corte simples, de cada lado da junta.
         var each = flange / fb.Count;
         var plate = ConnectionMaterials.Steel(fp.Steel);
-        root.Add(Nbr8800Connections.BoltShear(fb.Diameter, ConnectionMaterials.Bolt(fb.Grade), fb.ThreadsInShearPlane, planes: 1, force: each).Trail
+        root.Add(Nbr8800Connections.BoltShear(fb.Diameter, ConnectionMaterials.Bolt(fb.Grade), fb.ThreadsInShearPlane, planes: 1, gripLength: fp.Thickness + tf, jointLength: n > 0 ? (fb.Columns - 1) * fb.Gauge : 0, force: each).Trail
             .Titled("Parafuso da mesa, corte simples"));
         Parts.Spacing(root, fb, fp.Thickness, Prefix + ".mesa");
         root.Add(Parts.Bearing(fb, fp.Thickness, plate, each, "Pressão de contato na tala da mesa", edge: true));
@@ -112,7 +112,7 @@ public static class SpliceDesign
             Books = new[] { new BookReference("pfeil-2009", "item 9.4.2, equação 9.3, e item 3.4.2") },
         });
         var webPlate = ConnectionMaterials.Steel(wp.Steel);
-        root.Add(Nbr8800Connections.BoltShear(wb.Diameter, ConnectionMaterials.Bolt(wb.Grade), wb.ThreadsInShearPlane, planes: 2, force: web).Trail
+        root.Add(Nbr8800Connections.BoltShear(wb.Diameter, ConnectionMaterials.Bolt(wb.Grade), wb.ThreadsInShearPlane, planes: 2, gripLength: 2 * wp.Thickness + tw, force: web).Trail
             .Titled("Parafuso da alma, corte duplo"));
         Parts.Spacing(root, wb, wp.Thickness, Prefix + ".alma");
         root.Add(Parts.Bearing(wb, wp.Thickness, webPlate, web / 2, "Pressão de contato na tala da alma", edge: true));

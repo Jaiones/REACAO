@@ -974,7 +974,21 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 stage.Symbols = [.. stage.Symbols, new TrailSymbol("δ_c", sag, "m", "flecha do peso próprio e do concreto fresco, perfil sozinho")];
                 Add("nbr8800.mista.construcao", stage.Title, Nbr8800.Ref("L.5.1.2"), (positive.C, positive.F with { My = moment }), stage);
             }
-            notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", "Viga mista: o cisalhamento longitudinal da laje (armadura transversal), e a fissuração do concreto não são verificados pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
+            // Cisalhamento longitudinal da laje (L.5.3.4 a L.5.3.6): a armadura que cruza a viga conta dos dois lados da mesa.
+            var surface = Nbr8800CompositeBeam.ShearSurface.For(mixed.Slab, mixed.Steel.Bf);
+            CalcStep Seam(double perSide) => Nbr8800CompositeBeam.SlabLongitudinalShear(mixed, r, surface, Math.Min(shear, length / 2), 2 * perSide, 500e3);
+            var bare = Seam(0);
+            double Of(string symbol) => bare.Symbols.First(x => x.Name == symbol).Value;
+            var (vsd, seamMax) = (Of("v_Sd"), Of("v_Rd,max"));
+            var given = options.TryGetValue(CompositeBeamKeys.TransverseSteel, out var ts) && double.TryParse(ts, NumberStyles.Float, CultureInfo.InvariantCulture, out var cm2) && cm2 > 0 ? cm2 * 1e-4 : (double?)null;
+            var ratio = mixed.Slab.Kind == SlabKind.DeckPerpendicular ? 0.001 : 0.002;
+            var needed = Math.Max(ratio * surface.ConcreteAreaPerLength, (vsd - bare.Value) / (500e3 / Nbr8800.GammaS)) / 2;
+            if (given is not null || vsd > seamMax)
+                Add("nbr8800.mista.costura", "Viga mista: cisalhamento longitudinal da laje", Nbr8800.Ref("L.5.3.4 a L.5.3.6"), positive, Seam(given ?? needed));
+            var crossing = given is not null ? "Viga mista: a"
+                : vsd > seamMax ? "Viga mista: o concreto da laje não leva o cisalhamento longitudinal, com qualquer armadura: aumente a laje ou reduza os conectores. A"
+                : $"Viga mista: a laje precisa de {needed * 1e4:0.##} cm²/m de CA-50 cruzando a viga, em cima mais embaixo, ancorados dos dois lados (cisalhamento longitudinal, L.5.3.4 a L.5.3.6); informe a armadura no critério para verificá-la. A";
+            notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", crossing + " fissuração do concreto não é verificada pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
         }
 
         // Furos das ligações na mesa tracionada (5.4.2.6): limite do momento de maior inércia na seção de cada linha de furos.
