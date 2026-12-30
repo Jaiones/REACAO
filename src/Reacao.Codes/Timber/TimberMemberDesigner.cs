@@ -20,6 +20,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
+        var wind = WindLed(model, ultimate);
+        var others = ultimate.Except(wind).ToList();
         var timber = model.Members.Where(m => m.Material.Kind == MaterialKind.Timber && (memberIds is null || memberIds.Contains(m.Id))).Select(m => m.Id).ToList();
         var joints = TimberBuiltUpDesign.Joints(model, forces, ultimate);
         var roof = new TimberRoof(model, forces, ultimate);
@@ -27,7 +29,9 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         {
             var piece = DesignPiece.Of(model, m, out var pieceNote);
             var length = piece?.Length ?? m.Length;
-            var r = CheckMember(model, m, forces, ultimate, length);
+            var r = CheckMember(model, m, forces, wind.Count == 0 ? ultimate : others, length);
+            if (wind.Count > 0)
+                r = Worst(r, CheckMember(model, m, forces, wind, length, TimberLoadClass.Instantaneous));
             r = roof.WithBracing(m, r, length);
             r = roof.WithConstructionLoad(m, r, length);
             if (joints.TryGetValue(m.Id, out var j))
@@ -36,6 +40,36 @@ public sealed class TimberMemberDesigner : IMemberDesigner
                 r = r with { Notes = r.Notes.Append(classNote).ToList() };
             return pieceNote is null ? r : r with { Notes = r.Notes.Append(pieceNote).ToList() };
         });
+    }
+
+    /// <summary>
+    /// Combinações com o vento como ação variável principal, de classe instantânea (5.8.4.1, Tabela 4): o vento entra com o
+    /// maior coeficiente entre as variáveis. Vazio quando as outras combinações não trazem as cargas permanentes com o mesmo
+    /// coeficiente, porque então a permanente, de longa duração, só seria vista com o k_mod do vento.
+    /// </summary>
+    internal static IReadOnlyList<string> WindLed(StructuralModel model, IReadOnlyList<string> ultimate)
+    {
+        static double Top(LoadCombination c, Func<LoadNature, bool> nature) => c.Terms.Where(t => nature(t.Case.Nature)).Select(t => Math.Abs(t.Factor)).DefaultIfEmpty(0).Max();
+        var known = model.Combinations.Where(c => ultimate.Contains(c.Name)).ToList();
+        var led = known.Where(c => Top(c, n => n == LoadNature.Wind) is > 0 and var w && w > Top(c, n => n is not (LoadNature.Wind or LoadNature.Permanent))).ToList();
+        var rest = known.Except(led).ToList();
+        double Dead(List<LoadCombination> set, LoadCase g) => set.SelectMany(c => c.Terms).Where(t => t.Case == g).Select(t => t.Factor).DefaultIfEmpty(0).Max();
+        return led.SelectMany(c => c.Terms).Select(t => t.Case).Where(g => g.Nature == LoadNature.Permanent).Distinct().All(g => Dead(rest, g) >= Dead(led, g) - 1e-9)
+            && rest.Count > 0 ? led.Select(c => c.Name).ToList() : [];
+    }
+
+    /// <summary>Junta as verificações das combinações comuns e das de vento principal: em cada uma, a de maior aproveitamento.</summary>
+    private static MemberCheckResult Worst(MemberCheckResult common, MemberCheckResult wind)
+    {
+        static bool Idle(MemberCheckResult r) => r.Notes.Any(n => n.Id == "SEM_ESFORCOS");
+        if (Idle(wind) || (common.Checks.Count == 0 && !Idle(common)))
+            return common;
+        if (Idle(common))
+            return wind;
+        static (string, string) Key(MemberCheck c) => (c.Id, c.Trail.Title);
+        var checks = common.Checks.Concat(wind.Checks).GroupBy(Key).Select(g => g.MaxBy(c => c.Utilization)!).ToList();
+        var seen = common.Notes.Select(n => n.Message).ToHashSet();
+        return common with { Checks = checks, Notes = [.. common.Notes, .. wind.Notes.Where(n => !seen.Contains(n.Message)).Select(n => n with { Message = "Vento como ação principal: " + n.Message })] };
     }
 
     /// <summary>
@@ -153,7 +187,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         public double Km => Circle ? 1.0 : 0.7;
     }
 
-    internal static MemberCheckResult CheckMember(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    internal static MemberCheckResult CheckMember(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, double length,
+        TimberLoadClass? load = null)
     {
         var design = model.EffectiveDesign(m);
         if (design.ExcludeFromDesign)
@@ -171,6 +206,8 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         try
         {
             criteria = TimberCriteria.For(model, m);
+            if (load is { } forced)
+                criteria = criteria with { Load = forced };
         }
         catch (FormatException e)
         {
