@@ -14,6 +14,7 @@ namespace Reacao.App.Modules.Concreto;
 /// <see cref="Stair.Design(IReadOnlyList{StairSegment}, double, double, double, ConcreteDesignParameters, double, double)"/>
 /// (patamares e lance na horizontal); a parede do reservatório é a faixa de 1 m de <see cref="WaterTankWall"/>
 /// sob a água, com o limite de fissura editável.
+/// e a caixa inteira, o modelo de cascas de <see cref="Reacao.Editor.Results.WaterTankBox"/>;
 /// shortcut: placas de reservatório que trabalham nas duas direções (WaterTankPlate) precisam dos momentos das cascas;
 /// entram quando o módulo ler o caso hidrostático do modelo.
 /// </summary>
@@ -37,6 +38,10 @@ public sealed partial class ConcreteModuleViewModel
     [ObservableProperty] private string _tankDiameter = "10";
     [ObservableProperty] private string _tankCrack = "0.1";
     [ObservableProperty] private string _tankResult = "";
+    [ObservableProperty] private string _tankA = "3";
+    [ObservableProperty] private string _tankB = "4";
+    [ObservableProperty] private string _tankFloor = "15";
+    [ObservableProperty] private string _tankBoxResult = "";
 
     private double Read(string text, bool allowZero = false)
     {
@@ -102,6 +107,32 @@ public sealed partial class ConcreteModuleViewModel
         catch (Exception e) when (e is FormatException or ArgumentException)
         {
             TankResult = e.Message;
+        }
+    }
+
+    [RelayCommand]
+    private async Task DesignTankBox()
+    {
+        try
+        {
+            var (a, b, water, wall, floor) = (Read(TankA), Read(TankB), Read(TankHeight), Read(TankThickness) / 100, Read(TankFloor) / 100);
+            var (cover, phi, limit, fck, lid) = (Read(TankCover) / 100, Read(TankDiameter) / 1000, Read(TankCrack) / 1000, Read(CalcFck), TankPropped);
+            var dead = 25 * floor + 1;
+            TankBoxResult = _l["concreteModule.tankBox.running"];
+            var r = await Task.Run(() => Reacao.Editor.Results.WaterTankBox.Design(a, b, water, lid, wall, floor, cover, phi, fck, dead, limit));
+            string Side(Reacao.Editor.Results.TankSide s) => _l.Format("concreteModule.tankBox.side", N(s.As * 1e4), N(s.Moment), N(s.Tension), N(s.Wk * 1000, "0.###"));
+            string Piece(string title, Reacao.Editor.Results.TankPiece p, string x, string y) => string.Join("\n", title,
+                _l.Format("concreteModule.tankBox.inner", _l[x], Side(p.InnerX), _l[y], Side(p.InnerY)),
+                _l.Format("concreteModule.tankBox.outer", _l[x], Side(p.OuterX), _l[y], Side(p.OuterY)),
+                _l.Format("concreteModule.tankBox.shear", N(p.Vd), N(p.VRd1), _l[p.Vd <= p.VRd1 ? "concreteModule.calc.ok" : "concreteModule.wall.shearFails"]));
+            const string h = "concreteModule.tankBox.horizontal", v = "concreteModule.tankBox.vertical";
+            TankBoxResult = string.Join("\n\n", Piece(_l.Format("concreteModule.tankBox.wall", N(a)), r.WallA, h, v), Piece(_l.Format("concreteModule.tankBox.wall", N(b)), r.WallB, h, v),
+                Piece(_l.Format("concreteModule.tankBox.floor", N(dead)), r.Floor, "concreteModule.tankBox.alongA", "concreteModule.tankBox.alongB"),
+                (r.LidForce > 0 ? _l.Format("concreteModule.tankBox.lid", N(r.LidForce)) + " " : "") + _l["concreteModule.tankBox.notes"]);
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            TankBoxResult = e.Message;
         }
     }
 }

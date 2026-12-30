@@ -76,4 +76,36 @@ public static class WaterTankWall
 
         throw new ArgumentException("Nenhuma armadura razoável atende o limite de fissura: aumente a espessura.");
     }
+
+    /// <summary>
+    /// Armadura de uma face (m²/m) com o momento que a traciona e a tração N que as paredes vizinhas passam (17.2.2): com a normal fora
+    /// da seção entre as armaduras, As = As(M − N·(d − h/2)) + N/fyd; com ela entre as duas faces, a parte da face pelo equilíbrio.
+    /// Cresce em passos de 1 % até wk ≤ <paramref name="crackLimit"/> (17.3.3.2), e não fica abaixo da mínima de laje nas duas direções.
+    /// </summary>
+    /// <param name="serviceMoment">Momento de serviço que traciona esta face, kN·m/m; zero se traciona a outra.</param>
+    /// <param name="serviceTension">Tração de serviço no plano, kN/m; a compressão não entra.</param>
+    public static (double As, double Wk) Face(double serviceMoment, double serviceTension, double ultimateMoment, double ultimateTension,
+        double t, double d, double diameter, ConcreteDesignParameters concrete, double crackLimit = DefaultCrackLimit)
+    {
+        if (!(t > 0 && d > t / 2 && d < t && diameter > 0 && crackLimit > 0 && serviceMoment >= 0 && ultimateMoment >= 0 && serviceTension >= 0 && ultimateTension >= 0))
+            throw new ArgumentException("Exige d entre meia espessura e a espessura, φ e limite maiores que zero e esforços não negativos.");
+        var fyd = Nbr6118.Fyd(500_000);
+        var arm = d - t / 2;
+        double Force(double m, double n) => n / 2 + m / (2 * arm); // normal entre as duas armaduras
+        var steel = Math.Max(SlabMinimumSteel.PerMeter(SlabSteelPosition.PositiveTwoWay, t, d, concrete), ultimateMoment > ultimateTension * arm
+            ? RectangularBeamFlexure.DesignSingly(1, t, d, ultimateMoment - ultimateTension * arm, concrete).As + ultimateTension / fyd
+            : Force(ultimateMoment, ultimateTension) / fyd);
+        var acr = Math.Min(t - d + 7.5 * diameter, t / 2);
+        for (var i = 0; i < 2000; i++, steel *= 1.01)
+        {
+            var sigma = serviceMoment > serviceTension * arm
+                ? BeamCracking.SteelStress(1, d, steel, serviceMoment - serviceTension * arm) + serviceTension / steel
+                : Force(serviceMoment, serviceTension) / steel;
+            var wk = sigma > 0 ? BeamCracking.Width(diameter, sigma, steel / acr, concrete).Wk : 0;
+            if (wk <= crackLimit)
+                return (steel, wk);
+        }
+
+        throw new ArgumentException("Nenhuma armadura razoável atende o limite de fissura: aumente a espessura.");
+    }
 }

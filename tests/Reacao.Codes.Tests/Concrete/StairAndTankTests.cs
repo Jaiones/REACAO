@@ -137,4 +137,21 @@ public class StairAndTankTests
         Assert.Equal(twist.Bottom.AsX, twist.Top.AsX, 12);
         Assert.True(twist.Top.Wk <= 0.1e-3);
     }
+
+    [Fact]
+    public void Tank_face_adds_the_pull_of_the_other_walls_to_the_bending()
+    {
+        const double t = 0.20, d = 0.16, fyd = 500_000 / 1.15; // d − t/2 = 6 cm
+        double Face(double m, double n) => WaterTankWall.Face(0, 0, m, n, t, d, 0.010, C25).As;
+        // Só flexão: a mesma da faixa. Tração centrada de 400 kN/m: metade em cada face. M = 6 e N = 400: 200 ± 6/0,12.
+        Assert.Equal(WaterTankWall.Steel(0, t, d, 0.010, C25, ultimateMoment: 30).As, Face(30, 0), 12);
+        Assert.Equal(200 / fyd, Face(0, 400), 12);
+        Assert.Equal(250 / fyd, Face(6, 400), 12);
+        // Grande excentricidade: M − N·0,06 = 30 e mais N/fyd. As duas contas dão o mesmo na fronteira M = N·0,06.
+        Assert.Equal(WaterTankWall.Steel(0, t, d, 0.010, C25, ultimateMoment: 30).As + 100 / fyd, Face(36, 100), 12);
+        Assert.Equal(400 / fyd, Face(24, 400), 12);
+        // Em serviço, a tração sozinha já abre a fissura: a armadura sobe até o limite.
+        var (steel, wk) = WaterTankWall.Face(0, 200, 0, 280, t, d, 0.010, C25);
+        Assert.True(steel > 140 / fyd * 1.01 && wk <= 0.1e-3);
+    }
 }

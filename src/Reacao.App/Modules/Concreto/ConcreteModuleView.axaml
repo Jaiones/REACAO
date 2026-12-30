@@ -297,6 +297,18 @@
         <CheckBox Content="{l:Tr concreteModule.tank.propped}" IsChecked="{Binding TankPropped}" />
         <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignTankWallCommand}" Classes="accent" />
         <TextBlock Text="{Binding TankResult}" TextWrapping="Wrap" FontSize="12.5" />
+        <TextBlock Text="{l:Tr concreteModule.tankBox}" FontWeight="SemiBold" Margin="0,14,0,0" />
+        <TextBlock Text="{l:Tr concreteModule.tankBox.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.tankBox.a}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding TankA}" Margin="2" />
+          <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.tankBox.b}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding TankB}" Margin="2" />
+          <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.tankBox.floorThickness}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TankFloor}" Margin="2" />
+        </Grid>
+        <Button Content="{l:Tr concreteModule.calc.design}" Command="{Binding DesignTankBoxCommand}" Classes="accent" />
+        <SelectableTextBlock Text="{Binding TankBoxResult}" TextWrapping="Wrap" FontSize="12.5" />
         </StackPanel>
       </ScrollViewer>
     </TabItem>
