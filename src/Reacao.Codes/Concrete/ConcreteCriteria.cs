@@ -87,6 +87,18 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Relação de áreas abaixo da qual os pares de cima de vãos vizinhos se unem na bitola maior (<see cref="ConcreteCriteriaKeys.GroupAreaRatio"/>).</summary>
     public double GroupAreaRatio { get; init; } = 3;
 
+    /// <summary>Aço a mais aceito para o vão sair com a bitola do vizinho, fração (<see cref="ConcreteCriteriaKeys.SameDiameter"/>).</summary>
+    public double SameDiameter { get; init; } = 0.10;
+
+    /// <summary>Menor φ da face com armadura de compressão, m (<see cref="ConcreteCriteriaKeys.CompressionDiameter"/>); 0 = qualquer.</summary>
+    public double CompressionDiameter { get; init; }
+
+    /// <summary>Menor comprimento de cada faixa de estribos, m (<see cref="ConcreteCriteriaKeys.StirrupMinBand"/>).</summary>
+    public double StirrupMinBand { get; init; }
+
+    /// <summary>Espaçamento de estribo, em fração de h, abaixo do qual o φ sobe (<see cref="ConcreteCriteriaKeys.StirrupHeightRatio"/>); 0 = o menor φ.</summary>
+    public double StirrupHeightRatio { get; init; }
+
     /// <summary>Barras de baixo da viga sem corte (<see cref="ConcreteCriteriaKeys.FullBottomBars"/>).</summary>
     public bool FullBottomBars { get; init; }
 
@@ -381,6 +393,10 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             EqualBars = Within(ConcreteCriteriaKeys.EqualBars, 0, 1, c.EqualBars),
             SplitNegatives = Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, c.SplitNegatives),
             GroupAreaRatio = Within(ConcreteCriteriaKeys.GroupAreaRatio, 1, 6, c.GroupAreaRatio),
+            SameDiameter = Within(ConcreteCriteriaKeys.SameDiameter, 0, 0.5, c.SameDiameter),
+            CompressionDiameter = Within(ConcreteCriteriaKeys.CompressionDiameter, 0.008, 0.025, 0),
+            StirrupMinBand = Within(ConcreteCriteriaKeys.StirrupMinBand, 0, 5, 0),
+            StirrupHeightRatio = Within(ConcreteCriteriaKeys.StirrupHeightRatio, 0.1, 0.6, 0),
             StirrupSingleBand = options.TryGetValue(ConcreteCriteriaKeys.StirrupSingleBand, out var one) && one == "true",
             SkinHeight = Within(ConcreteCriteriaKeys.SkinHeight, 0.3, 0.6, c.SkinHeight),
             SkinDiameter = Within(ConcreteCriteriaKeys.SkinDiameter, 0.005, 0.0125, c.SkinDiameter),

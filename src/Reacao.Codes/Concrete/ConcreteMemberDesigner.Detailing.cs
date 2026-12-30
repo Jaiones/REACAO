@@ -18,6 +18,9 @@ public sealed record ConcreteBeamDetail(double Width, double Height, double Cove
     /// <summary>Um espaçamento de estribo só no vão, pelo critério da viga.</summary>
     public bool SingleBand { get; init; }
 
+    /// <summary>Menor comprimento de cada faixa de estribos, pelo critério da viga, m.</summary>
+    public double MinBand { get; init; }
+
     /// <summary>Aço de torção somado ao da cortante e ao da flexão; zero sem torção que conte.</summary>
     public TorsionSteel Torsion { get; init; }
 
@@ -65,13 +68,23 @@ public sealed partial class ConcreteMemberDesigner
     public static ConcreteBeamDetail? DetailBeam(StructuralModel model, int memberId, IDesignForces forces, AdoptedBars? bottom = null,
         AdoptedBars? top = null, AdoptedStirrups? stirrups = null)
     {
+        // A bitola combinada com os vãos vizinhos vale onde o detalhamento com ela sai tão bem quanto o do vão sozinho.
+        if (bottom is not null && top is not null || RunDiameters(model, memberId, forces) is not { } phi || phi == default)
+            return DetailSpan(model, memberId, forces, bottom, top, stirrups, default);
+        var own = DetailSpan(model, memberId, forces, bottom, top, stirrups, default);
+        return own is null || DetailSpan(model, memberId, forces, bottom, top, stirrups, phi) is not { } common || own.Result.Ok && !common.Result.Ok ? own : common;
+    }
+
+    // O detalhe do vão sem olhar os vizinhos; com phi, a bitola de cada face que vier.
+    private static ConcreteBeamDetail? DetailSpan(StructuralModel model, int memberId, IDesignForces forces, AdoptedBars? bottom, AdoptedBars? top, AdoptedStirrups? stirrups, (double? Bottom, double? Top) phi)
+    {
         // O aço de torção depende de onde fica a barra do canto (c1, 17.5.1.4.1), e a barra e o estribo, do aço de torção: detalha
         // com um c1 de partida e de novo com o das barras achadas. Da terceira volta em diante c1 só cresce, e o laço fecha.
         ConcreteBeamDetail? detail = null;
         double? c1 = null;
         for (var i = 0; i < 6; i++)
         {
-            if (DetailWithCorner(model, memberId, forces, bottom, top, stirrups, c1) is not { } next)
+            if (DetailWithCorner(model, memberId, forces, bottom, top, stirrups, c1, phi) is not { } next)
                 return detail;
             detail = next;
             if (detail.TorsionCorner is not { } used)
@@ -85,7 +98,7 @@ public sealed partial class ConcreteMemberDesigner
         return detail;
     }
 
-    private static ConcreteBeamDetail? DetailWithCorner(StructuralModel model, int memberId, IDesignForces forces, AdoptedBars? bottom, AdoptedBars? top, AdoptedStirrups? stirrups, double? corner)
+    private static ConcreteBeamDetail? DetailWithCorner(StructuralModel model, int memberId, IDesignForces forces, AdoptedBars? bottom, AdoptedBars? top, AdoptedStirrups? stirrups, double? corner, (double? Bottom, double? Top) common)
     {
         var m = model.GetMember(memberId);
         if (model.EffectiveDesign(m).Role == MemberRole.Column || !IsConcrete(m.Material) || Fck(m.Material) is not { } fck || fck is < 20 or > 90)
@@ -156,10 +169,13 @@ public sealed partial class ConcreteMemberDesigner
             var least = 2;
             while (LegGap(phiT, least) > MostGap(phiT) + 1e-9 || (least < 4 && b > criteria.StirrupTwoLegWidth + 1e-9))
                 least += 2;
-            stirrups ??= Enumerable.Range(0, 4).Select(i => least + 2 * i).Where(n => n == least || LegGap(phiT, n) >= 0.08 - 1e-9)
+            var fits = Enumerable.Range(0, 4).Select(i => least + 2 * i).Where(n => n == least || LegGap(phiT, n) >= 0.08 - 1e-9)
                 .SelectMany(n => new[] { phiT }.Concat(StirrupSeries.Where(t => t > phiT + 1e-9 && t <= b / 10 + 1e-9)).Select(t => (Phi: t, Legs: n, S: Allowed(t, n))))
                 .Where(x => criteria.StirrupSpacing.Preferred(x.S) >= criteria.StirrupSpacing.Min - 1e-9).Append((Phi: phiT, Legs: least, S: Allowed(phiT, least)))
-                .Select(x => new AdoptedStirrups(x.Phi, criteria.StirrupSpacing.Round(x.S), x.Legs)).First();
+                .Select(x => new AdoptedStirrups(x.Phi, criteria.StirrupSpacing.Round(x.S), x.Legs)).ToList();
+            // Passo perto da fração de h do critério (ou do maior passo dele), com os mesmos ramos; sem φ que chegue lá, o menor.
+            var wanted = Math.Min(criteria.StirrupHeightRatio * h, criteria.StirrupSpacing.Max ?? double.PositiveInfinity);
+            stirrups ??= fits.FirstOrDefault(x => x.Legs == fits[0].Legs && x.Spacing >= wanted - criteria.StirrupSpacing.Step) ?? fits[0];
         }
         catch (ArgumentException)
         {
@@ -214,13 +230,24 @@ public sealed partial class ConcreteMemberDesigner
         {
             var vibrator = low ? 0 : criteria.VibratorGap;
             var ms = frequent.Count > 0 ? frequent.Max(f => (low ? 1 : -1) * f.My) * (inBands && !low ? deepTop / (deepTop + deepMiddle) : 1) : 0;
+            // Barra fina comprimida flamba entre os estribos: na face que precisa de compressão vale o φ mínimo do critério.
+            IReadOnlyList<double> Sizes(double at)
+            {
+                IReadOnlyList<double> all = (low ? common.Bottom : common.Top) is { } one ? [one] : criteria.BarDiameters;
+                if (criteria.CompressionDiameter <= 0 || !governing.Any(f => f.My >= 0 != low && Need(f, low, low ? at : other, low ? other : at) > 1e-9))
+                    return all;
+                List<double> thick = [.. all.Where(p => p >= criteria.CompressionDiameter - 1e-9)];
+                return thick.Count > 0 ? thick : [.. criteria.BarDiameters.Where(p => p >= criteria.CompressionDiameter - 1e-9).DefaultIfEmpty(criteria.BarDiameters.Max())];
+            }
+
             AdoptedBars For(double at)
             {
+                var sizes = Sizes(at);
                 var steel = torsion.Face + Math.Max(ChordNeed(low, at), low ? Math.Max(deepTie, governing.Max(f => Need(f, low, at, other))) : TopNeed(governing.Max(f => Need(f, low, other, at))));
-                var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, criteria.BarDiameters, criteria.MaxLayers, criteria.BeamFewestBars, vibrator);
+                var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, sizes, criteria.MaxLayers, criteria.BeamFewestBars, vibrator);
                 var edge = cover + phiT + c.Diameter / 2;
                 if (ms > 0 && CrackWidth(c, ms, b, b, h, h - at, edge, concrete) > limit
-                    && CrackBars(steel, ms, b, b, h, h - at, edge, cover, criteria, concrete, limit, vibrator) is { } better)
+                    && CrackBars(steel, ms, b, b, h, h - at, edge, cover, criteria with { BarDiameters = sizes }, concrete, limit, vibrator) is { } better)
                     c = better;
                 return new AdoptedBars(Math.Max(2, c.Count), c.Diameter);
             }
@@ -334,7 +361,7 @@ public sealed partial class ConcreteMemberDesigner
                     ? Math.Max(1, (int)Math.Ceiling(clear / stirrups.Spacing - 1e-9))
                     : (int)Math.Floor((clear - 2 * cover) / stirrups.Spacing + 1e-9) + 1 };
             }
-            var result = new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, HungZone = (HungReach(m.Start), HungReach(m.End)), DeepTie = deepTie, DeepMiddle = deepMiddle, Torsion = torsion, TorsionCorner = torsion == default ? null : c1, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand || deepTie > 0, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate, VibratorGap = criteria.VibratorGap, Oblique = oblique };
+            var result = new ConcreteBeamDetail(b, h, cover, envelope, bottom, top, stirrups, detailed) { Faces = faces, HungZone = (HungReach(m.Start), HungReach(m.End)), DeepTie = deepTie, DeepMiddle = deepMiddle, Torsion = torsion, TorsionCorner = torsion == default ? null : c1, StirrupSpacing = criteria.StirrupSpacing, SingleBand = criteria.StirrupSingleBand || deepTie > 0, MinBand = criteria.StirrupMinBand, StrutAngle = criteria.StrutAngle, Aggregate = criteria.Aggregate, VibratorGap = criteria.VibratorGap, Oblique = oblique };
             var (outerLow, outerHigh) = OuterLayers(result);
             return result with { Openings = [.. holes.Select(o => OpeningBars(o, m.Length, b, h, cover, concrete, criteria, stirrups, outerLow, outerHigh, Math.Min(bottom.Diameter, top?.Diameter ?? 0.008))).OfType<OpeningSteel>()] };
         }
