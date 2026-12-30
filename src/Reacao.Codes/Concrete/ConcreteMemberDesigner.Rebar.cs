@@ -225,9 +225,10 @@ public sealed partial class ConcreteMemberDesigner
         if (d.Stirrups.Spacing <= 0 || Fck(m.Material) is not { } fck || FootLap(model, frame, forces) is not (> 0 and var lap))
             return ([], true);
         var (phi, t, s) = (d.Bars.Diameter, d.Stirrups.Diameter, d.Stirrups.Spacing);
-        var ratio = Math.Min(1, Math.Max(double.IsFinite(d.RequiredArea) ? d.RequiredArea / d.Bars.Area : 1,
-            FootTension(frame, forces, new ConcreteDesignParameters(fck))));
-        var needed = (int)Math.Ceiling(ratio * phi * phi / (2 * t * t) - 1e-6);
+        // Na emenda comprimida o estribo a 4φ além da ponta é um dos do terço (9.5.2.4.2); na tracionada todos ficam dentro (9.5.2.4.1).
+        int Hoops(double ratio) => (int)Math.Ceiling(Math.Min(1, ratio) * phi * phi / (2 * t * t) - 1e-6);
+        var needed = Math.Max(Hoops(double.IsFinite(d.RequiredArea) ? d.RequiredArea / d.Bars.Area : 1) - (lap + 4 * phi <= m.Length - d.Cover - t / 2 ? 1 : 0),
+            Hoops(FootTension(frame, forces, new ConcreteDesignParameters(fck))));
         var (low, high) = (d.Cover + t / 2, Math.Min(lap + 4 * phi, m.Length - d.Cover - t / 2));
         // Pé e topo de cada terço; o de cima vai até o estribo além da ponta.
         (double From, double To)[] thirds = [(low, lap / 3), (2 * lap / 3, high)];
@@ -1070,8 +1071,13 @@ public sealed partial class ConcreteMemberDesigner
             var (low, high) = (Math.Max(tip.From, detail.Faces.Start), Math.Min(tip.To, m.Length - detail.Faces.End));
             if (high - low <= 1e-6 || at.Any(x => x >= low - 1e-6 && x <= high + 1e-6))
                 continue;
-            extra.Add(((low + high) / 2, 1, 0.15));
-            at.Add((low + high) / 2);
+            // shortcut: sem 3 cm livres até os vizinhos fica sem ele; o vizinho está a menos de 3 cm da faixa.
+            double Clear(double x) => at.Select(v => Math.Abs(v - x)).DefaultIfEmpty(1).Min();
+            var spot = new[] { (low + high) / 2, low, high }.MaxBy(Clear);
+            if (Clear(spot) < 0.03)
+                continue;
+            extra.Add((spot, 1, 0.15));
+            at.Add(spot);
         }
 
         return extra;

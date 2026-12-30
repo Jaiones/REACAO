@@ -476,6 +476,20 @@ public sealed partial class ConcreteMemberDesigner
             return b with { Points = points };
         }
 
+        // O gancho deitado da última barra não sai pela borda livre ao lado: o conjunto aperta o que ele avança.
+        RebarPlacement Tucked(RebarPlacement b)
+        {
+            var lean = b.Points.Max(p => Vector3.Dot(p - b.Points[0], b.Direction)) - b.Points.Min(p => Vector3.Dot(p - b.Points[0], b.Direction));
+            if (b.Kind != RebarKind.Longitudinal || b.Count < 2 || lean < 1e-6)
+                return b;
+            var acrossX = Math.Abs(Vector3.Dot(b.Direction, ex)) > 0.5;
+            var forward = Vector3.Dot(b.Direction, acrossX ? ex : ey) > 0;
+            var edge = acrossX ? (forward ? rect.X1 : rect.X0) : forward ? rect.Y1 : rect.Y0;
+            var tip = b.Points.Select(p => Local(frame, p + b.Direction * ((b.Count - 1) * b.Spacing))).Select(p => acrossX ? p.X : p.Y).Select(v => forward ? v : -v).Max();
+            var over = Math.Min(lean, tip + b.Diameter / 2 + cover - (forward ? edge : -edge));
+            return over <= 1e-6 || Held(acrossX, edge) || Continues(acrossX, edge) ? b : b with { Spacing = b.Spacing - over / (b.Count - 1) };
+        }
+
         // A malha que cruza a emenda é a da mesma face, do lado de dentro.
         (SlabLayer?, Vector3) Crossing(RebarPlacement b)
         {
@@ -483,7 +497,7 @@ public sealed partial class ConcreteMemberDesigner
             return (upper ? alongX ? ty : tx : alongX ? by : bx, ez * (upper ? -1 : 1));
         }
 
-        return new MemberRebars(plateId, cover, Distinct([.. Joined(list).Select(Legged).Select(Anchored).SelectMany(b => Stocked(b, criteria.StockLength, lb, Crossing(b)))]));
+        return new MemberRebars(plateId, cover, Distinct([.. Joined(list).Select(Legged).Select(Anchored).Select(Tucked).SelectMany(b => Stocked(b, criteria.StockLength, lb, Crossing(b)))]));
     }
 
     /// <summary>Barra de laje mais longa que a comercial, em trechos iguais emendados por traspasse na mesma seção (9.5.2.2, 100 % das barras,

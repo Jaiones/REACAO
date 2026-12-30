@@ -107,8 +107,10 @@ public class ColumnRebarsTests
 
         double Force(double from, double to) => z.Count(v => v >= from - 1e-6 && v <= to + 1e-6) * Math.PI * 0.005 * 0.005 / 4;
         var half = ratio * Math.PI * phi * phi / 4 / 2;
-        Assert.True(Force(0, lap / 3) >= half - 1e-9, $"{Force(0, lap / 3)} < {half}");
-        Assert.True(Force(2 * lap / 3, lap) >= half - 1e-9);
+        // Figura 9.5, barras comprimidas: o estribo a 4φ além da ponta conta no terço dela; o do pé é o do topo do lance de baixo.
+        var one = Math.PI * 0.005 * 0.005 / 4;
+        Assert.True(Force(0, lap / 3) + one >= half - 1e-9, $"{Force(0, lap / 3) + one} < {half}");
+        Assert.True(Force(2 * lap / 3, lap) + one >= half - 1e-9);
         Assert.Contains(z, v => v >= lap && v <= lap + 4 * phi + 1e-6);
         // 9.5.2.4.2: e um até 4φ além da ponta de baixo, no topo do lance de baixo; entre ele e o primeiro daqui, nunca mais que o passo.
         var below = ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars.Single(b => b.Kind == RebarKind.Stirrup);
@@ -129,18 +131,18 @@ public class ColumnRebarsTests
     [Fact]
     public void Stirrups_too_thin_for_the_lap_are_reported()
     {
-        // φ20 emendada inteira com φt 5: 20²/(2·5²) = 8 estribos em cada terço (9.5.2.4), que só cabem com menos de 2,5 cm de passo; com φt 8,
-        // 20²/(2·8²) = 4 estribos.
+        // φ20 emendada inteira com φt 5: 20²/(2·5²) = 8 estribos em cada terço (9.5.2.4), um deles além da ponta; no traspasse curto do C50 só
+        // cabem com menos de 2,5 cm de passo. Com φt 8, 20²/(2·8²) = 4 estribos.
         bool Thin(double hoop)
         {
             var model = new StructuralModel();
             foreach (var i in new[] { 1, 2, 3 })
                 model.AddNode(i, 0, 0, 3 * (i - 1));
             foreach (var i in new[] { 1, 2 })
-                model.AddMember(new Member(i, model.GetNode(i), model.GetNode(i + 1), new RectangleSection(0.30, 0.30).ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+                model.AddMember(new Member(i, model.GetNode(i), model.GetNode(i + 1), new RectangleSection(0.30, 0.30).ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(50).ToCoreMaterial())
                     { Design = new MemberDesign { Role = MemberRole.Column } });
             model.Reinforcements = [.. new[] { 1, 2 }.Select(i => new MemberReinforcement(i) { Longitudinal = new BarSet(8, 0.020), Stirrups = new StirrupSet(hoop, 0.20) })];
-            var forces = new Compression(3200);
+            var forces = new Compression(4500);
             return ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, forces), model, forces, []).Single(r => r.MemberId == 2)
                 .Notes.Any(n => n.Id == "ESTRIBO_FINO_NA_EMENDA");
         }
