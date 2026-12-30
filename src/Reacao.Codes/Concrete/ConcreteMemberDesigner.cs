@@ -440,9 +440,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         double AsFor(double mdSign)
         {
             var md = Math.Abs(moments.Where(x => Math.Sign(x) == mdSign).DefaultIfEmpty(0).MaxBy(Math.Abs));
-            return flange is not null && mdSign > 0
-                ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, edge, md, concrete).As
-                : RectangularBeamFlexure.Design(b, h, d, edge, md, concrete).As;
+            return FlangedFlexure(flange, mdSign > 0, b, h, d, edge, md, concrete).As;
         }
 
         EquivalentStiffness Stiff(double ma, double As, bool positive) => flange is null
@@ -584,6 +582,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("As,sup", top * 1e4, "cm²", "armadura de cima"))) { Forces = worst.At.F };
     }
 
+    // Flexão simples da viga: retangular, ou T e L com a mesa de cima comprimida (momento que traciona embaixo) ou tracionada.
+    private static BeamFlexureResult FlangedFlexure(Flange? flange, bool bottom, double b, double h, double d, double far, double md, ConcreteDesignParameters concrete) =>
+        flange is null ? RectangularBeamFlexure.Design(b, h, d, far, md, concrete)
+        : bottom ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, far, md, concrete)
+        : TeeBeamFlexure.DesignFlangeInTension(flange.Width, flange.Thickness, b, h, d, far, md, concrete);
+
     // Armadura da seção com My e a tração N (17.2.2); low e high: da face de baixo e da de cima ao centro das barras delas.
     private static BeamFlexureResult BeamBend(SectionForces f, double b, double h, Flange? flange, double low, double high, ConcreteDesignParameters concrete)
     {
@@ -595,14 +599,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (nt > 0 && md < nt * ys)
         {
             var lever = (d - far) * (500_000 / 1.15);
-            var plain = RectangularBeamFlexure.Design(b, h, d, far, 0, concrete);
+            var plain = FlangedFlexure(flange, f.My >= 0, b, h, d, far, 0, concrete);
             var tension = nt * (h / 2 - far + md / nt) / lever;
             return plain with { As = Math.Max(tension, plain.AsMin), AsCompression = nt * (ys - md / nt) / lever, AsRequired = tension };
         }
 
         var ms = md - nt * ys;
-        var flex = flange is not null && f.My > 0 ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, far, ms, concrete)
-            : RectangularBeamFlexure.Design(b, h, d, far, ms, concrete);
+        var flex = FlangedFlexure(flange, f.My >= 0, b, h, d, far, ms, concrete);
         if (nt == 0)
             return flex;
         // A mínima (17.3.5.2.1) vale para o total: não se soma à parte da tração.
@@ -615,9 +618,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         double edge, ConcreteDesignParameters concrete)
     {
         var md = Math.Abs(stations.Where(s => Math.Sign(s.F.My) == sign).Select(s => s.F.My).DefaultIfEmpty(0).MaxBy(Math.Abs));
-        return flange is not null && sign > 0
-            ? TeeBeamFlexure.Design(flange.Width, flange.Thickness, b, h, d, edge, md, concrete).As
-            : RectangularBeamFlexure.Design(b, h, d, edge, md, concrete).As;
+        return FlangedFlexure(flange, sign > 0, b, h, d, edge, md, concrete).As;
     }
 
     // Abertura de fissuras da viga (17.3.3.2) na combinação frequente, nas duas faces: As do ELU em barras da bitola que

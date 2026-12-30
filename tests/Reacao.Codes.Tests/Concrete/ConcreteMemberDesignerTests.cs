@@ -384,6 +384,10 @@ public class ConcreteMemberDesignerTests
         var onlyPositive = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(2.5, 0, 0, 0, 0, 200, 0)])));
         Assert.Equal(positive, onlyPositive.Checks.Single(k => k.Id == "FLEXAO").Utilization, 9);
         Assert.Equal(0.80, onlyPositive.Checks.Single(k => k.Id == "FLEXAO").Trail.Symbols.Single(x => x.Name == "bf").Value, 9);
+        // Pouco momento negativo: a mínima é a da T com a mesa tracionada (17.3.5.2.1), não a da alma.
+        var light = Assert.Single(new ConcreteMemberDesigner().Check(model, new Forces([new(0, 0, 0, 10, 0, -10, 0)])));
+        Assert.Equal(TeeBeamFlexure.DesignFlangeInTension(0.80, 0.12, 0.20, 0.60, 0.555, 0.045, 10, c).AsMin * 1e4,
+            light.Checks.Single(k => k.Id == "FLEXAO").Trail.Symbols.Single(x => x.Name == "As,mín").Value, 9);
     }
 
     [Fact]

@@ -90,7 +90,8 @@ public sealed partial class ConcreteMemberDesigner
         var cross = CrossOffsets(model, m, forces);
         var upper = detail.Top ?? new AdoptedBars(2, 0.008);
         double Edge(bool bottom) => BeamDetailing.FaceEdge(bottom ? detail.Bottom : upper, b, c, t, detail.Aggregate, bottom ? 0 : detail.VibratorGap) + (bottom ? cross.Bottom : cross.Top);
-        BeamFlexureResult Flexure(bool bottom, double moment) => RectangularBeamFlexure.Design(b, h, h - Edge(bottom), Edge(!bottom), moment, concrete);
+        var flange = FlangeOf(m);
+        BeamFlexureResult Flexure(bool bottom, double moment) => FlangedFlexure(flange, bottom, b, h, h - Edge(bottom), Edge(!bottom), moment, concrete);
 
         // A face de fora do pilar sem descontar a gaiola dele, que é o que o desenho mostra; na viga que apoia, a do detalhamento.
         (double Outer, double Inner) Side(Node node)
