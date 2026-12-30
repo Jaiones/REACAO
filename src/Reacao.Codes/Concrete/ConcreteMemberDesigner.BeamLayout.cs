@@ -191,7 +191,7 @@ public sealed partial class ConcreteMemberDesigner
                     .Select(y => like.At(side == 0 ? y : twisted.Width - y, 0).Y).Where(y => !pillars.Any(c => Math.Abs(c.Low.Y - y) < (SideBar + c.Phi) / 2 - 5e-4)));
 
         var aggregate = AggregateOf(model, first);
-        var (stock, lengthStep, equal) = BarLengthsOf(model, first);
+        var (stock, lengthStep, equal, ratio) = BarLengthsOf(model, first);
         var result = new List<RunBar>();
         var nearPost = Leg; // perna perto demais da barra do pilar; Even baixa
         var nudge = false; // a barra que entra pouco na do pilar custa na proporção; só para o par que não achou outro lugar
@@ -399,13 +399,17 @@ public sealed partial class ConcreteMemberDesigner
             && Overlap(a, b) > 1e-6 && Math.Abs(a.Z0 - b.Z0) < 1e-3 && Room(a, b) is var (low, high) && low <= high
             && Fuse(a, b).Bar is var f && f.To - f.From + (f.HookFrom ? f.LegFrom : 0) + (f.HookTo ? f.LegTo : 0) <= stock + 1e-9;
 
-        // Pares de mesma bitola de vãos vizinhos viram um par só, de uma ponta da corrida para a outra, até a barra comercial: as duas
+        // Mesma bitola ou, em cima, bitolas com relação de áreas abaixo da do critério, como a "Agrupar bitolas" do Eberick: vale a maior.
+        bool Alike(RunBar a, RunBar b) => Math.Abs(b.Bar.Phi - a.Bar.Phi) < 1e-9
+            || !a.Bar.Bottom && Math.Pow(Math.Max(a.Bar.Phi, b.Bar.Phi) / Math.Min(a.Bar.Phi, b.Bar.Phi), 2) < ratio - 1e-9;
+
+        // Pares de bitola parecida de vãos vizinhos viram um par só, de uma ponta da corrida para a outra, até a barra comercial: as duas
         // barras dos cantos saem iguais e sem emenda nos apoios do caminho. A barra que está sozinha na posição fica por vão.
         List<RunBar> Joined(List<RunBar> face)
         {
             Rows(face);
-            while (face.OrderBy(r => r.S0).ThenByDescending(r => r.S1).Select(a => (A: Row(a, face), B: face.Where(b => b.S1 > a.S1 + 1e-6 && Math.Abs(b.Bar.Phi - a.Bar.Phi) < 1e-9 && Joinable(a, b))
-                       .OrderByDescending(b => b.S1 - b.S0).Select(b => Row(b, face)).FirstOrDefault(t => t.Count > 1))).FirstOrDefault(p => p.A.Count > 1 && p.B is not null) is { A: not null } pairs)
+            while (face.OrderBy(r => r.S0).ThenByDescending(r => r.S1).Select(a => (A: Row(a, face), B: face.Where(b => b.S1 > a.S1 + 1e-6 && Alike(a, b) && Joinable(a, b))
+                       .OrderBy(b => Math.Abs(b.Bar.Phi - a.Bar.Phi)).ThenByDescending(b => b.S1 - b.S0).Select(b => Row(b, face)).FirstOrDefault(t => t.Count > 1))).FirstOrDefault(p => p.A.Count > 1 && p.B is not null) is { A: not null } pairs)
                 foreach (var (a, b) in pairs.A.Zip(pairs.B!).ToList())
                 {
                     // No lugar da primeira das duas: as corridas escolhem o canto antes das outras.
@@ -963,7 +967,7 @@ public sealed partial class ConcreteMemberDesigner
         var (b, c, t) = (detail.Width, detail.Cover, detail.Stirrups.Diameter);
         var list = new List<BeamBar>();
         var aggregate = AggregateOf(model, m);
-        var (stock, lengthStep, _) = BarLengthsOf(model, m);
+        var (stock, lengthStep, _, _) = BarLengthsOf(model, m);
         var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
         // Apoio intermediário (outra viga de concreto alinhada no nó): as barras que chegam a ele passam sem gancho e
         // entram ℓb no vizinho; o vizinho faz o mesmo, e a sobreposição de 2ℓb ≥ ℓ0t emenda as duas sobre o apoio

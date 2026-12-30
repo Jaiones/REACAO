@@ -1558,12 +1558,15 @@ public class ConcreteBeamDetailTests
     }
 
     // Duas vigas em linha de 50 cm de altura, vãos de 4 m, pilares da largura delas por 20 cm.
-    private static (Reacao.Core.Model.StructuralModel Model, SpanForces Forces) TwoSpans(double width, int legs, double phi1, double phi2)
+    private static (Reacao.Core.Model.StructuralModel Model, SpanForces Forces) TwoSpans(double width, int legs, double phi1, double phi2, string? groupAreaRatio = null)
     {
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
         void Add(int id, int a, int b, double height, Reacao.Core.Model.MemberRole role) => m.AddMember(new(id, m.GetNode(a), m.GetNode(b),
-            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(width, height)), concrete) { Design = new() { Role = role } });
+            Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(width, height)), concrete) { Design = new() { Role = role }, Criterion = role == Reacao.Core.Model.MemberRole.Beam && groupAreaRatio is not null ? new("Concreto, viga") : null });
+        if (groupAreaRatio is not null)
+            m.SetDesignCriterion(new("Concreto, viga", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new() { Role = Reacao.Core.Model.MemberRole.Beam })
+                { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.GroupAreaRatio] = groupAreaRatio } });
         foreach (var i in new[] { 0, 1, 2 })
         {
             m.AddNode(1 + i, 4 * i, 0, 0);
@@ -1596,6 +1599,24 @@ public class ConcreteBeamDetailTests
             Assert.InRange(ConcreteMemberDesigner.BarLength(through[0].Bar), 8, 12);
         }
 
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
+    }
+
+    [Theory]
+    [InlineData(0.010, 0.0125, null, true)] // Relação 1,56: um par só, de φ 12,5.
+    [InlineData(0.0125, 0.020, null, true)] // 2,56.
+    [InlineData(0.010, 0.020, null, false)] // 4: cada vão com a sua bitola.
+    [InlineData(0.010, 0.0125, "1", false)] // Opção em 1: só bitolas iguais.
+    public void Top_pairs_of_close_diameters_become_one_of_the_larger(double phi1, double phi2, string? ratio, bool joined)
+    {
+        // "Agrupar bitolas com relação de área menor que" 3, das negativas das vigas no Eberick: a barra unida fica na bitola maior
+        // (suporte.altoqi.com.br, artigo 115003585633). Embaixo cada vão segue com a sua.
+        var (m, forces) = TwoSpans(0.20, 2, phi1, phi2, ratio);
+        var bars = new[] { 1, 2 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars).Where(b => b.Kind == RebarKind.Longitudinal
+            && b.Points.Min(p => p.X) < 2 && b.Points.Max(p => p.X) > 6).ToList();
+        Assert.DoesNotContain(bars, b => b.Points.Average(p => p.Z) < 3);
+        Assert.Equal(joined ? 2 : 0, bars.Count);
+        Assert.All(bars, b => Assert.Equal(phi2, b.Diameter, 9));
         Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
     }
 

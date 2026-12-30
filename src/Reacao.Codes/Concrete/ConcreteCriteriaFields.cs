@@ -30,14 +30,20 @@ public static class ConcreteCriteriaKeys
     /// <summary>Múltiplo do comprimento das barras das vigas em m, até 0,5: a ponta livre se estende até ele; ausente = medida exata.</summary>
     public const string BarLengthStep = "concrete.beam.barLengthStep";
 
-    /// <summary>Barras das vigas cujos comprimentos diferem até isto, em m, saem iguais, na medida da maior, de 0 a 1; ausente = 0,20.</summary>
+    /// <summary>Barras das vigas cujos comprimentos diferem até isto, em m, saem iguais, na medida da maior, de 0 a 1; ausente = 0,40.</summary>
     public const string EqualBars = "concrete.beam.equalBars";
 
     /// <summary>
-    /// Menor folga em m entre as pontas dos negativos dos dois apoios de um vão para a barra virar uma por apoio, de 0,1
-    /// a 10; ausente = a barra necessária nos dois apoios corre o vão.
+    /// Folga em m entre as pontas dos negativos dos dois apoios de um vão até a qual uma barra só corre o vão, de 0,1 a 10; dela em
+    /// diante sai uma por apoio. Ausente = 4,50.
     /// </summary>
     public const string SplitNegatives = "concrete.beam.splitNegatives";
+
+    /// <summary>
+    /// Relação entre as áreas de duas bitolas até a qual os pares de cima de vãos vizinhos viram um só, na bitola maior, de 1 a 6; ausente = 3
+    /// (φ 8 com φ 12,5: 2,4). 1 = só bitolas iguais.
+    /// </summary>
+    public const string GroupAreaRatio = "concrete.beam.groupAreaRatio";
 
     /// <summary>"true" = todas as barras de baixo da viga vão de apoio a apoio, sem corte pelo diagrama (18.3.2.3).</summary>
     public const string FullBottomBars = "concrete.beam.fullBottomBars";
