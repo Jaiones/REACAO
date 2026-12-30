@@ -162,6 +162,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 148. #1653: Vigas-parede de concreto: verifique de novo e refaça as barras e as folhas (com mesa, seção T ou L, elas passavam pela conta de viga esbelta, sem aviso, e o tirante e a malha saíam a menos; nas ligadas a pilares, a barra de cima do momento no apoio não usava o braço de viga-parede).
 149. #1654: Vigas e pilares de aço com furos de ligação nas mesas: verifique de novo (a mesa tracionada com furos perde momento resistente fora da emenda, NBR 8800:2024, 5.4.2.6).
 150. #1658: Barras de aço que travam pilares, banzos e vigas (terças, vigas, escoras e tirantes): verifique de novo (a força de contenção, 1% da compressão e 2% de M/h_o da peça travada, não era verificada, NBR 8800:2024, 4.12).
+151. #1660: Barras de madeira de telhado e que travam pilares, banzos e vigas: verifique de novo (a força de 1 kN de obra em terças e caibros, NBR 7190-1:2022, 10.2.1, e a do contraventamento das peças comprimidas, 6.6, não eram verificadas).
 
 ### Aço e estabilidade (v0.4)
 

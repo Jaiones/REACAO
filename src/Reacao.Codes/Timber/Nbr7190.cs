@@ -148,6 +148,18 @@ public static class Nbr7190
     }
 
     /// <summary>
+    /// Contraventamento de peça comprimida (6.6.2): F_1d = N_d/150 em cada nó e K_br,1,mín = 2·α_m·π²·E_0,ef·I_2/L_1³, com
+    /// α_m = 1 + cos(π/m) da Tabela 9.
+    /// </summary>
+    /// <param name="compression">N_d, ou a resultante R_cd das tensões de compressão da viga (6.6.3) (kN).</param>
+    /// <param name="e0ef">E_0,ef da peça travada (kN/m²).</param>
+    /// <param name="inertia">I_2 da peça travada, para a flexão no plano do contraventamento (m⁴).</param>
+    /// <param name="spacing">L_1, distância entre os contraventamentos (m).</param>
+    /// <param name="intervals">m, número de intervalos L_1 no comprimento da peça (2 ou mais).</param>
+    public static (double Force, double Stiffness) Bracing(double compression, double e0ef, double inertia, double spacing, int intervals) =>
+        (compression / 150, 2 * (1 + Math.Cos(Math.PI / intervals)) * Math.PI * Math.PI * e0ef * inertia / Math.Pow(spacing, 3));
+
+    /// <summary>
     /// β_M da estabilidade lateral de viga retangular (6.5.6), com β_E = 4 e γ_f = 1,4 como na Tabela 8:
     /// β_M = (4/π)·(β_E/γ_f)·(h/b)^1,5/√(h/b − 0,63).
     /// </summary>
