@@ -457,7 +457,7 @@ public static partial class SlabChecks
 
     /// <summary>Armadura das nervuradas calculadas (sem erro e com a flexão atendida), para o quantitativo e o Revit.</summary>
     public static IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)> RibbedSteel(StructuralModel document, ResultSet set) =>
-        Ribbed(document, set).Where(r => r is { Error: null, FlexureOk: true }).ToDictionary(r => r.Plate, r => r.Ways is var (x, y)
+        RibbedStrength(document, set).Rows.Select(x => x.Row).Where(r => r is { Error: null, FlexureOk: true }).ToDictionary(r => r.Plate, r => r.Ways is var (x, y)
             ? (x.AsPositive, x.AsNegative, r.SolidAs, r.SolidAsBottom, (y.AsPositive, y.AsNegative)) : (r.AsPositive, r.AsNegative, r.SolidAs, r.SolidAsBottom, ((double, double)?)null));
 
     /// <summary>Lajes nervuradas, treliçadas e de vigota de concreto armado (as protendidas e alveolares vão pela tabela do fabricante).</summary>

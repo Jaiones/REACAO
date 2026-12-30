@@ -43,14 +43,85 @@ public sealed partial class ConcreteModuleViewModel
     [ObservableProperty] private string _slabRequiredText = "";
     [ObservableProperty] private string _slabTotalText = "";
 
-    partial void OnSelectedSlabChanged(ConcreteSlabItem? value) => RecalculateSlab();
+    /// <summary>Maciça, com as malhas editáveis; falso na nervurada, treliçada e de vigota.</summary>
+    [ObservableProperty] private bool _slabIsMesh = true;
+
+    /// <summary>Pavimento da laje escolhida, para o desenho em planta.</summary>
+    [ObservableProperty] private SlabFloor? _slabPlan;
+
+    /// <summary>O que o desenho mostra: <see cref="SlabPlanLayer"/>.</summary>
+    [ObservableProperty] private int _slabPlanLayer;
+
+    /// <summary>Desenho enquadrado na laje escolhida, e não no pavimento inteiro.</summary>
+    [ObservableProperty] private bool _slabPlanNear;
+
+    /// <summary>Laje destacada no desenho; o clique nele escolhe outra.</summary>
+    public int SlabPlanId
+    {
+        get => SelectedSlab?.Id ?? 0;
+        set => SelectedSlab = Slabs.FirstOrDefault(s => s.Id == value) ?? SelectedSlab;
+    }
+
+    partial void OnSelectedSlabChanged(ConcreteSlabItem? value)
+    {
+        OnPropertyChanged(nameof(SlabPlanId));
+        RecalculateSlab();
+    }
+
+    private static bool IsRibbed(Plate p) => p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist };
+
+    private static double Length(RebarPlacement b) => b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum();
+
+    private (StructuralModel Model, WeakReference<ResultSet> Set, Lazy<SlabSteel> Steel)? _slabSteel;
+    private SlabSteel? _floorSteel;
+
+    // A armadura das lajes todas sai de uma vez e fica guardada: trocar de laje não refaz a conta, que na casa de 1.484 combinações
+    // leva 5 s e por isso começa em segundo plano (Forces). O conjunto de resultados fica por referência fraca, para não ficar preso
+    // na memória depois de fechado o projeto.
+    private Lazy<SlabSteel> SteelOf(StructuralModel model, ResultSet set)
+    {
+        if (_slabSteel is { } s && ReferenceEquals(s.Model, model) && s.Set.TryGetTarget(out var known) && ReferenceEquals(known, set))
+            return s.Steel;
+        var weak = new WeakReference<ResultSet>(set);
+        var steel = new Lazy<SlabSteel>(() => new SlabSteel(model, weak.TryGetTarget(out var alive) ? alive : ResultSet.Empty));
+        _slabSteel = (model, weak, steel);
+        return steel;
+    }
+
+    /// <summary>As de cálculo e barras das lajes de concreto do modelo, como no quantitativo e no Revit.</summary>
+    private sealed class SlabSteel(StructuralModel model, ResultSet set)
+    {
+        private readonly IReadOnlyList<SlabMoment>? _moments = set.HasResults ? Reacao.Editor.Results.SlabChecks.Moments(model, set) : null;
+        private readonly Dictionary<int, MemberRebars?> _bars = [];
+        private IReadOnlyDictionary<int, (double, double, double, double)>? _required;
+
+        public IReadOnlyList<SlabFlexureRow> Flexure { get; } = set.HasResults ? Reacao.Editor.Results.SlabChecks.Flexure(model, set) : [];
+
+        public IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)> Ribbed { get; } =
+            set.HasResults ? Reacao.Editor.Results.SlabChecks.RibbedSteel(model, set) : new Dictionary<int, (double, double, double, double, (double, double)?)>();
+
+        public IReadOnlyDictionary<int, IReadOnlyList<BarMark>> Studs { get; } = set.HasResults
+            ? Reacao.Editor.Results.SlabChecks.Studs(Reacao.Editor.Results.SlabChecks.PunchingChecks(model, set)) : new Dictionary<int, IReadOnlyList<BarMark>>();
+
+        public MemberRebars? Bars(int id) => _bars.TryGetValue(id, out var known) ? known : _bars[id] = Find(id);
+
+        private MemberRebars? Find(int id)
+        {
+            _required ??= Flexure.Where(r => r.Ok).ToDictionary(r => r.Plate, r => (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY));
+            if (Ribbed.TryGetValue(id, out var r))
+                return ConcreteMemberDesigner.RibbedRebars(model, id, r.AsPerRib, r.AsTopPerRib, r.SolidTop, _moments, _required, r.SolidBottom, r.Cross)
+                    ?? ConcreteMemberDesigner.JoistRebars(model, id, r.AsPerRib, r.AsTopPerRib, _required);
+            return IsRibbed(model.Plates.First(p => p.Id == id)) ? null
+                : ConcreteMemberDesigner.SlabRebars(model, id, _required.TryGetValue(id, out var need) ? need : null, _moments, _required);
+        }
+    }
 
     private void RefreshSlabs(ModelDocument document)
     {
         var keep = SelectedSlab?.Id;
         Slabs.Clear();
         foreach (var p in document.Plates.Values.Where(p => p.Kind == PlateKind.Slab && ConcreteMemberDesigner.IsConcrete(p.Material)).OrderBy(p => p.Id))
-            Slabs.Add(new ConcreteSlabItem(p.Id, _l.Format("concreteModule.slab.item", p.Id, (p.Thickness * 100).ToString("0.#", _l.Culture))));
+            Slabs.Add(new ConcreteSlabItem(p.Id, _l.Format("concreteModule.slab.item", p.Id, ((IsRibbed(p) ? p.System!.TotalHeight ?? p.Thickness : p.Thickness) * 100).ToString("0.#", _l.Culture))));
         var next = Slabs.FirstOrDefault(i => i.Id == keep) ?? Slabs.FirstOrDefault();
         if (next == SelectedSlab)
             RecalculateSlab();
@@ -70,6 +141,7 @@ public sealed partial class ConcreteModuleViewModel
         SlabSummary.Clear();
         if (SelectedSlab is not { } item)
         {
+            SlabPlan = null;
             SlabMessage = Slabs.Count == 0 ? _l["concreteModule.slab.none"] : "";
             return;
         }
@@ -78,13 +150,20 @@ public sealed partial class ConcreteModuleViewModel
         var plate = model.Plates.First(p => p.Id == item.Id);
         string Num(double v, string f = "0.##") => double.IsFinite(v) ? v.ToString(f, _l.Culture) : "—";
 
-        // As necessária pelas cascas, quando há resultados; sem ela, só as malhas gravadas.
+        // As necessária pelas cascas ou pela nervura, quando há resultados; sem ela, só as malhas gravadas.
         (double, double, double, double)? required = null;
         var set = _results();
-        var flexure = set.HasResults ? Reacao.Editor.Results.SlabChecks.Flexure(model, set) : [];
+        var steel = SteelOf(model, set).Value;
+        SlabIsMesh = !IsRibbed(plate);
+        if (!ReferenceEquals(_floorSteel, steel) || SlabPlan?.Slabs.Any(s => s.Id == item.Id) != true)
+        {
+            _floorSteel = steel;
+            SlabPlan = SlabFloor.Of(model, item.Id, steel.Bars);
+        }
+
         if (!set.HasResults)
             SlabMessage = _l["concreteModule.error.noResults"];
-        else if (flexure.FirstOrDefault(r => r.Plate == item.Id) is { } row)
+        else if (steel.Flexure.FirstOrDefault(r => r.Plate == item.Id) is { } row)
         {
             if (row.Ok)
             {
@@ -95,6 +174,17 @@ public sealed partial class ConcreteModuleViewModel
             else
                 SlabMessage = row.Error!;
         }
+        else if (steel.Ribbed.TryGetValue(item.Id, out var rib))
+            SlabRequiredText = string.Join("\n", new[]
+            {
+                _l.Format("slabPlan.rib.required", Num(rib.AsPerRib * 1e4), Num(rib.AsTopPerRib * 1e4)),
+                rib.Cross is var (crossBottom, crossTop) ? _l.Format("slabPlan.rib.cross", Num(crossBottom * 1e4), Num(crossTop * 1e4)) : "",
+                ConcreteMemberDesigner.JoistChord(plate) is var (area, phi) ? _l.Format(area >= rib.AsPerRib ? "slabPlan.rib.chordEnough" : "slabPlan.rib.chord",
+                    plate.System!.Product!, Num(phi * 1000, "0.0"), Num(area * 1e4), Num((rib.AsPerRib - area) * 1e4)) : "",
+                plate.System is { PinnedRibs: true } && rib.AsTopPerRib <= 0 ? _l["slabPlan.rib.pinned"] : "",
+            }.Where(t => t.Length > 0));
+        else if (!SlabIsMesh)
+            SlabMessage = _l["slabPlan.rib.failed"];
 
         var (bx, by, tx, ty) = ConcreteMemberDesigner.SlabLayers(model, item.Id, required);
         (SlabBottomXDiameter, SlabBottomXSpacing) = Fields(bx);
@@ -102,6 +192,8 @@ public sealed partial class ConcreteModuleViewModel
         (SlabTopXDiameter, SlabTopXSpacing) = Fields(tx);
         (SlabTopYDiameter, SlabTopYSpacing) = Fields(ty);
         var needed = required ?? (0, 0, 0, 0);
+        if (!SlabIsMesh)
+            (bx, by, tx, ty) = (null, null, null, null); // as malhas digitadas são da maciça
         foreach (var (layer, area, key) in new[] { (bx, needed.Item1, "bottomX"), (by, needed.Item2, "bottomY"), (tx, needed.Item3, "topX"), (ty, needed.Item4, "topY") })
         {
             if (layer is null)
@@ -115,13 +207,9 @@ public sealed partial class ConcreteModuleViewModel
         }
 
         // Barras das malhas e conectores de punção dos pilares sem viga.
-        List<BarMark> marks = set.HasResults && Reacao.Editor.Results.SlabChecks.Studs(Reacao.Editor.Results.SlabChecks.PunchingChecks(model, set))
-            .TryGetValue(item.Id, out var studs) ? [.. studs] : [];
-        if (ConcreteMemberDesigner.SlabRebars(model, item.Id, required,
-                set.HasResults ? Reacao.Editor.Results.SlabChecks.Moments(model, set) : null,
-                flexure.Where(r => r.Ok).ToDictionary(r => r.Plate, r => (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY))) is { } rebars)
-            marks.AddRange(rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, b.Count,
-                b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum())));
+        List<BarMark> marks = steel.Studs.TryGetValue(item.Id, out var studs) ? [.. studs] : [];
+        if (steel.Bars(item.Id) is { } rebars)
+            marks.AddRange(rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, b.Count, Length(b))));
         if (marks.Count > 0)
         {
             foreach (var s in BarSchedule.Summary(marks))
