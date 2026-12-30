@@ -768,6 +768,11 @@ public static partial class ProjectMemorial
             {
                 Failing = walls.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             });
+            var marks = SlabChecks.WallLayers(walls).SelectMany(w => ConcreteMemberDesigner.WallSchedule(model, model.Plates.First(p => p.Id == w.Key), w.Value.Layers, w.Value.Cover).Select(b => (Wall: w.Key, Bar: b))).ToList();
+            if (marks.Count > 0)
+                tables.Add(new MemorialTable("Paredes: lista de ferros. N1 e N2 são as verticais da primeira e da segunda face, N3 e N4 as horizontais, N5 e N6 as esperas do pé, N7 o reforço das aberturas; grampos entre as faces fora da lista",
+                    ["Parede", "Posição", "φ (mm)", "Quantidade", "Comprimento (m)", "Massa (kg)"],
+                    marks.Select(m => (IReadOnlyList<string>)[walls.First(w => w.Plate == m.Wall) is { Name: { Length: > 0 } name } ? name : $"Parede {m.Wall}", m.Bar.Mark, N(m.Bar.Diameter * 1000, "0.#"), N(m.Bar.Quantity, "0"), N(m.Bar.Length), N(m.Bar.Mass, "0.0")]).ToList()));
         }
 
         if (SlabChecks.Vibration(model, service, ribbed, set) is { Count: > 0 } floor)

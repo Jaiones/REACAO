@@ -24,6 +24,9 @@ public sealed record WallRow(int Plate, string Name, double Thickness, string Fr
     /// <summary>Barras que cobrem cada área, na ordem das áreas; nula a que nenhuma bitola até h/8 cobre.</summary>
     public IReadOnlyList<SlabLayer?> Layers { get; init; } = [];
 
+    /// <summary>Cobrimento nominal usado (m), na barra de fora.</summary>
+    public double Cover { get; init; }
+
     /// <summary>Maior momento de cálculo (kN·m/m) que traciona cada face, na vertical e na horizontal.</summary>
     public (double VerticalFront, double VerticalBack, double HorizontalFront, double HorizontalBack) Md { get; init; }
 
@@ -65,11 +68,15 @@ public sealed record WallRow(int Plate, string Name, double Thickness, string Fr
 public static partial class SlabChecks
 {
     /// <summary>
-    /// Paredes de concreto do modelo com cascas no cálculo. A flecha não é verificada e as barras são só sugeridas: não vão para a
-    /// lista de ferros nem para o detalhamento.
+    /// Paredes de concreto do modelo com cascas no cálculo. A flecha não é verificada; as barras vão para a lista de ferros
+    /// (<see cref="ConcreteMemberDesigner.WallSchedule"/>), não para as folhas.
     /// </summary>
     public static IReadOnlyList<WallRow> Walls(StructuralModel document, ResultSet set) =>
         [.. document.Plates.Where(IsConcreteWall).OrderBy(p => p.Id).Select(p => WallOf(document, set, p))];
+
+    /// <summary>Barras e cobrimento das paredes, para o quantitativo.</summary>
+    public static IReadOnlyDictionary<int, (IReadOnlyList<SlabLayer?> Layers, double Cover)> WallLayers(IEnumerable<WallRow> walls) =>
+        walls.Where(w => w.Error is null).ToDictionary(w => w.Plate, w => (w.Layers, w.Cover));
 
     public static bool IsConcreteWall(Plate plate) => plate.Kind == PlateKind.Wall && ConcreteMemberDesigner.IsConcrete(plate.Material);
 
@@ -244,7 +251,7 @@ public static partial class SlabChecks
             return row with
             {
                 VerticalFront = steel[0], VerticalBack = steel[1], HorizontalFront = steel[2], HorizontalBack = steel[3],
-                Layers = [vf, vb, hf, hb], Md = (md[0], md[1], md[2], md[3]), Compression = compression, Tension = tension, Lambda = lambda, GammaN = gammaN,
+                Layers = [vf, vb, hf, hb], Cover = cover, Md = (md[0], md[1], md[2], md[3]), Compression = compression, Tension = tension, Lambda = lambda, GammaN = gammaN,
                 Wk = wk, WkLimit = limit, ShearUtilization = shearU, ShearCombination = shearCombination, StrutUtilization = strut,
             };
 

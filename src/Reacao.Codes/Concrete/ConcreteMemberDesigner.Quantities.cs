@@ -30,7 +30,7 @@ public sealed record ConcreteMemberQuantity(int MemberId, MemberRole Role, doubl
     public double SteelMass => Marks.Sum(m => m.Mass);
 }
 
-/// <summary>Quantitativo de uma laje, fundação ou escada: volume, fôrma e as barras gravadas (vazio se não houver).</summary>
+/// <summary>Quantitativo de uma laje, parede, fundação ou escada: volume, fôrma e as barras gravadas (vazio se não houver).</summary>
 public sealed record ConcreteElementQuantity(int Id, double Volume, double Formwork, IReadOnlyList<BarMark> Marks)
 {
     /// <summary>Conectores de punção da laje, à parte das barras: a laje só com eles segue sem detalhamento.</summary>
@@ -42,11 +42,14 @@ public sealed record ConcreteElementQuantity(int Id, double Volume, double Formw
     public double SteelMass => Steel.Sum(m => m.Mass);
 }
 
-/// <summary>Quantitativo do concreto do modelo: barras, lajes, fundações e escadas.</summary>
+/// <summary>Quantitativo do concreto do modelo: barras, lajes, paredes, fundações e escadas.</summary>
 public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Members)
 {
     /// <summary>Lajes de concreto (placas do tipo laje).</summary>
     public IReadOnlyList<ConcreteElementQuantity> Slabs { get; init; } = [];
+
+    /// <summary>Paredes de concreto; o volume do encontro de duas paredes conta nas duas.</summary>
+    public IReadOnlyList<ConcreteElementQuantity> Walls { get; init; } = [];
 
     /// <summary>Fundações gravadas (formato 24).</summary>
     public IReadOnlyList<ConcreteElementQuantity> Foundations { get; init; } = [];
@@ -56,7 +59,7 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
 
     private IEnumerable<(double Volume, double Formwork, bool Detailed, IReadOnlyList<BarMark> Steel)> All =>
         Members.Select(m => (m.Volume, m.Formwork, m.Marks.Count > 0, m.Marks))
-            .Concat(Slabs.Concat(Foundations).Concat(Stairs).Select(e => (e.Volume, e.Formwork, e.Marks.Count > 0, e.Steel)));
+            .Concat(Slabs.Concat(Walls).Concat(Foundations).Concat(Stairs).Select(e => (e.Volume, e.Formwork, e.Marks.Count > 0, e.Steel)));
 
     public double Volume => All.Sum(e => e.Volume);
 
@@ -73,7 +76,7 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
     /// <summary>Taxa de aço (kg/m³) das peças com barras.</summary>
     public double Rate => BarSchedule.Rate(All.Where(e => e.Detailed).SelectMany(e => e.Steel), DetailedVolume);
 
-    /// <summary>Peças sem barras por tipo (Vigas, Pilares, Lajes, Fundações, Escadas): quantas e o volume (m³). O aço delas fica fora de <see cref="SteelMass"/>.</summary>
+    /// <summary>Peças sem barras por tipo (Vigas, Pilares, Lajes, Paredes, Fundações, Escadas): quantas e o volume (m³). O aço delas fica fora de <see cref="SteelMass"/>.</summary>
     public IReadOnlyList<(string Kind, int Count, double Volume)> Undetailed =>
         Groups.Select(g => (g.Kind, Items: g.Items.Where(e => !e.Detailed && e.Volume > 0).ToList()))
             .Where(g => g.Items.Count > 0).Select(g => (g.Kind, g.Items.Count, g.Items.Sum(e => e.Volume))).ToList();
@@ -83,6 +86,7 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
         ("Vigas", Members.Where(m => m.Role != MemberRole.Column).Select(m => (m.Volume, m.Marks.Count > 0, m.Marks))),
         ("Pilares", Members.Where(m => m.Role == MemberRole.Column).Select(m => (m.Volume, m.Marks.Count > 0, m.Marks))),
         ("Lajes", Slabs.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
+        ("Paredes", Walls.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
         ("Fundações", Foundations.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
         ("Escadas", Stairs.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
     ];
@@ -96,6 +100,7 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
         ["Vigas"] = (60, 160),
         ["Pilares"] = (80, 220),
         ["Lajes"] = (40, 110),
+        ["Paredes"] = (40, 120),
         ["Fundações"] = (25, 100),
         ["Escadas"] = (30, 110),
     };
@@ -520,11 +525,13 @@ public sealed partial class ConcreteMemberDesigner
     /// automática, como na tela das lajes; sem ela, só as lajes gravadas têm barras.</param>
     /// <param name="slabMoments">Momentos das lajes, para os negativos sobre os apoios, como na tela das lajes.</param>
     /// <param name="slabStuds">Conectores de punção por laje, da verificação dos pilares sem viga no nó.</param>
+    /// <param name="wallLayers">Barras e cobrimento de cada parede, da verificação dela; a que falta entra só com volume e fôrma.</param>
     public static ConcreteQuantities Quantities(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default,
         IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? slabSteel = null,
         IReadOnlyList<SlabMoment>? slabMoments = null,
         IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)>? ribbedSteel = null,
-        IReadOnlyDictionary<int, IReadOnlyList<BarMark>>? slabStuds = null)
+        IReadOnlyDictionary<int, IReadOnlyList<BarMark>>? slabStuds = null,
+        IReadOnlyDictionary<int, (IReadOnlyList<SlabLayer?> Layers, double Cover)>? wallLayers = null)
     {
         // Em paralelo como as verificações (MemberChecksRunner): o detalhe de cada pilar refaz a verificação dele.
         ConcreteMemberQuantity? Member(Member m)
@@ -582,6 +589,13 @@ public sealed partial class ConcreteMemberDesigner
         var foundations = model.Foundations.OrderBy(f => f.Id).Select(f => new ConcreteElementQuantity(f.Id, FoundationVolume(model, f),
             2 * (f.A + f.B) * (f.IsSloped ? f.EdgeHeight!.Value : f.H) + LeverExcess(model, f).Formwork, FoundationRebars(model, f.Id) is { } r ? ScheduleOf(r) : [])).ToList();
 
-        return new ConcreteQuantities(list) { Slabs = slabs, Foundations = foundations };
+        // Paredes: fôrma nas duas faces.
+        var walls = model.Plates.Where(p => p.Kind == PlateKind.Wall && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>
+        {
+            var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
+            return new ConcreteElementQuantity(p.Id, area * p.Thickness, 2 * area, wallLayers?.TryGetValue(p.Id, out var w) == true ? WallSchedule(model, p, w.Layers, w.Cover) : []);
+        }).ToList();
+
+        return new ConcreteQuantities(list) { Slabs = slabs, Walls = walls, Foundations = foundations };
     }
 }

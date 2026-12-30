@@ -71,6 +71,25 @@ public class WallDesignTests
     }
 
     [Fact]
+    public void Wall_steel_reaches_the_takeoff_and_the_memorial()
+    {
+        var (model, set) = Wall(0.25);
+        var r = Assert.Single(SlabChecks.Walls(model, set));
+        var q = ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set), TestContext.Current.CancellationToken, wallLayers: SlabChecks.WallLayers([r]));
+        var wall = Assert.Single(q.Walls);
+        Assert.Equal((6 * Height * 0.25, 2 * 6 * Height), (wall.Volume, wall.Formwork));
+        // Malha das quatro camadas em 18 m², mais dobras e esperas: nunca menos que a malha, nem o dobro dela.
+        var mesh = r.Layers.Sum(l => l!.AreaPerMeter) * 6 * Height * 7850;
+        Assert.InRange(q.SteelMass, mesh, 1.8 * mesh);
+        Assert.Equal("Paredes", Assert.Single(q.Rates).Kind);
+        Assert.Contains("parede;1;", ConcreteQuantitiesCsv.Write(q));
+        Assert.Equal("Paredes", Assert.Single(ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set), TestContext.Current.CancellationToken).Undetailed).Kind);
+        var chapters = ProjectMemorial.Build(model, set, ApostilaLevel.Technical).Chapters;
+        Assert.Contains(chapters.SelectMany(c => c.Tables), t => t.Title.StartsWith("Paredes: lista de ferros", StringComparison.Ordinal) && t.Rows.Count == wall.Marks.Count);
+        Assert.Contains(chapters.SelectMany(c => c.Tables).SelectMany(t => t.Rows), t => t[0].Contains("Paredes", StringComparison.Ordinal) && t[^1].Contains("kg/m³", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Slab_on_top_props_the_wall()
     {
         var (model, set) = Wall(0.20, slab: true);

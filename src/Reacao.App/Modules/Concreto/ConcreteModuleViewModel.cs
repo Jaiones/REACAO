@@ -896,12 +896,13 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var q = ConcreteMemberDesigner.Quantities(model, new ResultDesignForces(set),
             slabSteel: Reacao.Editor.Results.SlabChecks.Flexure(model, set).ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)),
             slabMoments: Reacao.Editor.Results.SlabChecks.Moments(model, set), ribbedSteel: Reacao.Editor.Results.SlabChecks.RibbedSteel(model, set),
-            slabStuds: Reacao.Editor.Results.SlabChecks.Studs(Reacao.Editor.Results.SlabChecks.PunchingChecks(model, set))) with { Stairs = Reacao.Editor.Results.StairDetail.Quantities(model) };
+            slabStuds: Reacao.Editor.Results.SlabChecks.Studs(Reacao.Editor.Results.SlabChecks.PunchingChecks(model, set)),
+            wallLayers: Reacao.Editor.Results.SlabChecks.WallLayers(Reacao.Editor.Results.SlabChecks.Walls(model, set))) with { Stairs = Reacao.Editor.Results.StairDetail.Quantities(model) };
         string Num(double v, string f = "0.##") => v.ToString(f, _l.Culture);
         foreach (var m in q.Members)
             QuantityRows.Add(new QuantityRow(m.MemberId, _l[m.Role == MemberRole.Column ? "concreteModule.quantity.column" : "concreteModule.quantity.beam"],
                 Num(m.Volume, "0.000"), Num(m.Formwork), m.Marks.Count == 0 ? "—" : Num(m.SteelMass, "0.0")));
-        foreach (var (rows, kind) in new[] { (q.Slabs, "concreteModule.quantity.slab"), (q.Foundations, "concreteModule.quantity.foundation"), (q.Stairs, "concreteModule.quantity.stair") })
+        foreach (var (rows, kind) in new[] { (q.Slabs, "concreteModule.quantity.slab"), (q.Walls, "concreteModule.quantity.wall"), (q.Foundations, "concreteModule.quantity.foundation"), (q.Stairs, "concreteModule.quantity.stair") })
             foreach (var e in rows)
                 QuantityRows.Add(new QuantityRow(e.Id, _l[kind], Num(e.Volume, "0.000"), Num(e.Formwork), e.Steel.Count == 0 ? "—" : Num(e.SteelMass, "0.0")));
         foreach (var s in q.Summary)
