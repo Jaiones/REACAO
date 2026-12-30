@@ -221,6 +221,13 @@ public static class SafetyFixes
             return slabs.Count == 0 ? [] : m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).SelectMany(x => new[] { x.Start, x.End }).Distinct()
                 .Where(n => !framed.Contains(n.Id) && slabs.Any(p => Results.SlabChecks.OnPlane(p, n))).Select(n => new EntityRef(EntityKind.Node, n.Id));
         }, "lajes de concreto direto sobre pilares de borda ou de canto: verifique de novo e refaça as barras e as folhas de laje (com o momento invertido pelo vento, a punção descontava a excentricidade em vez de somar; e as barras de cima junto aos pilares saíam pelo pico do nó, quase sempre a mais)"),
+        new(1649, 61, m =>
+        {
+            var slabs = m.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { Type: not SlabType.Solid }).ToList();
+            var framed = m.Members.Where(x => m.EffectiveDesign(x).Role != MemberRole.Column).SelectMany(x => new[] { x.Start.Id, x.End.Id }).ToHashSet();
+            return slabs.Count == 0 ? [] : m.Members.Where(x => m.EffectiveDesign(x).Role == MemberRole.Column).SelectMany(x => new[] { x.Start, x.End }).Distinct()
+                .Where(n => !framed.Contains(n.Id) && slabs.Any(p => Results.SlabChecks.OnPlane(p, n))).Select(n => new EntityRef(EntityKind.Node, n.Id));
+        }, "lajes nervuradas ou treliçadas direto sobre pilares, sem viga no nó: verifique de novo e refaça as barras e as folhas de laje (a punção não era verificada nem avisada)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).

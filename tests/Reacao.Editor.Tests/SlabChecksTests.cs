@@ -706,13 +706,14 @@ public sealed class SlabChecksTests
     [Fact]
     public void Two_way_ribbed_slab_checks_the_solid_region_around_the_column_as_a_solid_slab()
     {
-        // Nervurada em duas direções sobre pilar central (laje lisa 4 × 4): a região maciça de 1,2 × 1,2 m em volta do pilar
-        // sai da conta por nervura e é verificada como maciça de h = altura total (faixa de 1 m; cortante 19.4.1, VRd1).
+        // Nervurada em duas direções sobre pilar central (laje lisa 4 × 4): a região maciça de 2 × 2 m em volta do pilar
+        // sai da conta por nervura e é verificada como maciça de h = altura total (faixa de 1 m; cortante 19.4.1, VRd1,
+        // fora do contorno C' da punção, a 2d da face do pilar: 0,15 + 0,52 = 0,67 m do eixo).
         var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.6, RibWidth = 0.12, TotalHeight = 0.30, Topping = 0.05 };
         static IReadOnlyList<Vector3> Square(double x0, double y0, double x1, double y1) =>
             [new(x0, y0, 0), new(x1, y0, 0), new(x1, y1, 0), new(x0, y1, 0)];
         var plain = FlatSlab(p => p with { System = system });
-        var withRegion = FlatSlab(p => p with { System = system, Regions = [new SlabRegion(SlabRegionKind.Solid, Square(1.4, 1.4, 2.6, 2.6)) { Thickness = 0.30 }] });
+        var withRegion = FlatSlab(p => p with { System = system, Regions = [new SlabRegion(SlabRegionKind.Solid, Square(1.0, 1.0, 3.0, 3.0)) { Thickness = 0.30 }] });
 
         var without = Assert.Single(SlabChecks.Ribbed(plain, Run(plain)));
         var set = Run(withRegion);
