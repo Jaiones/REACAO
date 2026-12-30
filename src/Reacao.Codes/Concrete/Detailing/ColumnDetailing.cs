@@ -59,16 +59,19 @@ public static class ColumnDetailing
         var phiT = series.FirstOrDefault(d => d >= Math.Max(criterionStirrup, diameter / 4) - 1e-9);
         var s = (spacing ?? new()).Round(Math.Min(most, Math.Min(Math.Min(0.200, Math.Min(b, h)), 12 * diameter)));
         var auto = new AdoptedStirrups(phiT > 0 ? phiT : diameter / 4, s);
-        var need = Math.Max(leg, count < 4 ? 0 : WallHorizontalSteel(b, h, new AdoptedBars(count, diameter), longFaces) ?? 0);
+        var wall = count < 4 ? null : WallHorizontalSteel(b, h, new AdoptedBars(count, diameter), longFaces);
+        var need = Math.Max(leg, wall ?? 0);
         if (need <= 0)
             return auto;
         static double PerMeter(AdoptedStirrups t) => Math.PI * t.Diameter * t.Diameter / 4 / t.Spacing;
         // O mais leve que cobre, com passo de 7 cm ou mais: engrossar só a bitola empurra as barras para dentro e gasta mais aço.
         var lightest = series.Where(d => d >= auto.Diameter - 1e-9)
             .Select(d => auto with { Diameter = d, Spacing = Math.Min(s, (spacing ?? new()).Round(Math.PI * d * d / 4 / need + 1e-9)) })
-            .Where(t => t.Spacing >= 0.07 - 1e-9 && PerMeter(t) >= need - 1e-12).OrderBy(PerMeter).ThenBy(t => t.Diameter).FirstOrDefault();
-        if (lightest is not null)
-            return lightest;
+            .Where(t => t.Spacing >= 0.07 - 1e-9 && PerMeter(t) >= need - 1e-12).OrderBy(PerMeter).ThenBy(t => t.Diameter).ToList();
+        // Quase empatados, o mais fino: as barras ficam mais perto da face, e o pilar pode fechar com menos delas (no
+        // pilar-parede são muitas, e os 2 mm não pagam o estribo a mais).
+        if (lightest.Count > 0)
+            return lightest.Where(t => PerMeter(t) <= (wall is null ? 1.06 : 1) * PerMeter(lightest[0])).MinBy(t => t.Diameter)!;
         var big = auto with { Diameter = Math.Max(auto.Diameter, series[^1]) };
         for (var sp = s; sp >= 0.05 - 1e-9; sp -= 0.01)
             if (PerMeter(big with { Spacing = Math.Round(sp, 2) }) >= need - 1e-12)
