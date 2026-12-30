@@ -817,7 +817,7 @@ J. K. Wight e J. G. MacGregor, *Reinforced Concrete: Mechanics and Design*, 6ª 
 | 15-5, sapata associada: cortante e momento negativo | 2.220 kN e 2.847 kN·m | 2.219 kN e 2.863 kN·m | |
 | 15-5, As de cima | 74,6 cm² | 76,4 cm² | |
 | 17-2, viga-parede: tirante | 1.966 kN | 2.562 kN | Braço do CEB, menor que o do livro: 30 % a favor da segurança. As barras saíam pela viga esbelta (48 cm² contra 59 pedidos). Corrigido |
-| 17-3, viga-parede contínua: tirantes embaixo e no apoio | 2.482 e 2.745 kN | 3.679 e 4.044 kN | Braço do CEB, 78 pol. contra 96 do livro; o negativo é o do eixo do apoio, e o positivo sobe com a deformação por cortante. Conta desde 30/12; as barras ficam por fazer |
+| 17-3, viga-parede contínua: tirantes embaixo e no apoio | 2.482 e 2.745 kN | 3.679 e 3.427 kN | Braço do CEB, 78 pol. contra 96 do livro, que o estado plano de tensões confirma. Com o braço do livro, o do apoio daria 2.785 kN. A deformação por cortante passa momento do apoio para o vão. As barras saem automáticas |
 | 17-4, consolo: tirante | 587 kN | 573 kN | Com γn 1,2 (NBR 6118, 22.2) |
 | 17-6, dente Gerber: tirante | 342 kN | 383 kN | O γn 1,2 responde pela diferença |
 

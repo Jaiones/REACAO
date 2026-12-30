@@ -674,19 +674,22 @@ public sealed partial class ConcreteMemberDesigner
     // Trecho menor que isto não segura dois estribos.
     private const double HangerShortest = 0.30;
 
-    // Corrida das barras laterais: vigas alinhadas com torção armada, a mesma seção e cobrimento, numa reta só. A que não
+    // Laterais que são tirante, e por isso passam pelos apoios e ancoram: as da torção e as do apoio da viga-parede contínua.
+    private static bool Anchored(ConcreteBeamDetail detail) => detail.Torsion.Side > 0 || detail.DeepMiddle > 0;
+
+    // Corrida das barras laterais: vigas alinhadas com laterais que ancoram, a mesma seção e cobrimento, numa reta só. A que não
     // tem torção (só pele) ou muda de seção fica sozinha.
     private static List<Member> SideRun(StructuralModel model, Member m, IDesignForces forces)
     {
         var run = new List<Member> { m };
-        if (SavedBeamDetail(model, m.Id, forces) is not { Torsion.Side: > 0 } detail)
+        if (SavedBeamDetail(model, m.Id, forces) is not { } detail || !Anchored(detail))
             return run;
         Vector3 Axis(Member o, Node n) => (n == o.Start ? o.StartPoint + AxisOffsets(o).Start : o.EndPoint + AxisOffsets(o).End);
         foreach (var forward in new[] { true, false })
         {
             var (current, node) = (m, forward ? m.End : m.Start);
             while (ContinuesAt(model, current, node) is { } id && model.GetMember(id) is var next && !run.Contains(next) && ContinuesAt(model, next, node) == current.Id
-                && SavedBeamDetail(model, id, forces) is { Torsion.Side: > 0 } d && Math.Abs(d.Height - detail.Height) + Math.Abs(d.Cover - detail.Cover) < 1e-6
+                && SavedBeamDetail(model, id, forces) is { } d && Anchored(d) && Math.Abs(d.Height - detail.Height) + Math.Abs(d.Cover - detail.Cover) < 1e-6
                 && (next.Start == node ? next.End : next.Start) is var far && (Axis(next, node) - Axis(current, node)).Length < 1e-6
                 && Vector3.Cross((Axis(next, far) - Axis(next, node)).Normalized(), (Axis(m, m.End) - Axis(m, m.Start)).Normalized()).Length < 1e-6)
             {
@@ -704,7 +707,8 @@ public sealed partial class ConcreteMemberDesigner
     /// baixo, retas de ponta a ponta. Com torção (18.3.4), as mesmas barras levam a parte de Asl de cada lateral, a até 35 cm
     /// umas das outras também em viga mais baixa, e ancoram: retas pelos apoios da corrida e com gancho de 90° no de extremidade
     /// (9.4.2.3), na bitola que ancora na largura dele; onde a corrida muda de seção ou acaba a torção, entram ℓb na vizinha.
-    /// Acima da barra comercial, emendam com 2·ℓb no meio de um vão.
+    /// Acima da barra comercial, emendam com 2·ℓb no meio de um vão. Na viga-parede contínua levam a parte do meio da armadura do apoio,
+    /// concentrada de 0,2 a 0,8 da altura (22.4.4.1), e correm como as da torção.
     /// </summary>
     // shortcut: a corrida toda leva a maior área pedida; cortar no vão que pede menos se o aço pesar. Só onde nenhuma bitola ancora com
     // gancho o par fecha em U na ponta; barra de um lado só se aparecer o caso.
@@ -722,7 +726,7 @@ public sealed partial class ConcreteMemberDesigner
         var cages = run.Select(o => CageOf(model, o.Id, forces)!).ToList();
         var (b, h, c, t) = (detail.Width, detail.Height, detail.Cover, cages.Max(x => x.Detail.Stirrups.Diameter));
         var criteria = ConcreteCriteria.For(model, m);
-        var (tall, torsion) = (h > criteria.SkinHeight + 1e-9 || detail.DeepTie > 0, detail.Torsion.Side > 0);
+        var (tall, torsion) = (h > criteria.SkinHeight + 1e-9 || detail.DeepTie > 0, Anchored(detail));
         if (!tall && !torsion)
             return list;
 
@@ -763,6 +767,14 @@ public sealed partial class ConcreteMemberDesigner
             (z0, z1) = (c + t + 0.02, h - c - t - 0.02);
         var pitch = tall ? Math.Min((h - c - t) / 3, 0.20) : 0.35;
         var area = Math.Max(detail.DeepTie > 0 ? Beams.DeepBeam.MeshMinimumPerFace(b) * h : tall ? Math.Min(0.001 * b * h, 5e-4 * h) : 0, cages.Max(x => x.Detail.Torsion.Side));
+        // Faixas da altura da viga-parede contínua, com a armadura de cada uma por face: a malha e, no meio, a do apoio.
+        var middle = cages.Max(x => x.Detail.DeepMiddle) / 2;
+        var tallest = Math.Min(h, run.Min(o => o.Length));
+        (double From, double To, double Area)[] parts = [(0, 0.2 * tallest, 0), (0.2 * tallest, 0.8 * tallest, middle), (0.8 * tallest, h, 0)];
+        var twist = cages.Max(x => x.Detail.Torsion.Side) / h;
+        List<(double From, double To, double Area)> bands = middle <= 0 ? [] : [.. parts
+            .Select(x => (From: Math.Max(x.From, z0), To: Math.Min(x.To, z1), Area: Math.Max(x.Area + twist * (x.To - x.From), (x.To - x.From) * area / h)))
+            .Where(x => x.To - x.From > 0.05)];
         double Bend(double phi) => BeamDetailing.MandrelDiameter(phi) + phi;
         double Hook(double phi) => Bend(phi) / 2 + 8 * phi; // do vértice à ponta (9.4.2.3)
         var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
@@ -782,14 +794,26 @@ public sealed partial class ConcreteMemberDesigner
 
         var ends = new[] { EndOf(true), EndOf(false) };
         double Reach(EndSupport support, double phi) => support.Width - c - phi / 2;
-        double Pitch(int n) => (z1 - z0) / (n + 1);
+        // Alturas de n barras de cada lado: por igual ou, com faixas, centradas em cada uma, com as que passam do mínimo na do meio.
+        double[] Levels(double phi, int n)
+        {
+            if (bands.Count == 0)
+                return [.. Enumerable.Range(1, n).Select(i => z0 + (z1 - z0) / (n + 1) * i)];
+            var counts = bands.Select(x => InBand(x, phi)).ToArray();
+            counts[bands.FindIndex(x => x.Area == bands.Max(y => y.Area))] += Math.Max(0, n - counts.Sum());
+            return [.. bands.Zip(counts).SelectMany(x => Enumerable.Range(0, x.Second).Select(i => x.First.From + (x.First.To - x.First.From) * (i + 0.5) / x.Second))];
+        }
+
+        int InBand((double From, double To, double Area) band, double phi) =>
+            Math.Max((int)Math.Ceiling(band.Area / (Math.PI * phi * phi / 4) - 1e-9), (int)Math.Ceiling((band.To - band.From) / pitch - 1e-9));
+        double Pitch(double phi, int n) => bands.Count == 0 ? (z1 - z0) / (n + 1) : Levels(phi, n) is { Length: > 1 } at ? at.Zip(at.Skip(1), (p, q) => q - p).Min() : z1 - z0;
         // Cada barra ancora a parte dela que o trecho reto desenvolve, com α = 0,7 do gancho; juntas, a área da ponta.
         bool Holds(double phi, int n, double steel, double straight) => straight >= Math.Max(Math.Max(0.3 * Lb(phi), 10 * phi), Math.Max(Bend(phi) / 2 + 5 * phi, 0.10)) - 1e-9
-            && Enumerable.Range(1, n).Sum(i => Math.Min(1, straight / (0.7 * LbAt(phi, z0 + Pitch(n) * i)))) * Math.PI * phi * phi / 4 >= steel - 1e-9;
+            && Levels(phi, n).Sum(z => Math.Min(1, straight / (0.7 * LbAt(phi, z)))) * Math.PI * phi * phi / 4 >= steel - 1e-9;
         bool Anchors(double phi, int n) => ends.All(e => e.Support.Width <= 0 || Holds(phi, n, e.Steel, Reach(e.Support, phi)));
-        int Least(double phi) => Math.Max((int)Math.Ceiling(area / (Math.PI * phi * phi / 4) - 1e-9), (int)Math.Ceiling((z1 - z0) / pitch - 1e-9) - 1);
+        int Least(double phi) => bands.Count > 0 ? bands.Sum(x => InBand(x, phi)) : Math.Max((int)Math.Ceiling(area / (Math.PI * phi * phi / 4) - 1e-9), (int)Math.Ceiling((z1 - z0) / pitch - 1e-9) - 1);
         // A menor quantidade que cobre a área e o passo e, se couber a 4 cm ou mais, também ancora com gancho nas pontas.
-        int Count(double phi) => Enumerable.Range(Least(phi), 12).Where(n => n > 0 && Pitch(n) >= 0.04 && Anchors(phi, n)).Append(Least(phi)).First();
+        int Count(double phi) => Enumerable.Range(Least(phi), 12).Where(n => n > 0 && Pitch(phi, n) >= 0.04 && Anchors(phi, n)).Append(Least(phi)).First();
         // O φ da pele no critério; com torção, a primeira bitola que ancora sem apertar as barras abaixo de 10 cm; em viga estreita, a mais
         // grossa que ainda deixa entre as duas laterais o vão livre de 18.3.2.2 e, nas pontas, o gancho deitado.
         // Sem 10 cm em nenhuma (os grampos ocupam altura), a que ancora com o menor número de barras.
@@ -798,8 +822,8 @@ public sealed partial class ConcreteMemberDesigner
         var fits = apart.Where(phi => !ends.Any(e => e.Hooked) || Hook(phi) + 0.02 <= b - 2 * (c + t) - phi + 1e-9).ToList();
         if (fits.Count == 0)
             fits = [.. apart.Where(phi => b - 2 * (c + t + 1.5 * phi) >= Bend(phi) - 1e-9).DefaultIfEmpty(BarChoice.Standard[0])];
-        var anchored = fits.Where(phi => Pitch(Count(phi)) >= 0.04 && Anchors(phi, Count(phi))).DefaultIfEmpty(fits.FirstOrDefault(phi => Pitch(Least(phi)) >= 0.10, fits.MinBy(Least))).ToList();
-        var skin = !torsion ? criteria.SkinDiameter : anchored.FirstOrDefault(phi => Pitch(Count(phi)) >= 0.10, anchored.MinBy(Count));
+        var anchored = fits.Where(phi => Pitch(phi, Count(phi)) >= 0.04 && Anchors(phi, Count(phi))).DefaultIfEmpty(fits.FirstOrDefault(phi => Pitch(phi, Least(phi)) >= 0.10, fits.MinBy(Least))).ToList();
+        var skin = !torsion ? criteria.SkinDiameter : anchored.FirstOrDefault(phi => Pitch(phi, Count(phi)) >= 0.10, anchored.MinBy(Count));
         var count = Count(skin);
         var edge = c + t + skin / 2;
         // Apoio curto demais para o gancho de qualquer bitola: o par fecha em U nele, se a largura deixa dobrar.
@@ -894,12 +918,13 @@ public sealed partial class ConcreteMemberDesigner
         var beside = taken.Along((last - origin).Normalized()).Select(o => (Z: Vector3.Dot(o.A - At(0, 0, 0), ez), o.Phi)).Where(o => o.Z > z0 && o.Z < z1).Distinct().ToList();
         // Entre eixos de duas camadas: o vão livre de 18.3.2.2, com os ganchos cruzados de uma ocupando 2φ.
         var gap = (cross && flat ? 2 : 1) * skin + ClearNeed(skin, skin, vertical: true, detail.Aggregate);
+        var levels = Levels(skin, count);
         // Alturas possíveis (também encostadas nas barras da viga vizinha) e, juntas, as que menos entram nas outras barras; no
         // empate, as mais perto do espaçamento igual (sair mais de meio passo dele custa, 18.3.4 pede a barra distribuída).
         var heights = Enumerable.Range(0, (int)((z1 - z0) / 0.0025 + 1e-9) + 1).Select(k => z0 + k * 0.0025)
             .Concat(beside.SelectMany(o => new[] { o.Z, o.Z - (skin + o.Phi) / 2, o.Z + (skin + o.Phi) / 2 })).Concat(Enumerable.Range(1, count).Select(Ideal))
             .Where(z => z >= z0 - 1e-9 && z <= z1 + 1e-9).Distinct().Order().Select(z => (Z: z, Layer(z).Over)).ToList();
-        double Ideal(int i) => z0 + Pitch(count) * i;
+        double Ideal(int i) => levels[i - 1];
         var paths = heights.Select(_ => (Cost: 0.0, Path: Array.Empty<double>())).ToList();
         for (var i = 1; i <= count; i++)
         {
@@ -909,7 +934,7 @@ public sealed partial class ConcreteMemberDesigner
                 for (; i > 1 && heights[k].Z <= z - gap + 1e-9; k++)
                     if (paths[k].Cost < best.Cost)
                         best = paths[k];
-                next.Add((best.Cost + over + 0.02 * Math.Abs(z - Ideal(i)) + 0.5 * Math.Max(0, Math.Abs(z - Ideal(i)) - Pitch(count) / 2), double.IsInfinity(best.Cost) ? [] : [.. best.Path, z]));
+                next.Add((best.Cost + over + 0.02 * Math.Abs(z - Ideal(i)) + 0.5 * Math.Max(0, Math.Abs(z - Ideal(i)) - Pitch(skin, count) / 2), double.IsInfinity(best.Cost) ? [] : [.. best.Path, z]));
             }
 
             paths = next;

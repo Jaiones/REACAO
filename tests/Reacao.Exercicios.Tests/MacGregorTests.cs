@@ -211,10 +211,11 @@ public sealed class MacGregorTests(ITestOutputHelper output)
             Near("Ex. 17-3: braço da carga", 120 * In, Value("a"), 0.10);
             Assert.InRange(Value("FSd") * 78 / 96 / (558 * Kip), 1, 1.25);
             // Metade nos 20 % de cima e metade no meio, com ℓ/h = 2 (22.4.4.1).
-            // O momento é o do eixo do apoio, 3·P·ℓ/16; o livro leva as bielas às partes do pilar de 45 pol. e fica com 617 kip em vez de 739.
+            // O momento do eixo do apoio, 3·P·ℓ/16, daria 739 kip; com a deformação por cortante sobram 626. O livro leva as bielas às partes do pilar
+            // de 45 pol. e fica com 617. O resto da diferença para ele é o braço, 0,65·h contra 0,80·h.
             var top = (Value("As,sup") + Value("As,meio")) * Fyd * 78 / 96;
-            Near("Ex. 17-3: tirante do apoio, com o braço do livro", 3 * 1576 * Kip * 240 / 16 / 96, top, 1e-3);
-            Assert.InRange(top / (617 * Kip), 1, 1.25);
+            Near("Ex. 17-3: tirante do apoio, com o braço do livro", 3 * 1576 * Kip * 240 / 16 / 96 / 1.18, top, 1e-3);
+            Near("Ex. 17-3: tirante do apoio do livro", 617 * Kip, top, 0.02);
             Near("Ex. 17-3: metade em cima", Value("As,meio"), Value("As,sup"), 1e-6);
             Near("Ex. 17-3: meio pilar de 45 pol.", 22.5 * In, Value("c"), 1e-6);
             Assert.DoesNotContain(r.Checks, c => c.Id is "FLEXAO" or "CORTANTE");
@@ -222,15 +223,51 @@ public sealed class MacGregorTests(ITestOutputHelper output)
             // Nó do apoio: 1.084 kip em 24 × 22,5 pol. dão 13,8 MPa; o ACI, com 0,75·0,85·0,8·f'c, deixa 14,1, e a NBR 6118 fcd3 = 12,8. A barra reprova.
             Near("Ex. 17-3: tensão no apoio interno, MPa", 13.8, Value("σapoio") / 1000, 0.01);
             Near("Ex. 17-3: aproveitamento", Value("σapoio") / Value("fcd3"), r.Checks.Single(c => c.Id == "VIGA_PAREDE").Utilization, 1e-9);
-            Assert.Contains(r.Notes, n => n.Id == "VIGA_PAREDE_DETALHAMENTO" && n.Message.Contains("não saem automáticas"));
-            Assert.Null(ConcreteMemberDesigner.DetailBeam(m, id, f));
-            Assert.Null(ConcreteMemberDesigner.BeamRebars(m, id, f));
+            Assert.Equal(split, r.Notes.Single(n => n.Id == "VIGA_PAREDE_DETALHAMENTO").Message.Contains("não saem automáticas"));
+            if (split)
+            {
+                Assert.Null(ConcreteMemberDesigner.DetailBeam(m, id, f));
+                Assert.Null(ConcreteMemberDesigner.BeamRebars(m, id, f));
+                continue;
+            }
+
+            var detail = ConcreteMemberDesigner.DetailBeam(m, id, f)!;
+            // Só a ancoragem do tirante no pilar de 20 pol. não fecha: o livro usa placas de ancoragem na ponta.
+            Assert.All(detail.Result.Checks, k => Assert.True(k.Ok || k.Id == "ANCORAGEM_APOIO", k.Id));
+            // Na face do pilar do meio, a armadura do apoio sai inteira, cada faixa com a sua parte, e o tirante corre todo o vão.
+            double Steel(double x, double from, double to) => ConcreteMemberDesigner.BeamRebars(m, 1, f)!.Bars.Concat(ConcreteMemberDesigner.BeamRebars(m, 2, f)!.Bars)
+                .Where(r => r.Kind == RebarKind.Longitudinal && r.Points.Zip(r.Points.Skip(1)).Any(p => Math.Abs(p.First.Z - p.Second.Z) < 0.01
+                    && Math.Min(p.First.X, p.Second.X) < x && Math.Max(p.First.X, p.Second.X) > x && p.First.Z + 60 * In is var z && z > from * 120 * In && z < to * 120 * In))
+                .Sum(r => Math.PI * r.Diameter * r.Diameter / 4);
+            var face = 240 * In + (id == 1 ? -22.5 : 22.5) * In;
+            Assert.InRange(Steel(face, 0.8, 1) / Value("As,sup"), 1, 2); // as corridas dos dois vãos passam de 12 m e se emendam sobre o apoio
+            Assert.InRange(Steel(face, 0.2, 0.8) / Value("As,meio"), 1, 1.15);
+            Assert.InRange(Steel(120 * In * (2 * id - 1), 0, 0.15) / Value("As"), 1, 1.25); // com a malha das laterais que cai na faixa do tirante
         }
 
         // Armadura gravada: a de cima é comparada com a do apoio, que a biapoiada não tem.
         var needed = Symbol(Check(m, f, 1), "VIGA_PAREDE", "As,sup");
         m.Reinforcements = [new MemberReinforcement(1) { Bottom = new(20, 0.032), Top = new(4, 0.032) }];
         Near("Ex. 17-3: 4 φ 32 em cima", needed / (4 * Math.PI * 0.032 * 0.032 / 4), Check(m, f, 1).Checks.Single(c => c.Id == "ARMADURA_ADOTADA").Utilization, 1e-6);
+    }
+
+    /// <summary>O negativo do apoio só cai entre dois vãos de viga-parede: o do balanço vem do equilíbrio, e o do vão esbelto fica como está.</summary>
+    [Theory]
+    [InlineData(4.0, true, 0.8475)]
+    [InlineData(2.4, true, 1.0)]
+    [InlineData(8.0, true, 1.0)]
+    [InlineData(2.0, false, 1.0)]
+    public void Viga_parede_negativo_por_apoio(double next, bool supported, double kept)
+    {
+        var m = new StructuralModel();
+        foreach (var (id, x) in new[] { (1, 0.0), (2, 4.0), (3, 4.0 + next) }) m.AddNode(id, x, 0, 0);
+        for (var i = 1; i <= (supported ? 3 : 2); i++) m.AddSupport(new Support(m.GetNode(i), [i == 1, true, true, true, false, true]));
+        var g = Load(m);
+        for (var i = 1; i < 3; i++) { m.AddMember(Beam(m, i, i, i + 1, 0.30, 2.0, 30)); g.Add(new MemberUniformLoad(m.GetMember(i), LoadDirection.GlobalZ, -200)); }
+        var f = Solve(m);
+        var r = Check(m, f, 1);
+        var negative = (Symbol(r, "VIGA_PAREDE", "As,sup") + Symbol(r, "VIGA_PAREDE", "As,meio")) * Fyd * Symbol(r, "VIGA_PAREDE", "z");
+        Near($"Negativo no apoio, vizinho de {next} m", -f.ForcesAt(1, "ELU", 4)!.My * kept, negative, 0.001);
     }
 
     /// <summary>O negativo que sobra com a deformação por cortante, contra a análise de dois vãos com a área de cisalhamento 5/6·A (ν = 0,2).</summary>

@@ -89,6 +89,15 @@ public static class DeepBeam
     public static double NegativeKept(double span, double h) => 1 / (1 + 0.72 * Math.Pow(Math.Min(h, span) / span, 2));
 
     /// <summary>
+    /// Parte do negativo da análise que dimensiona o apoio interno: inteira até ℓ/h = 1,25, <see cref="NegativeKept"/> a partir de 1,75 e
+    /// linear no meio. 22.4.3 pede as forças dos tirantes perto das do modelo plano elástico: com este fator o tirante do apoio ainda
+    /// fica de 1,08 a 4,3 vezes o do estado plano de tensões (ℓ/h de 1,4 a 2,9, apoios de 0,05 a 0,20·ℓ, carga uniforme ou no meio).
+    /// Abaixo de 1,25 não sobra folga, porque o braço elástico encolhe mais que o do CEB.
+    /// </summary>
+    public static double NegativeDesign(double span, double h) =>
+        1 - Math.Clamp((span / Math.Min(h, span) - 1.25) / 0.5, 0, 1) * (1 - NegativeKept(span, h));
+
+    /// <summary>
     /// Armadura negativa por faixa da altura h, sem passar do vão (22.4.4.1): (ℓ/2h − 0,5) de As nos 20 % de cima e o resto nos 60 %
     /// do meio; com ℓ ≤ h, tudo no meio.
     /// </summary>
