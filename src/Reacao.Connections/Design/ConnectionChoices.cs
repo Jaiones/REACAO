@@ -406,22 +406,24 @@ public static class ConnectionChoices
         && a.Operations.OfType<PlateOperation>().First().Thickness == g.Operations.OfType<PlateOperation>().First().Thickness
         && a.Operations.OfType<BoltOperation>().First().Layout.Diameter == g.Operations.OfType<BoltOperation>().First().Layout.Diameter;
 
-    /// <summary>O detalhe da ligação (peças, parafusos e soldas), sem o encontro; nulo nos tipos que a padronização não troca.</summary>
+    /// <summary>O detalhe da ligação (peças, parafusos e soldas), sem o encontro; nulo na ligação genérica.</summary>
     public static object? Detail(SteelConnection c) => c switch
     {
         ShearPlateConnection p => (p.Plate, p.Bolts, p.Weld),
         DoubleAngleConnection a => (a.Angles, a.BeamBolts, a.SupportBolts),
         EndPlateConnection e => (e.Plate, e.Bolts, e.FlangeWeld, e.WebWeld),
+        SpliceConnection s => (s.FlangePlate, s.FlangeBolts, s.WebPlate, s.WebBolts),
         ColumnBaseConnection b => (b.Type, b.Anchors, b.AnchorDiameter, b.A1, b.A2, b.PlateThickness, b.PlateSteel, b.AnchorSteel, b.AnchorArm, b.ShearLug),
         _ => null,
     };
 
     /// <summary>O detalhe de <paramref name="donor"/> montado no encontro de <paramref name="c"/>.</summary>
-    private static SteelConnection? Transplant(SteelConnection c, SteelConnection donor) => (c, donor) switch
+    internal static SteelConnection? Transplant(SteelConnection c, SteelConnection donor) => (c, donor) switch
     {
         (ShearPlateConnection p, ShearPlateConnection d) => new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face, d.Plate, d.Bolts, d.Weld),
         (DoubleAngleConnection a, DoubleAngleConnection d) => new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face, d.Angles, d.BeamBolts, d.SupportBolts),
         (EndPlateConnection e, EndPlateConnection d) => new EndPlateConnection(e.Id, e.Node, e.SupportingMember, e.SupportedMember, e.Face, d.Plate, d.Bolts, d.FlangeWeld, d.WebWeld),
+        (SpliceConnection s, SpliceConnection d) => new SpliceConnection(s.Id, s.Node, s.MemberA, s.MemberB, d.FlangePlate, d.FlangeBolts, d.WebPlate, d.WebBolts),
         // O bloco (f_ck e A_2/A_1) é da fundação de cada pilar: fica o dele.
         (ColumnBaseConnection b, ColumnBaseConnection d) => new ColumnBaseConnection(b.Id, b.Node, b.Column, d.Type, d.Anchors, d.AnchorDiameter, d.A1, d.A2,
             d.PlateThickness, d.PlateSteel, d.AnchorSteel, b.Fck, b.ConcreteAreaRatio) { AnchorArm = d.AnchorArm, ShearLug = d.ShearLug },

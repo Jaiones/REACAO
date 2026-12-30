@@ -354,7 +354,7 @@ public static partial class BracingTemplates
     /// Treliça leve de U (banzo U deitado com diagonais e montantes U encaixados): um <see cref="ChannelJoint"/> por nó, com o
     /// banzo que segue pelo nó (ou, sem pilar, o mais deitado que termina nele) e as barras U que cabem nele.
     /// </summary>
-    private static void ChannelTruss(StructuralModel model, IDesignForces? forces, int node, List<Member> here, HashSet<(int, int)> existing,
+    private static void ChannelTruss(StructuralModel model, Func<Member, (string Combination, double Tension, double Compression)>? level, int node, List<Member> here, HashSet<(int, int)> existing,
         List<SteelConnection> created, Dictionary<int, string> keys, ref int next)
     {
         var channels = here.Where(m => m.Design?.Role is not (MemberRole.Purlin or MemberRole.Column)
@@ -390,7 +390,7 @@ public static partial class BracingTemplates
                 continue;
             }
 
-            var weights = forces is null ? null : webs.ToDictionary(w => w.Id, w => MinimumForce.Axial(model, forces, w, node) is var g ? Math.Max(g.Tension, g.Compression) : 0);
+            var weights = level is null ? null : webs.ToDictionary(w => w.Id, w => level(w) is var g ? Math.Max(g.Tension, g.Compression) : 0);
             var feet = ChannelFootprints(model, a, node, webs, weights);
             var cs = BracingDesign.Section(a)!;
             var list = feet.Select(f => new ChannelWeb(f.Brace.Id, f.Length, ChannelLeg(cs.Thickness, BracingDesign.Section(f.Brace)!.Thickness))).ToList();

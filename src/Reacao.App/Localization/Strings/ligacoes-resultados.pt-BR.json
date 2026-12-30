@@ -5,5 +5,10 @@
   "connchecks.col.id": "Lig.",
   "connchecks.col.node": "Nó",
   "connchecks.col.shear": "V_Sd (kN)",
-  "tip.design.connections": "Verifica as ligações do modelo nas combinações últimas calculadas: aproveitamento, combinação que governa e trilha de cálculo de cada ligação."
+  "tip.design.connections": "Verifica as ligações do modelo nas combinações últimas calculadas: aproveitamento, combinação que governa e trilha de cálculo de cada ligação.",
+  "connchecks.col.alike": "Iguais",
+  "connchecks.grouped": "Uma linha por grupo de ligações iguais",
+  "connchecks.grouped.tip": "Iguais em geometria, perfis, tipo e detalhe. A linha mostra a mais solicitada; cada uma foi conferida com os esforços dela.",
+  "connchecks.groups": "{0} ligações em {1} grupos de iguais.",
+  "connchecks.group.trail": "Grupo de {0} ligações iguais ({1}). Esta é a mais solicitada, e a conta dela vale para todas."
 }

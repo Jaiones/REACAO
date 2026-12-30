@@ -55,6 +55,44 @@ public sealed class ConnectionResultsTests : IDisposable
         Assert.Equal([1], _s.Vm.Interaction.Selection.Nodes);
     }
 
+    // Ligações iguais: uma linha com a mais solicitada e as que ela cobre; desmarcar a caixa mostra todas.
+    [Fact]
+    public async Task Equal_connections_share_a_row_until_ungrouped()
+    {
+        var m = ModelFile.FromJson(ConnectionsModuleTests.Frame());
+        var column = m.GetMember(1);
+        var g = new LoadCase("G") { Nature = LoadNature.Permanent };
+        var bases = new List<SteelConnection>();
+        for (var i = 0; i < 3; i++)
+        {
+            var (foot, top) = (m.AddNode(100 + 2 * i, 50 + 5 * i, 0, 0), m.AddNode(101 + 2 * i, 50 + 5 * i, 0, 3));
+            m.AddSupport(Support.Fixed(foot));
+            m.AddMember(new Member(100 + i, foot, top, column.Section, column.Material));
+            g.Add(new NodalLoad(top, Fx: 2, Fz: -100 * (i + 1)));
+            bases.Add(new ColumnBaseConnection(100 + i, foot.Id, 100 + i, 1, 4, 0.025, 0.05, 0.15, 0.05, "MR250", "ASTM A36", 25e3));
+        }
+
+        m.AddSupport(new Support(m.GetNode(3), [true, true, true, true, true, true]));
+        m.AddSupport(new Support(m.GetNode(2), [true, true, true, true, true, true]));
+        m.AddLoadCase(g);
+        m.AddCombination("ELU", (g, 1.4));
+        m.Connections = [.. bases];
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(m));
+        _s.Vm.RunAnalysisNow();
+        Assert.True(_s.Vm.Registry.Run("design.connections"));
+        await _s.Vm.LastOperation;
+        var vm = _s.Vm.ConnectionChecks!;
+        var group = Assert.Single(vm.Rows);
+        Assert.Equal("3: 100 a 102", group.Alike);
+        vm.Selected = group;
+        Assert.Equal([100, 102, 104], _s.Vm.Interaction.Selection.Nodes.Order());
+
+        vm.Grouped = false;
+        Assert.Equal(3, vm.Rows.Count);
+        Assert.Equal(vm.Rows.Max(r => r.Utilization), group.Utilization);
+        Assert.All(vm.Rows, r => Assert.Empty(r.Alike));
+    }
+
     // Ligação que não pode ser verificada: a situação diz isso e o motivo inteiro fica no painel da conta.
     [Fact]
     public async Task Connection_not_checked_shows_the_whole_reason()

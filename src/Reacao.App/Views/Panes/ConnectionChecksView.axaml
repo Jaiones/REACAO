@@ -7,6 +7,7 @@
              Background="{DynamicResource R.Bg1}">
   <DockPanel Margin="8,6">
     <TextBlock DockPanel.Dock="Bottom" Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" />
+    <CheckBox DockPanel.Dock="Top" IsChecked="{Binding Grouped}" Content="{l:Tr connchecks.grouped}" ToolTip.Tip="{l:Tr connchecks.grouped.tip}" FontSize="12" Margin="0,0,0,4" />
     <!-- Lista à esquerda e a trilha da ligação escolhida à direita, como a verificação das barras. -->
     <Grid ColumnDefinitions="1.6*,6,*">
       <DataGrid x:Name="ConnectionGrid" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" x:CompileBindings="False"
@@ -16,6 +17,7 @@
           <DataGridTextColumn Header="{l:Tr connchecks.col.id}" Binding="{Binding Id}" Width="50" />
           <DataGridTextColumn Header="{l:Tr connections.kind}" Binding="{Binding Kind}" Width="1.6*" MinWidth="150" />
           <DataGridTextColumn Header="{l:Tr connchecks.col.node}" Binding="{Binding Node}" Width="50" />
+          <DataGridTextColumn Header="{l:Tr connchecks.col.alike}" Binding="{Binding Alike}" Width="*" MinWidth="90" />
           <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="90" />
           <DataGridTextColumn Header="{l:Tr connchecks.col.shear}" Binding="{Binding Shear}" Width="80" />
           <DataGridTextColumn Header="{l:Tr checks.col.utilization}" Binding="{Binding Utilization, StringFormat={}{0:P0}}" Width="106" />
