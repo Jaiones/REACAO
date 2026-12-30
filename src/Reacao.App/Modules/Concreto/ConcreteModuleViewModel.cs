@@ -648,6 +648,13 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         _ahead?.Cancel.Cancel();
         var cancel = new CancellationTokenSource();
         _ahead = (new(model), new(set), cancel);
+        // As lajes à parte, para a aba delas não esperar pelos pilares.
+        if (model.Plates.Any(p => p.Kind == PlateKind.Slab))
+        {
+            var slabs = SteelOf(model, set);
+            _ = Task.Run(() => slabs.Value, cancel.Token);
+        }
+
         // Falha aqui não some: a peça com problema é detalhada de novo no clique, que a mostra.
         _ = Task.Run(() =>
         {
