@@ -1373,6 +1373,60 @@ public class ConcreteBeamDetailTests
     }
 
     [Fact]
+    public void Long_bars_of_aligned_beams_do_not_end_up_in_the_same_place()
+    {
+        // Balanço de 14 × 35 que segue por vigas de 20 × 50 e outra de 14 × 35, com φ 8, um pilar 20 × 35 de 12 φ 16 no caminho e vigas
+        // chegando de lado. A barra de cima do balanço e a da viga seguinte iam uma dentro da outra por 4,96 m; duas barras
+        // correm encostadas ou à folga de máx(20 mm, φ, 1,2 dmáx) (NBR 6118:2023, 18.3.2.2).
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        m.SetDesignCriterion(new("Viga", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new() { Role = Reacao.Core.Model.MemberRole.Beam })
+        {
+            Options = new Dictionary<string, string> { ["concrete.barDiameters"] = "8", ["concrete.exposure"] = "2" },
+        });
+        double[] spans = [1.3, 3.5, 0.75, 2.0], at = [0, 1.3, 4.8, 5.55, 7.55];
+        for (var i = 0; i < 5; i++)
+            m.AddNode(11 + i, 0, at[i], 3);
+        void Beam(int id, int from, int to, double b, double h, Reacao.Core.Model.Vector3 shift = default) => m.AddMember(new(id, m.GetNode(from), m.GetNode(to), Rect(b, h), concrete)
+        {
+            Design = new() { Role = Reacao.Core.Model.MemberRole.Beam }, Criterion = new("Viga"),
+            Placement = new() { Point = Reacao.Core.Model.InsertionPoint.TopCenter, GlobalOffsetAtStart = shift, GlobalOffsetAtEnd = shift },
+        });
+        Beam(1, 11, 12, 0.14, 0.35, new(-0.03, 0, 0));
+        Beam(2, 12, 13, 0.20, 0.50);
+        Beam(3, 13, 14, 0.20, 0.50);
+        Beam(4, 14, 15, 0.14, 0.35, new(-0.03, 0, 0));
+        foreach (var (id, node, length, b, h) in new[] { (12, 12, 6.0, 0.20, 0.50), (13, 13, 3.6, 0.20, 0.50), (15, 15, 2.5, 0.14, 0.35) })
+        {
+            m.AddNode(10 + id, length, m.GetNode(node).Y, 3);
+            Beam(id, node, 10 + id, b, h, b < 0.2 ? new(0, -0.03, 0) : default);
+        }
+
+        void Column(int id, int top, double b, double h, double shift) => m.AddMember(new(id, m.AddNode(id - 20, 0, m.GetNode(top).Y, 0), m.GetNode(top), Rect(b, h), concrete)
+        {
+            RollAngle = shift > 0 ? Math.PI / 2 : 0, Design = new() { Role = Reacao.Core.Model.MemberRole.Column },
+            Placement = new() { GlobalOffsetAtStart = new(0, shift, 0), GlobalOffsetAtEnd = new(0, shift, 0) },
+        });
+        Column(22, 12, 0.20, 0.35, 0.075);
+        Column(24, 14, 0.20, 0.20, 0);
+        m.Reinforcements = [new(22) { Longitudinal = new(12, 0.016) }, new(24) { Longitudinal = new(6, 0.010) }];
+        var forces = new SpanForces((id, x) => id switch
+        {
+            1 => (-4.785 * x, -2.398 * x * x),
+            2 => (18.7 - 6.71 * x, -7.15 + 18.7 * x - 3.355 * x * x),
+            3 => (-51.37 - 6.05 * x, 18.7 - 51.37 * x),
+            4 => (14.96 - 4.785 * x, -16.39 + 14.96 * x - 2.398 * x * x),
+            12 => (72.49 - 22.88 * x, -49.5 + 72.49 * x - 11.44 * x * x),
+            13 => (49.17 - 15.4 * x, -9.9 + 49.17 * x - 7.7 * x * x),
+            15 => (-7.37 - 7.7 * x, 8.36 - 0.33 * x - 4.07 * x * x),
+            _ => (0, 0),
+        }, id => id switch { <= 4 => spans[id - 1], 12 => 6, 13 => 3.6, 15 => 2.5, _ => 3 });
+
+        Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces).Select(i => i.Message));
+    }
+
+    [Fact]
     public void Hangers_fill_the_stirrup_corners_the_main_bars_leave_empty()
     {
         // Viga em Y, 20 × 50, cruzada nos dois pilares de 20 × 20 por vigas em X de dois vãos com 3 φ 25 em cima e embaixo: as barras dela
