@@ -1,7 +1,11 @@
 using System.Globalization;
+using Reacao.Catalogs;
+using Reacao.Catalogs.Sections;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
 using Xunit.Abstractions;
 
 namespace Reacao.Exercicios.Tests;
@@ -102,12 +106,42 @@ public sealed class GiongoTests(ITestOutputHelper output)
         Assert.True(r.AngleOk);
     }
 
-    /// <summary>Exemplo 6.3 (p. 179 a 183): abertura de 40 × 20 cm em viga de 20 × 50, que não tem a dispensa de 13.2.5.1.</summary>
+    /// <summary>
+    /// Exemplo 6.3 (p. 179 a 183): abertura de 40 × 20 cm a 10 cm do topo de uma viga de 20 × 50, C20, 14 kN/m em 4,70 m, com o centro a
+    /// 1,70 m do apoio. O livro resolve por treliça, com 45 e 30 cm de braço até as duas camadas de tração e a cortante sem o 1,4.
+    /// </summary>
     [Fact]
-    public void Abertura_em_viga_pede_calculo()
+    public void Abertura_em_viga()
     {
-        var r = BeamHoles.Check(new BeamHole(.40, .15, 1, double.PositiveInfinity, true), .50, .025);
-        Assert.True(r.Allowed);
-        Assert.False(r.Exempt);
+        Assert.False(BeamHoles.Check(new BeamHole(.40, .10, 1.4, double.PositiveInfinity, false), .50, .025).Exempt);
+
+        const double q = 1.4 * 14, l = 4.7;
+        var model = new StructuralModel();
+        model.AddNode(1, 0, 0, 0);
+        model.AddNode(2, l, 0, 0);
+        model.AddMember(new Member(1, model.GetNode(1), model.GetNode(2), new RectangleSection(.20, .50).ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(20).ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            WebOpenings = [new MemberWebOpening(1.70, .05, .40, .20, WebOpeningShape.Rectangle)],
+        });
+        var r = new ConcreteMemberDesigner().Check(model, new Table([.. Enumerable.Range(0, 48).Select(i => i * l / 47)
+            .Select(x => new SectionForces(x, 0, 0, q * (l / 2 - x), 0, q * x * (l - x) / 2, 0))])).Single();
+        var k = r.Checks.Single(c => c.Id == "FURO_BANZOS.nbr6118");
+        double Value(string name) => k.Trail.Symbols.Single(s => s.Name == name).Value;
+        Near("Ex. 6.3: momento na abertura", 50.0, Value("Md"), 0.005);
+        Near("Ex. 6.3: compressão no banzo de cima, com braço entre eixos de 35 cm", 126.0, -Value("Nsup"), 0.14);
+        Near("Ex. 6.3: tração no banzo de baixo", 126.0, Value("Ninf"), 0.14);
+        // Tirantes do livro: 81,3 + 44,7 kN, 2,90 cm². Aqui entra também o momento V·a/2 nas pontas do banzo.
+        Assert.InRange(2 * Value("As,inf") / 2.90, 1.1, 1.6);
+        // Suspensão: 2·V no livro (18,2 kN para V = 9,1), no meio da abertura; aqui na ponta dela e com o 1,4.
+        Near("Ex. 6.3: estribos ao lado da abertura, em V do meio e sem o 1,4", 0.42, Value("As,susp") * 9.1 / Value("Vd"), 0.01);
+        Assert.True(k.Ok);
+        Assert.Contains(r.Notes, n => n.Id == "FURO_ARMADURA");
+    }
+
+    private sealed class Table(SectionForces[] stations) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
     }
 }
