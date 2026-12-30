@@ -83,7 +83,7 @@
   "concreteModule.slabTopLegs": "Dobra na ponta de dentro dos negativos",
   "concreteModule.slabTopLegs.note": "Marcado = os negativos descem a 90° também na ponta que acaba dentro da laje: a perna mantém a barra na altura certa na concretagem. Desmarcado = essa ponta fica reta, já com o comprimento de ancoragem. Na viga de borda e na borda livre a dobra fica sempre.",
   "concreteModule.splitNegatives": "Unir negativos com distância de até (cm)",
-  "concreteModule.splitNegatives.note": "Distância entre as pontas dos negativos dos dois apoios do vão. Até ela, uma barra só corre o vão; acima, sai uma por apoio, e duas barras seguem corridas como porta-estribos. Vazio = 450; de 10 a 1000.",
+  "concreteModule.splitNegatives.note": "Distância entre as pontas dos negativos dos dois apoios do vão. Até ela, uma barra só corre o vão; acima, sai uma por apoio, com o porta-estribo emendado no meio. Vazio = 450; de 10 a 1000.",
   "concreteModule.groupAreaRatio": "Agrupar bitolas com relação de área menor que",
   "concreteModule.groupAreaRatio.note": "Em cima, os pares de vãos vizinhos com bitolas parecidas viram um par só, na bitola maior. Vazio = 3 (φ 8 com φ 12,5 dá 2,4); 1 = só bitolas iguais; até 6.",
   "concreteModule.stirrupSingleBand": "Um só espaçamento de estribos no vão",

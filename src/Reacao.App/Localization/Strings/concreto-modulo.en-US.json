@@ -83,7 +83,7 @@
   "concreteModule.slabTopLegs": "Bend the inner end of top bars",
   "concreteModule.slabTopLegs.note": "On = top bars also bend down 90° at the end inside the slab: the leg keeps the bar at the right height during casting. Off = that end stays straight, already with its anchorage length. At the edge beam and at a free edge the bend always stays.",
   "concreteModule.splitNegatives": "Join top bars with a gap of up to (cm)",
-  "concreteModule.splitNegatives.note": "Gap between the ends of the top bars of the two supports of a span. Up to it, one bar runs the whole span; above it, there is one per support, and two bars still run through to hold the stirrups. Empty = 450; from 10 to 1000.",
+  "concreteModule.splitNegatives.note": "Gap between the ends of the top bars of the two supports of a span. Up to it, one bar runs the whole span; above it, there is one per support, with a thinner stirrup-holding bar lapped between them. Empty = 450; from 10 to 1000.",
   "concreteModule.groupAreaRatio": "Group diameters with an area ratio below",
   "concreteModule.groupAreaRatio.note": "At the top, the pairs of neighbouring spans with similar diameters become one pair of the larger diameter. Empty = 3 (φ 8 with φ 12.5 is 2.4); 1 = equal diameters only; up to 6.",
   "concreteModule.stirrupSingleBand": "Single stirrup spacing along the span",
