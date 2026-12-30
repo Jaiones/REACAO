@@ -238,7 +238,7 @@ public static partial class ProjectMemorial
                 plan > 0 ? N(steel / plan, "0.0") + " kg/m²" : "—"]);
         }
 
-        if (forces is not null && (document.Stairs.Count > 0 || document.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material))))
+        if (forces is not null && (document.Stairs.Count > 0 || document.Plates.Any(SlabChecks.IsConcreteWall) || document.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material))))
         {
             // Lajes com a armadura da flexão, como na tela do concreto e no assistente; sem elas o total saía sem o aço das lajes.
             var flexure = set is null ? null : SlabChecks.Flexure(document, set);
@@ -246,7 +246,7 @@ public static partial class ProjectMemorial
             var q = ConcreteMemberDesigner.Quantities(document, forces,
                 slabSteel: flexure?.ToDictionary(s => s.Plate, s => (s.AsBottomX, s.AsBottomY, s.AsTopX, s.AsTopY)),
                 slabMoments: set is null ? null : SlabChecks.Moments(document, set), ribbedSteel: set is null ? null : SlabChecks.RibbedSteel(document, set),
-                slabStuds: SlabChecks.Studs(punching)) with { Stairs = StairDetail.Quantities(document) };
+                slabStuds: SlabChecks.Studs(punching), wallLayers: set is null ? null : SlabChecks.WallLayers(SlabChecks.Walls(document, set))) with { Stairs = StairDetail.Quantities(document) };
             rows.Add(["Concreto", N(q.Volume, "0.##") + " m³", N(q.Formwork, "0.#") + " m² de fôrma", "—"]);
             if (q.SteelMass > 0) // sem peça detalhada não há taxa
             {
