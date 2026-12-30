@@ -63,6 +63,25 @@ public sealed class FlatSlabColumnsTests
     }
 
     [Theory]
+    [InlineData(1.2, 0.17, 1.10)] // Tabela 13.2: γn = 1,95 − 0,05·17
+    [InlineData(1.2, 0.20, 1)]    // de 19 cm em diante não há acréscimo
+    [InlineData(0.2, 0.17, 1)]    // laje até a face de fora dos pilares: não é balanço
+    public void A_flat_slab_past_its_last_columns_carries_gamma_n(double past, double h, double gammaN)
+    {
+        // A borda x = 18 passa dos pilares; o restante termina neles.
+        var (model, set) = Slab(0.5, change: p => p with { Thickness = h, Outline = [new(0, 0, 0), new(3 * L + past, 0, 0), new(3 * L + past, 3 * L, 0), new(0, 3 * L, 0)] });
+        var row = SlabChecks.FlexureOf(model, set, model.Plates.Single(), out _);
+        Assert.Null(row.Error);
+        Assert.Equal(gammaN, row.GammaN, 9);
+        Assert.Equal(0.16, row.MinimumThickness, 9); // lisa, e não os 10 cm do balanço
+        var part = SlabChecks.Overhangs(model, model.Plates.Single());
+        if (past > 0.2)
+            Assert.Equal((18.0, 19.2), (Assert.Single(part).Min(v => v.X), part[0].Max(v => v.X)));
+        else
+            Assert.Empty(part);
+    }
+
+    [Theory]
     [InlineData(0.5)]
     [InlineData(0.25)]
     public void The_steel_carries_the_whole_static_moment_of_the_span(double mesh)

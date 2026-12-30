@@ -460,7 +460,8 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Abertura grande em viga: banzos, estribos ao lado e aviso no que fica fora do alcance da conta (30/12; Giongo, ex. 6.3), com as barras automáticas; falta a viga-parede com abertura (21.3.2)
 - [x] Muro de arrimo com as barras, a fissuração e a ancoragem do fuste (30/12); falta o nó do fuste com a base
 - [x] Carga vertical por pavimento no memorial, em kN e em kN/m² de laje (30/12; Kimura, cap. 5); sem a média no pavimento com telhado sobre barras
-- [x] γn da laje maciça em balanço e espessura mínima das lajes na verificação (30/12; 13.2.4.1), também no trecho além da viga de uma placa única; falta a laje lisa que passa dos pilares
+- [x] γn da laje maciça em balanço e espessura mínima das lajes na verificação (30/12; 13.2.4.1), também no trecho além da viga de uma placa única e no da laje lisa além dos pilares
+- [x] Armadura mínima de cima da viga T e L com a mesa tracionada (30/12; 17.3.5.2.1)
 - [x] Leitura de Hsu e Mo e do Curso de Araújo inteiros (29/12): cortante limitada a 0,7·VRd2 em trecho curto com torção (17.5.1.2) e estribos a mais na emenda do pé dos pilares (9.5.2.4)
 - [x] Leitura dos outros livros de concreto (29/12: Araújo, Edifícios; Carvalho e Figueiredo Filho; Carvalho e Pinheiro, vol. 2; Kimura; Maekawa): sem falha nova nas fórmulas
 - [x] Faltas achadas na leitura (29/12): aviso com a faixa de laje na viga paralela à vigota biapoiada, estribos nas emendas das vigas (9.5.2.4) e casos de choque de veículo em pilar (NBR 6120:2019, 6.6.1), pela tela e pelo assistente
