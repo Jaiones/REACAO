@@ -417,6 +417,14 @@ public sealed class SlabChecksTests
         Assert.Equal(1, GammaN(m => m.AddMember(new Member(50, m.GetNode(1), m.AddNode(50, C, 0, 0), beam, C30)))); // sobre viga em balanço
         Assert.Equal(1.35, GammaN(m => m.AddMember(new Member(50, m.AddNode(50, C, 0, 0), m.AddNode(51, C, B, 0), beam, C30)))); // só a viga de ponta
 
+        Assert.Equal(1, GammaN(m => // viga que cruza a laje, com os apoios fora dela
+        {
+            var (a, b) = (m.AddNode(50, C - 0.08, -0.5, 0), m.AddNode(51, C - 0.08, B + 0.5, 0));
+            m.AddSupport(Support.Fixed(a));
+            m.AddSupport(Support.Fixed(b));
+            m.AddMember(new Member(50, a, b, beam, C30));
+        }));
+
         // Laje de duas placas com uma viga em cada extremo: cada uma tem uma borda apoiada só, e nenhuma é balanço.
         Assert.Equal(1, GammaN(m => Next(m, C, 2 * C, 2 * C)));
         // Sacada ao lado, na mesma viga: as duas em balanço.
@@ -436,6 +444,43 @@ public sealed class SlabChecksTests
             m.AddSupport(Support.Fixed(b));
             m.AddMember(new Member(60, a, b, beam, C30));
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Overhang_of_a_plate_that_runs_past_its_beam_carries_gamma_n(bool propped)
+    {
+        // Placa única de 4,2 × 3 m e 12 cm sobre vigas em x = 0 e x = 3: o trecho de 1,2 m além da viga é balanço (Tabela 13.2,
+        // γn = 1,35) e o vão não. M na face da viga = γn·1,4·q·1,1²/2 (estática). Com um apoio na ponta deixa de ser balanço.
+        const double L = 3, C = 1.2, B = 3;
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(L + C, 0, 0), new(L + C, B, 0), new(0, B, 0)], 0.12, C30, 0.3) { LocalAxisX = new Vector3(1, 0, 0) });
+        var beam = new Section("viga", 0.12, 1e-3, 1e-3, 1e-3) { Bounds = new SectionBounds(-0.1, 0.1, -0.3, 0.3) };
+        var id = 1;
+        foreach (var x in new[] { 0.0, L })
+            for (var i = 0; i <= 6; i++, id++)
+            {
+                m.AddSupport(Support.Fixed(m.AddNode(id, x, i * 0.5, 0)));
+                if (i > 0)
+                    m.AddMember(new Member(id, m.GetNode(id - 1), m.GetNode(id), beam, C30));
+            }
+
+        if (propped)
+            m.AddSupport(new Support(m.AddNode(50, L + C, B / 2, 0), [false, false, true, false, false, false]));
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -Q));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.4));
+
+        var row = Assert.Single(SlabChecks.Flexure(m, Run(m)));
+        Assert.True(row.Ok, row.Error);
+        Assert.Equal(propped ? 1 : 1.35, row.GammaN, 9);
+        if (propped)
+            return;
+        var face = 1.35 * 1.4 * Q * 1.1 * 1.1 / 2;
+        Assert.Equal(face, -row.MdTopX, 0.15 * face);
+        Assert.True(row.MdBottomX < 1.4 * Q * L * L / 8); // o vão segue sem o fator
     }
 
     // Laje em balanço de C × 3 m sobre uma viga presa em nós a cada 0,5 m, com 1,4·q.

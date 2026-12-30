@@ -163,7 +163,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 149. #1654: Vigas e pilares de aço com furos de ligação nas mesas: verifique de novo (a mesa tracionada com furos perde momento resistente fora da emenda, NBR 8800:2024, 5.4.2.6).
 150. #1658: Barras de aço que travam pilares, banzos e vigas (terças, vigas, escoras e tirantes): verifique de novo (a força de contenção, 1% da compressão e 2% de M/h_o da peça travada, não era verificada, NBR 8800:2024, 4.12).
 151. #1660: Barras de madeira de telhado e que travam pilares, banzos e vigas: verifique de novo (a força de 1 kN de obra em terças e caibros, NBR 7190-1:2022, 10.2.1, e a do contraventamento das peças comprimidas, 6.6, não eram verificadas).
-152. #1661: Lajes maciças de concreto em balanço (sacadas) com menos de 19 cm: verifique de novo e refaça as barras e as folhas de laje (os esforços não levavam o γn da NBR 6118:2023, 13.2.4.1, de até 1,45, e a espessura abaixo de 10 cm passava sem aviso).
+152. #1661: Lajes maciças de concreto em balanço (sacadas) com menos de 19 cm, também as lançadas na mesma placa da laje: verifique de novo e refaça as barras e as folhas de laje (os esforços não levavam o γn da NBR 6118:2023, 13.2.4.1, de até 1,45, e a espessura abaixo de 10 cm passava sem aviso).
 
 ### Aço e estabilidade (v0.4)
 
@@ -373,7 +373,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Janela Concreto em abas por tipo de peça: Pilares, Vigas, Lajes, Escadas, Muros, Reservatórios, Consolos e furos e Quantitativo.
 - Vista Prumada na aba Pilares: o pilar inteiro, da fundação ao topo, com a armadura, a envoltória, o aproveitamento de cada lance e o que muda na emenda.
 - Laje que atende à flecha ganha um aviso, na tela e no memorial, quando passaria do limite se fissurasse com 2/3 do momento de fissuração. Essa fração também é critério, em Configurações do concreto > Flecha e vibração; vazio segue a NBR 6118.
-- Laje maciça em balanço (sacada): momentos e cortante com o γn da NBR 6118, 13.2.4.1 (1,45 com 10 cm, 1,35 com 12 cm, 1 a partir de 19 cm), mostrado na tela, no memorial e ao assistente. Laje abaixo da espessura mínima (7 cm; 10 em balanço; 16 lisa, 14 com capitel) ou sem bitola que cubra a armadura não atende, com o motivo; entre 7 e 8 cm sai a nota de que só serve a cobertura.
+- Laje maciça em balanço (sacada): momentos e cortante com o γn da NBR 6118, 13.2.4.1 (1,45 com 10 cm, 1,35 com 12 cm, 1 a partir de 19 cm), também no trecho de uma placa única que passa além da viga, mostrado na tela, no memorial e ao assistente. Laje abaixo da espessura mínima (7 cm; 10 em balanço; 16 lisa, 14 com capitel) ou sem bitola que cubra a armadura não atende, com o motivo; entre 7 e 8 cm sai a nota de que só serve a cobertura.
 - Muro de arrimo: saem as barras do fuste, da ponta e do talão, com a fissuração (NBR 6118, 17.3.3.2), a ancoragem do fuste na base e a distribuição; antes vinham só as áreas, e a tela não avisava que essas contas faltavam. O que segue fora (nó do fuste com a base, estabilidade do talude e drenagem) aparece no resultado.
 - Muro de arrimo: fatores mínimos ao tombamento e ao deslizamento digitados na tela (padrão 2,0 e 1,5).
 - Configurações do concreto > Detalhamento: comprimento comercial da barra (padrão 12 m) e alcance mínimo dos negativos das lajes (padrão 0,25 e 0,20 do vão).

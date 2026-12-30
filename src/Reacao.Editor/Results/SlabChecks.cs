@@ -1040,12 +1040,17 @@ public static partial class SlabChecks
         var dy = d - Bar;
         var compression = false;
         // Balanço (Tabela 13.2): abaixo de 10 cm a laje reprova pela espessura, com o γn do limite.
-        var overhang = IsOverhang(document, plate);
+        // Na placa única que passa além da viga, só as cascas do balanço levam o fator.
+        var overhangs = Overhangs(document, plate);
+        var overhang = overhangs.Count > 0;
         var gammaN = overhang ? SlabGeometry.CantileverGammaN(Math.Max(h, 0.10)) : 1;
+        var planeNormal = PlaneGeometry.Normal(plate.Outline);
+        var cantilevered = gammaN > 1 ? shells.Where(s => overhangs.Any(o => Inside(o, s.LocalAxes().Item4, planeNormal))).Select(s => s.Id).ToHashSet() : [];
+        double GammaOf(int shell) => cantilevered.Contains(shell) ? gammaN : 1;
         Reacao.Solver.ShellForces Forces(ResultState st, int shell)
         {
-            var f = st.State!.Shell(shell);
-            return f with { Mx = gammaN * f.Mx, My = gammaN * f.My, Mxy = gammaN * f.Mxy, Qx = gammaN * f.Qx, Qy = gammaN * f.Qy };
+            var (f, g) = (st.State!.Shell(shell), GammaOf(shell));
+            return f with { Mx = g * f.Mx, My = g * f.My, Mxy = g * f.Mxy, Qx = g * f.Qx, Qy = g * f.Qy };
         }
 
         double Steel(double md, double dd)
@@ -1100,7 +1105,7 @@ public static partial class SlabChecks
                     return Fail($"Sem os esforços da casca {sh.Id} na combinação {st.Name}: laje não verificada.");
                 }
 
-                all[(st.Name, sh.Id)] = f;
+                all[(st.Name, sh.Id)] = st.State!.Shell(sh.Id); // sem o γn: a cortante sai da derivada, que não pode ver o degrau dele na viga
                 if (near is not null)
                 {
                     var o = Along(f, sh, axes);
@@ -1150,7 +1155,7 @@ public static partial class SlabChecks
             var vy = SlabShear.VRd1(1, dy, Math.Max(Math.Max(a.By, a.Ty), minBottom), concrete);
             foreach (var st in states)
             {
-                var (qx, qy) = q[(st.Name, sh.Id)];
+                var (qx, qy) = (GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qx, GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qy);
                 // Nas direções da armadura (a de x com d, a de y com d − φ).
                 var r = Along(all[(st.Name, sh.Id)] with { Qx = qx, Qy = qy }, sh, axes);
                 if (Math.Max(Math.Abs(r.Qx) / vx, Math.Abs(r.Qy) / vy) is var u && u > shearU)
