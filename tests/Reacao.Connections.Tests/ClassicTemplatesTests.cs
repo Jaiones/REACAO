@@ -607,6 +607,26 @@ public class ClassicTemplatesTests
         Assert.Equal(ConnectionMismatchKind.RigidOnReleasedEnd, Assert.Single(ConnectionGenerator.Mismatches(model, [knee]), x => x.Connection == 1).Kind);
     }
 
+    /// <summary>
+    /// Pilar trocado de W 200 para W 250 depois do joelho gerado: a chapa fica 2 cm dentro do pilar novo. A verificação diz para
+    /// gerar de novo, em vez de cair com barra de comprimento nulo na malha.
+    /// </summary>
+    [Fact]
+    public void Joelho_com_o_pilar_trocado_pede_para_gerar_de_novo()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.A572Grade50.ToCoreMaterial();
+        Section Rolled(string d) => ProfileCatalogs.FindAll(d).First(p => p.Designation == d).ToCoreSection();
+        var (foot, eave) = (model.AddNode(2, 0, 0, 0), model.AddNode(1, 0, 0, 5));
+        model.AddMember(new Member(1, foot, eave, Rolled("W 200 x 22,5"), steel));
+        model.AddMember(new Member(2, eave, model.AddNode(3, 6, 0, 5.9), Rolled("W 250 x 17,9"), steel));
+        var c = ClassicTemplates.HaunchedKnee(model, 1, 1, 1, 2, 0.016, 0.020);
+        var load = new[] { new MemberLoad(2, new Vector3(0, 0, -20), new Vector3(0, 30, 0)) };
+        Assert.NotEmpty(ConnectionFem.Check(model, c, ConnectionFem.Analyze(model, c, load, 0.05)));
+        model.ReplaceMember(new Member(1, foot, eave, Rolled("W 250 x 25,3"), steel));
+        Assert.Contains("gere a ligação de novo", Assert.Throws<ArgumentException>(() => ConnectionFem.Analyze(model, c, load, 0.05)).Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Joelho_na_alma_cabe_entre_as_mesas_do_pilar()
     {
