@@ -118,6 +118,9 @@ public sealed class ResultSet
     /// </summary>
     public bool? SecondOrder { get; init; }
 
+    /// <summary>Fator crítico ao giro em planta (<see cref="TwistStability"/>); nulo em 2ª ordem ou sem pavimento rígido.</summary>
+    public double? TwistFactor { get; init; }
+
     /// <summary>Modelo no prumo, com os comprimentos do documento; é o próprio <see cref="Model"/> sem imperfeição.</summary>
     public StructuralModel? Plumb { get => field ?? Model; init; }
 
@@ -146,7 +149,8 @@ public sealed class ResultSet
             return other;
         var kinds = other.States.Select(s => s.Kind).ToHashSet();
         return new ResultSet(Version, Model, States.Where(s => !kinds.Contains(s.Kind)).Concat(other.States).ToList(),
-            Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb, SecondOrder = kinds.Contains(ResultKind.Combination) ? other.SecondOrder : SecondOrder };
+            Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb, SecondOrder = kinds.Contains(ResultKind.Combination) ? other.SecondOrder : SecondOrder,
+            TwistFactor = kinds.Contains(ResultKind.Combination) ? other.TwistFactor : TwistFactor };
     }
 }
 
@@ -842,13 +846,17 @@ public static class AnalysisRunner
             }
         }
 
+        var twist = pDelta ? null : TwistFactor(model, combined, factors);
+        if (twist < TwistLimit)
+            messages.Add(TwistWarning(twist.Value));
+        messages.AddRange(PulledSlabs(model, combined));
         factors.Clear();
         if (!pDelta && SwayWarning(model, combined, sway is not null, cancel) is { } warning)
             messages.Add(warning);
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
-        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = pDelta };
+        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = pDelta, TwistFactor = twist };
     }
 
     /// <summary>
@@ -893,6 +901,73 @@ public static class AnalysisRunner
             .Select(p => (p.Second.Name, (IResultState)p.First, (IReadOnlyList<Diagnostic>)p.First.Diagnostics)).ToList();
     }
 
+    /// <summary>α abaixo do qual a 2ª ordem aumenta o giro em mais de 10 %, o mesmo limite do γz (NBR 6118:2023, 15.5.3).</summary>
+    internal const double TwistLimit = 11;
+
+    // Na combinação última de maior carga vertical, que é a que governa.
+    private static double? TwistFactor(StructuralModel model, List<(string Name, IResultState State)> combined, LinearStaticAnalysis.FactorCache factors)
+    {
+        var ultimate = model.Combinations.Where(IsUltimate).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var states = combined.Where(c => ultimate.Contains(c.Name)).Select(c => c.State).ToList();
+        if (states.Count == 0)
+            return null;
+        try
+        {
+            return TwistStability.CriticalFactor(model, states.MaxBy(s => model.Supports.Sum(p => s.Reaction(p.Node.Id).Fz))!, factors);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return null; // é só um aviso: não derruba o cálculo
+        }
+    }
+
+    private static ResultMessage TwistWarning(double factor) => new(MessageSeverity.Warning, "GIRO_EM_PLANTA_2A_ORDEM",
+        (factor <= 1 ? "O prédio é instável ao giro em planta: a carga vertical passa da crítica." : string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"O prédio é pouco rígido ao giro em planta: a 2ª ordem aumenta o giro em {1 / (1 - 1 / factor):0.00} vez(es), acima de 1,10."))
+        + " O γz e o B2 só olham as direções X e Y e não mostram isso. Calcule com P-Delta ou afaste do centro os pilares-parede, os núcleos e os contraventamentos"
+        + " (critério do programa, com o limite do γz da NBR 6118:2023, 15.5.3).", []);
+
+    /// <summary>
+    /// Lajes de concreto armado puxadas no próprio plano além de fctd na combinação última: transferência entre paredes de
+    /// contraventamento, laje que trabalha como viga deitada. A verificação das lajes só olha momentos e cortantes fora do
+    /// plano, e a tração passava sem aviso. As de baixo de fctd ficam caladas: o concreto não fissura só por ela.
+    /// </summary>
+    internal static IEnumerable<ResultMessage> PulledSlabs(StructuralModel model, IReadOnlyList<(string Name, IResultState State)> combined)
+    {
+        var ultimate = model.Combinations.Where(IsUltimate).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var states = combined.Where(c => ultimate.Contains(c.Name)).ToList();
+        var shells = model.Shells.ToLookup(s => (s.Id - 1) / AnalysisModel.PlateShellBlock);
+        var br = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        foreach (var plate in model.Plates.Where(p => p.Kind == PlateKind.Slab && p.Tendons is not { Count: > 0 }).OrderBy(p => p.Id))
+        {
+            if (Reacao.Codes.Concrete.ConcreteMemberDesigner.FckOf(plate.Material) is not { } fck)
+                continue;
+            var concrete = new Reacao.Codes.Concrete.ConcreteDesignParameters(fck);
+            var fctd = 0.7 * concrete.Fctm / concrete.GammaC; // 8.2.5
+            var worst = shells[plate.Id].AsParallel().SelectMany(sh => states.Select(st =>
+                {
+                    try
+                    {
+                        var f = st.State.Shell(sh.Id);
+                        var n = (f.Nx + f.Ny) / 2 + Math.Sqrt((f.Nx - f.Ny) * (f.Nx - f.Ny) / 4 + f.Nxy * f.Nxy);
+                        return (Force: n, Ratio: n / sh.Thickness / fctd, st.Name);
+                    }
+                    catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+                    {
+                        return default;
+                    }
+                })).DefaultIfEmpty().MaxBy(x => x.Ratio);
+            if (worst.Ratio > 1)
+                yield return new ResultMessage(MessageSeverity.Warning, "LAJE_TRACIONADA_NO_PLANO", string.Create(br,
+                    $"Laje {plate.Name ?? plate.Id.ToString(br)}: tração no próprio plano de até {worst.Force:0} kN/m na combinação \"{worst.Name}\", acima do que o concreto resiste sem fissurar, e a verificação da laje só olha a flexão e a cortante. Some à armadura da laje, nas duas faces juntas, {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força."),
+                    [new EntityRef(EntityKind.Plate, plate.Id)]);
+        }
+    }
+
+    private static bool IsUltimate(LoadCombination c) => c.Kind == CombinationKind.User
+        ? !c.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase)
+        : c.Kind is CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional;
+
     /// <summary>
     /// Aço calculado só em 1ª ordem com deslocabilidade média ou grande (u₂/u₁ acima de 1,10, ou 1,13 com as imperfeições
     /// no modelo; NBR 8800:2024, 4.10.4): os efeitos globais de 2ª ordem não podem ser desprezados, e o cálculo avisa em
@@ -905,9 +980,7 @@ public static class AnalysisRunner
     {
         if (!model.Members.Any(m => m.Material.Kind == MaterialKind.Steel))
             return null;
-        var ultimate = model.Combinations.Where(c => c.Kind == CombinationKind.User
-                ? !c.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase)
-                : c.Kind is CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional)
+        var ultimate = model.Combinations.Where(IsUltimate)
             .ToDictionary(c => c.Name, StringComparer.Ordinal);
         if (ultimate.Count == 0 || StoreyBuilder.Levels(model).Levels.Count == 0)
             return null;

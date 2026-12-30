@@ -331,6 +331,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 - Pilar circular com a cortante e a torção verificadas e levadas ao estribo (`CORTANTE` e `TORCAO`); antes saíam só como pendência. A NBR não dá bw e d da seção circular: valem D e 0,8·D do ACI 318.
 - Memorial com a carga vertical de cada pavimento, permanente e de uso, em kN e por m² de laje: a laje esquecida ou a carga lançada em dobro salta à vista (Kimura, 2007, cap. 5).
+- Aviso quando o prédio calculado em 1ª ordem é pouco rígido ao giro em planta, que o γz e o B2 não mostram, com o aumento do giro no memorial (Wight e MacGregor, 6ª ed., 12-9). Prédio com as paredes ou o núcleo perto do centro é o caso comum.
+- Aviso quando uma laje de concreto é puxada no próprio plano além do que o concreto resiste (laje que leva a força do vento de uma parede de contraventamento a outra), com a armadura a somar. A verificação da laje só olha flexão e cortante.
 - Barras corridas de vigas alinhadas que a busca das posições deixava uma dentro da outra, com o aviso ESPACAMENTO_LIVRE, passam a ser separadas: as duas percorrem a largura juntas, e as vizinhas se acomodam.
 - Barra de cima da viga e barra do topo do pilar que dobram tracionadas no nó de pórtico saem com o diâmetro de dobra de 18.2.2 (15φ·σs/fyd), a perna mais longa que ele pede e a verificação DOBRA_NO_PORTICO; estribos do pilar com cortante ou torção seguem também o passo das vigas (18.4.3).
 - Pilar cujo estribo cobre cortante ou torção, e pilar-parede: sai o par de bitola e passo mais leve, em vez de só engrossar a bitola.
