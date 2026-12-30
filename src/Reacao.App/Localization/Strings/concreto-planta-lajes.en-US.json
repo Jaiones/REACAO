@@ -1,0 +1,19 @@
+{
+  "slabPlan.layer.joists": "Formwork and joists",
+  "slabPlan.layer.bottom": "Bottom bars",
+  "slabPlan.layer.top": "Top bars",
+  "slabPlan.layer.topping": "Topping mesh",
+  "slabPlan.near": "Zoom to slab",
+  "slabPlan.near.tip": "Frames the selected slab; off, shows the whole floor.",
+  "slabPlan.legend": "Click a slab to select it. The mouse wheel zooms and dragging pans. The green arrow is the direction of the joists or of the slab. Bars in cm: count, mark, φ in mm, spacing and length; the tick at the end is the bend.",
+  "slabPlan.noTop": "no top bars",
+  "slabPlan.noTopping": "no topping mesh",
+  "slabPlan.noBottom": "no extra bar",
+  "slabPlan.rib.required": "As per joist or rib (cm², minimum included): bottom {0}; top {1}",
+  "slabPlan.rib.cross": "In the other direction: bottom {0}; top {1}",
+  "slabPlan.rib.chord": "Lattice girder {0}: 2 φ{1} at the bottom, {2} cm² per joist. {3} cm² are missing: the extra bar N1.",
+  "slabPlan.rib.chordEnough": "Lattice girder {0}: 2 φ{1} at the bottom, {2} cm² per joist. They cover the bottom steel, no extra bar.",
+  "slabPlan.rib.pinned": "Simply supported joist: no top steel required. The topping mesh (N5 and N6) covers the whole slab and has its own tab.",
+  "slabPlan.rib.failed": "The joist or rib failed in bending or was not analysed: no bars to draw. See why in Results, Concrete NBR 6118, Slabs tab.",
+  "slabPlan.noBars": "no bars calculated"
+}

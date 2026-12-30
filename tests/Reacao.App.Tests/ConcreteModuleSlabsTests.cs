@@ -1,4 +1,10 @@
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using Reacao.App.Modules.Concreto;
+using Reacao.Catalogs;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
 using Xunit;
@@ -44,5 +50,86 @@ public sealed class ConcreteModuleSlabsTests : IDisposable
 
         vm.AutoSlabBarsCommand.Execute(null);
         Assert.Null(ReinforcementEdits.OfSlab(_s.Vm.Session.Document, slab.Id));
+    }
+
+    // Dois vãos de 3 m com vigotas em y e uma maciça ao lado, no mesmo pavimento.
+    private static string Floor()
+    {
+        var c25 = Reacao.Catalogs.Materials.Concrete.FromFck(25).ToCoreMaterial();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(0.15, 0.40).ToCoreSection();
+        var m = new StructuralModel();
+        foreach (var (id, x, y) in new[] { (1, 0.0, 0.0), (2, 3.0, 0.0), (3, 6.0, 0.0), (4, 0.0, 4.0), (5, 3.0, 4.0), (6, 6.0, 4.0) })
+        {
+            m.AddNode(id, x, y, 3);
+            m.AddNode(10 + id, x, y, 0);
+            m.AddSupport(new Support(m.GetNode(10 + id), [true, true, true, true, true, true]));
+            m.AddMember(new Member(10 + id, m.GetNode(10 + id), m.GetNode(id), section, c25) { Design = new MemberDesign { Role = MemberRole.Column } });
+        }
+
+        foreach (var (id, a, b) in new[] { (1, 1, 2), (2, 2, 3), (3, 4, 5), (4, 5, 6), (5, 1, 4), (6, 2, 5), (7, 3, 6) })
+            m.AddMember(new Member(id, m.GetNode(a), m.GetNode(b), section, c25) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        m.SetPlate(new Plate(1, [new(0, 0, 3), new(3, 0, 3), new(3, 4, 3), new(0, 4, 3)], 0.16, c25, 0.5)
+        {
+            System = new SlabSystem(SlabType.Lattice) { Direction = new Vector3(0, 1, 0), RibSpacing = 0.42, RibWidth = 0.10, TotalHeight = 0.16, Topping = 0.04, Product = "TB 12M", PinnedRibs = true },
+        });
+        m.SetPlate(new Plate(2, [new(3, 0, 3), new(6, 0, 3), new(6, 4, 3), new(3, 4, 3)], 0.12, c25, 0.5));
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -5));
+        q.Add(new PlatePressure(2, -5));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU 1", (q, 1.4));
+        return Reacao.Core.IO.ModelFile.ToJson(m);
+    }
+
+    [AvaloniaFact]
+    public void Floor_plan_shows_joists_and_the_bars_of_the_schedule_and_a_click_selects_the_slab()
+    {
+        _s.Vm.Session.OpenJson(Floor());
+        _s.Vm.RunAnalysisNow();
+        Assert.True(_s.Vm.Registry.Run("criteria.concrete"));
+        var vm = _s.Vm.ConcreteModule!;
+        vm.TabIndex = ConcreteModuleViewModel.SlabsTab;
+
+        Assert.Equal(1, vm.SlabPlanId);
+        Assert.False(vm.SlabIsMesh);
+        Assert.Equal("", vm.SlabMessage);
+        Assert.Contains("TB 12M", vm.SlabRequiredText, StringComparison.Ordinal);
+        var plan = vm.SlabPlan!;
+        Assert.Equal((2, 7, 6), (plan.Slabs.Count, plan.Beams.Count, plan.Columns.Count));
+        var (joists, solid) = (plan.Slabs[0], plan.Slabs[1]);
+
+        // A barra adicional corre no eixo de cada vigota desenhada.
+        var (extra, together) = Assert.Single(SlabPlanView.BarsOf(joists, SlabPlanLayer.Bottom));
+        Assert.Equal(7, extra.Count);
+        Assert.Equal(joists.Drawing!.Ribs.Select(r => Math.Round(r.A.X, 6)).Order(),
+            Enumerable.Range(0, extra.Count).Select(i => Math.Round(extra.Points[0].X + i * extra.Spacing * extra.Direction.X, 6)).Order());
+        Assert.StartsWith("7 N1 φ", SlabPlanView.Callout(extra, together), StringComparison.Ordinal);
+        Assert.EndsWith(" c/42 C=408", SlabPlanView.Callout(extra, together), StringComparison.Ordinal);
+        // A malha da capa não é negativa: tem camada própria, e a vigota biapoiada fica sem barra na negativa.
+        Assert.Equal(["N5", "N6"], SlabPlanView.BarsOf(joists, SlabPlanLayer.Topping).Select(b => b.Bar.Mark));
+        Assert.Empty(SlabPlanView.BarsOf(joists, SlabPlanLayer.Top));
+        Assert.Empty(SlabPlanView.BarsOf(solid, SlabPlanLayer.Topping));
+        Assert.Contains(SlabPlanView.BarsOf(solid, SlabPlanLayer.Bottom), b => b.Bar.Mark == "N1");
+        Assert.Contains(SlabPlanView.BarsOf(solid, SlabPlanLayer.Top), b => b.Bar.Mark.StartsWith("N4", StringComparison.Ordinal));
+
+        var window = new Avalonia.Controls.Window { Width = 1240, Height = 760, Content = new ConcreteModuleView { DataContext = vm } };
+        window.Show();
+        foreach (var layer in Enum.GetValues<SlabPlanLayer>())
+        {
+            vm.SlabPlanLayer = (int)layer;
+            var frame = window.CaptureRenderedFrame()!;
+            if (Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS") is { Length: > 0 } dir)
+                frame.Save(Path.Combine(dir, $"laje-planta-{layer}.png"), new PngBitmapEncoderOptions());
+        }
+
+        // Clique na metade direita: escolhe a maciça, e as caixas das malhas voltam.
+        var view = window.GetVisualDescendants().OfType<SlabPlanView>().Single();
+        var at = view.TranslatePoint(new Point(view.Bounds.Width / 2 + 40, view.Bounds.Height / 2 + 40), window)!.Value;
+        window.MouseDown(at, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(at, Avalonia.Input.MouseButton.Left);
+        Assert.Equal(2, vm.SelectedSlab!.Id);
+        Assert.True(vm.SlabIsMesh);
+        Assert.Same(plan, vm.SlabPlan); // trocar de laje no pavimento não refaz o desenho
+        window.Close();
     }
 }
