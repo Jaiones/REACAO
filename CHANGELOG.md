@@ -152,7 +152,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 138. #1639: Vigas de concreto que acabam em pilar e pilares do último lance: verifique de novo e refaça as barras e as folhas (a barra tracionada que dobra no nó saía com o pino do gancho, 5φ ou 8φ, e a NBR 6118, 18.2.2, pede 15φ com o aço em fyd, na proporção da tensão; em pilar estreito a dobra pode não caber).
 139. #1639: Pilares de concreto com cortante acima de Vc ou com torção: verifique de novo e refaça as barras (os estribos seguiam só os limites de pilar, e a NBR 6118, 18.4.3, pede também o passo das vigas).
 140. #1639: Vigas e pilares de concreto com estribo de 12,5 mm: refaça as barras e as folhas (o pino da dobra saía com 4φ, e a Tabela 9.2 da NBR 6118 pede 5φ).
-141. #1632: Ligações com pouca força: verifique de novo (a força mínima não era aplicada; agora é 45 kN no perfil laminado ou soldado, NBR 8800:2024, 6.1.5.2, menos na terça e no tirante redondo, e metade da resistência axial da barra no formado a frio, NBR 14762:2010, 10.1-a).
+141. #1640: Lajes maciças de concreto com borda livre ou abertura, ou com barra maior que a comercial: refaça as barras e as folhas (faltava o U da Figura 20.1 da NBR 6118, item 20.2, e a barra comprida saía inteira, sem o traspasse e a armadura transversal de 9.5.2).
+142. #1640: Blocos sobre estacas: refaça as barras e as folhas (faltava a malha de distribuição com 20 % dos tirantes em cada direção, NBR 6118, 22.7.4.1.2).
+143. #1632: Ligações com pouca força: verifique de novo (a força mínima não era aplicada; agora é 45 kN no perfil laminado ou soldado, NBR 8800:2024, 6.1.5.2, menos na terça e no tirante redondo, e metade da resistência axial da barra no formado a frio, NBR 14762:2010, 10.1-a).
 
 ### Aço e estabilidade (v0.4)
 

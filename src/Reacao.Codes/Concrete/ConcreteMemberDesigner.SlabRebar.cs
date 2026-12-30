@@ -25,6 +25,9 @@ public sealed partial class ConcreteMemberDesigner
     /// e a área cortada volta como reforço no contorno (13.2.5): metade de cada lado, barras paralelas encostadas na
     /// abertura, com ℓb (9.4.2.4) além de cada canto.</item>
     /// </list>
+    /// Na maciça, a borda livre e cada lado da abertura levam o U da Figura 20.1 (20.2): "N6", com o φ e o passo da malha de baixo que chega
+    /// ali e pernas de máx(2h; ℓb), e "N7", a barra ao longo da borda por dentro do U em cima (e embaixo, onde a malha não a tem).
+    /// Barra mais longa que a comercial sai em trechos emendados ("NT" é a armadura transversal da emenda, 9.5.2.4).
     /// Com <paramref name="moments"/>, cada negativo vai além do ponto em que o momento negativo zera, deslocado de
     /// a_ℓ = 1,5d (19.4.1 e 18.3.2.3.1) e mais ℓb,nec mínimo (9.4.2.5), com as regras práticas acima como mínimo.
     /// Cada marca tem um só φ e um só comprimento: conjuntos diferentes da mesma posição saem como "N1-2", "N1-3"...
@@ -126,6 +129,16 @@ public sealed partial class ConcreteMemberDesigner
         // Laje sem viga, parede ou apoio em nenhuma borda (só placas no modelo): fica a regra dos 4 cm em todas as bordas.
         var anyHeld = Held(true, rect.X0, false) || Held(true, rect.X1, false) || Held(false, rect.Y0, false) || Held(false, rect.Y1, false);
 
+        // Bordas livres e aberturas da maciça (20.2 e Figura 20.1). Laje lisa sobre pilares não tem borda apoiada, mas tem borda livre.
+        var flat = !anyHeld && model.Members.Any(m => IsConcrete(m.Material));
+        var looped = plate.System is null or { Type: SlabType.Solid } && new[] { bx, by, tx, ty }.Any(l => l is not null);
+        bool FreeEdge(bool alongX, double line) => (anyHeld || flat) && !Held(alongX, line);
+        // O φ e o passo da malha de baixo que chega à borda; sem ela, a mínima de distribuição.
+        SlabLayer? LoopLayer(bool alongX) => !looped ? null : (alongX ? bx : by) ?? ChooseLayer(criteria, SecondaryMinimum, h, main: false);
+        var (loopX, loopY) = (LoopLayer(true), LoopLayer(false));
+        // O U ocupa um φ junto da borda: a barra paralela a ela entra para dentro dele.
+        double LoopRoom(bool alongX, double line) => FreeEdge(alongX, line) ? (alongX ? loopX : loopY)?.Diameter ?? 0 : 0;
+
         // Gancho para cima na ponta da barra de baixo (9.4.2.3): 90° com 8φ retos se cabe na laje; na fina, semicircular com 2φ,
         // inclinado para side quando nem ele cabe em pé.
         IEnumerable<Vector3> Upturn(Vector3 end, Vector3 inward, Vector3 side, double phi, double z)
@@ -141,18 +154,19 @@ public sealed partial class ConcreteMemberDesigner
         {
             if (layer is null) return;
             var (lo, hi) = alongX ? (rect.X0, rect.X1) : (rect.Y0, rect.Y1);
-            (double Beyond, bool Hook) End(double line) => !anyHeld ? (extension, bottomBars && criteria.SlabBottomHooks && !Continues(alongX, line))
+            (double Beyond, bool Hook) End(double line) => !anyHeld ? (flat && !Held(alongX, line) ? -cover : extension, bottomBars && criteria.SlabBottomHooks && !Continues(alongX, line))
                 : !Held(alongX, line) ? (-cover, false) : bottomBars ? Support(alongX, line, layer, extension) : (Beyond(alongX, line, extension), false);
             var ((e0, hook0), (e1, hook1)) = (End(lo), End(hi));
             var (from, to, a0, a1) = alongX ? (rect.X0 - e0, rect.X1 + e1, rect.Y0, rect.Y1) : (rect.Y0 - e0, rect.Y1 + e1, rect.X0, rect.X1);
             // A primeira e a última barra com a face, e não o eixo, a um cobrimento da borda (7.4.7.2).
             var edge = cover + layer.Diameter / 2;
-            var count = (int)Math.Floor((a1 - a0 - 2 * edge) / layer.Spacing + 1e-9) + 1;
+            var (room0, room1) = (LoopRoom(!alongX, a0), LoopRoom(!alongX, a1));
+            var count = (int)Math.Floor((a1 - a0 - 2 * edge - room0 - room1) / layer.Spacing + 1e-9) + 1;
             var cut = new int[openings.Count];
             var groups = new List<(int First, int Count, List<(double From, double To)> Pieces)>();
             for (var k = 0; k < count; k++)
             {
-                var a = a0 + edge + k * layer.Spacing;
+                var a = a0 + edge + room0 + k * layer.Spacing;
                 var pieces = new List<(double From, double To)> { (from, to) };
                 foreach (var (o, n) in openings.Select((o, n) => (o, n)))
                 {
@@ -171,7 +185,7 @@ public sealed partial class ConcreteMemberDesigner
 
             foreach (var (first, n, pieces) in groups)
             {
-                var a = a0 + edge + first * layer.Spacing;
+                var a = a0 + edge + room0 + first * layer.Spacing;
                 foreach (var (f, t) in pieces)
                 {
                     var (bar, u) = (Bar(mark, layer.Diameter, alongX, f, t, a, z, n, layer.Spacing), alongX ? ex : ey);
@@ -192,8 +206,9 @@ public sealed partial class ConcreteMemberDesigner
                 var anchor = lb is null ? 40 * phi : Anchorage.Basic(phi, lb);
                 var (f, t) = (Math.Max(from, of0 - anchor), Math.Min(to, of1 + anchor));
                 var gap = Math.Max(0.02, phi) + phi;
-                list.Add(Bar(mark + "R", phi, alongX, f, t, oa0 - edge - (perSide - 1) * gap, z, perSide, gap));
-                list.Add(Bar(mark + "R", phi, alongX, f, t, oa1 + edge, z, perSide, gap));
+                var loop = (alongX ? loopY : loopX)?.Diameter ?? 0; // por dentro do U da abertura
+                list.Add(Bar(mark + "R", phi, alongX, f, t, oa0 - edge - loop - (perSide - 1) * gap, z, perSide, gap));
+                list.Add(Bar(mark + "R", phi, alongX, f, t, oa1 + edge + loop, z, perSide, gap));
             }
         }
 
@@ -298,7 +313,7 @@ public sealed partial class ConcreteMemberDesigner
             {
                 // Sem continuidade: do apoio (4 cm além do eixo) para dentro, com gancho para baixo no apoio.
                 var n = (int)Math.Floor((g1 - g0 - 2 * cover - phi) / layer.Spacing + 1e-9) + 1;
-                var outer = line - inward * Beyond(parallelToY, line, SlabDetailing.SupportExtension);
+                var outer = line - inward * (flat && FreeEdge(parallelToY, line) ? -cover - phi / 2 : Beyond(parallelToY, line, SlabDetailing.SupportExtension));
                 var (far0, far1) = parallelToY ? (rect.X0 + cover + phi / 2, rect.X1 - cover - phi / 2) : (rect.Y0 + cover + phi / 2, rect.Y1 - cover - phi / 2);
                 var inner = Math.Clamp(line + inward * Math.Max(criteria.SlabEdgeReach * lx, Diagram(parallelToY, line, g0, g1, inward, phi, rect)), far0, far1);
                 var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), g0 + cover + phi / 2, z, n, layer.Spacing);
@@ -367,6 +382,56 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
+        // U da borda livre e das aberturas (Figura 20.1): "side" aponta da borda para dentro do concreto.
+        void Loop(bool alongX, double line, double side, double s0, double s1, bool opening)
+        {
+            if ((alongX ? loopX : loopY) is not { } loop)
+                return;
+            var phi = loop.Diameter;
+            var (lo, hi, l0, l1) = alongX ? (rect.X0, rect.X1, rect.Y0, rect.Y1) : (rect.Y0, rect.Y1, rect.X0, rect.X1);
+            var anchor = lb is null ? 40 * phi : Anchorage.Basic(phi, lb);
+            var reach = Math.Min(Math.Max(2 * h, anchor), (side > 0 ? hi - line : line - lo) - cover);
+            var (at, end) = (line + side * (cover + phi / 2), line + side * reach);
+            var (zb, zt) = alongX ? (bottom + phi / 2, top - phi / 2)
+                : (bottom + Math.Max(bx?.Diameter ?? 0, loopX?.Diameter ?? 0) + phi / 2, top - Math.Max(tx?.Diameter ?? 0, loopX?.Diameter ?? 0) - phi / 2);
+            var e = cover + phi / 2;
+            if (reach < 2 * e || zt <= zb || s1 - s0 < 2 * e)
+                return;
+            // No meio do vão entre as barras da malha, que têm o mesmo passo.
+            var origin0 = l0 + e + LoopRoom(!alongX, l0) + loop.Spacing / 2;
+            var first = origin0 + Math.Ceiling((s0 + e - origin0) / loop.Spacing - 1e-9) * loop.Spacing;
+            var n = (int)Math.Floor((s1 - e - first) / loop.Spacing + 1e-9) + 1;
+            if (n < 1)
+                (first, n) = ((s0 + s1) / 2, 1);
+            // Em laje fina a dobra não cabe em pé e o U deita, como o gancho da malha.
+            var (bend, tall) = (BeamDetailing.MandrelDiameter(phi) + phi, zt - zb);
+            var lean = Math.Sqrt(Math.Max(0, bend * bend - tall * tall));
+            Vector3 P(double t, double s, double z) => alongX ? G(t, s, z) : G(s, t, z);
+            list.Add(new RebarPlacement("N6", RebarKind.Longitudinal, phi, [P(end, first, zb), P(at, first, zb), P(at, first + lean, zt), P(end, first + lean, zt)],
+                0, 0, BeamDetailing.MandrelDiameter(phi), n, loop.Spacing, alongX ? ey : ex));
+
+            // Uma barra ao longo da borda em cada canto do U: embaixo é a da malha paralela (ou o reforço da abertura), se houver.
+            var (from, to) = opening ? (Math.Max(s0 - anchor, l0 + cover), Math.Min(s1 + anchor, l1 - cover)) : (s0 + cover, s1 - cover);
+            var inner = line + side * (cover + 1.5 * phi);
+            if ((alongX ? by : bx) is null)
+                list.Add(Bar("N7", phi, !alongX, from, to, inner, zb + phi, 1, loop.Spacing));
+            if (!list.Any(b => b.Mark == "N5" && Math.Abs(Vector3.Dot(b.Direction, alongX ? ex : ey)) > 0.5))
+                list.Add(Bar("N7", phi, !alongX, from, to, inner, zt - phi, 1, loop.Spacing));
+        }
+
+        foreach (var alongX in new[] { true, false })
+        {
+            var (lo, hi, l0, l1) = alongX ? (rect.X0, rect.X1, rect.Y0, rect.Y1) : (rect.Y0, rect.Y1, rect.X0, rect.X1);
+            if (FreeEdge(alongX, lo)) Loop(alongX, lo, 1, l0, l1, false);
+            if (FreeEdge(alongX, hi)) Loop(alongX, hi, -1, l0, l1, false);
+            foreach (var o in openings)
+            {
+                var (o0, o1, s0, s1) = alongX ? (o.X0, o.X1, o.Y0, o.Y1) : (o.Y0, o.Y1, o.X0, o.X1);
+                Loop(alongX, o0, -1, s0, s1, true);
+                Loop(alongX, o1, 1, s0, s1, true);
+            }
+        }
+
         // Perna de 90° nas pontas dos negativos que ainda não têm, na altura da laje mais fina em que a ponta cai. Sem
         // SlabTopLegs, só na que chega à borda de fora: ali a barra acaba antes de ancorar.
         RebarPlacement Legged(RebarPlacement b)
@@ -388,7 +453,59 @@ public sealed partial class ConcreteMemberDesigner
             return b with { Points = [.. b.Points[0] == first ? Leg(first) : [], .. b.Points, .. b.Points[^1] == last ? Leg(last) : []] };
         }
 
-        return new MemberRebars(plateId, cover, Distinct([.. Joined(list).Select(Legged)]));
+        // A malha que cruza a emenda é a da mesma face, do lado de dentro.
+        (SlabLayer?, Vector3) Crossing(RebarPlacement b)
+        {
+            var (alongX, upper) = (Math.Abs(Vector3.Dot(b.Direction, ey)) > 0.5, b.Points.Max(p => Vector3.Dot(p - origin, ez)) > (top + bottom) / 2 && !b.Mark.StartsWith("N1", StringComparison.Ordinal) && !b.Mark.StartsWith("N2", StringComparison.Ordinal));
+            return (upper ? alongX ? ty : tx : alongX ? by : bx, ez * (upper ? -1 : 1));
+        }
+
+        return new MemberRebars(plateId, cover, Distinct([.. Joined(list).Select(Legged).SelectMany(b => Stocked(b, criteria.StockLength, lb, Crossing(b)))]));
+    }
+
+    /// <summary>Barra de laje mais longa que a comercial, em trechos iguais emendados por traspasse na mesma seção (9.5.2.2, 100 % das barras,
+    /// na tensão fyd) e, em cada terço extremo da emenda, a armadura transversal que falta para metade da força de uma barra, a 15 cm no
+    /// máximo (9.5.2.4.1). A malha que já cruza a emenda conta.</summary>
+    internal static IEnumerable<RebarPlacement> Stocked(RebarPlacement bar, double stock, ConcreteDesignParameters? concrete, (SlabLayer? Layer, Vector3 Inner) crossing)
+    {
+        var pts = bar.Points;
+        var lengths = pts.Zip(pts.Skip(1), (p, q) => (q - p).Length).ToList();
+        var total = lengths.Sum();
+        if (total <= stock + 1e-6)
+            return [bar];
+        var phi = bar.Diameter;
+        var lap = concrete is null ? 80 * phi : Laps.Tension(phi, concrete, 100, 1, 1);
+        var k = lengths.IndexOf(lengths.Max()); // só o trecho reto se divide; as pontas dobradas ficam nas peças de fora
+        var axis = (pts[k + 1] - pts[k]).Normalized();
+        var pieces = (int)Math.Ceiling((total - lap) / (stock - lap) - 1e-9);
+        var step = (total + (pieces - 1) * lap) / pieces - lap;
+        var before = lengths.Take(k).Sum();
+        var list = new List<RebarPlacement>();
+        for (var i = 0; i < pieces; i++)
+        {
+            // Encostada na vizinha: uma peça sim, outra não, um φ para o lado.
+            var shift = bar.Direction * (i % 2 * phi);
+            var (from, to) = (i * step - before, i * step + step + lap - before);
+            List<Vector3> run = [.. i == 0 ? pts.Take(k + 1) : [pts[k] + axis * from], .. i == pieces - 1 ? pts.Skip(k + 1) : [pts[k] + axis * to]];
+            list.Add(bar with { Points = [.. run.Select(p => p + shift)] });
+        }
+
+        var third = lap / 3;
+        var cross = crossing.Layer ?? new SlabLayer(0.005, third);
+        var there = crossing.Layer is null ? 0 : (int)Math.Floor(third / cross.Spacing + 1e-9);
+        var area = Math.PI * cross.Diameter * cross.Diameter / 4;
+        var more = Math.Max((int)Math.Ceiling(Math.PI * phi * phi / 8 / area - 1e-6), (int)Math.Ceiling(third / 0.15 - 1e-9)) - there;
+        if (more <= 0)
+            return list;
+        for (var i = 1; i < pieces; i++)
+            foreach (var at in new[] { i * step - before, i * step - before + 2 * third })
+            {
+                var p = pts[k] + axis * (at + third / (2 * more)) + crossing.Inner * ((phi + cross.Diameter) / 2);
+                list.Add(new RebarPlacement("NT", RebarKind.Longitudinal, cross.Diameter, [p - bar.Direction * 0.05, p + bar.Direction * ((bar.Count - 1) * bar.Spacing + 0.05)],
+                    0, 0, BeamDetailing.MandrelDiameter(cross.Diameter), more, third / more, axis));
+            }
+
+        return list;
     }
 
     private static bool IsNegative(RebarPlacement b) => b.Mark.StartsWith("N3", StringComparison.Ordinal) || b.Mark.StartsWith("N4", StringComparison.Ordinal);
