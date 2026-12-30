@@ -16,8 +16,8 @@ namespace Reacao.Codes.Design;
 /// </remarks>
 internal sealed class LateralBracing(StructuralModel model, IDesignForces forces, IReadOnlyList<string> ultimate, Func<Section, (double H0, bool Lying)?> flanges, Func<Member, bool> covered)
 {
-    /// <summary>Contenção pedida à barra: força (kN), rigidez (kN/m) e de onde vem.</summary>
-    internal sealed record Demand(double Force, double Stiffness, double N, double M, double H0, double Cd, int Supported, Node Node, string Combination);
+    /// <summary>Contenção pedida à barra: a maior força (kN), a maior rigidez (kN/m) e a peça de onde cada uma vem.</summary>
+    internal sealed record Demand(double Force, double Stiffness, double N, double M, double H0, double Cd, int Supported, Node Node, string Combination, int Stiffest);
 
     /// <summary>O que uma peça pede no nó, na pior combinação, em cada direção local.</summary>
     private sealed record Need(double Force, double Stiffness, double N, double M, double H0, double Cd, string Combination);
@@ -44,8 +44,13 @@ internal sealed class LateralBracing(StructuralModel model, IDesignForces forces
                 var y = Along(1) >= 0.9;
                 if (!y && Along(2) < 0.9)
                     continue;
-                if (_needs.GetOrAdd((m.Id, node.Id, y), _ => NeedOf(m, node, y)) is { } need && !(need.Force <= worst?.Force))
-                    worst = new(need.Force, need.Stiffness, need.N, need.M, need.H0, need.Cd, m.Id, node, need.Combination);
+                if (_needs.GetOrAdd((m.Id, node.Id, y), _ => NeedOf(m, node, y)) is not { } need)
+                    continue;
+                // A maior rigidez pode vir de outra peça, travada mais de perto, que não a da maior força.
+                var (stiffness, stiffest) = need.Stiffness > (worst?.Stiffness ?? 0) ? (need.Stiffness, m.Id) : (worst!.Stiffness, worst.Stiffest);
+                worst = need.Force > (worst?.Force ?? 0)
+                    ? new(need.Force, stiffness, need.N, need.M, need.H0, need.Cd, m.Id, node, need.Combination, stiffest)
+                    : worst! with { Stiffness = stiffness, Stiffest = stiffest };
             }
         }
 
@@ -93,8 +98,11 @@ internal sealed class LateralBracing(StructuralModel model, IDesignForces forces
             var cd = moment > 0 && stations.Any(s => s.My * end.My < -1e-6) ? 2.0 : 1.0;
             var (cn, cm) = (n > 0 ? Nbr8800.ColumnBracing(n, unbraced, Math.Max(inside, 1)) : null, moment > 0 ? Nbr8800.BeamBracing(moment, h0, lb, cd) : null);
             var force = (cn?.Force ?? 0) + (cm?.Force ?? 0);
+            var stiffness = Math.Max(worst?.Stiffness ?? 0, (cn?.Stiffness ?? 0) + (cm?.Stiffness ?? 0));
             if (force > (worst?.Force ?? 1e-3))
-                worst = new(force, (cn?.Stiffness ?? 0) + (cm?.Stiffness ?? 0), n, moment, h0, cd, c);
+                worst = new(force, stiffness, n, moment, h0, cd, c);
+            else if (worst is not null)
+                worst = worst with { Stiffness = stiffness };
         }
 
         return worst;
@@ -112,8 +120,8 @@ internal sealed class LateralBracing(StructuralModel model, IDesignForces forces
     /// <param name="check">Verifica a barra só com os esforços dados.</param>
     public MemberCheckResult With(Member brace, MemberCheckResult result, Func<IDesignForces, IReadOnlyList<string>, MemberCheckResult> check)
     {
-        var idle = result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error && n.Id == "SEM_ESFORCOS");
-        if (result.Code is null || !idle && result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error) || Of(brace) is not { } d)
+        // A barra sem esforço nenhum segue não verificada: pode faltar a direção de vento que a traciona.
+        if (result.Code is null || result.Notes.Any(n => n.Kind == CriteriaIssueKind.Error) || Of(brace) is not { } d)
             return result;
         IReadOnlyList<string> names = brace.AxialLimit == AxialLimit.TensionOnly ? ["tração"] : ["tração", "compressão"];
         MemberCheckResult own;
@@ -151,7 +159,7 @@ internal sealed class LateralBracing(StructuralModel model, IDesignForces forces
         trail.Add(new CalcStep
         {
             Id = "nbr8800.contencao.rigidez",
-            Title = "Rigidez da contenção",
+            Title = $"Rigidez da contenção da barra {d.Stiffest}",
             Formula = d.M > 0 ? "S_br = 2·(4 − 2/n)·γ_r·N/L_bc + 10·γ_r·M·C_d/(L_bb·h_o) ≤ E·A/L" : "S_br = 2·(4 − 2/n)·γ_r·N/L_bc ≤ E·A/L",
             Symbols = [new("S_br", d.Stiffness, "kN/m", "rigidez exigida, γ_r = 1,35")],
             Value = provided,
@@ -163,7 +171,6 @@ internal sealed class LateralBracing(StructuralModel model, IDesignForces forces
         return result with
         {
             Checks = result.Checks.Append(new MemberCheck("nbr8800.contencao", "Contenção lateral", norm, d.Combination, brace.Start.Id == d.Node.Id ? 0 : brace.Length, u, trail)).ToList(),
-            Notes = idle ? result.Notes.Select(n => n.Id == "SEM_ESFORCOS" ? n with { Kind = CriteriaIssueKind.Note } : n).ToList() : result.Notes,
         };
     }
 

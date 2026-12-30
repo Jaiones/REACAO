@@ -732,9 +732,11 @@ public class SteelMemberDesignerTests
         static MemberCheckResult Rod((StructuralModel Model, Forces Forces) c) => new SteelMemberDesigner().Check(c.Model, c.Forces, [3]).Single();
         static MemberCheck Brace(MemberCheckResult r) => r.Checks.Single(c => c.Id == "nbr8800.contencao");
 
-        // Sem esforço nenhum o tirante deixa de sair como não verificado.
-        var idle = Rod(Case(0));
-        Assert.Equal(CheckStatus.Ok, idle.Status);
+        // Sem esforço nenhum o tirante segue não verificado: pode faltar a direção de vento que o traciona.
+        Assert.Equal("SEM_ESFORCOS", Assert.Single(Rod(Case(0)).Notes).Id);
+        Assert.Empty(Rod(Case(0)).Checks);
+
+        var idle = Rod(Case(0, rodForce: 1));
         Assert.Equal(10, Brace(idle).Trail.Value, 9);
         Assert.Equal(1800, Brace(idle).Trail.Find("nbr8800.contencao.rigidez")!.Symbols.Single().Value, 9);
 
@@ -744,7 +746,7 @@ public class SteelMemberDesignerTests
         Assert.Equal(3, loaded.Checks.Where(c => c.Id.StartsWith("nbr8800.tracao", StringComparison.Ordinal)).Max(c => c.Utilization) / Brace(loaded).Utilization, 6);
 
         var i = (Reacao.Catalogs.Sections.ISection)W460.Section;
-        Assert.Equal(10 + 0.02 * 100 / (i.D - i.Tf), Brace(Rod(Case(100))).Trail.Value, 9);
+        Assert.Equal(10 + 0.02 * 100 / (i.D - i.Tf), Brace(Rod(Case(100, null, 1))).Trail.Value, 9);
 
         // Quem calcula o pilar com os 6 m inteiros não conta com a contenção; barra inclinada também fica fora.
         var whole = new MemberDesign { BucklingZ = BucklingAxis.WithLength(6), LateralBuckling = new LateralBuckling { Top = new() { UnbracedLength = 6 }, Bottom = new() { UnbracedLength = 6 } } };
