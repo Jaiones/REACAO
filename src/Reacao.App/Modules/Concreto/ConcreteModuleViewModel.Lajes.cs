@@ -125,7 +125,7 @@ public sealed partial class ConcreteModuleViewModel
         if (marks.Count > 0)
         {
             foreach (var s in BarSchedule.Summary(marks))
-                SlabSummary.Add(new SummaryRow($"φ {Num(s.Diameter * 1000, "0.#")}", Num(s.Length, "0.0"), Num(s.Mass, "0.0")));
+                SlabSummary.Add(SummaryRow.Of(s, _l.Culture));
             SlabTotalText = _l.Format("concreteModule.total", Num(marks.Sum(m => m.Mass), "0.0"));
         }
 

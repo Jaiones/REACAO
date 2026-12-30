@@ -111,6 +111,7 @@
   "concreteModule.negativeReach.note": "Minimum reach from the support, as a fraction of the shorter span (between slabs, the larger of the two). With results available, the bar goes further where the moment diagram requires it.",
   "concreteModule.library.note": "Bar sizes the program may choose for each element type: beams from φ8, columns from φ10 (18.4.2.1) and slabs up to φ20 (the h/8 limit of 20.1 still applies). If none of the listed sizes covers the slab steel area, the φ5 to φ16 series is used. Linear mass with 7850 kg/m³.",
   "concreteModule.library.bar": "Bar",
+  "concreteModule.library.steel": "Steel",
   "concreteModule.library.area": "Area (cm²)",
   "concreteModule.library.mass": "Mass (kg/m)",
   "edit.reinforcement": "Reinforcement of member {0}",

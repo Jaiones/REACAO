@@ -36,7 +36,7 @@ public sealed record RebarPlacement(string Mark, RebarKind Kind, double Diameter
 {
     /// <summary>Aço da barra: CA-60 no fio de 5 mm, CA-50 nas demais (o cálculo usa fyk = 500 MPa).</summary>
     // shortcut: aço pela bitola; quando o critério tiver o aço do estribo, ler de lá.
-    public string Steel => Diameter <= 0.005 + 1e-9 ? "CA-60" : "CA-50";
+    public string Steel => Reacao.Catalogs.Materials.ReinforcingSteels.Of(Diameter).Name;
 
     /// <summary>Camada da barra longitudinal da viga: 1 junto à face, 2 a segunda e assim por diante; 0 nas demais.</summary>
     public int Layer { get; init; }
@@ -253,10 +253,8 @@ public sealed partial class ConcreteMemberDesigner
     /// Barras transversais de diâmetro <paramref name="t"/> que somam metade da força de uma barra emendada, em cada terço extremo
     /// (Figura 9.5); no pilar são estribos, com os dois ramos. O teto de 435 MPa do fio CA-60 é da força cortante (17.4.2.2) e não entra aqui.
     /// </summary>
-    private static double LapHoops(double phi, double t) => phi * phi * Fyk(phi) / (2 * t * t * Fyk(t));
-
-    // Fio de 5 mm: CA-60; as demais, CA-50, MPa.
-    private static double Fyk(double diameter) => diameter <= 0.005 + 1e-9 ? 600 : 500;
+    private static double LapHoops(double phi, double t) => phi * phi * Reacao.Catalogs.Materials.ReinforcingSteels.Of(phi).Fyk
+        / (2 * t * t * Reacao.Catalogs.Materials.ReinforcingSteels.Of(t).Fyk);
 
     // Menor passo dos estribos do pilar, m: com φ 5 sobram 2 cm livres.
     private const double LeastLapPitch = 0.025;
