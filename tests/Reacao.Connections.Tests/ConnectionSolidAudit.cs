@@ -56,7 +56,9 @@ internal static class ConnectionSolidAudit
             }
 
             var declared = pair.Sum(w => w.Weld.Length);
-            var seat = Seat(a, b, pair.Max(w => w.Weld.Leg)) + Seat(b, a, pair.Max(w => w.Weld.Leg));
+            // Nó de U com chapas prolongando a aba: o filete da barra corre na borda e no rasgo delas.
+            var onto = c.Template == nameof(BracingTemplates.ChannelJoint) ? [b, .. parts.Where(p => p.Key > 0).Select(p => p.Value)] : new[] { b };
+            var seat = onto.Sum(t => Seat(a, t, pair.Max(w => w.Weld.Leg)) + Seat(t, a, pair.Max(w => w.Weld.Leg)));
             found.Add(new("solda", $"{pair.Key.Part}×{pair.Key.Target}", declared * 1000, seat * 1000));
         }
 
@@ -132,7 +134,7 @@ internal static class ConnectionSolidAudit
         var each = atNode.Select(c =>
         {
             var built = ConnectionOperations.Prepared(model, c);
-            var parts = ConnectionGeometry.Plates(model, built).Concat(ConnectionGeometry.Members(model, built)).Where(x => x.Faces.Count > 0).ToList();
+            var parts = ConnectionGeometry.Plates(model, built).Concat(Seated(model, built, ConnectionGeometry.Members(model, built))).Where(x => x.Faces.Count > 0).ToList();
             return (Connection: c, Parts: parts);
         }).ToList();
         var found = new List<Finding>();

@@ -100,7 +100,25 @@ public static partial class BracingTemplates
         }
 
         // Contorno em (x do banzo, distância à borda da aba), com os rasgos da direita para a esquerda na borda de fora.
-        var outline = new List<(double U, double V)> { (from, 0), (to, 0), (to, plate.Height) };
+        // Onde o banzo dobra no nó (cumeeira), a chapa segue a borda da aba da outra metade, para não entrar nela.
+        var outline = new List<(double U, double V)> { (to, 0), (to, plate.Height) };
+        var bend = ChannelBend(model, c, chord);
+        if (Math.Abs(bend) > 1e-3)
+        {
+            var miter = tip * Math.Tan(bend / 2);
+            double Edge(double u) => Math.Max(0, (miter - u) * Math.Tan(bend));
+            if (welds.Any(w => w.Weld!.Value.Notch.Any(p => p.V - Edge(p.U) < ChannelStrip / 2)))
+            {
+                return null;
+            }
+
+            outline.InsertRange(0, [(from, (miter - from) * Math.Tan(bend)), (miter, 0)]);
+        }
+        else
+        {
+            outline.Insert(0, (from, 0));
+        }
+
         outline.AddRange(welds.Select(w => w.Weld!.Value.Notch.OrderByDescending(p => p.V).ToList())
             // Os dois pontos da borda e os dois do fundo; na ordem do contorno: borda direita, fundo do mesmo lado, outro fundo, borda esquerda.
             .Select(q => (Right: q[0].U > q[1].U ? q[0] : q[1], Left: q[0].U > q[1].U ? q[1] : q[0], Bottom: new[] { q[2], q[3] }))
@@ -158,6 +176,18 @@ public static partial class BracingTemplates
     /// <summary>O banzo segue pelo nó, reto ou com a dobra da cumeeira, mesmo que a outra ponta dele esteja em outra ligação.</summary>
     private static bool ChordContinues(StructuralModel model, GenericConnection c, Member chord) =>
         model.Members.Any(m => m != chord && (m.Start.Id == c.Node || m.End.Id == c.Node) && SameChord(m, chord, c.Node));
+
+    /// <summary>Dobra do banzo no nó (rad): positiva se a outra metade vira para o lado das bordas das abas, zero se é reto ou acaba ali.</summary>
+    private static double ChannelBend(StructuralModel model, GenericConnection c, Member chord)
+    {
+        if (Span(chord) is not { } cs || model.Members.FirstOrDefault(m => m != chord && (m.Start.Id == c.Node || m.End.Id == c.Node) && SameChord(m, chord, c.Node)) is not { } other)
+        {
+            return 0;
+        }
+
+        var d = Direction(other, c.Node);
+        return Math.Atan2(Vector3.Dot(d, WebNormal(chord) * Math.Sign(cs.Lo + cs.Hi)), -Vector3.Dot(d, Direction(chord, c.Node)));
+    }
 
     /// <summary>
     /// Largura útil da chapa dos dois lados do rasgo de cada barra, no fundo dele e perpendicular à barra: até onde a força se
