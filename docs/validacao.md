@@ -893,6 +893,16 @@ Wight e MacGregor, *Reinforced Concrete*, 6ª ed., 12-9, p. 627. Oito pilares nu
 
 Em dois prédios completos, o fator que multiplica o giro sai 1,06 (casa) e 1,07 (nove pavimentos), sem aviso.
 
+## Parede do modelo (30/12/2026)
+
+Faixa de 1 m em conta fechada contra as cascas do modelo (malha de 0,25 m), em `WallDesignTests`.
+
+| Caso | Conta fechada | Reação |
+|---|---|---|
+| Cortina de 3 m em balanço com água, 25 cm | 1,4·γ·H³/6 = 63,0 kN·m/m no pé | 67,5 |
+| A mesma, 20 cm, apoiada na laje de cima | 1,4·γ·H³/15 = 25,2 no pé e 1,4·γ·H³/33,5 = 11,3 no vão | entre 22 e 26,5; entre 8 e 12,5 |
+| Parede de 15 cm com 700 kN/m, entre lajes | seção com as barras adotadas no momento mínimo mais 2ª ordem | aproveitamento de 0,80 a 1,02 |
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.

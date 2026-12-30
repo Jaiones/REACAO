@@ -1,0 +1,119 @@
+using Reacao.Codes.Memorial;
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Columns;
+using Reacao.Core.Model;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
+using Reacao.Editor.Reports;
+using Reacao.Editor.Results;
+using Xunit;
+
+namespace Reacao.Editor.Tests;
+
+/// <summary>
+/// Parede do modelo pela NBR 6118:2023, contra faixas de 1 m em conta fechada: cortina em balanço com água, cortina apoiada na laje
+/// de cima e parede comprimida pelo pilar-padrão com curvatura aproximada (15.8.3.3.2).
+/// </summary>
+public class WallDesignTests
+{
+    private const double Height = 3;
+    // Sem Poisson, para a parede longa trabalhar como a faixa.
+    private static readonly Material C30 = new("C30", 26e6, 25, 13e6, 1e-5, 2.5) { Kind = MaterialKind.CastInPlaceConcrete };
+
+    // Parede de 6 m no plano XZ, engastada em toda a base, com ou sem laje no topo e carga vertical na borda de cima.
+    internal static (StructuralModel Model, ResultSet Set) Wall(double h, double top = 0, bool slab = false, bool water = true, bool reversed = false)
+    {
+        var m = new StructuralModel();
+        for (var i = 0; i <= 24; i++)
+            m.AddSupport(Support.Fixed(m.AddNode(i + 1, i * 0.25, 0, -Height)));
+        Vector3[] o = [new(0, 0, -Height), new(6, 0, -Height), new(6, 0, 0), new(0, 0, 0)];
+        m.SetPlate(new Plate(1, reversed ? [o[1], o[0], o[3], o[2]] : o, h, C30, 0.25) { Kind = PlateKind.Wall });
+        if (slab)
+        {
+            for (var i = 0; i <= 24; i++)
+                m.AddSupport(Support.Fixed(m.AddNode(100 + i, i * 0.25, 4, 0)));
+            m.SetPlate(new Plate(2, [new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)], 0.12, C30, 0.25));
+        }
+
+        var g = new LoadCase("G", includeSelfWeight: true) { Nature = LoadNature.Permanent };
+        if (top > 0)
+            g.Add(new PlateLineLoad(1, new(0, 0, 0), new(6, 0, 0), -top));
+        m.AddLoadCase(g);
+        var d = ModelBridge.FromModel(m);
+        if (water)
+            d = WallPressureEdits.Put([1], "Água", new WallPressure(1, WallPressure.Water)).Apply(d);
+        d = CombinationEdits.Generate(d).Edit!.Apply(d);
+        var set = AnalysisRunner.Run(d, 1, TestContext.Current.CancellationToken);
+        return (ModelBridge.ToModel(d), set);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cantilever_wall_with_water_matches_the_strip(bool reversed)
+    {
+        var (model, set) = Wall(0.25, reversed: reversed);
+        var r = Assert.Single(SlabChecks.Walls(model, set));
+        Assert.True(r.Issue is null, r.Issue);
+        // Md = 1,4·γ·H³/6 = 63 kN·m/m no pé, tracionando a face da água (a cortante do elemento, a favor da segurança, passa até 8 % com esta malha); a outra face não é tracionada na vertical.
+        var wet = r.Md.VerticalFront > r.Md.VerticalBack;
+        var (md, dry, steel, face) = wet ? (r.Md.VerticalFront, r.Md.VerticalBack, r.VerticalFront, r.Front) : (r.Md.VerticalBack, r.Md.VerticalFront, r.VerticalBack, r.Back);
+        Assert.InRange(md, 63, 63 * 1.08);
+        Assert.True(dry < 0.05 * 63, $"{dry}");
+        // A água fica do lado para onde a parede não é empurrada.
+        var push = model.LoadCases.Single(c => c.Name == "Água").PlatePressures.Sum(p => p.At(-Height)) * PlaneGeometry.Normal(model.Plates.First().Outline).Y;
+        Assert.Equal(push > 0 ? "−Y" : "+Y", face);
+        // Cobrimento de elemento em contato com o solo, 3 cm, e a vertical por dentro: a área não fica abaixo da flexão simples.
+        Assert.True(steel >= RectangularBeamFlexure.DesignSingly(1, 0.25, 0.25 - 0.03 - 0.015, 63, new ConcreteDesignParameters(30)).As);
+        Assert.InRange(r.Wk, 0, r.WkLimit);
+        Assert.Equal(2 * Height * Math.Sqrt(12) / 0.25, r.Lambda, 6);
+    }
+
+    [Fact]
+    public void Slab_on_top_props_the_wall()
+    {
+        var (model, set) = Wall(0.20, slab: true);
+        var r = Assert.Single(SlabChecks.Walls(model, set));
+        Assert.True(r.Issue is null, r.Issue);
+        // Engastada embaixo e apoiada em cima: 1,4·γ·H³/15 = 25,2 no pé e 1,4·γ·H³/33,5 = 11,3 no vão; a laje segura um pouco do giro.
+        Assert.InRange(Math.Max(r.Md.VerticalFront, r.Md.VerticalBack), 22, 26.5);
+        Assert.InRange(Math.Min(r.Md.VerticalFront, r.Md.VerticalBack), 8, 12.5);
+        Assert.Equal(Height * Math.Sqrt(12) / 0.20, r.Lambda, 6);
+        Assert.True(r.Issue is null, r.Issue);
+    }
+
+    [Fact]
+    public void Loaded_wall_resists_the_second_order_moment()
+    {
+        var (model, set) = Wall(0.15, top: 700, slab: true, water: false);
+        var r = Assert.Single(SlabChecks.Walls(model, set));
+        Assert.True(r.Issue is null, r.Issue);
+        // Nd = 1,4·(700 + 25·0,15·3) e λ = 69,3: momento mínimo mais 2ª ordem a meia altura, na seção com as barras adotadas.
+        // Com 15 cm, γn = 1,95 − 0,05·15 = 1,2 (13.2.3).
+        Assert.Equal(1.2, r.GammaN, 9);
+        var nd = 1.4 * (700 + 25 * 0.15 * Height / 2);
+        var concrete = new ConcreteDesignParameters(30);
+        var total = nd * (0.015 + 0.03 * 0.15) + nd * Height * Height / 10 * 0.005 / (0.15 * (nd / (0.15 * concrete.Fcd) + 0.5));
+        var arm = 0.15 / 2 - 0.025 - 0.015; // classe I de pilar: 2,5 cm
+        double Use(double steel) => new RectangularColumnSection(1, 0.15, [new(0, -arm, steel), new(0, arm, steel)], concrete).Utilization(1.2 * nd, 1.2 * total, 0);
+        Assert.InRange(Use(Math.Min(r.VerticalFront, r.VerticalBack)), 0.80, 1.02);
+        Assert.True(r.VerticalFront + r.VerticalBack >= Math.Max(0.004 * 0.15, 0.15 * r.Compression / Nbr6118.Fyd(500_000)));
+        Assert.True(r.HorizontalFront >= 0.25 * r.VerticalFront);
+        var memorial = string.Join("\n", ProjectMemorial.Build(model, set, ApostilaLevel.Technical).Chapters.SelectMany(c => c.Tables).SelectMany(t => t.Rows).SelectMany(r => r));
+        Assert.Contains("Parede 1", memorial);
+        Assert.Contains("γn = 1,20", memorial);
+        // Sem a laje, 6 m de flambagem: λ = 139 com muita compressão não é verificada, e não passa calada.
+        var (free, freeSet) = Wall(0.15, top: 700, water: false);
+        Assert.Contains("λ = 139", Assert.Single(SlabChecks.Walls(free, freeSet)).Issue);
+    }
+
+    [Fact]
+    public void Thin_wall_fails_and_coverage_follows()
+    {
+        var (model, set) = Wall(0.12);
+        Assert.NotNull(Assert.Single(SlabChecks.Walls(model, set)).Issue);
+        Assert.Contains(DesignCoverage.Outside(model, slabsChecked: true), l => l.Contains("parede", StringComparison.Ordinal) && l.Contains("flecha", StringComparison.Ordinal));
+        Assert.Contains(DesignCoverage.Outside(model), l => l.Contains("parede", StringComparison.Ordinal) && l.Contains("reacao_concreto", StringComparison.Ordinal));
+    }
+}
