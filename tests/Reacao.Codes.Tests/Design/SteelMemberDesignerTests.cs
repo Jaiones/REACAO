@@ -103,6 +103,20 @@ public class SteelMemberDesignerTests
         Assert.DoesNotContain(r.Notes, n => n.Id == "VIGA_MISTA_NAO_ESCORADA");
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_OMISSOES");
 
+        // Cisalhamento longitudinal (conta à mão em SteelDesignLimitsTests.SlabLongitudinalShear): v_Sd = 295,3 kN/m pede
+        // (295,3 − 132,6)/434,8 = 3,7 cm²/m nos dois lados, abaixo do mínimo de 0,2 % (4 cm²/m), então 2 cm²/m cruzando a viga.
+        Assert.Contains("2 cm²/m", r.Notes.Single(n => n.Id == "VIGA_MISTA_OMISSOES").Message);
+        Assert.DoesNotContain(r.Checks, c => c.Id == "nbr8800.mista.costura");
+        MemberCheckResult With(string steel)
+        {
+            options[CompositeBeamKeys.TransverseSteel] = steel;
+            return Assert.Single(new SteelMemberDesigner().Check(model, forces));
+        }
+
+        Assert.Equal(295.3 / 350.0, With("2.5").Checks.Single(c => c.Id == "nbr8800.mista.costura").Utilization, 0.01);
+        Assert.False(With("1.9").Checks.Single(c => c.Id == "nbr8800.mista.costura").Ok);
+        options.Remove(CompositeBeamKeys.TransverseSteel);
+
         // Não escorada (L.5.1.2-g, -j): o perfil sozinho, biapoiado, com o peso próprio (1,25), a laje fresca de 10 cm
         // (25 kN/m³, 1,4) e 1 kN/m² de construção (1,5) na faixa de 2,8 m; laje maciça não trava a mesa: L_b = 9 m e
         // C_b = 12,5/11 da carga uniforme (5.4.2.3). Nesse vão o W 460 sozinho não passa.

@@ -86,7 +86,7 @@ Os itens citados são da ABNT NBR 8800:2024, da NBR 14762:2010, da NBR 7190-1:20
 
 ## Viga mista (Anexo L)
 
-O código cobre o momento positivo e o negativo, os conectores e a disposição deles, a flambagem lateral com distorção, a fase de construção sem escoramento, a flecha com I_ef e a interação mínima. O cisalhamento longitudinal da laje e a fissuração dão a pendência `VIGA_MISTA_OMISSOES`.
+O código cobre o momento positivo e o negativo, os conectores e a disposição deles, a flambagem lateral com distorção, a fase de construção sem escoramento, a flecha com I_ef e a interação mínima. O cisalhamento longitudinal da laje é verificado com a armadura informada no critério; sem ela, a pendência `VIGA_MISTA_OMISSOES` diz quanto precisa. A fissuração segue como pendência.
 
 ## Laje mista (Anexo N)
 

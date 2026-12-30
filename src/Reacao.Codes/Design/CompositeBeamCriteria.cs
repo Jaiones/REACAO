@@ -30,6 +30,9 @@ public static class CompositeBeamKeys
     /// <summary>Conectores entre o apoio e o meio do vão.</summary>
     public const string StudCount = "composite.stud.count";
 
+    /// <summary>Armadura da laje transversal à viga, em cima mais embaixo, que cruza cada lado da mesa (cm²/m, CA-50). Vazio: a ficha diz quanto precisa.</summary>
+    public const string TransverseSteel = "composite.slab.transverseSteel";
+
     /// <summary>Construção escorada.</summary>
     public const string Shored = "composite.shored";
 
