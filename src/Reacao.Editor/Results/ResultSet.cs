@@ -232,20 +232,6 @@ public static class AnalysisRunner
         Solids.TryGetValue(model, out var r) ? r : null;
 
     /// <summary>
-    /// Memória da máquina acima de 3/4 da disponível (conferida depois de uma coleta): o cálculo não começa outro
-    /// caso ou combinação enquanto houver um rodando. Trocável nos testes.
-    /// </summary>
-    internal static Func<bool> MemoryTight { get; set; } = () =>
-    {
-        var info = GC.GetGCMemoryInfo();
-        if (info.MemoryLoadBytes < 0.75 * info.TotalAvailableMemoryBytes)
-            return false;
-        GC.Collect();
-        info = GC.GetGCMemoryInfo();
-        return info.MemoryLoadBytes >= 0.75 * info.TotalAvailableMemoryBytes;
-    };
-
-    /// <summary>
     /// Combinações resolvidas uma a uma (tirantes, base que descola, P-Delta) guardam cada uma os seus deslocamentos e
     /// esforços: ~110 B por nó, ~300 B por barra e ~820 B por casca do modelo calculado, mais ~50 kB fixos (medido no
     /// galpão com ponte rolante em P-Delta, 0,38 MB por combinação, e no prédio de aço com laje mista, já com as cargas
@@ -652,9 +638,13 @@ public static class AnalysisRunner
         var total = model.LoadCases.Count + model.Combinations.Count;
         var done = 0;
         var gate = new object();
+        // Casos e combinações do mesmo modelo repetem a matriz (toda ela, ou por conjunto de barras desligadas): o
+        // primeiro caso fatora e os outros aproveitam.
+        var factors = new LinearStaticAnalysis.FactorCache();
         // Casos e combinações são independentes entre si: resolvidos em paralelo e juntados na ordem do modelo. Cada
         // um guarda a própria fatoração enquanto roda: com a memória apertada, o próximo espera um terminar (lotes).
-        var batch = new MemoryGate(MemoryTight);
+        var batch = new MemoryGate(new MemoryWatch(() => factors.LatestBytes is > 0 and var bytes
+            ? MemoryWatch.PerSolve(bytes) * Environment.ProcessorCount : long.MaxValue).Tight);
         void ForEach(int from, int to, Func<int, string> name, Action<int> solve) =>
             Parallel.For(from, to, new ParallelOptions { CancellationToken = cancel, MaxDegreeOfParallelism = Environment.ProcessorCount }, i =>
             {
@@ -673,9 +663,6 @@ public static class AnalysisRunner
                 }
             });
 
-        // Casos e combinações do mesmo modelo repetem a matriz (toda ela, ou por conjunto de barras desligadas): o
-        // primeiro caso fatora e os outros aproveitam.
-        var factors = new LinearStaticAnalysis.FactorCache();
         // Cada resultado traz de novo os avisos da conferência do modelo: aparecem uma vez só, sem o nome do estado (num
         // galpão com ponte rolante eram milhares de mensagens iguais). Os que a conferência do documento já deu não voltam.
         var ofModel = factors.Validate(model).Where(i => i.Severity == IssueSeverity.Warning).Select(i => i.Diagnostic).DistinctBy(d => (d.Code, d.Message)).ToList();
@@ -1265,6 +1252,47 @@ public static class AnalysisRunner
     {
         var d = e.GetDiagnostic();
         return new ResultMessage(MessageSeverity.Error, d.Code, $"{state}: {d.Message}", d.Entities);
+    }
+}
+
+/// <summary>
+/// Diz se a memória está apertada para resolver em paralelo: mais de 3/4 da máquina em uso e o que sobra não dá para
+/// <paramref name="reserve"/> (bytes que os casos rodando juntos ocupam). Só a ocupação não basta: com outros programas
+/// abertos ela passa de 3/4 e um modelo pequeno era calculado uma combinação por vez, com uma coleta completa em cada uma
+/// (casa de 178 barras e 1 484 combinações: de 15 s para mais de 10 min).
+/// </summary>
+internal sealed class MemoryWatch(Func<long> reserve, Func<(long Load, long Available)>? read = null, Action? collect = null, Func<long>? clock = null)
+{
+    /// <summary>
+    /// Memória (bytes) de um caso rodando, pela fatoração dele: quatro vezes ela (matriz, fatoração e frentes em montagem)
+    /// mais 64 MB (medido em 30/12: casa com fatoração de 5 MB, ~60 MB por caso; prédio com 52 MB, ~230 MB).
+    /// </summary>
+    public static long PerSolve(long factor) => 4 * factor + (64L << 20);
+
+    /// <summary>Intervalo mínimo (ms) entre as coletas completas pedidas aqui.</summary>
+    public const long CollectEvery = 10_000;
+
+    private readonly Func<(long Load, long Available)> _read = read ?? (() => GC.GetGCMemoryInfo() is var i ? (i.MemoryLoadBytes, i.TotalAvailableMemoryBytes) : default);
+    private readonly Action _collect = collect ?? GC.Collect;
+    private readonly Func<long> _clock = clock ?? (() => Environment.TickCount64);
+    private long? _collected;
+
+    public bool Tight()
+    {
+        if (!Short())
+            return false;
+        // Os números são os da última coleta: uma nova pode mostrar que o aperto era memória já solta.
+        if (_collected is { } at && _clock() - at < CollectEvery)
+            return true;
+        _collect();
+        _collected = _clock();
+        return Short();
+    }
+
+    private bool Short()
+    {
+        var (load, available) = _read();
+        return load >= 0.75 * available && available - load < reserve();
     }
 }
 

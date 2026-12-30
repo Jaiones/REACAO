@@ -359,6 +359,9 @@ public static class LinearStaticAnalysis
             }
         }
 
+        /// <summary>Memória (bytes) da fatoração usada por último; zero sem nenhuma.</summary>
+        public long LatestBytes => (Latest?.Stored ?? 0) * sizeof(double);
+
         /// <summary>Quantas fatorações foram feitas e guardadas.</summary>
         internal int Factored { get; private set; }
 

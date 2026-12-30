@@ -179,6 +179,13 @@ public sealed class UnderlayWorkflowTests : IDisposable
             saved[1].HiddenLayers!.Order(StringComparer.Ordinal));
         Assert.NotEmpty(_s.Vm.Dock.View3D.BuildFrame(800, 600).Underlay);
 
+        // Editar o modelo não refaz as faces do IFC (900 mil no Beachlife), que ainda voltavam todas para a placa de vídeo.
+        var geometry = _s.Vm.Display.Underlay;
+        _s.Vm.Session.History.Execute(Reacao.Editor.Editing.DrawEdits.Move(
+            Reacao.Editor.Editing.SelectionSet.Of(members: [_s.Vm.Session.Document.Members.Keys.First()]), new Vec3(0, 0, 0.5)));
+        Assert.Same(geometry, _s.Vm.Display.Underlay);
+        _s.Vm.Registry.Run("edit.undo");
+
         // O IFC também aparece em 3D, transparente (25 % de partida), só com as faces dos pavimentos ligados; na planta, não.
         Assert.True(pane.HasFaces);
         Assert.Equal("25 %", pane.FaceOpacityText);

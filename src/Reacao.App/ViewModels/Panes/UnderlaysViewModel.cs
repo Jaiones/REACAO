@@ -229,8 +229,14 @@ public sealed class UnderlayLibrary
             return c.Drawing;
         var drawing = Path.GetExtension(found).Equals(".ifc", StringComparison.OrdinalIgnoreCase) ? Ifc(found) : DwgDrawing.Read(found);
         _cache[found] = (stamp, drawing);
+        // Ler um IFC grande deixa gigabytes já soltos que o coletor não devolve ao Windows sozinho (111 MB: 3,2 GB em uso
+        // para 0,5 GB vivos), e o cálculo começava com a memória da máquina no limite.
+        if (new FileInfo(found).Length > LargeFile)
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         return drawing;
     }
+
+    private const long LargeFile = 20_000_000;
 
     /// <summary>Avisos da leitura do IFC (elementos sem corte, sem pavimento etc.); vazio para DWG, DXF e PDF.</summary>
     public IReadOnlyList<string> Warnings(string path) =>
@@ -295,7 +301,8 @@ public sealed class UnderlayLibrary
         var plan = IfcPlanCut.Read(File.ReadAllText(path));
         if (_plans.TryGetValue(key, out var before))
             (_revisions[key], _previous[key]) = (IfcPlanRevision.Compare(before, plan), before);
-        _plans[key] = plan;
+        // As faces ficam só no desenho: num IFC de 111 MB (900 mil faces) a segunda cópia ocupava mais de 200 MB.
+        _plans[key] = plan with { Faces = [] };
         return Drawing(path, plan, _revisions.GetValueOrDefault(key));
     }
 
@@ -322,7 +329,7 @@ public sealed class UnderlayLibrary
         var revision = _revisions[key] = IfcPlanRevision.Compare(before, plan);
         _previous[key] = before;
         if (_cache.TryGetValue(path, out var c))
-            _cache[path] = (c.Stamp, Drawing(path, plan, revision));
+            _cache[path] = (c.Stamp, Drawing(path, plan, revision) with { Faces = c.Drawing.Faces });
         return revision;
     }
 
@@ -344,10 +351,25 @@ public sealed class UnderlayLibrary
             return (Underlay.FromModel(i + 1, m, drawing), missing);
         }).ToList();
 
-    /// <summary>Linhas e textos das máscaras ligadas, para as vistas.</summary>
+    private (IReadOnlyList<DwgDrawing> Drawings, IReadOnlyList<ModelUnderlay> Masks, double Opacity, UnderlayGeometry Geometry)? _geometry;
+
+    /// <summary>Linhas e textos das máscaras ligadas, para as vistas. Só se refaz quando a máscara, o arquivo ou a opacidade
+    /// muda: antes, qualquer edição do modelo refazia as faces todas do IFC.</summary>
     public UnderlayGeometry Geometry(ModelDocument d)
     {
-        var parts = Of(d).Where(x => x.Underlay.Visible).Select(x => x.Underlay.Geometry()).ToList();
+        var items = Of(d);
+        var drawings = items.Select(x => x.Underlay.Drawing).ToList();
+        if (_geometry is { } g && ReferenceEquals(g.Masks, d.Underlays) && g.Opacity.Equals(FaceOpacity)
+            && g.Drawings.SequenceEqual(drawings, ReferenceEqualityComparer.Instance))
+            return g.Geometry;
+        var geometry = Geometry(items);
+        _geometry = (drawings, d.Underlays, FaceOpacity, geometry);
+        return geometry;
+    }
+
+    private UnderlayGeometry Geometry(IReadOnlyList<(Underlay Underlay, string? Missing)> items)
+    {
+        var parts = items.Where(x => x.Underlay.Visible).Select(x => x.Underlay.Geometry()).ToList();
         return parts.Count == 0 ? UnderlayGeometry.Empty
             : new UnderlayGeometry(parts.SelectMany(p => p.Lines).ToList(), parts.SelectMany(p => p.Texts).ToList())
             {
