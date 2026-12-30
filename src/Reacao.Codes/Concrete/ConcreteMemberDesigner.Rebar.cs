@@ -226,7 +226,7 @@ public sealed partial class ConcreteMemberDesigner
             return ([], true);
         var (phi, t, s) = (d.Bars.Diameter, d.Stirrups.Diameter, d.Stirrups.Spacing);
         // Na emenda comprimida o estribo a 4φ além da ponta é um dos do terço (9.5.2.4.2); na tracionada todos ficam dentro (9.5.2.4.1).
-        int Hoops(double ratio) => (int)Math.Ceiling(Math.Min(1, ratio) * phi * phi / (2 * t * t) - 1e-6);
+        int Hoops(double ratio) => (int)Math.Ceiling(Math.Min(1, ratio) * LapHoops(phi, t) - 1e-6);
         var needed = Math.Max(Hoops(double.IsFinite(d.RequiredArea) ? d.RequiredArea / d.Bars.Area : 1) - (lap + 4 * phi <= m.Length - d.Cover - t / 2 ? 1 : 0),
             Hoops(FootTension(frame, forces, new ConcreteDesignParameters(fck))));
         var (low, high) = (d.Cover + t / 2, Math.Min(lap + 4 * phi, m.Length - d.Cover - t / 2));
@@ -248,6 +248,15 @@ public sealed partial class ConcreteMemberDesigner
                     select (j * pitch + i0 * s, count)], enough && pitch >= LeastLapPitch - 1e-9);
         }
     }
+
+    /// <summary>
+    /// Barras transversais de diâmetro <paramref name="t"/> que somam metade da força de uma barra emendada, em cada terço extremo
+    /// (Figura 9.5); no pilar são estribos, com os dois ramos. O teto de 435 MPa do fio CA-60 é da força cortante (17.4.2.2) e não entra aqui.
+    /// </summary>
+    private static double LapHoops(double phi, double t) => phi * phi * Fyk(phi) / (2 * t * t * Fyk(t));
+
+    // Fio de 5 mm: CA-60; as demais, CA-50, MPa.
+    private static double Fyk(double diameter) => diameter <= 0.005 + 1e-9 ? 600 : 500;
 
     // Menor passo dos estribos do pilar, m: com φ 5 sobram 2 cm livres.
     private const double LeastLapPitch = 0.025;
@@ -1023,7 +1032,7 @@ public sealed partial class ConcreteMemberDesigner
                                 + detail.Torsion.Face) / Math.Max(Math.Min(Area(x0 - 1e-6), Area(x1 + 1e-6)), 1e-9);
                     }
                     catch (ArgumentException) { } // seção que não fecha: a barra emenda inteira
-                    var needed = Math.Min(ratio, 1) * phi * phi / (2 * t * t);
+                    var needed = Math.Min(ratio, 1) * LapHoops(phi, t);
                     var third = (x1 - x0) / 3;
                     foreach (var from in new[] { x0, x1 - third })
                     {

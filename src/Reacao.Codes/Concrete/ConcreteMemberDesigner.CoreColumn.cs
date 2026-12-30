@@ -461,7 +461,7 @@ public sealed partial class ConcreteMemberDesigner
             // 9.5.2.4: na emenda do pé, estribos entre os do lance até 4φ além dela, a 15 cm no máximo e com metade da força de uma barra por terço.
             if (foot > 0)
             {
-                var need = (int)Math.Ceiling(phi * phi / (2 * t * t) - 1e-6);
+                var need = (int)Math.Ceiling(LapHoops(phi, t) - 1e-6);
                 var k = Enumerable.Range(1, 9).FirstOrDefault(k => s / (k + 1) <= 0.15 && Math.Floor(foot / 3 / (s / (k + 1))) >= need, 9);
                 for (var j = 1; j <= k; j++)
                     list.Add(hoop with { Points = [.. hoop.Points.Select(p => p + ex * (j * s / (k + 1)))], Count = Math.Clamp((int)Math.Ceiling((foot + 4 * phi) / s), 1, count - 1) });

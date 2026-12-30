@@ -85,10 +85,10 @@ public class ColumnRebarsTests
     }
 
     [Theory]
-    [InlineData(800, 0.012, 0.15)]
-    [InlineData(1900, 0.016, 0.19)]
-    [InlineData(3200, 0.020, 0.20)]
-    public void Lapped_bars_at_the_foot_get_closer_stirrups_in_the_outer_thirds(double load, double phi, double spacing)
+    [InlineData(800, 0.012, 0.15, 2)]
+    [InlineData(1900, 0.016, 0.19, 5)]
+    [InlineData(3200, 0.020, 0.20, 6)]
+    public void Lapped_bars_at_the_foot_get_closer_stirrups_in_the_outer_thirds(double load, double phi, double spacing, int parts)
     {
         // NBR 6118:2023, 9.5.2.4: ramos somando metade da força de uma barra em cada terço extremo do traspasse, a 15 cm no
         // máximo, e um estribo até 4φ além da ponta de cima. As 8 barras do lance de baixo sobem o traspasse no de cima.
@@ -105,10 +105,11 @@ public class ColumnRebarsTests
         var hoops = upper.Bars.Where(b => b.Kind == RebarKind.Stirrup).ToList();
         var z = hoops.SelectMany(b => Enumerable.Range(0, b.Count).Select(i => b.Points[0].Z + i * b.Spacing - 3)).Order().ToList();
 
-        double Force(double from, double to) => z.Count(v => v >= from - 1e-6 && v <= to + 1e-6) * Math.PI * 0.005 * 0.005 / 4;
+        // O φ 5 é CA-60 e as barras, CA-50: cada ramo vale 600/500 da área.
+        double Force(double from, double to) => z.Count(v => v >= from - 1e-6 && v <= to + 1e-6) * 1.2 * Math.PI * 0.005 * 0.005 / 4;
         var half = ratio * Math.PI * phi * phi / 4 / 2;
         // Figura 9.5, barras comprimidas: o estribo a 4φ além da ponta conta no terço dela; o do pé é o do topo do lance de baixo.
-        var one = Math.PI * 0.005 * 0.005 / 4;
+        var one = 1.2 * Math.PI * 0.005 * 0.005 / 4;
         Assert.True(Force(0, lap / 3) + one >= half - 1e-9, $"{Force(0, lap / 3) + one} < {half}");
         Assert.True(Force(2 * lap / 3, lap) + one >= half - 1e-9);
         Assert.Contains(z, v => v >= lap && v <= lap + 4 * phi + 1e-6);
@@ -125,13 +126,15 @@ public class ColumnRebarsTests
         Assert.Single(ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars, b => b.Kind == RebarKind.Stirrup);
         Assert.True(hoops.Count > 1);
         Assert.Equal(z.Zip(z.Skip(1)).Min(p => p.Second - p.First), ConcreteMemberDesigner.LapSpacing(upper.Bars)!.Value, 6);
+        // Partes do passo do lance; contado como CA-50, o φ 5 pediria 6 e 7 nas de φ16 e φ20.
+        Assert.Equal(parts, spacing / ConcreteMemberDesigner.LapSpacing(upper.Bars)!.Value, 6);
         Assert.Null(ConcreteMemberDesigner.LapSpacing(ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars));
     }
 
     [Fact]
     public void Stirrups_too_thin_for_the_lap_are_reported()
     {
-        // φ20 emendada inteira com φt 5: 20²/(2·5²) = 8 estribos em cada terço (9.5.2.4), um deles além da ponta; no traspasse curto do C50 só
+        // φ20 emendada inteira com φt 5: 20²·500/(2·5²·600) = 6,7, 7 estribos em cada terço (9.5.2.4; o φ 5 é CA-60), um deles além da ponta; no traspasse curto do C50 só
         // cabem com menos de 2,5 cm de passo. Com φt 8, 20²/(2·8²) = 4 estribos.
         bool Thin(double hoop)
         {

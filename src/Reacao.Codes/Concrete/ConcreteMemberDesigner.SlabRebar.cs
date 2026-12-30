@@ -530,8 +530,7 @@ public sealed partial class ConcreteMemberDesigner
         var third = lap / 3;
         var cross = crossing.Layer ?? new SlabLayer(0.005, third);
         var there = crossing.Layer is null ? 0 : (int)Math.Floor(third / cross.Spacing + 1e-9);
-        var area = Math.PI * cross.Diameter * cross.Diameter / 4;
-        var more = Math.Max((int)Math.Ceiling(Math.PI * phi * phi / 8 / area - 1e-6), (int)Math.Ceiling(third / 0.15 - 1e-9)) - there;
+        var more = Math.Max((int)Math.Ceiling(LapHoops(phi, cross.Diameter) - 1e-6), (int)Math.Ceiling(third / 0.15 - 1e-9)) - there;
         if (more <= 0)
             return list;
         for (var i = 1; i < pieces; i++)
