@@ -324,6 +324,22 @@ public sealed record RevitConnection(int Number, string Type, IReadOnlyList<int>
 /// <param name="Cut">Do nó à ponta da diagonal, que é cortada antes do apoio; zero sem corte.</param>
 public sealed record RevitGusset(IReadOnlyList<RevitPoint> Contour, RevitPoint Normal, RevitPoint WeldStart, RevitPoint WeldEnd, RevitPoint Bolts, double Cut);
 
+/// <summary>Chapa soldada numa barra sem ligação padrão do Revit que a leve: as que prolongam as abas do banzo U no nó da treliça.</summary>
+/// <param name="Bar">Elemento do Revit em que ela é soldada, pelo número da barra.</param>
+/// <param name="Contour">Contorno da chapa no meio da espessura.</param>
+/// <param name="Normal">Normal da chapa.</param>
+public sealed record RevitPlate(int Bar, IReadOnlyList<RevitPoint> Contour, RevitPoint Normal, double Thickness, string Steel)
+{
+    /// <summary>Marca das chapas no Revit.</summary>
+    public const string Mark = "Chapa do nó";
+
+    /// <summary>Centro da caixa que a envolve.</summary>
+    [JsonIgnore]
+    public RevitPoint Center => new((Contour.Min(p => p.X) + Contour.Max(p => p.X)) / 2, (Contour.Min(p => p.Y) + Contour.Max(p => p.Y)) / 2, (Contour.Min(p => p.Z) + Contour.Max(p => p.Z)) / 2);
+
+    internal bool IsValid => Contour is { Count: >= 3 } && Contour.All(p => p is not null) && Normal is not null && Thickness > 0 && Steel is not null;
+}
+
 /// <summary>Pacote de troca entre o Reação e o add-in do Revit (ADR 0180), em JSON, com metros, kN e radianos.</summary>
 public sealed record RevitPackage
 {
@@ -358,6 +374,9 @@ public sealed record RevitPackage
 
     public IReadOnlyList<RevitConnection> Connections { get; init; } = [];
 
+    /// <summary>Chapas soltas dos nós de treliça de U; só no pacote que sai do Reação.</summary>
+    public IReadOnlyList<RevitPlate> Plates { get; init; } = [];
+
     /// <summary>Maior número de barra usado; no pacote do Reação, contando os trechos entre nós.</summary>
     public int LastNumber { get; init; }
 
@@ -391,7 +410,7 @@ public sealed record RevitPackage
             throw new InvalidDataException("O arquivo não é um pacote do Revit para o Reação.");
         if (p.Version > CurrentVersion)
             throw new InvalidDataException($"O pacote é da versão {p.Version}, mais nova que a {CurrentVersion} que este programa lê. Atualize o programa.");
-        if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Rebars is null || p.Slabs is null || p.Connections is null || p.Warnings is null
+        if (p.Levels is null || p.Grids is null || p.Sections is null || p.Materials is null || p.Bars is null || p.Supports is null || p.Rebars is null || p.Slabs is null || p.Connections is null || p.Plates is null || p.Warnings is null
             || p.Levels.Any(l => l?.Name is null) || p.Grids.Any(g => g?.Name is null) || p.Sections.Any(s => s?.Name is null || s.Alias is null || s.Parameters is null || s.Recipes is null || s.Recipes.Any(r => r?.Family is null || r.Parameters is null || r.Derived is null)) || p.Materials.Any(m => m?.Name is null)
             || p.Supports.Any(s => s?.Point is null || s.Fixed is not { Count: 6 }))
             throw new InvalidDataException("O pacote do Revit está incompleto.");
@@ -410,6 +429,8 @@ public sealed record RevitPackage
             throw new InvalidDataException($"O pacote do Revit tem mais de uma {(twice.Key.Foundation ? "fundação" : "laje")} com o número {twice.Key.Number}.");
         if (p.Connections.Any(c => c is not { IsValid: true }))
             throw new InvalidDataException("O pacote do Revit tem ligação incompleta.");
+        if (p.Plates.Any(c => c is not { IsValid: true }))
+            throw new InvalidDataException("O pacote do Revit tem chapa incompleta.");
         if (p.Bars.GroupBy(b => b.Id).FirstOrDefault(g => g.Count() > 1) is { } repeated)
             throw new InvalidDataException($"O pacote do Revit tem mais de uma barra com o número {repeated.Key}.");
         return p;

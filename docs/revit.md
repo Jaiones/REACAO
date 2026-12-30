@@ -55,6 +55,8 @@ Tubos precisam do tipo carregado.
 A cartela que fica perpendicular ao apoio (a da mão-francesa dentro do U, soldada na alma) não tem ligação padrão no Revit, que põe a chapa sempre no plano
 das duas barras. Ela vai como chapa, parafusos e solda de aço do próprio Revit, com a forma do cálculo, e entra nas listas; se você mover a barra, apague
 essas peças e receba de novo.
+As chapas que prolongam as abas do banzo U nos nós da treliça também vão soltas, com a forma e o aço do cálculo e a marca "Chapa do nó"; a solda delas fica
+só no memorial.
 A cartela da cantoneira sai com a largura e o comprimento do cálculo; se o Revit montar outra medida, o resumo da entrega diz qual. A diagonal soldada
 no pilar é cortada na face dele, só quando é criada: se ela mudar de lugar depois, confira a ponta. O volume da laje nervurada na tabela da forma desconta
 os vazios; o da treliçada, da alveolar e da steel deck sai zero, com aviso.

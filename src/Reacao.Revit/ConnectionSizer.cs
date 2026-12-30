@@ -24,17 +24,17 @@ internal static class ConnectionSizer
     public static IReadOnlyList<string> Report(Document doc) => _last is { } last && last.Doc.IsValidObject && last.Doc.Equals(doc) ? last.Lines : [];
 
     /// <summary>Espera as peças das ligações e grava as medidas nelas; depois, corta na face do pilar as diagonais recém-criadas.</summary>
-    public static void Watch(Document doc, IReadOnlyList<RevitConnection> connections, IReadOnlyList<RevitConnection> gussets, IReadOnlyList<RevitBar> skewed)
+    public static void Watch(Document doc, IReadOnlyList<RevitConnection> connections, IReadOnlyList<RevitConnection> gussets, IReadOnlyList<RevitPlate> plates, IReadOnlyList<RevitBar> skewed)
     {
         var pending = connections.Where(c => RevitConnectionSizes.Of(c).Count > 0).ToDictionary(c => c.Number);
-        if (connections.Count == 0 && gussets.Count == 0 && skewed.Count == 0)
+        if (connections.Count == 0 && gussets.Count == 0 && plates.Count == 0 && skewed.Count == 0)
             return;
 
         var report = new List<string>();
         _last = (doc, report);
         if (connections.Where(c => !pending.ContainsKey(c.Number)).Select(c => $"{c.Number} ({c.Type})").ToList() is { Count: > 0 } without)
             report.Add($"Ligações com as medidas padrão do Revit, a acertar pelo memorial: {string.Join(", ", without)}.");
-        if (pending.Count == 0 && gussets.Count == 0 && skewed.Count == 0)
+        if (pending.Count == 0 && gussets.Count == 0 && plates.Count == 0 && skewed.Count == 0)
             return;
 
         report.Add($"Medidas do Reação ainda por gravar em {pending.Count} ligação(ões): espere o Revit montar as peças.");
@@ -81,6 +81,8 @@ internal static class ConnectionSizer
                 report.Add(Cut(doc, skewed));
             if (gussets.Count > 0)
                 report.AddRange(GussetPieces.Create(doc, gussets));
+            if (plates.Count > 0)
+                report.AddRange(GussetPieces.Create(doc, plates));
             Steel(doc, connections, report);
             report.AddRange(connections.Concat(gussets).Select(RevitConnectionSizes.Difference).OfType<string>().Distinct());
         }

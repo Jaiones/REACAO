@@ -487,7 +487,8 @@ public static partial class SteelSheet
     /// <summary>As cartelas soltas das mãos-francesas, uma de cada forma, com os cantos e os centros dos furos lidos da chapa que o Revit montou.</summary>
     private static List<(string Title, FamilyInstance Brace, XYZ Normal, List<XYZ> Corners, List<XYZ> Holes)> Gussets(Document doc, Structure steel)
     {
-        var plates = GussetPieces.All(doc).Where(p => p.Category.BuiltInCategory == BuiltInCategory.OST_StructConnectionPlates && BarNumbers.Of(p) is { } n && steel.Bars.ContainsKey(n)).ToList();
+        var plates = GussetPieces.All(doc).Where(p => p.Category.BuiltInCategory == BuiltInCategory.OST_StructConnectionPlates && BarNumbers.Of(p) is { } n && steel.Bars.ContainsKey(n)
+            && p.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() != RevitPlate.Mark).ToList();
         if (plates.Count == 0)
             return [];
         // A peça solta só tem geometria numa vista.
