@@ -109,7 +109,7 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 | --- | --- | --- |
 | PFEIL, W.; PFEIL, M. *Estruturas de Aço: Dimensionamento Prático*. 8ª ed. LTC (NBR 8800:2008). | 2 a 7 (tração, compressão, flexão, flexocompressão), 3, 4 e 9 (ligações), anexos (perfis) | Dimensionamento aço, Ligações |
 | SCI P358. *Joints in Steel Construction: Simple Joints to Eurocode 3*. SCI e BCSA, 2014. | 6.8 e 6.9 (emenda de tubo circular com chapa de topo, exemplo 5), 8 (contraventamento, cartela e sua flambagem) | Ligações (ADR 0165) |
-| TAMBOLI, A. R. *Handbook of Structural Steel Connection Design and Details*. 3ª ed. McGraw-Hill. | 2 (ligações axiais, cartela de contraventamento) | Ligações (ADR 0165) |
+| TAMBOLI, A. R. *Handbook of Structural Steel Connection Design and Details*. 3ª ed. McGraw-Hill. | 2 (ligações axiais, cartela de contraventamento, chapa de cisalhamento longa) | Ligações (ADR 0165) |
 
 ## Catálogos de fabricantes
 

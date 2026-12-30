@@ -29,6 +29,17 @@ internal static class Parts
         });
     }
 
+    /// <summary>
+    /// C' do grupo só com momento, em relação à resistência de um parafuso (m): centro instantâneo no centro do grupo, com
+    /// R/R_últ = (1 − e^(−0,394·Δ))^0,55, Δ em mm e 8,6 mm no parafuso mais afastado (AISC, Manual, parte 7).
+    /// </summary>
+    internal static double PureMomentArm(BoltGroup g)
+    {
+        var radii = Positions(g).Select(p => Math.Sqrt(p.X * p.X + p.Y * p.Y)).ToList();
+        var far = radii.Max();
+        return far > 0 ? radii.Sum(r => r * Math.Pow(1 - Math.Exp(-0.394 * 8.636 * r / far), 0.55)) : 0;
+    }
+
     private static IEnumerable<(double X, double Y)> Positions(BoltGroup g)
     {
         for (var i = 0; i < g.Rows; i++)
