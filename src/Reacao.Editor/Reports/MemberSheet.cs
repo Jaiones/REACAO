@@ -151,7 +151,8 @@ public static class MemberSheet
                     + $", estribos {Stirrups(d.Stirrups.Diameter, d.Stirrups.Spacing, d.Stirrups.Legs)}"
                     + (Codes.Concrete.ConcreteMemberDesigner.BeamRebars(model, member.Id, forces)?.Bars.Where(b => b.Lap).Sum(b => b.Count) is > 0 and var laps ? $" (mais {laps} nas emendas)." : "."))).Append("</p>");
                 h.Append("<table><thead><tr><th>Posição</th><th>Face</th><th>Quant.</th><th>φ (mm)</th><th>Início (m)</th><th>Fim (m)</th><th>Comprimento (m)</th></tr></thead><tbody>");
-                foreach (var b in d.Result.Bars)
+                // As barras no lugar, com os números da viga inteira: os da tela e do Revit.
+                foreach (var b in Codes.Concrete.ConcreteMemberDesigner.RunOf(model, member.Id, forces)?.BarsIn(member.Id) ?? d.Result.Bars)
                     h.Append("<tr><td>").Append(E(b.Mark)).Append("</td><td>").Append(b.Bottom ? "inferior" : "superior").Append("</td><td>").Append(b.Quantity)
                         .Append("</td><td>").Append(N(b.Diameter * 1000, "0.#")).Append("</td><td>").Append(N(b.Start)).Append("</td><td>").Append(N(b.End))
                         .Append("</td><td>").Append(N(b.Length)).Append("</td></tr>");

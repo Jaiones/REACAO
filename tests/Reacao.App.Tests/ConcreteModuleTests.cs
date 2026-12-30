@@ -70,7 +70,7 @@ public sealed class ConcreteModuleTests : IDisposable
         var saved = ReinforcementEdits.Of(_s.Vm.Session.Document, 1);
         Assert.Equal(new BarSet(2, 0.008), saved!.Bottom);
         Assert.Null(saved.Stirrups);                 // estribo não editado segue automático, com as faixas do cortante
-        Assert.NotNull(vm.StirrupBands);
+        Assert.NotEmpty(vm.BeamRun!.Stirrups);
         vm.StirrupSpacing = "7";
         vm.ApplyBarsCommand.Execute(null);
         Assert.Equal(0.07, ReinforcementEdits.Of(_s.Vm.Session.Document, 1)!.Stirrups!.Spacing, 9);

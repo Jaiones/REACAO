@@ -1558,7 +1558,7 @@ public class ConcreteBeamDetailTests
     }
 
     // Duas vigas em linha de 50 cm de altura, vãos de 4 m, pilares da largura delas por 20 cm.
-    private static (Reacao.Core.Model.StructuralModel Model, SpanForces Forces) TwoSpans(double width, int legs, double phi1, double phi2, string? groupAreaRatio = null, double span = 4)
+    private static (Reacao.Core.Model.StructuralModel Model, SpanForces Forces) TwoSpans(double width, int legs, double phi1, double phi2, string? groupAreaRatio = null, double span = 4, bool reversed = false)
     {
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
@@ -1575,7 +1575,7 @@ public class ConcreteBeamDetailTests
         }
 
         Add(1, 11, 12, 0.50, Reacao.Core.Model.MemberRole.Beam);
-        Add(2, 12, 13, 0.50, Reacao.Core.Model.MemberRole.Beam);
+        Add(2, reversed ? 13 : 12, reversed ? 12 : 13, 0.50, Reacao.Core.Model.MemberRole.Beam);
         m.Reinforcements = [new(1) { Bottom = new(legs, phi1), Top = new(legs, phi1), Stirrups = new(0.005, 0.15, legs) }, new(2) { Bottom = new(legs, phi2), Top = new(legs, phi2), Stirrups = new(0.005, 0.15, legs) }];
         return (m, new SpanForces((id, x) => id < 10 ? (5 * span - 10 * x, -10 + 5 * span * x - 5 * x * x) : (0, 0), id => id < 10 ? span : 3));
     }
@@ -1664,6 +1664,37 @@ public class ConcreteBeamDetailTests
             });
         Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
         Assert.Empty(ConcreteMemberDesigner.BarClashes(m, forces));
+    }
+
+    [Theory]
+    [InlineData(2, 0.20, false)]
+    [InlineData(2, 0.20, true)] // O segundo vão lançado ao contrário.
+    [InlineData(4, 0.40, false)] // Grampos de ancoragem e estribos de dentro.
+    public void Whole_beam_has_one_number_for_each_bar_and_the_same_drawing_from_any_span(int legs, double width, bool reversed)
+    {
+        // Prancha de viga: a viga inteira num desenho, posições iguais com o mesmo número e nenhuma repetida com outra medida, e a camada da chamada igual à
+        // da seção (Bastos, "Vigas de concreto armado", UNESP; detalhamento do Eberick).
+        var (m, forces) = TwoSpans(width, legs, 0.0125, 0.020, reversed: reversed);
+        var run = ConcreteMemberDesigner.RunOf(m, 1, forces)!;
+        Assert.Equal([(1, 0.0, 4.0), (2, 4.0, 8.0)], run.Spans.Select(s => (s.Member, Math.Round(s.From, 6), Math.Round(s.To, 6))));
+        Assert.Equal([(-0.1, 0.1), (3.9, 4.1), (7.9, 8.1)], run.Supports.Select(s => (Math.Round(s.From, 6), Math.Round(s.To, 6))));
+
+        var other = ConcreteMemberDesigner.RunOf(m, 2, forces)!;
+        Assert.Equal(run.Bars.Select(b => (b.Bar, string.Join("/", b.Layers))), other.Bars.Select(b => (b.Bar, string.Join("/", b.Layers))));
+
+        // As quantidades são as da lista de ferros, e cada número é de uma bitola e de um comprimento só.
+        var listed = new[] { 1, 2 }.SelectMany(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars).ToList();
+        Assert.Equal(listed.Where(b => b.Kind == RebarKind.Longitudinal).Sum(b => b.Count), run.Bars.Sum(b => b.Bar.Quantity));
+        Assert.Equal(listed.Where(b => b.Kind == RebarKind.Stirrup).Sum(b => b.Count), run.Stirrups.SelectMany(s => s.Sets).Sum(s => s.Count));
+        Assert.Equal(listed.Where(b => b.Kind == RebarKind.Stirrup).Sum(b => b.Count), run.Shapes.Sum(s => s.Count));
+        Assert.All(run.Bars.GroupBy(b => b.Bar.Mark), g => Assert.Single(g.Select(b => (b.Bar.Diameter, Math.Round(b.Bar.Length, 6))).Distinct()));
+        Assert.Empty(run.Bars.Select(b => b.Bar.Mark).Intersect(run.Shapes.Select(s => s.Mark)));
+
+        // Seção no meio do primeiro vão: as mesmas barras que o desenho mostra ali, com o número delas.
+        var cut = ConcreteMemberDesigner.CutBars(m, 1, 2, forces);
+        Assert.Equal(run.Bars.Where(b => b.Bar.Start < 2 && b.Bar.End > 2).SelectMany(b => Enumerable.Repeat(b.Bar.Mark, b.Bar.Quantity)).Order(), cut.Select(k => k.Mark).Order());
+        Assert.All(cut, k => Assert.True(k.Y > 0.03 && k.Y < width - 0.03 && k.Z > 0.03 && k.Z < 0.47));
+        Assert.All(run.BarsIn(2), b => Assert.True(b.End > 0 && b.Start < 4));
     }
 
     [Theory]
