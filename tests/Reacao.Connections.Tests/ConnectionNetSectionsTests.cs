@@ -1,4 +1,7 @@
 using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Design;
 using Reacao.Codes.Nbr;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
@@ -34,6 +37,81 @@ public class ConnectionNetSectionsTests
         // A viga do outro lado não tem ligação gravada; a principal continua (não é ponta de tração da ligação).
         Assert.Null(new ConnectionNetSections(model).At(4, atStart: false));
         Assert.Null(new ConnectionNetSections(model).At(1, atStart: false));
+    }
+
+    /// <summary>
+    /// Pfeil, W.; Pfeil, M., Estruturas de Aço, 8ª ed., problema 6.5.2 (p. 185): I 254 × 37,7 em MR250 com dois furos de
+    /// 19 mm na mesa tracionada: A_fn = 9,17 cm² contra A_fg = 14,8 cm² e M_Rd = 91,2 kN·m.
+    /// </summary>
+    [Fact]
+    public void Furos_na_mesa_tracionada_dao_o_momento_do_Pfeil()
+    {
+        var mr250 = new Reacao.Codes.Nbr.SteelGrade(250e3, 400e3);
+        var r = Nbr8800Flexure.FlangeRupture(14.8e-4, 2 * 0.0225 * 0.0125, 405e-6, mr250)!;
+        Assert.Equal(91.2, r.Value, 0.2);
+        // Um furo só: f_u·A_fn = 480 kN acima de f_y·A_fg = 370 kN, e vale a seção bruta.
+        Assert.Null(Nbr8800Flexure.FlangeRupture(14.8e-4, 0.0225 * 0.0125, 405e-6, mr250));
+        // f_y/f_u acima de 0,8: Y_t = 1,10.
+        Assert.NotNull(Nbr8800Flexure.FlangeRupture(1, 0.05, 1, new Reacao.Codes.Nbr.SteelGrade(350e3, 400e3)));
+    }
+
+    private sealed class EndMoment(double my, double mz) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU1", true)];
+
+        public double? Deflection(int memberId, string combination) => null;
+
+        public SectionForces ForcesAt(double x) => new(x, 1, 0, 0, 0, my * (1 - x / 5), mz * (1 - x / 5));
+
+        SectionForces? IDesignForces.ForcesAt(int memberId, string combination, double x) => ForcesAt(x);
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => [ForcesAt(0), ForcesAt(5)];
+    }
+
+    /// <summary>
+    /// Viga VS 300 × 23 em MR250 com furos de M20 só numa das mesas junto ao pilar (NBR 8800:2024, 5.4.2.6): a verificação
+    /// entra quando a mesa furada é a tracionada e não entra com o momento de sinal contrário, também no perfil deitado
+    /// (alma no z local, momento em torno do z).
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void Furo_na_mesa_reduz_so_o_momento_que_a_traciona(bool top, bool lying)
+    {
+        var model = ConnectionGeneratorTests.Model();
+        var old = model.GetMember(2);
+        var section = new Section("VS 300 x 23", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "VS 300 x 23"), AxisOnLocalY = lying ? SectionAxis.Y : SectionAxis.X };
+        var node = model.GetNode(1);
+        var beam = new Member(2, node, old.Start.Id == 1 ? old.End : old.Start, section, SteelGrades.MR250.ToCoreMaterial()) { Design = new MemberDesign { LateralBuckling = new LateralBuckling { Top = new() { UnbracedLength = 0.5 }, Bottom = new() { UnbracedLength = 0.5 } } } };
+        model.ReplaceMember(beam);
+        double D(string n) => ConnectionChecks.Dimension(beam, n)!.Value;
+        var (h, bf) = (D("d"), D("bf"));
+        var side = (top ? 1 : -1) * h / 2;
+        var at = lying ? new PartPlacement(2, 0.4, side, 0, PartPlane.XZ) : new PartPlacement(2, 0.4, 0, side, PartPlane.XY);
+        var bolts = new BoltGroup(0.020, "ASTM F3125 A325", 2, 3, 0.060, 0.070, (bf - 0.060) / 2, 0.040);
+        model.Connections = [new GenericConnection(1, 1, 1, 2, SupportFace.ColumnFlange, [new BoltOperation(1, bolts, at, [-2])])];
+
+        var net = new ConnectionNetSections(model);
+        var rows = net.FlangeHoles(2);
+        var hole = 2 * (Nbr8800Connections.Hole(0.020, HoleKind.Standard).Width + 0.002);
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.Equal(top, r.Positive));
+        Assert.All(rows, r => Assert.Equal(hole, r.Holes, 12));
+        Assert.Empty(net.FlangeHoles(1));
+
+        // Tracionam o lado positivo do eixo da alma: My < 0 em pé e Mz < 0 deitado (docs/convencoes.md).
+        MemberCheckResult Run(double m) => new SteelMemberDesigner(net).Check(model, lying ? new EndMoment(0, m) : new EndMoment(m, 0), [2], TestContext.Current.CancellationToken).Single();
+        var tension = top ? -10.0 : 10.0;
+        var check = Run(tension).Checks.Single(c => c.Id == "nbr8800.flexao.furos");
+        var p = ProfileCatalogs.FindAll("VS 300 x 23").First(q => q.Designation == "VS 300 x 23").Properties;
+        Assert.Equal(400e3 * (1 - hole / bf) * p.Wx / 1.10, check.Trail.Value, 1e-6 * check.Trail.Value);
+        Assert.Equal(10 * (1 - rows.Min(r => r.X) / 5) / check.Trail.Value, check.Utilization, 6);
+        Assert.DoesNotContain(Run(-tension).Checks, c => c.Id == "nbr8800.flexao.furos");
+        // A força axial com momento também usa o momento resistente reduzido.
+        double Combined(double m) => Run(m).Checks.Single(c => c.Id == "nbr8800.interacao").Utilization;
+        Assert.True(Combined(tension) > 1.01 * Combined(-tension), $"{Combined(tension)} {Combined(-tension)}");
     }
 
     [Fact]

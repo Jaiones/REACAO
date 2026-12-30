@@ -77,6 +77,45 @@ public static class Nbr8800Flexure
     public static double Cb(double mMax, double mA, double mB, double mC) =>
         12.5 * Math.Abs(mMax) / (2.5 * Math.Abs(mMax) + 3 * Math.Abs(mA) + 4 * Math.Abs(mB) + 3 * Math.Abs(mC));
 
+    /// <summary>
+    /// Ruptura por flexão na região dos furos da mesa tracionada (5.4.2.6): nulo quando f_u·A_fn ≥ Y_t·f_y·A_fg e vale a
+    /// seção bruta.
+    /// </summary>
+    /// <param name="flangeArea">A_fg, área bruta da mesa.</param>
+    /// <param name="holeArea">Área dos furos na mesa, numa seção.</param>
+    /// <param name="w">W_t, módulo elástico do lado tracionado.</param>
+    /// <param name="steel">Aço, com f_u.</param>
+    /// <param name="moment">M_Sd na seção dos furos (kN·m), para a conclusão.</param>
+    public static CalcStep? FlangeRupture(double flangeArea, double holeArea, double w, SteelGrade steel, double? moment = null)
+    {
+        ArgumentNullException.ThrowIfNull(steel);
+        Nbr8800.Positive(flangeArea, w, steel.Fy, steel.Fu);
+        var net = Math.Max(flangeArea - holeArea, 1e-9);
+        var yt = steel.Fy / steel.Fu <= 0.8 ? 1.0 : 1.10;
+        if (steel.Fu * net >= yt * steel.Fy * flangeArea)
+            return null;
+        var rd = steel.Fu * net / flangeArea * w / Nbr8800.GammaA1;
+        return new CalcStep
+        {
+            Id = "nbr8800.flexao.furos",
+            Title = "Ruptura por flexão nos furos da mesa tracionada",
+            Formula = "f_u·A_fn < Y_t·f_y·A_fg: M_Rd = (f_u·A_fn/A_fg)·W_t/γ_a1",
+            Symbols = new[]
+            {
+                S("A_fn", net, "m²", "área líquida da mesa tracionada (5.2.4)"),
+                S("A_fg", flangeArea, "m²", "área bruta da mesa tracionada"),
+                S("Y_t", yt, "", "1,0 com f_y/f_u até 0,8; 1,10 acima"),
+                S("W_t", w, "m³", "módulo elástico do lado tracionado"),
+                S("f_u", steel.Fu, "kN/m²", "ruptura"),
+                S("f_y", steel.Fy, "kN/m²", "escoamento"),
+            },
+            Value = rd,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("5.4.2.6"),
+            Verdict = moment is { } m ? Nbr8800.Verdict(Math.Abs(m), rd) : null,
+        };
+    }
+
     /// <summary>Momento fletor resistente de cálculo em relação a x.</summary>
     /// <param name="s">Perfil.</param>
     /// <param name="steel">Aço.</param>
