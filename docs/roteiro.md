@@ -461,6 +461,7 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Muro de arrimo com as barras, a fissuração e a ancoragem do fuste (30/12); falta o nó do fuste com a base
 - [x] Carga vertical por pavimento no memorial, em kN e em kN/m² de laje (30/12; Kimura, cap. 5); sem a média no pavimento com telhado sobre barras
 - [x] Aviso de 2ª ordem no giro em planta, que o γz e o B2 não mostram (30/12; Wight e MacGregor, 12-9)
+- [x] Aviso de laje tracionada no próprio plano, com a armadura a somar (30/12; Araújo, Edifícios, 10.6)
 - [x] γn da laje maciça em balanço e espessura mínima das lajes na verificação (30/12; 13.2.4.1), também no trecho além da viga de uma placa única e no da laje lisa além dos pilares
 - [x] Cortante e torção do pilar circular, com os estribos (30/12; antes só avisava)
 - [x] Armadura mínima de cima da viga T e L com a mesa tracionada (30/12; 17.3.5.2.1)
