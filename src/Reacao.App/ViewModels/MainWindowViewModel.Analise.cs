@@ -198,18 +198,20 @@ public sealed partial class MainWindowViewModel
     /// <summary>
     /// Teste de usuário novo (22/12): quem calcula sem nenhuma combinação não consegue verificar as barras ("calcule com
     /// pelo menos uma combinação última"). Sem combinação alguma e com casos de natureza definida, Calcular gera as da
-    /// NBR 8681 antes, num passo do desfazer. Devolve quantas gerou.
+    /// NBR 8681 antes, num passo do desfazer. Também gera de novo quando a sobrecarga, o piso ou o critério mudou depois dos
+    /// casos da sobrecarga alternada, que são cópias parciais dela. Devolve quantas gerou.
     /// </summary>
     private int GenerateMissingCombinations()
     {
         var d = Session.Document;
-        if (d.Combinations.Count > 0 || !d.LoadCases.Any(c => c.Nature != Reacao.Core.Model.LoadNature.Unspecified))
+        if (!CombinationEdits.ArrangementsAreStale(d)
+            && (d.Combinations.Count > 0 || !d.LoadCases.Any(c => c.Nature != Reacao.Core.Model.LoadNature.Unspecified)))
             return 0;
-        var (entries, _, failed) = Reacao.Editor.Editing.CombinationEdits.Nbr8681(d);
-        if (failed || entries.Count == 0)
+        var (edit, count, _, _, _) = CombinationEdits.Generate(d);
+        if (edit is null)
             return 0;
-        Session.History.Execute(Reacao.Editor.Editing.PropertyEdits.ReplaceGenerated(entries));
-        return entries.Count;
+        Session.History.Execute(edit);
+        return count;
     }
 
     /// <summary>Última comparação dos motores (documento criado na primeira comparação).</summary>

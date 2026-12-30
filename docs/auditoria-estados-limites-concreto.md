@@ -26,7 +26,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Flexão oblíqua e normal na viga | 17.2.5 | verificado com as barras do detalhamento, que sobem até passar; na seção T ou L, erro `FLEXAO_OBLIQUA_VIGA` (barra não verificada); normal alta, pendência `NORMAL_NA_VIGA` (normal alta sem flexo-compressão) |
 | Força cortante, modelo I | 17.4.2.2 | verificado (`CORTANTE`); Vc = 0 na seção toda tracionada **(corrigido)** |
 | Ligação entre a mesa e a alma | 18.3.7 | verificado (`LIGACAO_MESA_ALMA`) na T e na L com a mesa comprimida; a armadura pedida não é comparada com a da laje (pendência com o mesmo nome) **(corrigido)** |
-| Alternância da sobrecarga | 14.6.6.3 | pendência `SOBRECARGA_SEM_ALTERNANCIA` na viga contínua acima do limite de dispensa **(corrigido)**: não havia aviso |
+| Alternância da sobrecarga | 14.6.6.3 | casos gerados com as combinações acima do limite de dispensa (ADR 0285); pendência `SOBRECARGA_SEM_ALTERNANCIA` na viga contínua em que nada alterna **(corrigido)** |
 | Torção com cortante | 17.5.1, 17.7.2.2 | verificado (`TORCAO`), com c1 no centro da barra do canto; em trecho de até 2h, VSd ≤ 0,7·VRd2 (`TORCAO_TRECHO_CURTO`, 17.5.1.2) |
 | Armadura de suspensão (apoio indireto) | 18.3.6 | verificado (`ARMADURA_SUSPENSAO`) na viga que recebe a carga (pelo sentido da força no nó), com os estribos no detalhamento |
 | Armadura de pele | 17.3.5.2.3 | detalhada automaticamente (h > 60 cm) |

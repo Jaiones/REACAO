@@ -269,6 +269,7 @@
   "help.option.psi0-efetivo-excepcional": "Nas combinações excepcionais, qual ψ multiplica as variáveis secundárias: ψ2 (padrão) ou ψ0.",
   "help.option.imperfeicoes": "Inclui as imperfeições globais (desaprumo) nas combinações últimas, como força horizontal equivalente. Afeta principalmente pilares e contraventamentos.",
   "help.option.reducao-psi2-incendio": "Nas combinações excepcionais de incêndio, permite reduzir o ψ2 da ação variável principal pelo fator 0,7 (NBR 8681). Diminui a carga de uso na situação de incêndio.",
+  "help.option.alternancia": "Cria os casos com a sobrecarga em vãos alternados e em dois vãos vizinhos nos pisos de concreto em que a norma pede. Entram com e sem vento nas combinações últimas e sem vento nas de serviço.",
   "help.option.limite": "Teto de segurança para o número de combinações geradas. Acima dele, a geração para e avisa; reduza com as opções de agrupamento.",
   "help.level": "Básico: escolhe a norma e poucas opções. Avançado: classifica os casos e escolhe como gerar as combinações. Especialista: permite trocar qualquer coeficiente; cada troca vira um desvio da norma, com justificativa no memorial.",
   "help.coefficients": "Digite o valor adotado só nos coeficientes que quer trocar; vazio usa o da norma. A justificativa pode ser escrita antes do valor e vai para o memorial.",

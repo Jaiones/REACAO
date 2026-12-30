@@ -42,6 +42,7 @@
   "tables.case.newName": "Case {0}",
   "tables.combination.newName": "Combination {0}",
   "tables.generate.failed": "The code generated no combinations:",
+  "tables.generate.arrangements": "{0} pattern live load cases, where NBR 6118 (14.6.6.3) requires them.",
   "tables.generate.done": "{0} combinations generated per NBR 8681.",
   "tables.error.term": "Term not understood: \"{0}\". Use factor and case name, as in 1.25 G + 1.5 Q.",
   "tables.class.none": "(default)",

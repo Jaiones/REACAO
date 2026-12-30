@@ -67,6 +67,12 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         /// </summary>
         public const string FirePsi2Reduction = "reducao-psi2-incendio";
 
+        /// <summary>
+        /// Sobrecarga alternada entre vãos nas estruturas de concreto: <c>norma</c> (padrão: onde a NBR 6118, 14.6.6.3, não
+        /// dispensa), <c>sempre</c> ou <c>nao</c>. Vale na hora de gerar as combinações, que criam os casos dos arranjos.
+        /// </summary>
+        public const string Arrangement = "alternancia";
+
         /// <summary>Número máximo de combinações geradas (inteiro).</summary>
         public const string Limit = "limite";
     }
@@ -111,6 +117,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             new(OptionKeys.EffectivePsiExceptional, "ψ0 efetivo nas combinações excepcionais", new[] { "psi2", "psi0" }, "psi2", CriteriaLevel.Advanced),
             new(OptionKeys.Imperfections, "Imperfeições globais nas combinações últimas", new[] { "elu", "nao" }, "elu", CriteriaLevel.Advanced),
             new(OptionKeys.FirePsi2Reduction, "Reduzir ψ2 por 0,7 nas combinações excepcionais de incêndio", new[] { "nao", "sim" }, "nao", CriteriaLevel.Advanced),
+            new(OptionKeys.Arrangement, "Sobrecarga alternada entre vãos (estruturas de concreto)", new[] { "norma", "sempre", "nao" }, "norma", CriteriaLevel.Advanced),
             new(OptionKeys.Limit, "Número máximo de combinações geradas", Array.Empty<string>(), "20000", CriteriaLevel.Advanced),
         };
         Options = Options.Select(o => o with { Help = OptionHelp(o.Key) }).ToList();
@@ -504,6 +511,13 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                     _code.Ref(_code._data.Regras.EluNormal.Item)));
             }
 
+            if (Option(OptionKeys.Arrangement) == "nao")
+            {
+                Issues.Add(new(CriteriaIssueKind.Deviation, "DESVIO_SEM_ALTERNANCIA",
+                    "A sobrecarga entra em todos os vãos ao mesmo tempo, sem os arranjos alternados, mesmo onde a NBR 6118 não os dispensa.",
+                    new NormReference("ABNT NBR 6118", "2023", "14.6.6.3", null)));
+            }
+
             var families = Option(OptionKeys.Families);
             if (families != "todas" && _criteria.Options.ContainsKey(OptionKeys.Families))
             {
@@ -727,7 +741,11 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
     }
 
     /// <summary>Uma ação: um caso sozinho ou um grupo de cargas. Cada alternativa é a lista de casos que atuam juntos.</summary>
-    private sealed record ActionUnit(string Name, LoadNature Nature, LoadOccurrence Occurrence, IReadOnlyList<IReadOnlyList<LoadCase>> Alternatives);
+    private sealed record ActionUnit(string Name, LoadNature Nature, LoadOccurrence Occurrence, IReadOnlyList<IReadOnlyList<LoadCase>> Alternatives)
+    {
+        /// <summary>Arranjos parciais da sobrecarga (<see cref="LoadGroup.IsArrangement"/>), fora das alternativas; o de mesma posição atua junto nas outras ações.</summary>
+        public IReadOnlyList<LoadCase> Partials { get; init; } = [];
+    }
 
     private sealed class Generator
     {
@@ -739,6 +757,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
         private readonly Dictionary<LoadCase, int> _index = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<string, int> _counters = new(StringComparer.Ordinal);
         private readonly List<LoadCase> _imperfections;
+        private readonly Dictionary<LoadCase, LoadCase> _wholeOf = new(ReferenceEqualityComparer.Instance);
         private readonly int _limit;
 
         public Generator(Nbr8681 code, StructuralModel model, ProjectCriteria criteria, Resolver resolver)
@@ -750,6 +769,14 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             for (var i = 0; i < model.LoadCases.Count; i++)
             {
                 _index[model.LoadCases[i]] = i;
+            }
+
+            foreach (var g in model.LoadGroups.Where(g => g.IsArrangement))
+            {
+                foreach (var c in g.Cases)
+                {
+                    _wholeOf[c] = g.Cases[0];
+                }
             }
 
             _imperfections = resolver.Option(OptionKeys.Imperfections) == "elu"
@@ -793,6 +820,11 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 ? Enumerable.Range(0, full + 1).OrderByDescending(BitCount).ThenBy(m => m).ToList()
                 : new[] { full, 0 }.Distinct().ToList();
             List<ActionUnit> Subset(int mask) => normal.Where((_, i) => (mask & (1 << i)) != 0).ToList();
+            // Sobrecarga alternada: um arranjo de cada vez, o mesmo em todas as sobrecargas, com as que não alternam inteiras.
+            // Temperatura e grupos alternativos (ponte rolante) ficam fora, e o vento só entra no ELU, senão os arranjos multiplicariam tudo.
+            var gravity = normal.Where(u => u.Nature == LoadNature.Variable && u.Alternatives.Count == 1).ToList();
+            var arrangements = Enumerable.Range(0, gravity.Select(u => u.Partials.Count).DefaultIfEmpty(0).Max())
+                .Select(k => gravity.Select(u => k < u.Partials.Count ? u with { Alternatives = new[] { new[] { u.Partials[k] } } } : u).ToList()).ToList();
             var rules = _code._data.Regras;
             var psiSpecial = _resolver.Option(OptionKeys.EffectivePsiSpecial) == "psi2" ? 2 : 0;
             var psiExceptional = _resolver.Option(OptionKeys.EffectivePsiExceptional) == "psi2" ? 2 : 0;
@@ -816,28 +848,46 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             if (families.Contains("elu-normal"))
             {
                 var rule = _code.Ref(rules.EluNormal.Item);
+                void Normal(HashSet<ActionUnit> favSet, List<ActionUnit> subset)
+                {
+                    foreach (var leading in subset.Count == 0 ? new ActionUnit?[] { null } : subset.Cast<ActionUnit?>())
+                    {
+                        Emit(CombinationKind.UltimateNormal, "ELU-N", rule, permanent.Concat(subset).ToList(), true, (u, c) =>
+                        {
+                            if (u.Nature == LoadNature.Permanent)
+                            {
+                                return Permanent(c, "normal", favSet.Contains(u));
+                            }
+
+                            if (!ReferenceEquals(u, leading))
+                            {
+                                return Accompanying(c, "normal", 0);
+                            }
+
+                            var g = _resolver.GammaQ(c, "normal");
+                            return new(g.Value, new[] { g }, "variável principal");
+                        });
+                    }
+                }
+
                 foreach (var favSet in favorable)
                 {
                     foreach (var mask in masks)
                     {
-                        var subset = Subset(mask);
-                        foreach (var leading in subset.Count == 0 ? new ActionUnit?[] { null } : subset.Cast<ActionUnit?>())
+                        Normal(favSet, Subset(mask));
+                    }
+                }
+
+                // Nos arranjos, as permanentes vão todas desfavoráveis ou todas favoráveis: por ação, os casos dobrariam a cada permanente.
+                var wind = normal.Where(u => u.Nature == LoadNature.Wind).ToList();
+                foreach (var favSet in favorable.Where(f => f.Count == 0 || f.Count == permanent.Count))
+                {
+                    foreach (var arrangement in arrangements)
+                    {
+                        Normal(favSet, arrangement);
+                        if (wind.Count > 0)
                         {
-                            Emit(CombinationKind.UltimateNormal, "ELU-N", rule, permanent.Concat(subset).ToList(), true, (u, c) =>
-                            {
-                                if (u.Nature == LoadNature.Permanent)
-                                {
-                                    return Permanent(c, "normal", favSet.Contains(u));
-                                }
-
-                                if (!ReferenceEquals(u, leading))
-                                {
-                                    return Accompanying(c, "normal", 0);
-                                }
-
-                                var g = _resolver.GammaQ(c, "normal");
-                                return new(g.Value, new[] { g }, "variável principal");
-                            });
+                            Normal(favSet, [.. arrangement, .. wind]);
                         }
                     }
                 }
@@ -935,9 +985,9 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
             if (families.Contains("els-quase-permanente"))
             {
                 var rule = _code.Ref(rules.ElsQuasePermanente.Item);
-                foreach (var mask in masks)
+                foreach (var subset in masks.Select(Subset).Concat(arrangements))
                 {
-                    Emit(CombinationKind.ServiceQuasiPermanent, "ELS-QP", rule, permanent.Concat(Subset(mask)).ToList(), false, (u, c) =>
+                    Emit(CombinationKind.ServiceQuasiPermanent, "ELS-QP", rule, permanent.Concat(subset).ToList(), false, (u, c) =>
                         u.Nature == LoadNature.Permanent ? Characteristic("permanente") : Reduced(c, 2, "variável quase permanente"));
                 }
             }
@@ -954,9 +1004,8 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 }
 
                 var rule = _code.Ref(item);
-                foreach (var mask in masks)
+                foreach (var subset in masks.Select(Subset).Concat(arrangements))
                 {
-                    var subset = Subset(mask);
                     // Sem variáveis (todas aliviam), a combinação só das permanentes também é rara e frequente, como no ELU
                     // (achado do sorteio contra a enumeração completa: o pior da família ficava de fora).
                     foreach (var leading in subset.Count == 0 ? new ActionUnit?[] { null } : subset.Cast<ActionUnit?>())
@@ -1044,6 +1093,12 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 else if (done.Add(group))
                 {
                     var cases = group.Cases.Where(x => x.Nature != LoadNature.Unspecified && x.Imperfection is null).ToList();
+                    if (group.IsArrangement)
+                    {
+                        units.Add(new(group.Name, c.Nature, c.Occurrence, new[] { new[] { cases[0] } }) { Partials = cases.Skip(1).ToList() });
+                        continue;
+                    }
+
                     IReadOnlyList<IReadOnlyList<LoadCase>> alternatives = group.Relation == LoadGroupRelation.Together
                         ? new[] { cases }
                         : cases.Select(x => (IReadOnlyList<LoadCase>)new[] { x }).ToList();
@@ -1079,7 +1134,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 }
 
                 var linked = withImperfections
-                    ? _imperfections.Where(i => terms.Any(t => ReferenceEquals(t.Case, i.Imperfection!.Source))).ToList()
+                    ? _imperfections.Where(i => terms.Any(t => IsSource(t.Case, i))).ToList()
                     : new List<LoadCase>();
                 if (linked.Count == 0)
                 {
@@ -1095,7 +1150,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                         var all = new List<GeneratedTerm>(terms);
                         foreach (var i in linked.Where(i => i.Imperfection!.Direction == direction))
                         {
-                            var source = terms.First(t => ReferenceEquals(t.Case, i.Imperfection!.Source));
+                            var source = terms.First(t => IsSource(t.Case, i));
                             all.Add(new(i, sign * source.Factor, source.Coefficients, sign > 0 ? "imperfeição global (+)" : "imperfeição global (−)"));
                         }
 
@@ -1104,6 +1159,9 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 }
             }
         }
+
+        // O arranjo parcial leva o desaprumo da sobrecarga inteira, a favor da segurança.
+        private bool IsSource(LoadCase c, LoadCase imperfection) => ReferenceEquals(_wholeOf.GetValueOrDefault(c, c), imperfection.Imperfection!.Source);
 
         private void Add(CombinationKind kind, string prefix, NormReference rule, List<GeneratedTerm> terms)
         {
