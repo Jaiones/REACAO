@@ -234,8 +234,8 @@ public sealed partial class ConcreteMemberDesigner
         if (cages.Count == 0)
             return Refuse(m, "PILAR_SEM_BARRAS", "Nenhum conjunto de barras do critério cabe nas lâminas do pilar entre a armadura mínima e 4 % de Ac: aumente a espessura ou reveja as bitolas e o cobrimento.");
 
-        RectangularColumnSection Section(CoreCage c) => RectangularColumnSection.Composite(core.Parts,
-            [.. c.Bars.Select(b => new ReinforcingBar(b.Y, b.Z, Math.Max(c.Area - shear.Asl, 1e-9) / c.Bars.Count))], concrete);
+        RectangularColumnSection Section(CoreCage c, ConcreteDesignParameters? other = null) => RectangularColumnSection.Composite(core.Parts,
+            [.. c.Bars.Select(b => new ReinforcingBar(b.Y, b.Z, Math.Max(c.Area - shear.Asl, 1e-9) / c.Bars.Count))], other ?? concrete);
         var thin = slender.Where(x => x.Lambda >= 35).Select(x => (x.Wall, x.Le, x.Lambda, Strip: WorstStrip(core, x.Wall, demands))).Where(x => x.Strip.Nd > 0).ToList();
         (double U, double Md) Strip((CoreWall Wall, double Le, double Lambda, (double Nd, double Width, CoreDemand At) Strip) x, CoreCage c)
         {
@@ -309,6 +309,11 @@ public sealed partial class ConcreteMemberDesigner
             checks.Add(ProjectSteelRatio(cage.Area, ac, ratio, worst.Combination, worst.X, worst.F));
         if (ColumnOnBeam(model, m, concrete, cover) is { } onBeam)
             notes.Add(onBeam);
+        var (end, weak) = EndConcreteCheck(model, m, core.Width, core.Height, true, gammaN, concrete, c => Section(cage, c), forces, combinations);
+        if (end is not null)
+            checks.Add(end);
+        if (weak is not null)
+            notes.Add(weak);
         if (shear.Eccentric > 1e-3)
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "EMPENAMENTO_NAO_VERIFICADO", core.Kind == ProfileShape.ConcreteU
                 ? $"O centro de cisalhamento do U fica fora da seção: a cortante pelo centroide torce o núcleo com até {Pt(shear.Eccentric)} kN·m. Essa torção entrou na cortante das mesas, mas a flexão delas no próprio plano, que se soma de andar em andar (bimomento), não entra na conta. Confira à parte se o núcleo é o que resiste ao vento."

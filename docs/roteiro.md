@@ -73,6 +73,7 @@ Dependem do João:
 - [x] Laje lisa junto ao pilar (30/12): flexão e fissura pela média da faixa do pilar na face dele, transferência γf·M na borda e no canto, e punção com o momento invertido pelo vento (`SlabChecks.Columns`, `FlatSlabColumnsTests`)
 - [x] Punção da laje sobre pilar em L, T e U (30/12): contorno em volta do polígono circunscrito à seção (NBR 6118, 19.5.2.6), com a excentricidade do centroide, interno, de borda e de canto (`Punching.InteriorOutline`, `EdgeOutline` e `CornerOutline`)
 - [x] Nervurada em duas direções direto sobre pilar (30/12): punção na região maciça e momento médio da faixa do pilar no lugar do pico do nó; sem região que chegue a 2d, "não verificada"
+- [x] Pilar em concreto mais forte que o do piso ou da fundação (30/12): seção na ponta do lance com o fck do nó ou o do contato de 21.2.1 (`CONCRETO_DA_PONTA`)
 - [x] C4, lajes pelos esforços de casca: momentos de Wood e Armer para armadura ortogonal inferior e superior e armadura por metro, em `Concrete/Slabs/WoodArmer`
 - [x] C4, fundações: parâmetros de bielas e tirantes (22.3), sapata isolada rígida ou flexível (22.6.1), tensões no solo com distribuição plana, tirante por bielas e compressão junto ao pilar (22.6.2.2), bloco rígido sobre n estacas em polígono regular com tirantes nos lados e tensões nas bielas no pilar e na estaca (22.7, modelo de Blévot), em `Concrete/Foundations`
 - [x] C4: punção com capitel em pilar interno (19.5.2.5, contornos C1' e C2' por ℓc) e pressão no solo com descolamento numa direção (`SpreadFooting.SoilPressureUniaxial`)

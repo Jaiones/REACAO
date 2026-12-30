@@ -228,6 +228,15 @@ public static class SafetyFixes
             return slabs.Count == 0 ? [] : m.Members.Where(x => m.EffectiveDesign(x).Role == MemberRole.Column).SelectMany(x => new[] { x.Start, x.End }).Distinct()
                 .Where(n => !framed.Contains(n.Id) && slabs.Any(p => Results.SlabChecks.OnPlane(p, n))).Select(n => new EntityRef(EntityKind.Node, n.Id));
         }, "lajes nervuradas ou treliçadas direto sobre pilares, sem viga no nó: verifique de novo e refaça as barras e as folhas de laje (a punção não era verificada nem avisada)"),
+        new(1651, 61, m =>
+        {
+            static double Fck(Material x) => ConcreteMemberDesigner.FckOf(x) ?? double.PositiveInfinity;
+            var around = m.Members.Where(x => ConcreteMemberDesigner.IsConcrete(x.Material) && m.EffectiveDesign(x).Role != MemberRole.Column).Select(x => Fck(x.Material))
+                .Concat(m.Plates.Where(p => p.Kind == PlateKind.Slab && ConcreteMemberDesigner.IsConcrete(p.Material)).Select(p => Fck(p.Material)))
+                .Concat(m.Foundations.Select(f => f.Fck / 1000)).DefaultIfEmpty(double.PositiveInfinity).Min();
+            return m.Members.Where(x => ConcreteMemberDesigner.IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column && ConcreteMemberDesigner.FckOf(x.Material) > 1.17 * around)
+                .Select(x => new EntityRef(EntityKind.Member, x.Id));
+        }, "pilares de concreto mais forte que o do piso ou da fundação: verifique de novo e refaça as barras e as folhas de pilar (o nó no concreto do piso e o contato com a sapata ou o bloco não eram verificados nem avisados)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
