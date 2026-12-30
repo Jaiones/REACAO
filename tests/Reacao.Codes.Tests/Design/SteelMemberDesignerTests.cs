@@ -706,6 +706,58 @@ public class SteelMemberDesignerTests
     }
 
     /// <summary>
+    /// Contenção lateral (NBR 8800:2024, 4.12; Pfeil, Estruturas de Aço, 8ª ed., 7.5.2, eq. 7.21): pilar de 6 m em duas barras
+    /// de 3 m com 1.000 kN, travado no meio por um tirante de 16 mm: F_br = 0,01·1.000 = 10 kN e S_br = 2·(4 − 2/1)·1,35·1.000/3
+    /// = 1.800 kN/m. Com M = 100 kN·m no nó, mais 0,02·100/h_o (4.12.3.3). A força não se soma às ações do tirante (4.12.1.1).
+    /// </summary>
+    [Fact]
+    public void Barra_que_trava_o_pilar_recebe_um_por_cento_da_compressao()
+    {
+        static (StructuralModel, Forces) Case(double moment, MemberDesign? design = null, double rodForce = 0, double turn = 0)
+        {
+            var model = new StructuralModel();
+            var (steel, column) = (SteelGrades.A572Grade50.ToCoreMaterial(), W460.ToCoreSection());
+            var (a, mid, top) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 3), model.AddNode(3, 0, 0, 6));
+            var first = model.AddMember(new Member(1, a, mid, column, steel) { Design = design });
+            model.AddMember(new Member(2, mid, top, column, steel) { Design = design });
+            // Tirante no y local do pilar (fora do plano da alma).
+            var axes = first.LocalAxes();
+            var away = model.AddNode(4, 4 * axes[1, 0], 4 * axes[1, 1], 3 + turn);
+            var rod = ProfileCatalogs.All.SelectMany(c => c.Families).First(q => q.Shape == ProfileShape.RoundBar).Profiles.MinBy(q => Math.Abs(q.Properties.Area - Math.PI * 0.016 * 0.016 / 4))!;
+            model.AddMember(new Member(3, mid, away, rod.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial()) { AxialLimit = AxialLimit.TensionOnly });
+            SectionForces[] Column() => [new(0, -1000, 0, 0, 0, moment, 0), new(3, -1000, 0, 0, 0, moment, 0)];
+            return (model, new Forces(new() { [(1, "ELU")] = Column(), [(2, "ELU")] = Column(), [(3, "ELU")] = [new(0, rodForce, 0, 0, 0, 0, 0), new(4, rodForce, 0, 0, 0, 0, 0)] }, new DesignCombination("ELU", true)));
+        }
+
+        static MemberCheckResult Rod((StructuralModel Model, Forces Forces) c) => new SteelMemberDesigner().Check(c.Model, c.Forces, [3]).Single();
+        static MemberCheck Brace(MemberCheckResult r) => r.Checks.Single(c => c.Id == "nbr8800.contencao");
+
+        // Sem esforço nenhum o tirante segue não verificado: pode faltar a direção de vento que o traciona.
+        Assert.Equal("SEM_ESFORCOS", Assert.Single(Rod(Case(0)).Notes).Id);
+        Assert.Empty(Rod(Case(0)).Checks);
+
+        var idle = Rod(Case(0, rodForce: 1));
+        Assert.Equal(10, Brace(idle).Trail.Value, 9);
+        Assert.Equal(1800, Brace(idle).Trail.Find("nbr8800.contencao.rigidez")!.Symbols.Single().Value, 9);
+
+        // Não se soma: com 30 kN no tirante a tração muda e a contenção não.
+        var loaded = Rod(Case(0, rodForce: 30));
+        Assert.Equal(Brace(idle).Utilization, Brace(loaded).Utilization, 12);
+        Assert.Equal(3, loaded.Checks.Where(c => c.Id.StartsWith("nbr8800.tracao", StringComparison.Ordinal)).Max(c => c.Utilization) / Brace(loaded).Utilization, 6);
+
+        var i = (Reacao.Catalogs.Sections.ISection)W460.Section;
+        Assert.Equal(10 + 0.02 * 100 / (i.D - i.Tf), Brace(Rod(Case(100, null, 1))).Trail.Value, 9);
+
+        // Quem calcula o pilar com os 6 m inteiros não conta com a contenção; barra inclinada também fica fora.
+        var whole = new MemberDesign { BucklingZ = BucklingAxis.WithLength(6), LateralBuckling = new LateralBuckling { Top = new() { UnbracedLength = 6 }, Bottom = new() { UnbracedLength = 6 } } };
+        Assert.DoesNotContain(Rod(Case(100, whole, 30)).Checks, c => c.Id == "nbr8800.contencao");
+        Assert.DoesNotContain(Rod(Case(100, null, 30, 5)).Checks, c => c.Id == "nbr8800.contencao");
+        // O pilar não é contenção de ninguém.
+        var (m, f) = Case(100);
+        Assert.DoesNotContain(new SteelMemberDesigner().Check(m, f, [1]).Single().Checks, c => c.Id == "nbr8800.contencao");
+    }
+
+    /// <summary>
     /// Viga com pouca compressão e a mesa superior travada a cada 2 m (laje ou correntes), sem K·L do eixo fraco
     /// informado: a esbeltez (NBR 8800:2024, 5.3.4.1) e a compressão usam o trecho entre travamentos, 2 m, no eixo fraco
     /// (decisão do João, 22/12/2026). Com K·L informado, vale o informado. Esbeltez = max(K_xL_x/r_x, K_yL_y/r_y).

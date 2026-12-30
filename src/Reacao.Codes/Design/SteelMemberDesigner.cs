@@ -47,7 +47,13 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var loaded = new Lazy<Reacao.Core.Preprocessing.AnalysisModel?>(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null);
         var columns = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
         var net = netSections is null ? null : new ContinuousEnds(model, netSections);
-        return MemberChecksRunner.Each(model, memberIds, cancellationToken, memberChecked, member =>
+        // A contenção é da NBR 8800: a peça travada em perfil formado a frio fica fora.
+        var bracing = new LateralBracing(model, forces, ultimate, section => FlangeOf(section), m => m.Material.Kind == MaterialKind.Steel && Profile(m.Section) is ({ } shape, { } family)
+            && (family.Fabrication != Fabrication.ColdFormed || shape.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube));
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, memberChecked, member => bracing.With(member, Own(member),
+            (only, names) => CheckMember(member, model.EffectiveDesign(member), model.EffectiveDesignOptions(member), only, names, DesignPiece.Of(model, member, out _), net)));
+
+        MemberCheckResult Own(Member member)
         {
             var piece = DesignPiece.Of(model, member, out var pieceNote);
             // Tirante só de tração: a compressão que sobra (par de contraventamento frouxo mantido com meia rigidez,
@@ -168,7 +174,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", $"Vibração do piso não verificada: {why}", Nbr8800.Ref("Anexo I")));
             }
             return result with { Checks = result.Checks.Concat(local).Concat(deflection).ToList(), Notes = notes };
-        });
+        }
     }
 
     /// <summary>
@@ -1646,6 +1652,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         TaperedChannelSection u => (u.Bf, u.Tf),
         _ => null,
     };
+
+    /// <summary>Distância entre os centros das mesas do perfil simples I, H ou U e se ele está deitado; nulo nos outros.</summary>
+    private static (double H0, bool Lying)? FlangeOf(Section section) => section.Profile?.Arrangement is null && Profile(section) is var (p, _) && FlangeOf(p) is { } f
+        ? ((p.Section switch { CatalogI i => i.D, TaperedISection t => t.D, TaperedChannelSection u => u.D, _ => 0 }) - f.Tf, section.AxisOnLocalY == SectionAxis.Y) : null;
 
     /// <summary>Monta as resistências da seção; nulo quando a fachada ainda não verifica a seção nessa disposição.</summary>
     private static Capacities? Build(CatalogProfile profile, ProfileFamily family, CodeSteel steel, bool lying, double length, double lyingCb)
