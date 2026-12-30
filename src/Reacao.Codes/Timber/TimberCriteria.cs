@@ -80,8 +80,8 @@ public static class TimberCriteriaFields
     {
         var load = new CriteriaField(TimberCriteriaKeys.LoadClass, new("Classe de carregamento (1 a 5)", "Load-duration class (1 to 5)", null),
             CriteriaFieldKind.Number, string.Empty, 2.0,
-            new("1 permanente, 2 longa duração, 3 média, 4 curta, 5 instantânea: a da ação variável principal da combinação mais desfavorável. Define k_mod1.",
-                "1 permanent, 2 long term, 3 medium term, 4 short term, 5 instantaneous: that of the leading variable action of the governing combination. Sets k_mod1.",
+            new("1 permanente, 2 longa duração, 3 média, 4 curta, 5 instantânea: a da ação variável principal. Define k_mod1. Combinação com o vento principal já usa a 5.",
+                "1 permanent, 2 long term, 3 medium term, 4 short term, 5 instantaneous: that of the leading variable action. Sets k_mod1. Combinations led by wind already use 5.",
                 Nbr7190.Ref("5.8.4.1", "Tabela 4")));
         var moisture = new CriteriaField(TimberCriteriaKeys.MoistureClass, new("Classe de umidade (1 a 4)", "Moisture class (1 to 4)", null),
             CriteriaFieldKind.Number, string.Empty, 1.0,
