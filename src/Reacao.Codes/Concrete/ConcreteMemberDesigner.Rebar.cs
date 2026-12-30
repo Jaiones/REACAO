@@ -1277,7 +1277,10 @@ public sealed partial class ConcreteMemberDesigner
     /// Com pilarete (<see cref="Foundation.Pedestal"/>), a fundação fica hp abaixo do nó e entram as barras verticais
     /// ("F{id}.P") e os estribos ("F{id}.PE") do pilarete, pela armadura de <see cref="Foundations.FoundationDesigner.PedestalBars"/>.
     /// shortcut: quantidades de prática (lateral φ8 c/20; superior φ10 com 1/5 do tirante), não gravadas no registro;
-    /// a malha de distribuição (22.7.4.1.2) também fica de fora. Entram quando a tela de Fundações as gravar.
+    /// entram quando a tela de Fundações as gravar.
+    /// Malha de distribuição do bloco (22.7.4.1.2): 20 % dos tirantes em cada direção, "F{id}.Ma" e "F{id}.Mb", por igual entre as
+    /// faixas, nas camadas dos tirantes. Onde a faixa já toma a largura toda, os 20 % entram nela. No bloco em linha, a direção
+    /// transversal é a dos estribos verticais, com o passo que dá os 20 %.
     /// </summary>
     public static MemberRebars? FoundationRebars(StructuralModel model, int foundationId, IDesignForces? forces = null)
     {
@@ -1313,9 +1316,35 @@ public sealed partial class ConcreteMemberDesigner
             ? piles.Select(p => alongA ? p.Y : p.X).Select(v => Math.Round(v, 3)).Distinct().Order()
                 .Select(v => (Center: v, Width: 1.2 * (f.PileDiameter ?? 0.3))).ToList()
             : [(Center: 0.0, Width: (alongA ? f.B : f.A) - 2 * (c + (ties?.Diameter ?? 0)))];
-        var aggregate = ConcreteCriteria.ForSlabs(model).Aggregate;
+        var criteria = ConcreteCriteria.ForSlabs(model);
+        var (aggregate, sideLoop) = (criteria.Aggregate, criteria.PileCap.SideDiameter);
         double Gap(double phi) => Math.Max(Math.Max(0.02, phi), 1.2 * aggregate);
         int Fit(double width, double phi) => Math.Max(1, (int)Math.Floor((width + Gap(phi)) / (phi + Gap(phi)) + 1e-9));
+        double TieArea(bool alongA) => bars.Where(x => alongA ? Is(x, "a") || Is(x, "tirante") : Is(x, "b")).Sum(x => x.Count * Math.PI * x.Diameter * x.Diameter / 4);
+        // Trechos da largura sem tirante, onde entra a malha de distribuição (22.7.4.1.2).
+        List<(double From, double To)> Between(bool alongA)
+        {
+            if (piles.Count < 2 || TieArea(alongA) <= 0)
+                return [];
+            var phi = alongA ? phiA : phiB;
+            var edge = (alongA ? f.B : f.A) / 2 - c - wrap - (inLine != ' ' ? sideLoop : alongA ? phiB : phiA) - phi / 2;
+            var (from, free) = (-edge, new List<(double, double)>());
+            foreach (var (row, width) in Rows(alongA))
+            {
+                var side = width / 2 + phi / 2 + Gap(phi) + (hangers is null ? 0 : phiV);
+                if (row - side >= from) free.Add((from, row - side));
+                from = Math.Max(from, row + side);
+            }
+
+            if (edge >= from) free.Add((from, edge));
+            return free;
+        }
+
+        var (betweenA, betweenB) = (Between(true), Between(false));
+        // Faixa na largura toda: os 20 % entram nela.
+        if (piles.Count >= 2)
+            bars = [.. bars.Select(x => ((Is(x, "a") || Is(x, "tirante")) && betweenA.Count == 0) || (Is(x, "b") && betweenB.Count == 0)
+                ? x with { Count = x.Count + (int)Math.Ceiling(0.2 * x.Count - 1e-9) } : x)];
         // Elevação das camadas de cima quando o tirante em a (ou em b) tem segunda camada.
         double Lift(bool alongA) => piles.Count > 0 && bars.Where(x => alongA ? Is(x, "a") || Is(x, "tirante") : Is(x, "b"))
             .Any(x => Math.Ceiling((double)x.Count / Rows(alongA).Count) > Fit(Rows(alongA)[0].Width, x.Diameter))
@@ -1323,7 +1352,6 @@ public sealed partial class ConcreteMemberDesigner
         var (liftA, liftB) = (Lift(true), Lift(false));
         var phiTop = bars.Where(x => Is(x, CombinedPositions.Top)).Select(x => x.Diameter).DefaultIfEmpty(0).Max();
         var phiTopA = bars.Where(x => Is(x, CapBars.TopA)).Select(x => x.Diameter).DefaultIfEmpty(0).Max();
-        var sideLoop = ConcreteCriteria.ForSlabs(model).PileCap.SideDiameter;
         var list = new List<RebarPlacement>();
         foreach (var (bar, i) in bars.Select((x, i) => (x, i)))
         {
@@ -1362,6 +1390,29 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
+        foreach (var (alongA, between) in new[] { (true, betweenA), (false, betweenB) }.Where(x => x.Item2.Count > 0))
+        {
+            var (dir, across, length, tie) = alongA ? (ua, ub, f.A, phiA) : (ub, ua, f.B, phiB);
+            int Count((double From, double To) x, double s) => (int)Math.Ceiling((x.To - x.From) / s - 1e-9) + 1;
+            // A mais fina, até a do tirante, com o maior passo de 20 a 10 cm que dá os 20 %.
+            // shortcut: se nem a do tirante c/10 basta, fica ela no menor passo com folga livre; trocar se um bloco pedir mais.
+            var choice = (from p in criteria.SlabBarDiameters.Where(p => p < tie).Append(tie)
+                          from s in new[] { 0.20, 0.175, 0.15, 0.125, 0.10 }
+                          where between.Sum(y => Count(y, s)) * Math.PI * p * p / 4 >= 0.2 * TieArea(alongA) - 1e-9
+                          select (Phi: p, Step: s)).DefaultIfEmpty((Phi: tie, Step: tie + Gap(tie))).First();
+            var (phi, z) = (choice.Phi, c + wrap + (alongA ? 0 : phiA + liftA) + choice.Phi / 2);
+            var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi, f.H - c - wrap - z);
+            var half = length / 2 - c - (inLine != ' ' ? wrap + sideLoop : 0) - phi / 2;
+            foreach (var part in between)
+            {
+                var n = Count(part, choice.Step);
+                var start = center + across * (n > 1 ? part.From : (part.From + part.To) / 2) + up * z;
+                list.Add(new RebarPlacement($"F{f.Id}.M{(alongA ? 'a' : 'b')}", RebarKind.Longitudinal, phi,
+                    [start - dir * half + up * leg, start - dir * half, start + dir * half, start + dir * half + up * leg],
+                    0, 0, BeamDetailing.MandrelDiameter(phi), n, n > 1 ? (part.To - part.From) / (n - 1) : 0, across) { Layer = 1 });
+            }
+        }
+
         if (inLine != ' ')
         {
             var cap = ConcreteCriteria.ForSlabs(model).PileCap;
@@ -1394,7 +1445,8 @@ public sealed partial class ConcreteMemberDesigner
             var stride = hangers is null || free2 <= 0 ? 0.15 : Math.Min(0.15, free2 / hangers.Count);
             var ev = c + phiV / 2;
             var run = length - 2 * ev;
-            var vertical = (int)Math.Floor(run / stride + 1e-9) + 1;
+            // A perna de baixo é a distribuição transversal de 22.7.4.1.2: 20 % do tirante.
+            var vertical = Math.Max((int)Math.Floor(run / stride + 1e-9) + 1, (int)Math.Ceiling(0.2 * TieArea(inLine == 'a') / (Math.PI * phiV * phiV / 4) - 1e-9));
             Vector3 V(double t, double z2) => center + dir * (-length / 2 + ev) + across * t + up * z2;
             list.Add(new RebarPlacement($"F{f.Id}.V", RebarKind.Stirrup, phiV,
                 [V(-width / 2 + ev, ev), V(width / 2 - ev, ev), V(width / 2 - ev, f.H - ev), V(-width / 2 + ev, f.H - ev)],
