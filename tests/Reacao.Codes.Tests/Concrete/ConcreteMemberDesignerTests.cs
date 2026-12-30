@@ -372,16 +372,16 @@ public class ConcreteMemberDesignerTests
         Assert.DoesNotContain(Check(Simple(0.80)).Notes, n => n.Id == "VIGA_PAREDE");
 
         // Contínua: o limite sobe para 3. Vão partido por um nó sem apoio: conta inteiro.
-        StructuralModel Two(bool middleSupport)
+        StructuralModel Two(bool middleSupport, double h = 0.80)
         {
-            var m = Simple(0.80, end: middleSupport);
+            var m = Simple(h, end: middleSupport);
             m.AddNode(3, 4, 0, 0);
             m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), m.Members.First().Section, m.Members.First().Material) { Design = new MemberDesign { Role = MemberRole.Beam } });
             m.AddSupport(Support.Pinned(m.GetNode(3)));
             return m;
         }
 
-        Assert.Contains(Check(Two(true)).Notes, n => n.Id == "VIGA_PAREDE");
+        Assert.Contains(Check(Two(true)).Checks, n => n.Id == "VIGA_PAREDE");
         Assert.DoesNotContain(Check(Two(false)).Notes, n => n.Id == "VIGA_PAREDE");
 
         // Parede de cascas sob o nó do meio apoia como pilar: o vão volta a 2 m (ℓ/h = 2,5 < 3) e é viga-parede.
@@ -389,13 +389,13 @@ public class ConcreteMemberDesignerTests
         var top = walled.GetNode(2);
         var (w1, w2, w3) = (walled.AddNode(5, 2, 0, -3), walled.AddNode(6, 2, 1, -3), walled.AddNode(7, 2, 1, 0));
         walled.AddShell(new ShellElement(1, top, w1, w2, w3, 0.20, walled.Members.First().Material));
-        Assert.Contains(Check(walled).Notes, n => n.Id == "VIGA_PAREDE");
+        Assert.Contains(Check(walled).Checks, n => n.Id == "VIGA_PAREDE");
 
         // Viga transversal de mesma altura que atravessa o nó do meio pode ser apoio indireto: não encerra o vão, mas o
         // trecho de 2 m vira pendência. A que só morre no nó é apoiada por esta: sem pendência.
-        StructuralModel Crossed(bool through)
+        StructuralModel Crossed(bool through, double h = 0.80)
         {
-            var c = Two(false);
+            var c = Two(false, h);
             var (sec, mat) = (c.Members.First().Section, c.Members.First().Material);
             c.AddNode(4, 2, 3, 0);
             c.AddMember(new Member(3, c.GetNode(2), c.GetNode(4), sec, mat) { Design = new MemberDesign { Role = MemberRole.Beam } });
@@ -411,6 +411,12 @@ public class ConcreteMemberDesignerTests
         Assert.DoesNotContain(indirect.Notes, n => n.Id == "VIGA_PAREDE");
         Assert.Contains(indirect.Notes, n => n.Id == "VIGA_PAREDE_APOIO_INDIRETO" && PendingChecks.IsPending(n));
         Assert.DoesNotContain(Check(Crossed(false)).Notes, n => n.Id == "VIGA_PAREDE_APOIO_INDIRETO");
+
+        // Vão de 4 m com h = 2,20 m partido no meio: viga-parede inteira. Atravessada por viga da mesma altura, que pode apoiá-la, não é verificada.
+        Assert.Contains(Check(Two(false, 2.2)).Checks, c => c.Id == "VIGA_PAREDE");
+        var crossed = Check(Crossed(true, 2.2));
+        Assert.Contains(crossed.Notes, n => n.Id == "VIGA_PAREDE" && n.Kind == CriteriaIssueKind.Error);
+        Assert.NotEqual(CheckStatus.Ok, crossed.Status);
 
         // Balanço de 1 m, h = 0,40, depois de um vão, com viga de borda na ponta (sacada): a ponta é solta, não apoio, e o
         // balanço (ℓ > d) não é viga-parede contínua (ℓ/h = 2,5 < 3 saía viga-parede).

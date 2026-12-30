@@ -167,21 +167,115 @@ public sealed class MacGregorTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Exemplo 17-3 (p. 923 a 935): viga-parede contínua, que o Reação não calcula. Sai como não verificada e sem barras; antes saía com
-    /// as da viga esbelta.
+    /// Exemplo 17-3 (p. 923 a 935): viga-parede de dois vãos de 20 pés, 24 × 120 pol., com 1.576 kip no meio de cada vão, sobre pilares de
+    /// 20 e 45 pol. O livro usa os momentos de viga esbelta e acha 558 kip embaixo e 617 no apoio, com 96 pol. de braço; o do CEB dá 78, e o
+    /// positivo daqui ainda sobe com a deformação por cortante. O nó do pilar que nasce na viga divide o vão sem mudar a conta.
     /// </summary>
-    [Fact]
-    public void Viga_parede_continua_nao_sai_com_barras_de_viga_esbelta()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Viga_parede_continua(bool split)
     {
         var m = new StructuralModel();
-        for (var i = 0; i < 3; i++) { m.AddNode(i + 1, 240 * In * i, 0, 0); m.AddSupport(new Support(m.GetNode(i + 1), [i == 0, true, true, true, false, true])); }
+        for (var i = 0; i < 3; i++)
+        {
+            m.AddNode(i + 1, 240 * In * i, 0, 0);
+            m.AddSupport(new Support(m.GetNode(i + 1), [i == 0, true, true, true, false, true]));
+            m.AddMember(new Member(11 + i, m.AddNode(11 + i, 240 * In * i, 0, -3), m.GetNode(i + 1), new RectangleSection(24 * In, (i == 1 ? 45 : 20) * In).ToCoreSection(), C(28))
+            { Design = new MemberDesign { Role = MemberRole.Column }, ConnectionAtEnd = EndConnection.Pinned });
+            m.AddSupport(Support.Fixed(m.GetNode(11 + i)));
+        }
+
         var g = Load(m);
-        for (var i = 1; i < 3; i++) { m.AddMember(Beam(m, i, i, i + 1, 24 * In, 120 * In, 28)); g.Add(new MemberPointLoad(m.GetMember(i), LoadDirection.GlobalZ, -1576 * Kip, 120 * In)); }
+        for (var i = 1; i < 3; i++)
+        {
+            var (from, to) = (i, i + 1);
+            if (split)
+            {
+                m.AddNode(20 + i, 240 * In * (i - 0.5), 0, 0);
+                m.AddMember(Beam(m, 20 + i, i + 1, 20 + i, 24 * In, 120 * In, 28)); // a segunda metade, ao contrário
+                to = 20 + i;
+            }
+
+            m.AddMember(Beam(m, i, from, to, 24 * In, 120 * In, 28));
+            g.Add(new MemberPointLoad(m.GetMember(i), LoadDirection.GlobalZ, -1576 * Kip, 120 * In));
+        }
+
         var f = Solve(m);
         Near("Ex. 17-3: reação da ponta", 492 * Kip, f.ForcesAt(1, "ELU", 0)!.Vz, 0.01);
-        Assert.Contains(Check(m, f, 1).Notes, n => n.Id == "VIGA_PAREDE" && n.Kind == CriteriaIssueKind.Error);
-        Assert.Null(ConcreteMemberDesigner.DetailBeam(m, 1, f));
-        Assert.Null(ConcreteMemberDesigner.BeamRebars(m, 1, f));
+        foreach (var id in split ? new[] { 1, 2, 21, 22 } : [1, 2])
+        {
+            var r = Check(m, f, id);
+            double Value(string name) => Symbol(r, "VIGA_PAREDE", name);
+            Near("Ex. 17-3: braço do CEB, 0,65·h", 78 * In, Value("z"), 1e-6);
+            Near("Ex. 17-3: braço da carga", 120 * In, Value("a"), 0.10);
+            Assert.InRange(Value("FSd") * 78 / 96 / (558 * Kip), 1, 1.25);
+            // Metade nos 20 % de cima e metade no meio, com ℓ/h = 2 (22.4.4.1).
+            // O momento é o do eixo do apoio, 3·P·ℓ/16; o livro leva as bielas às partes do pilar de 45 pol. e fica com 617 kip em vez de 739.
+            var top = (Value("As,sup") + Value("As,meio")) * Fyd * 78 / 96;
+            Near("Ex. 17-3: tirante do apoio, com o braço do livro", 3 * 1576 * Kip * 240 / 16 / 96, top, 1e-3);
+            Assert.InRange(top / (617 * Kip), 1, 1.25);
+            Near("Ex. 17-3: metade em cima", Value("As,meio"), Value("As,sup"), 1e-6);
+            Near("Ex. 17-3: meio pilar de 45 pol.", 22.5 * In, Value("c"), 1e-6);
+            Assert.DoesNotContain(r.Checks, c => c.Id is "FLEXAO" or "CORTANTE");
+            Assert.DoesNotContain(r.Notes, n => n.Kind == CriteriaIssueKind.Error || n.Id == "VIGA_PAREDE_APOIO");
+            // Nó do apoio: 1.084 kip em 24 × 22,5 pol. dão 13,8 MPa; o ACI, com 0,75·0,85·0,8·f'c, deixa 14,1, e a NBR 6118 fcd3 = 12,8. A barra reprova.
+            Near("Ex. 17-3: tensão no apoio interno, MPa", 13.8, Value("σapoio") / 1000, 0.01);
+            Near("Ex. 17-3: aproveitamento", Value("σapoio") / Value("fcd3"), r.Checks.Single(c => c.Id == "VIGA_PAREDE").Utilization, 1e-9);
+            Assert.Contains(r.Notes, n => n.Id == "VIGA_PAREDE_DETALHAMENTO" && n.Message.Contains("não saem automáticas"));
+            Assert.Null(ConcreteMemberDesigner.DetailBeam(m, id, f));
+            Assert.Null(ConcreteMemberDesigner.BeamRebars(m, id, f));
+        }
+
+        // Armadura gravada: a de cima é comparada com a do apoio, que a biapoiada não tem.
+        var needed = Symbol(Check(m, f, 1), "VIGA_PAREDE", "As,sup");
+        m.Reinforcements = [new MemberReinforcement(1) { Bottom = new(20, 0.032), Top = new(4, 0.032) }];
+        Near("Ex. 17-3: 4 φ 32 em cima", needed / (4 * Math.PI * 0.032 * 0.032 / 4), Check(m, f, 1).Checks.Single(c => c.Id == "ARMADURA_ADOTADA").Utilization, 1e-6);
+    }
+
+    /// <summary>O negativo que sobra com a deformação por cortante, contra a análise de dois vãos com a área de cisalhamento 5/6·A (ν = 0,2).</summary>
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(2.0)]
+    [InlineData(3.0)]
+    public void Viga_parede_negativo_com_deformacao_por_cortante(double ratio)
+    {
+        double Hogging(bool shear)
+        {
+            var m = new StructuralModel();
+            for (var i = 0; i < 3; i++) { m.AddNode(i + 1, 2 * ratio * i, 0, 0); m.AddSupport(new Support(m.GetNode(i + 1), [i == 0, true, true, true, false, true])); }
+            var g = Load(m);
+            var section = new RectangleSection(0.20, 2.0).ToCoreSection();
+            for (var i = 1; i < 3; i++)
+            {
+                m.AddMember(new Member(i, m.GetNode(i), m.GetNode(i + 1), shear ? section with { ShearAreaZ = section.Area * 5 / 6 } : section, C(30)) { Design = new MemberDesign { Role = MemberRole.Beam } });
+                g.Add(new MemberUniformLoad(m.GetMember(i), LoadDirection.GlobalZ, -100));
+            }
+
+            return -Solve(m).ForcesAt(1, "ELU", 2 * ratio)!.My;
+        }
+
+        Near($"Negativo com cortante, l/h = {ratio}", Hogging(true) / Hogging(false), Codes.Concrete.Beams.DeepBeam.NegativeKept(2 * ratio, 2), 0.005);
+    }
+
+    /// <summary>
+    /// A viga do 17-2 com mesa: a seção T passava pela conta de viga esbelta, sem aviso. A mesa não muda bielas nem tirante.
+    /// </summary>
+    [Fact]
+    public void Viga_parede_com_mesa()
+    {
+        var (web, webForces) = Deep();
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("T 50,8x274,3 mesa 150x12", out var tee));
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0); m.AddNode(2, 198 * In, 0, 0);
+        m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, false, true])); m.AddSupport(new Support(m.GetNode(2), [false, true, true, true, false, true]));
+        var g = Load(m);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(2), tee!.ToCoreSection(), C(28)) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        g.Add(new MemberPointLoad(m.GetMember(1), LoadDirection.GlobalZ, -954 * Kip, 78 * In));
+        var f = Solve(m);
+        var tie = Symbol(Check(m, f, 1), "VIGA_PAREDE", "As");
+        Near("Ex. 17-2 com mesa: tirante, cm²", Symbol(Check(web, webForces, 1), "VIGA_PAREDE", "As") * 1e4, tie * 1e4, 0.01);
+        Assert.True(ConcreteMemberDesigner.DetailBeam(m, 1, f)!.Bottom.Area >= tie - 1e-9);
     }
 
     /// <summary>Exemplo 17-4 (p. 937 a 942), consolo, e 17-6 (p. 948 a 952), dente Gerber: a força do tirante, com o γn 1,2 da NBR 6118, 22.2.</summary>

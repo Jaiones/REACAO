@@ -455,7 +455,8 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Detalhe das barras da escada (29/12): corte longitudinal, tabela e consumo na aba Escadas da janela Concreto, e a tabela no memorial (`StairDetail`, `StairSectionView`)
 - [x] Ancoragem da escada nas vigas de apoio (ℓb,mín exigido também com gancho, decisão do João), espera na viga de baixo e escada no quantitativo do concreto (29/12)
 - [x] Aviso de Blondel na escada, com a sugestão que atende (29/12, pedido do João; `StairStep`)
-- [x] Suspensão no apoio de viga em viga e tirante da viga-parede nas barras, com os exemplos de Wight e MacGregor do modelo às barras (29/12, `MacGregorTests`); falta a viga-parede contínua (exemplo 17-3)
+- [x] Suspensão no apoio de viga em viga e tirante da viga-parede nas barras, com os exemplos de Wight e MacGregor do modelo às barras (29/12, `MacGregorTests`)
+- [x] Viga-parede contínua, dividida em barras e com mesa, por bielas e tirantes (30/12; Wight e MacGregor, ex. 17-3; Giongo, ex. 4.2); faltam as barras automáticas da contínua
 - [x] Leitura de Hsu e Mo e do Curso de Araújo inteiros (29/12): cortante limitada a 0,7·VRd2 em trecho curto com torção (17.5.1.2) e estribos a mais na emenda do pé dos pilares (9.5.2.4)
 - [x] Leitura dos outros livros de concreto (29/12: Araújo, Edifícios; Carvalho e Figueiredo Filho; Carvalho e Pinheiro, vol. 2; Kimura; Maekawa): sem falha nova nas fórmulas
 - [x] Faltas achadas na leitura (29/12): aviso com a faixa de laje na viga paralela à vigota biapoiada, estribos nas emendas das vigas (9.5.2.4) e casos de choque de veículo em pilar (NBR 6120:2019, 6.6.1), pela tela e pelo assistente

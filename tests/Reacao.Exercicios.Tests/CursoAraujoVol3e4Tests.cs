@@ -188,7 +188,7 @@ public sealed class CursoAraujoVol3e4Tests(ITestOutputHelper output)
     [InlineData("5.5, par. 3", 4.78, 2.5, 0.15, 176.4, 147.9, 0.15, 25, 1.84, 2.2)]
     public void Viga_parede(string id, double l, double h, double b, double md, double rd, double support, double fck, double z, double steel)
     {
-        var r = DeepBeam.SimplySupported(l, h, b, md, rd, support, new(fck));
+        var r = DeepBeam.Design(l, h, b, md, rd, support, new(fck));
         Near($"Viga-parede {id}: z", z, r.Arm);
         Near($"Viga-parede {id}: As", steel, r.As * 1e4);
     }
