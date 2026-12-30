@@ -266,6 +266,8 @@ public sealed partial class ConcreteMemberDesigner
     /// </summary>
     public static MemberRebars? ColumnRebars(StructuralModel model, int memberId, IDesignForces forces)
     {
+        if (model.GetMember(memberId) is var own0 && model.EffectiveDesign(own0).Role == MemberRole.Column && IsConcrete(own0.Material) && CoreOf(own0) is { } core)
+            return CoreRebars(model, own0, core, forces);
         if (ColumnFrame(model, memberId, forces) is not { } frame)
             return null;
         var (m, detail, bottom, top, ex, At, positions) = frame;
@@ -1116,6 +1118,8 @@ public sealed partial class ConcreteMemberDesigner
                 && model.EffectiveDesign(o).Role == MemberRole.Column && o.Section.Bounds is not null) is not { } column)
             return 0;
         var into = (node == m.Start != outside ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
+        if (CoreFaces(column, m, node) is var (near, far))
+            return outside ? -far : Math.Max(near, 0);
         var (axes, r, (offStart, offEnd)) = (column.LocalAxes(), column.Section.Bounds!, AxisOffsets(column));
         return (Math.Abs(Vector3.Dot(into, new(axes[1, 0], axes[1, 1], axes[1, 2]))) * (r.YMax - r.YMin)
             + Math.Abs(Vector3.Dot(into, new(axes[2, 0], axes[2, 1], axes[2, 2]))) * (r.ZMax - r.ZMin)) / 2
@@ -1536,9 +1540,13 @@ public sealed partial class ConcreteMemberDesigner
                 var top = model.GetNode(column.Node);
                 var member = model.Members.FirstOrDefault(o => IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column
                     && ((o.Start.Id == top.Id && o.End.Z > top.Z + 1e-6) || (o.End.Id == top.Id && o.Start.Z > top.Z + 1e-6)));
-                if (member is null || ColumnRebars(model, member.Id, forces) is not { } rebars || ColumnFrame(model, member.Id, forces) is not { } frame)
+                if (member is null || ColumnRebars(model, member.Id, forces) is not { } rebars)
                     continue;
-                var lap = UpperLap(model, frame, forces, frame.Detail.Bars.Diameter, 1, frame.Detail.Bars.Area);
+                var core = CoreOf(member);
+                var frame = core is null ? ColumnFrame(model, member.Id, forces) : null;
+                if (core is null && frame is null)
+                    continue;
+                var lap = core is not null ? CoreLap(model, member, core, forces, 0) : UpperLap(model, frame!, forces, frame!.Detail.Bars.Diameter, 1, frame.Detail.Bars.Area);
                 // Só as barras que nascem no pé: a espera própria do lance de cima (N4) começa no alto do pilar.
                 foreach (var bar in rebars.Bars.Where(x => x.Kind == RebarKind.Longitudinal && x.Mark == "N1"))
                 {
@@ -1560,7 +1568,8 @@ public sealed partial class ConcreteMemberDesigner
 
                 // Estribos do arranque dentro da fundação: os do pilar, do topo da malha + 5 cm até o nó, no espaçamento do
                 // pilar (no mínimo dois), para segurar as esperas na concretagem.
-                if (rebars.Bars.FirstOrDefault(x => x.Kind == RebarKind.Stirrup) is { Spacing: > 0 } stirrup)
+                // No pilar em L, T ou U, o de cada lâmina.
+                foreach (var stirrup in rebars.Bars.Where(x => x is { Kind: RebarKind.Stirrup, Spacing: > 0 }).DistinctBy(x => core is null ? "" : string.Join('|', x.Points.Select(p => $"{p.X:0.0000};{p.Y:0.0000}"))))
                 {
                     var from = center.Z + mesh + 0.05;
                     var count = Math.Max(2, (int)Math.Floor((top.Z - from) / stirrup.Spacing + 1e-9) + 1);

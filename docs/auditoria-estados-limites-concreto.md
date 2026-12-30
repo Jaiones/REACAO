@@ -51,7 +51,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Flexo-compressão oblíqua | 17.2.5, 15.8.3, 17.3.5.3 | verificado (`FLEXO_COMPRESSAO`) com As adotada |
 | Efeitos locais de 2ª ordem | 15.8 | verificado (pilar-padrão e método geral acima de λ = 90); λ > 200 dá erro `PILAR_ESBELTO` e carga acima da crítica, `PILAR_INSTAVEL` (15.8.4) |
 | Dimensão mínima | 13.2.3 | γn aplicado (nota `GAMA_N`); abaixo de 14 cm, erro `PILAR_FINO` |
-| Pilar-parede | 15.9 | verificado (`PILAR_PAREDE`, faixa mais comprimida) |
+| Pilar-parede | 15.9 | verificado (`PILAR_PAREDE`, faixa mais comprimida; em L, T e U, `PILAR_COMPOSTO` e `LAMINA_PILAR_PAREDE`) |
 | Torção com cortante | 17.5.1, 17.7 | verificado no retangular (`TORCAO`), com o estribo e as barras e, em trecho de até 2h, `TORCAO_TRECHO_CURTO`; no circular, pendência `TORCAO_PILAR_NAO_VERIFICADA` |
 | Força cortante | 17.4 | verificado no retangular, com os estribos no detalhamento **(corrigido)**; no circular, pendência `CORTANTE_PILAR_CIRCULAR` |
 | Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |

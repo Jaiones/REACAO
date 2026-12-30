@@ -1,0 +1,544 @@
+using System.Globalization;
+using Reacao.Catalogs.Profiles;
+using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Columns;
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Design;
+using Reacao.Core.Model;
+using ColumnDetailing = Reacao.Codes.Concrete.Detailing.ColumnDetailing;
+using ColumnLimits = Reacao.Codes.Concrete.Columns.ColumnDetailing;
+
+namespace Reacao.Codes.Concrete;
+
+public sealed partial class ConcreteMemberDesigner
+{
+    /// <summary>Lâmina do pilar composto nos eixos locais (y, z) a partir do centroide, de ponta a ponta: as que se encontram se sobrepõem no canto.</summary>
+    /// <param name="AlongY">O comprimento corre em y local; senão, em z.</param>
+    /// <param name="Free">Comprimento da lâmina para a Figura 15.4, entre os eixos das vizinhas ou até o bordo livre.</param>
+    /// <param name="Flange">Mesa; senão, a alma.</param>
+    private sealed record CoreWall(double Y0, double Y1, double Z0, double Z1, bool AlongY, WallEdges Edges, double Free, bool Flange)
+    {
+        public double Length => AlongY ? Y1 - Y0 : Z1 - Z0;
+        public double Thickness => AlongY ? Z1 - Z0 : Y1 - Y0;
+        public double From => AlongY ? Y0 : Z0;
+        /// <summary>Distância do eixo da lâmina ao centroide da seção.</summary>
+        public double Off => Math.Abs(AlongY ? Z0 + Z1 : Y0 + Y1) / 2;
+        /// <summary>Ponto a <paramref name="along"/> do começo da lâmina e <paramref name="across"/> da face de menor coordenada.</summary>
+        public (double Y, double Z) At(double along, double across) => AlongY ? (Y0 + along, Z0 + across) : (Y0 + across, Z0 + along);
+    }
+
+    /// <summary>Barra vertical da lâmina: posição e o sentido, no plano da cortina, em que a emenda encosta.</summary>
+    private sealed record CoreBar(double Y, double Z, double SideY, double SideZ);
+
+    /// <summary>
+    /// Pilar de seção L, T ou U: as lâminas, os retângulos sem sobreposição e as inércias, com a origem no centroide. Vem da
+    /// designação do catálogo, e a posição (em pé ou deitada) da própria seção.
+    /// </summary>
+    private sealed record CoreShape(ProfileShape Kind, IReadOnlyList<CoreWall> Walls, IReadOnlyList<(double Y0, double Y1, double Z0, double Z1)> Parts,
+        IReadOnlyList<(double Y0, double Y1, double Z0, double Z1)> Wings, double Area, double Iy, double Iz, double Iyz, double Perimeter)
+    {
+        public double Width => Parts.Max(p => p.Y1) - Parts.Min(p => p.Y0);
+        public double Height => Parts.Max(p => p.Z1) - Parts.Min(p => p.Z0);
+        public double Thinnest => Walls.Min(w => w.Thickness);
+        public bool Skew => Math.Abs(Iyz) > 1e-6 * Math.Max(Iy, Iz);
+
+        /// <summary>Derivadas da tensão elástica em z e em y para os momentos dados: σ = N/A + a·z + b·y, compressão positiva.</summary>
+        public (double A, double B) Slope(double my, double mz) =>
+            Iy * Iz - Iyz * Iyz is var det ? ((my * Iz - mz * Iyz) / det, (mz * Iy - my * Iyz) / det) : default;
+
+        /// <summary>Barras das duas cortinas de cada lâmina: nas pontas, nas quatro quinas de cada encontro e, entre elas, a até <paramref name="spacing"/>.</summary>
+        public IReadOnlyList<CoreBar> Bars(double inset, double spacing)
+        {
+            var list = new List<CoreBar>();
+            foreach (var w in Walls)
+                foreach (var at in Lines(w, inset, spacing))
+                    foreach (var across in new[] { inset, w.Thickness - inset })
+                    {
+                        var (y, z) = w.At(at, across);
+                        var side = at < w.Length / 2 ? 1 : -1;
+                        if (list.All(b => Math.Abs(b.Y - y) > 1e-6 || Math.Abs(b.Z - z) > 1e-6))
+                            list.Add(new(y, z, w.AlongY ? side : 0, w.AlongY ? 0 : side));
+                    }
+
+            return list;
+        }
+
+        /// <summary>Posições das barras de uma lâmina ao longo dela, do começo.</summary>
+        public IReadOnlyList<double> Lines(CoreWall w, double inset, double spacing)
+        {
+            var fixedAt = new List<double> { inset, w.Length - inset };
+            foreach (var o in Walls.Where(o => o.AlongY != w.AlongY))
+            {
+                var from = (w.AlongY ? o.Y0 : o.Z0) - w.From;
+                fixedAt.AddRange([from + inset, from + o.Thickness - inset]);
+            }
+
+            var stops = fixedAt.Order().Aggregate(new List<double>(), (l, x) => { if (l.Count == 0 || x - l[^1] > 1e-6) l.Add(x); return l; });
+            return [.. stops.Zip(stops.Skip(1)).SelectMany(g => (int)Math.Ceiling((g.Second - g.First) / spacing - 1e-9) is var n
+                ? Enumerable.Range(0, n).Select(i => g.First + i * (g.Second - g.First) / n) : []), stops[^1]];
+        }
+    }
+
+    /// <summary>Barra com seção em L, T ou U pela designação do catálogo: a caixa da seção não é o contorno dela.</summary>
+    public static bool IsComposite(Member m) => CoreOf(m) is not null;
+
+    private static CoreShape? CoreOf(Member m)
+    {
+        if (m.Section.Bounds is not { } box || !ConcreteSections.TryParse(m.Section.Name, out var p)
+            || p!.Shape is not (ProfileShape.ConcreteL or ProfileShape.ConcreteTee or ProfileShape.ConcreteU))
+            return null;
+        double D(string name) => p.Dimensions[name] / 1000;
+        var (bw, h, bf, hf) = (D("bw"), D("h"), D("bf"), D("hf"));
+        var (tee, u) = (p.Shape == ProfileShape.ConcreteTee, p.Shape == ProfileShape.ConcreteU);
+        var xw = tee ? (bf - bw) / 2 : 0;
+        if (bf - bw < 1e-6 || Math.Abs(m.Section.Area - (bw * h + (bf - bw) * hf * (u ? 2 : 1))) > 0.02 * m.Section.Area)
+            return null;
+        // Eixos do desenho da seção: origem no canto de baixo à esquerda da caixa.
+        List<(double X0, double X1, double Y0, double Y1)> wings = [(xw + bw, bf, h - hf, h)];
+        if (tee) wings.Add((0, xw, h - hf, h));
+        if (u) wings.Add((bw, bf, 0, hf));
+        List<(double X0, double X1, double Y0, double Y1)> parts = [(xw, xw + bw, 0, h), .. wings];
+        double Of((double X0, double X1, double Y0, double Y1) r) => (r.X1 - r.X0) * (r.Y1 - r.Y0);
+        var area = parts.Sum(Of);
+        var (cx, cy) = (parts.Sum(r => Of(r) * (r.X0 + r.X1) / 2) / area, parts.Sum(r => Of(r) * (r.Y0 + r.Y1) / 2) / area);
+        // Em pé, x vai no y local e y no z local; deitada, x vai no z e y no −y (CoreAdapters.ToCoreSection).
+        var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
+        (double Y0, double Y1, double Z0, double Z1) Local((double X0, double X1, double Y0, double Y1) r) =>
+            lying ? (cy - r.Y1, cy - r.Y0, r.X0 - cx, r.X1 - cx) : (r.X0 - cx, r.X1 - cx, r.Y0 - cy, r.Y1 - cy);
+        CoreWall Wall((double X0, double X1, double Y0, double Y1) r, bool alongX, WallEdges edges, double free) =>
+            Local(r) is var q ? new(q.Y0, q.Y1, q.Z0, q.Z1, alongX != lying, edges, free, alongX) : null!;
+        // Borda ligada a outra lâmina: apoiada, a favor da segurança (o engastamento parcial não se conta).
+        List<CoreWall> walls = [Wall(parts[0], false, u ? WallEdges.BothSupported : WallEdges.OneSupported, u ? h - hf : h - hf / 2),
+            Wall((0, bf, h - hf, h), true, WallEdges.OneSupported, tee ? bf / 2 : bf - bw / 2)];
+        if (u) walls.Add(Wall((0, bf, 0, hf), true, WallEdges.OneSupported, bf - bw / 2));
+        var local = parts.Select(Local).ToList();
+        double iy = 0, iz = 0, iyz = 0;
+        foreach (var r in local)
+        {
+            var (b, d, y, z) = (r.Y1 - r.Y0, r.Z1 - r.Z0, (r.Y0 + r.Y1) / 2, (r.Z0 + r.Z1) / 2);
+            iy += b * d * (d * d / 12 + z * z);
+            iz += b * d * (b * b / 12 + y * y);
+            iyz += b * d * y * z;
+        }
+
+        var shape = new CoreShape(p.Shape, walls, local, [.. wings.Select(Local)], area, iy, iz, iyz, 2 * (bf + h) + (u ? 2 * (bf - bw) : 0));
+        return Math.Abs(shape.Width - (box.YMax - box.YMin)) < 0.01 && Math.Abs(shape.Height - (box.ZMax - box.ZMin)) < 0.01 ? shape : null;
+    }
+
+    private sealed record CoreCage(double Diameter, double Spacing, AdoptedStirrups Stirrups, IReadOnlyList<CoreBar> Bars)
+    {
+        public double One => Math.PI * Diameter * Diameter / 4;
+        public double Area => Bars.Count * One;
+    }
+
+    // Da face ao eixo da barra vertical.
+    private static double CoreInset(double cover, double diameter, AdoptedStirrups stirrups) => cover + stirrups.Diameter + diameter / 2;
+
+    private sealed record CoreDemand(string Combination, double X, double Nd, double My, double Mz, SectionForces F);
+
+    /// <summary>
+    /// Pilar de seção L, T ou U (pilar-parede composto, NBR 6118:2023, 15.9): flexo-compressão oblíqua da seção inteira com as barras no
+    /// lugar delas e os momentos com sinal; cada lâmina com a esbeltez de 15.9.2 e, de 35 a 90, a faixa mais comprimida de 15.9.3; cortante
+    /// e torção repartidas pelas lâminas; cisalhamento na ligação entre elas; barras verticais em duas cortinas e horizontais de 18.5.
+    /// </summary>
+    private static MemberCheckResult CoreColumn(StructuralModel model, Member m, MemberDesign design, CoreShape core, ConcreteDesignParameters concrete,
+        ConcreteCriteria criteria, IReadOnlyList<string> combinations, IDesignForces forces)
+    {
+        static string Pt(double v) => v.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR"));
+        var notes = new List<CriteriaIssue>();
+        var ac = core.Area;
+        double gammaN;
+        try { gammaN = ColumnSecondOrder.GammaN(core.Thinnest); }
+        catch (ArgumentOutOfRangeException) { return Refuse(m, "PILAR_FINO", "Pilar com lâmina de espessura abaixo de 14 cm, fora do que a norma permite (13.2.3)."); }
+        if (gammaN > 1)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "GAMA_N", $"Lâmina com menos de 19 cm: esforços majorados por γn = {gammaN.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} (13.2.3, Tabela 13.1)."));
+
+        // 2ª ordem local do pilar inteiro. Sem eixo de simetria (L), a flambagem é em torno do eixo principal fraco: o raio de giração
+        // mínimo nas duas direções, a favor da segurança.
+        var axes = m.LocalAxes();
+        var bracedY = design.BucklingY is null ? BracedLength(model, m, new Vector3(axes[2, 0], axes[2, 1], axes[2, 2])).Length : m.Length;
+        var bracedZ = design.BucklingZ is null ? BracedLength(model, m, new Vector3(axes[1, 0], axes[1, 1], axes[1, 2])).Length : m.Length;
+        var (leY, leZ) = (Le(design.BucklingY, bracedY), Le(design.BucklingZ, bracedZ));
+        var weakest = Math.Sqrt(((core.Iy + core.Iz) / 2 - Math.Sqrt(Math.Pow((core.Iy - core.Iz) / 2, 2) + core.Iyz * core.Iyz)) / ac);
+        var (ry, rz) = core.Skew ? (weakest, weakest) : (Math.Sqrt(core.Iy / ac), Math.Sqrt(core.Iz / ac));
+        if (Math.Max(leY / ry, leZ / rz) > 90)
+            return Refuse(m, "PILAR_ESBELTO", "Pilar em L, T ou U com λ > 90: a 2ª ordem com fluência (15.8.4) só é calculada na seção retangular ou circular. Aumente a seção ou trave o pilar.");
+
+        // Lâminas (15.9.2, Figura 15.4).
+        var storey = Math.Max(bracedY, bracedZ);
+        var slender = core.Walls.Select(w => (Wall: w, Le: WallColumn.EquivalentLength(w.Edges, storey, w.Free), Lambda: WallColumn.Slenderness(w.Edges, storey, w.Free, w.Thickness)))
+            .OrderByDescending(x => x.Lambda).ToList();
+        if (slender[0].Lambda >= 90)
+            return Refuse(m, "PILAR_PAREDE_ESBELTO", $"Lâmina de pilar-parede com λ = {Pt(slender[0].Lambda)} ≥ 90: o processo aproximado de 15.9.3 não vale; aumente a espessura ou trave a lâmina.");
+
+        var demands = new List<CoreDemand>();
+        var stations = new List<(string Combination, SectionForces F)>();
+        var least = 0.004 * ac;
+        foreach (var combination in combinations)
+        {
+            var s = forces.Stations(m.Id, combination).Select(f => f with { N = gammaN * f.N, Vy = gammaN * f.Vy, Vz = gammaN * f.Vz, T = gammaN * f.T, My = gammaN * f.My, Mz = gammaN * f.Mz }).ToList();
+            if (s.Count == 0)
+                continue;
+            stations.AddRange(s.Select(f => (combination, f)));
+            demands.AddRange(s.Select(f => new CoreDemand(combination, f.X, -f.N, f.My, f.Mz, f)));
+            var at = s.MinBy(f => f.N)!;
+            var nd = -at.N;
+            if (nd > 0)
+            {
+                least = Math.Max(least, ColumnLimits.MinimumSteel(nd, ac));
+                ColumnMoment About(double b, double h, double le, double r, Func<SectionForces, double> of, bool minimum) =>
+                    minimum ? ColumnSecondOrder.Design(b, h, le, nd, 0, 0, concrete, area: ac, gyration: r)
+                    : s.Max(f => Math.Abs(of(f))) is var most && most > Math.Max(Math.Abs(of(s[0])), Math.Abs(of(s[^1]))) + 1e-9
+                        ? ColumnSecondOrder.Design(b, h, le, nd, most, most, concrete, alphaBIsOne: true, area: ac, gyration: r, minimumFloor: false)
+                        : ColumnSecondOrder.Design(b, h, le, nd, of(s[^1]), of(s[0]), concrete, area: ac, gyration: r, minimumFloor: false);
+                var (y, z) = (About(core.Width, core.Height, leY, ry, f => f.My, false), About(core.Height, core.Width, leZ, rz, f => f.Mz, false));
+                if (y.SecondOrderConsidered || z.SecondOrderConsidered)
+                    demands.AddRange(from i in new[] { 1, -1 } from j in new[] { 1, -1 } select new CoreDemand(combination, at.X, nd, i * y.MdTotal, j * z.MdTotal, at));
+                // Envoltória mínima (15.3.2 e 11.3.3.4.3) em toda a volta: a seção não é simétrica.
+                var (minY, minZ) = (About(core.Width, core.Height, leY, ry, f => f.My, true).MdTotal, About(core.Height, core.Width, leZ, rz, f => f.Mz, true).MdTotal);
+                demands.AddRange(Enumerable.Range(0, 16).Select(i => i * Math.PI / 8).Select(t => new CoreDemand(combination, at.X, nd, minY * Math.Cos(t), minZ * Math.Sin(t), at)));
+            }
+            else
+                // Perto da tração máxima a envoltória pode não conter a origem: momento quase nulo nas quatro direções acusa.
+                demands.AddRange(new[] { (1e-3, 0.0), (-1e-3, 0.0), (0.0, 1e-3), (0.0, -1e-3) }.Select(e => new CoreDemand(combination, at.X, nd, at.My + e.Item1, at.Mz + e.Item2, at)));
+        }
+
+        if (demands.Count == 0)
+            return Refuse(m, "SEM_ESFORCOS", "O pilar não tem esforços nas combinações últimas.");
+
+        var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        if (CoreShear(core, stations, concrete, cover, m.Length) is not { } shear)
+            return Refuse(m, "TORCAO_PILAR_NAO_VERIFICADA", "O cobrimento não deixa parede para a torção na lâmina do pilar (17.5.1): aumente a espessura.");
+
+        // Barras: φ e espaçamento iguais em todas as lâminas, do conjunto mais leve para o mais pesado, cada um testado no lugar.
+        var room = Math.Min(ColumnLimits.MaxAxisSpacing(core.Thinnest), 0.40);
+        var cages = new List<CoreCage>();
+        foreach (var phi in criteria.BarDiameters.Where(d => d >= 0.010 - 1e-9 && d <= core.Thinnest / 8 + 1e-9))
+            foreach (var spacing in new[] { 0.40, 0.35, 0.30, 0.25, 0.20, 0.175, 0.15, 0.125, 0.10 }.Where(s => s <= room + 1e-9))
+            {
+                var guess = CoreInset(cover, phi, new AdoptedStirrups(criteria.StirrupDiameter, 1, 2));
+                var face = core.Walls.Max(w => core.Lines(w, guess, spacing).Count * Math.PI * phi * phi / 4 / w.Length);
+                // 18.5: a horizontal, por metro de face, é ao menos 25 % da vertical da maior face da lâmina.
+                var hoops = ColumnDetailing.AutoStirrups(core.Thinnest, core.Thinnest, phi, criteria.StirrupDiameter, 0, criteria.StirrupSpacing, false, Math.Max(0.25 * face, shear.Leg), shear.MaxSpacing);
+                var inset = CoreInset(cover, phi, hoops);
+                if (core.Thinnest - 2 * inset - phi < ColumnLimits.MinClearSpacing(phi, criteria.Aggregate) - 1e-9)
+                    continue;
+                cages.Add(new(phi, spacing, hoops, core.Bars(inset, spacing)));
+            }
+
+        cages = [.. cages.Where(c => c.Area >= least - 1e-12 && c.Area <= 0.04 * ac * (1 + 1e-9)).OrderBy(c => c.Area).ThenBy(c => c.Bars.Count)];
+        if (cages.Count == 0)
+            return Refuse(m, "PILAR_SEM_BARRAS", "Nenhum conjunto de barras do critério cabe nas lâminas do pilar entre a armadura mínima e 4 % de Ac: aumente a espessura ou reveja as bitolas e o cobrimento.");
+
+        RectangularColumnSection Section(CoreCage c) => RectangularColumnSection.Composite(core.Parts,
+            [.. c.Bars.Select(b => new ReinforcingBar(b.Y, b.Z, Math.Max(c.Area - shear.Asl, 1e-9) / c.Bars.Count))], concrete);
+        var thin = slender.Where(x => x.Lambda >= 35).Select(x => (x.Wall, x.Le, x.Lambda, Strip: WorstStrip(core, x.Wall, demands))).Where(x => x.Strip.Nd > 0).ToList();
+        (double U, double Md) Strip((CoreWall Wall, double Le, double Lambda, (double Nd, double Width, CoreDemand At) Strip) x, CoreCage c)
+        {
+            var (t, a) = (x.Wall.Thickness, x.Strip.Width);
+            var md = ColumnSecondOrder.Design(a, t, x.Le, x.Strip.Nd, 0, 0, concrete).MdTotal;
+            var inset = CoreInset(cover, c.Diameter, c.Stirrups);
+            var perFace = core.Lines(x.Wall, inset, c.Spacing).Count * c.One / x.Wall.Length * a;
+            var section = new RectangularColumnSection(a, t, [.. from i in new[] { -1, 1 } from j in new[] { -1, 1 } select new ReinforcingBar(i * a / 4, j * (t / 2 - inset), perFace / 2)], concrete);
+            return (section.Utilization(x.Strip.Nd, md, 0), md);
+        }
+
+        var first = 0;
+        bool Resists(CoreCage c)
+        {
+            if (thin.Any(x => Strip(x, c).U > 1))
+                return false;
+            var section = Section(c);
+            for (var i = 0; i < demands.Count; i++)
+            {
+                // A que reprovou o conjunto anterior costuma reprovar o seguinte.
+                var d = demands[(first + i) % demands.Count];
+                if (section.Below(d.Nd, d.My, d.Mz, 1) || section.Utilization(d.Nd, d.My, d.Mz) <= 1)
+                    continue;
+                first = (first + i) % demands.Count;
+                return false;
+            }
+
+            return true;
+        }
+
+        var cage = cages.FirstOrDefault(Resists) ?? cages[^1];
+        var final = Section(cage);
+        var (worst, most) = (demands[0], double.NegativeInfinity);
+        foreach (var d in demands)
+            if (!(most > 0) || !final.Below(d.Nd, d.My, d.Mz, most))
+                if (final.Utilization(d.Nd, d.My, d.Mz) is var v && v > most)
+                    (worst, most) = (d, v);
+
+        var stirrups = cage.Stirrups;
+        List<MemberCheck> checks =
+        [
+            new MemberCheck("PILAR_COMPOSTO", "Flexo-compressão oblíqua da seção composta", Norm with { Item = "17.2.2, 15.8.3 e 17.3.5.3" }, worst.Combination, worst.X, most,
+                Step("PILAR_COMPOSTO", "Seção inteira com as barras no lugar delas", "|Md| ≤ MRd na mesma direção, sob Nd", most,
+                    Sym("Nd", worst.Nd, "kN", "compressão de cálculo"), Sym("My,d", worst.My, "kN·m", "momento em torno de y (com a 2ª ordem ou o mínimo, quando governam)"),
+                    Sym("Mz,d", worst.Mz, "kN·m", "momento em torno de z"), Sym("λy", leY / ry, "", "esbeltez em torno de y"), Sym("λz", leZ / rz, "", "esbeltez em torno de z"),
+                    Sym("Ac", ac, "m²", "área da seção"), Sym("n,adot", cage.Bars.Count, "", "barras verticais, em duas cortinas"), Sym("φ,adot", cage.Diameter * 1000, "mm", "bitola delas"),
+                    Sym("s", cage.Spacing, "m", "espaçamento máximo entre elas em cada face"), Sym("As", cage.Area * 1e4, "cm²", "armadura vertical adotada"),
+                    Sym("As,mín", least * 1e4, "cm²", "armadura mínima (17.3.5.3.1)"), Sym("As,máx", 0.04 * ac * 1e4, "cm²", "4 % de Ac"),
+                    Sym("φt", stirrups.Diameter * 1000, "mm", "barra horizontal, uma em cada face da lâmina"), Sym("st", stirrups.Spacing, "m", "passo dela"))) { Forces = worst.F },
+        ];
+
+        var (wall, wallLe, lambda) = slender[0];
+        if (thin.Count == 0)
+            checks.Add(new MemberCheck("LAMINA_PILAR_PAREDE", "Lâmina mais esbelta do pilar-parede", Norm with { Item = "15.9.2" }, worst.Combination, 0, lambda / 35,
+                Step("LAMINA_PILAR_PAREDE", "Dispensa do efeito localizado de 2ª ordem", "λi < 35", lambda / 35,
+                    Sym("b", wall.Free, "m", "comprimento da lâmina"), Sym("t", wall.Thickness, "m", "espessura"), Sym("ℓe", wallLe, "m", "comprimento equivalente (Figura 15.4)"),
+                    Sym("λi", lambda, "", "esbeltez da lâmina"))));
+        else
+        {
+            var x = thin.MaxBy(q => Strip(q, cage).U);
+            var (u, md) = Strip(x, cage);
+            checks.Add(new MemberCheck("LAMINA_PILAR_PAREDE", "Lâmina esbelta: faixa mais comprimida", Norm with { Item = "15.9.3" }, x.Strip.At.Combination, x.Strip.At.X, u,
+                Step("LAMINA_PILAR_PAREDE", "Efeito localizado de 2ª ordem (faixa isolada)", "(Nd,i, Md,tot,i) dentro da resistência da faixa", u,
+                    Sym("b", x.Wall.Free, "m", "comprimento da lâmina"), Sym("t", x.Wall.Thickness, "m", "espessura"), Sym("ℓe", x.Le, "m", "comprimento equivalente (Figura 15.4)"),
+                    Sym("λi", x.Lambda, "", "esbeltez da lâmina, entre 35 e 90"), Sym("a", x.Strip.Width, "m", "largura da faixa"), Sym("Nd,i", x.Strip.Nd, "kN", "compressão da faixa"),
+                    Sym("Md,tot,i", md, "kN·m", "momento mínimo fora do plano com a 2ª ordem"))) { Forces = x.Strip.At.F });
+        }
+
+        checks.AddRange(shear.Checks);
+        if (criteria.MaxSteelRatio is { } ratio)
+            checks.Add(ProjectSteelRatio(cage.Area, ac, ratio, worst.Combination, worst.X, worst.F));
+        if (ColumnOnBeam(model, m, concrete, cover) is { } onBeam)
+            notes.Add(onBeam);
+        if (shear.Eccentric > 1e-3)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "EMPENAMENTO_NAO_VERIFICADO", core.Kind == ProfileShape.ConcreteU
+                ? $"O centro de cisalhamento do U fica fora da seção: a cortante pelo centroide torce o núcleo com até {Pt(shear.Eccentric)} kN·m. Essa torção entrou na cortante das mesas, mas a flexão delas no próprio plano, que se soma de andar em andar (bimomento), não entra na conta. Confira à parte se o núcleo é o que resiste ao vento."
+                : $"A cortante pelo centroide passa fora do centro de cisalhamento e torce a seção com até {Pt(shear.Eccentric)} kN·m, já somados à torção da análise."));
+        if (core.Skew)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "EIXOS_PRINCIPAIS", "A análise usa as inércias do L nos eixos locais, sem o produto de inércia: o acoplamento entre as duas flexões não entra nos esforços. A resistência da seção e a tensão nas lâminas consideram a seção real."));
+        notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_COMPOSTO_PREMISSAS", "Pilar em L, T ou U: a seção mantém a forma pelas lajes de cada pavimento (15.9.1), e as lâminas não têm aberturas. Aberturas, lintéis, punção da laje e nó com as vigas ficam de fora."));
+        if (criteria.FireMinutes is { } required)
+            notes.Add(FirePending(required, "pilar em L, T ou U"));
+        return new MemberCheckResult(m.Id, null, checks, notes);
+    }
+
+    // Faixa mais comprimida da lâmina (15.9.3): largura até 3t ≤ 1 m, com a tensão elástica da seção inteira no meio dela.
+    private static (double Nd, double Width, CoreDemand At) WorstStrip(CoreShape core, CoreWall w, List<CoreDemand> demands)
+    {
+        var count = (int)Math.Ceiling(w.Length / Math.Min(3 * w.Thickness, 1.0) - 1e-9);
+        var a = w.Length / count;
+        return demands.SelectMany(d => core.Slope(d.My, d.Mz) is var (sz, sy) ? Enumerable.Range(0, count).Select(i => w.At((i + 0.5) * a, w.Thickness / 2))
+            .Select(p => (Nd: (d.Nd / core.Area + sz * p.Z + sy * p.Y) * a * w.Thickness, a, d)) : []).MaxBy(x => x.Nd);
+    }
+
+    private sealed record CoreShearResult(IReadOnlyList<MemberCheck> Checks, double Leg, double MaxSpacing, double Asl, double Eccentric);
+
+    /// <summary>
+    /// Cortante e torção nas lâminas. Cada uma resiste à cortante paralela a ela (as duas mesas do U, meia cada). A torção é a da análise,
+    /// em torno do centroide, mais a que as cortantes das lâminas dão nele, em módulo: no U, com a alma longe do centroide, ela vira um binário de cortantes nas mesas;
+    /// no L e no T, com as lâminas cruzando num ponto, reparte-se pela rigidez dos retângulos (17.5.1.4.2). A ligação entre as
+    /// lâminas resiste ao fluxo de cisalhamento V·S/I. Null quando a lâmina não tem parede para a torção.
+    /// </summary>
+    // shortcut: cortante com tração em qualquer estação fica sem Vc, e a mínima vale sempre; aliviar como em Column se pesar em L pequeno.
+    private static CoreShearResult? CoreShear(CoreShape core, List<(string Combination, SectionForces F)> stations, ConcreteDesignParameters concrete, double cover, double length)
+    {
+        var edge = cover + 0.015;
+        var web = core.Walls[0];
+        var flanges = core.Walls.Where(w => w.Flange).ToList();
+        var pair = flanges.Count == 2 ? Math.Abs(flanges[0].AlongY ? flanges[0].Z0 - flanges[1].Z0 : flanges[0].Y0 - flanges[1].Y0) : 0;
+        (string Combination, SectionForces F, CoreWall W, double V, double T, BeamShearResult R, BeamTorsionResult? Twist, double U)? worst = null;
+        (string Combination, SectionForces F, double Flow, double Resistance, double U)? joint = null;
+        // U: da alma ao centro de cisalhamento, por fora dela, na seção de parede fina: b²·h²·t/(4·I), com as cotas entre eixos.
+        var beyond = pair > 0 ? Math.Pow(flanges[0].Free * pair, 2) * flanges[0].Thickness / (4 * (flanges[0].AlongY ? core.Iy : core.Iz)) : 0;
+        double leg = 0, step = double.PositiveInfinity, asl = 0, eccentric = 0;
+        var threshold = core.Walls.Sum(w => BeamTorsion.Threshold(w.Thickness, w.Length, concrete));
+        foreach (var (name, f) in stations)
+        {
+            double Along(CoreWall w) => Math.Abs(w.AlongY ? f.Vy : f.Vz);
+            var extra = pair > 0 ? Along(web) * web.Off : Along(web) * web.Off + Along(flanges[0]) * flanges[0].Off;
+            var torque = Math.Abs(f.T) + extra;
+            eccentric = Math.Max(eccentric, pair > 0 ? Along(web) * (web.Off + beyond) : extra);
+            // Abaixo da torção que se despreza não há armadura própria; lance de até 2h não se adapta torcendo (17.5.1.2).
+            var twisted = pair == 0 && torque > 1e-3 && (torque > threshold || length <= 2 * Math.Max(core.Width, core.Height));
+            var shares = twisted ? BeamTorsion.Share(torque, [.. core.Walls.Select(w => (w.Thickness, w.Length))]) : [];
+            var bars = 0.0;
+            for (var i = 0; i < core.Walls.Count; i++)
+            {
+                var w = core.Walls[i];
+                var v = pair > 0 && w.Flange ? Along(w) / 2 + torque / pair : Along(w);
+                var d = w.Length - edge;
+                var r = BeamShear.Design(w.Thickness, d, v, concrete, null, f.N > 0 ? v : 0);
+                BeamTorsionResult? twist = null;
+                if (twisted)
+                {
+                    try { twist = BeamTorsion.Design(w.Thickness, w.Length, cover + 0.0163, shares[i], concrete); }
+                    catch (ArgumentException) { return null; }
+                    bars += twist.Asl;
+                }
+
+                var u = BeamTorsion.StrutUtilization(v, r.VRd2, twist is null ? 0 : shares[i], twist?.TRd2 ?? 1);
+                leg = Math.Max(leg, Math.Max(r.AswPerS / 2, r.Required / 2 + (twist?.A90PerS ?? 0)));
+                if (v > r.Vc || twist is not null)
+                    step = Math.Min(step, BeamDetailing.MaxSpacing(d, v, r.VRd2));
+                if (worst is null || u > worst.Value.U)
+                    worst = (name, f, w, v, twist is null ? 0 : shares[i], r, twist, u);
+            }
+
+            asl = Math.Max(asl, bars);
+            foreach (var p in core.Wings)
+            {
+                var (area, y, z) = ((p.Y1 - p.Y0) * (p.Z1 - p.Z0), (p.Y0 + p.Y1) / 2, (p.Z0 + p.Z1) / 2);
+                var flow = new[] { 1, -1 }.Max(s => core.Slope(Math.Abs(f.Vz), s * Math.Abs(f.Vy)) is var (a, b) ? area * Math.Abs(a * z + b * y) : 0);
+                var resistance = BeamShear.ModelI(Math.Min(web.Thickness, flanges[0].Thickness), 1, 0, concrete).VRd2;
+                if (joint is null || flow > joint.Value.Flow)
+                    joint = (name, f, flow, resistance, flow / resistance);
+            }
+        }
+
+        var (jointAt, w0) = (joint!.Value, worst!.Value);
+        var stitch = jointAt.Flow / Nbr6118.Fyd(500_000) / 2;
+        leg = Math.Max(leg, stitch);
+        return new(
+        [
+            new MemberCheck("CORTANTE", w0.Twist is null ? "Força cortante na lâmina (modelo I)" : "Cortante com torção na lâmina (modelo I)",
+                Norm with { Item = w0.Twist is null ? "17.4.2.2" : "17.4.2.2 e 17.7.2.2" }, w0.Combination, w0.F.X, w0.U,
+                Step("CORTANTE", "Compressão das bielas na lâmina mais solicitada", w0.Twist is null ? "VSd ≤ VRd2" : "VSd/VRd2 + TSd/TRd2 ≤ 1", w0.U,
+                    Sym("VSd", w0.V, "kN", "cortante da lâmina, com o binário da torção nas mesas do U"), Sym("bw", w0.W.Thickness, "m", "espessura"),
+                    Sym("d", w0.W.Length - edge, "m", "altura útil, no comprimento da lâmina"), Sym("VRd2", w0.R.VRd2, "kN", "resistência das bielas"), Sym("Vc", w0.R.Vc, "kN", "parcela do concreto"),
+                    Sym("TSd", w0.Twist is null ? double.NaN : w0.T, "kN·m", "parte da lâmina na torção"), Sym("TRd2", w0.Twist?.TRd2 ?? double.NaN, "kN·m", "resistência das bielas à torção"),
+                    Sym("Ash/s", leg * 1e4, "cm²/m", "barra horizontal de cada face, na lâmina que mais pede, com a ligação entre elas"),
+                    Sym("Asl", asl > 0 ? asl * 1e4 : double.NaN, "cm²", "longitudinal da torção, já tirada das barras na flexo-compressão"))) { Forces = w0.F },
+            new MemberCheck("LIGACAO_LAMINAS", "Cisalhamento vertical na ligação das lâminas", Norm with { Item = "17.4.2.2 e 18.3.7" }, jointAt.Combination, jointAt.F.X, jointAt.U,
+                Step("LIGACAO_LAMINAS", "Fluxo de cisalhamento entre as lâminas", "vSd ≤ vRd2", jointAt.U,
+                    Sym("vSd", jointAt.Flow, "kN/m", "V·S/I na face da alma"), Sym("vRd2", jointAt.Resistance, "kN/m", "resistência das bielas, a 45°"),
+                    Sym("Ash/s", stitch * 1e4, "cm²/m", "barra horizontal que atravessa a ligação, em cada face"))) { Forces = jointAt.F },
+        ], leg, step, asl, eccentric);
+    }
+
+    /// <summary>
+    /// Barras do pilar em L, T ou U como vão para a lista de ferros e o Revit: verticais (N1) do pé ao topo, com o traspasse para o
+    /// lance de cima de mesma seção; um estribo fechado por lâmina (N2 na alma, N3 nas mesas), com o segundo apoiado no primeiro; e os
+    /// grampos de 18.2.4 através da espessura (N4). Null quando o pilar não passa na verificação das barras.
+    /// </summary>
+    private static MemberRebars? CoreRebars(StructuralModel model, Member m, CoreShape core, IDesignForces forces)
+    {
+        if (CoreCageOf(model, m, core, forces) is not var (cage, cover))
+            return null;
+        var (offStart, offEnd) = AxisOffsets(m);
+        var (bottom, top) = m.StartPoint.Z <= m.EndPoint.Z ? (m.StartPoint + offStart, m.EndPoint + offEnd) : (m.EndPoint + offEnd, m.StartPoint + offStart);
+        var axes = m.LocalAxes();
+        var (ex, ey, ez) = ((top - bottom).Normalized(), new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
+        Vector3 At(Vector3 origin, (double Y, double Z) p) => origin + ey * p.Y + ez * p.Z;
+        var (phi, t, s) = (cage.Diameter, cage.Stirrups.Diameter, cage.Stirrups.Spacing);
+        var up = Above(model, m);
+        var lap = up is not null && up.Section.Name == m.Section.Name && CoreOf(up) is { } same ? CoreLap(model, up, same, forces, phi) : 0;
+        var list = new List<RebarPlacement>();
+        foreach (var b in cage.Bars)
+        {
+            var (from, to) = (At(bottom, (b.Y, b.Z)), At(top, (b.Y, b.Z)));
+            // A emenda encosta na barra de cima dentro da cortina, com o desvio a 1:6.
+            var shift = (ey * b.SideY + ez * b.SideZ) * phi;
+            list.Add(new("N1", RebarKind.Longitudinal, phi, lap > 0 ? [from, to - ex * (6 * phi), to + shift, to + shift + ex * lap] : [from, to], 0, 0, BeamDetailing.MandrelDiameter(phi)));
+        }
+
+        var e = cover + t / 2;
+        var count = ColumnDetailing.StirrupCount(m.Length, s);
+        var first = bottom + ex * ((m.Length - (count - 1) * s) / 2);
+        var (hook, pin) = (Math.Max(5 * t, 0.05), BeamDetailing.StirrupMandrel(t));
+        var inset = CoreInset(cover, phi, cage.Stirrups);
+        var foot = CoreFootLap(model, m, core, forces, phi);
+        foreach (var w in core.Walls)
+        {
+            // As mesas ficam um φt acima da alma: os estribos se cruzam no canto.
+            var origin = first + ex * (w.Flange ? t : 0);
+            var hoop = new RebarPlacement(w.Flange ? "N3" : "N2", RebarKind.Stirrup, t,
+                [At(origin, w.At(e, e)), At(origin, w.At(w.Length - e, e)), At(origin, w.At(w.Length - e, w.Thickness - e)), At(origin, w.At(e, w.Thickness - e))], 135, hook, pin, count, s, ex);
+            list.Add(hoop);
+            // 9.5.2.4: na emenda do pé, estribos entre os do lance até 4φ além dela, a 15 cm no máximo e com metade da força de uma barra por terço.
+            if (foot > 0)
+            {
+                var need = (int)Math.Ceiling(phi * phi / (2 * t * t) - 1e-6);
+                var k = Enumerable.Range(1, 9).FirstOrDefault(k => s / (k + 1) <= 0.15 && Math.Floor(foot / 3 / (s / (k + 1))) >= need, 9);
+                for (var j = 1; j <= k; j++)
+                    list.Add(hoop with { Points = [.. hoop.Points.Select(p => p + ex * (j * s / (k + 1)))], Count = Math.Clamp((int)Math.Ceiling((foot + 4 * phi) / s), 1, count - 1) });
+            }
+
+            // Grampo que alcança a barra mais distante ainda sem proteção: cada um segura as que estão a até 20φt dele.
+            var held = e;
+            foreach (var (x, i) in core.Lines(w, inset, cage.Spacing) is var lines ? lines.Select((x, i) => (x, i)) : [])
+            {
+                if (x - held <= 20 * t || w.Length - e - x <= 20 * t)
+                    continue;
+                held = lines.Where(q => q <= x + 20 * t).Max();
+                list.Add(new("N4", RebarKind.Tie, t, [At(origin, w.At(held, e)), At(origin, w.At(held, w.Thickness - e))], 135, hook, pin, count, s, ex));
+            }
+        }
+
+        return new MemberRebars(m.Id, cover, list);
+    }
+
+    // As barras que a verificação escolheu, da trilha dela, e o cobrimento; nulo quando ela não passa.
+    private static (CoreCage Cage, double Cover)? CoreCageOf(StructuralModel model, Member m, CoreShape core, IDesignForces forces)
+    {
+        if (new ConcreteMemberDesigner().Check(model, forces, [m.Id]).FirstOrDefault()?.Checks.FirstOrDefault(c => c.Id == "PILAR_COMPOSTO") is not { Utilization: <= 1 } check)
+            return null;
+        double Of(string name) => check.Trail.Symbols.First(x => x.Name == name).Value;
+        var cover = ConcreteCriteria.For(model, m).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
+        var (phi, spacing, hoops) = (Of("φ,adot") / 1000, Of("s"), new AdoptedStirrups(Of("φt") / 1000, Of("st"), 2));
+        return (new(phi, spacing, hoops, core.Bars(CoreInset(cover, phi, hoops), spacing)), cover);
+    }
+
+    /// <summary>Traspasse no pé do lance <paramref name="up"/> (9.5.2.2 e 9.5.2.3), com as barras cheias na compressão e a tensão da combinação que mais as traciona.</summary>
+    private static double CoreLap(StructuralModel model, Member up, CoreShape core, IDesignForces forces, double diameter)
+    {
+        if (CoreCageOf(model, up, core, forces) is not var (cage, _) || Fck(up.Material) is not { } fck)
+            return 0;
+        var (concrete, phi) = (new ConcreteDesignParameters(fck), Math.Max(diameter, cage.Diameter));
+        var section = RectangularColumnSection.Composite(core.Parts, [.. cage.Bars.Select(b => new ReinforcingBar(b.Y, b.Z, cage.One))], concrete);
+        var gammaN = ColumnSecondOrder.GammaN(core.Thinnest);
+        var pulled = forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(up.Id, c.Name)).Where(s => s.Count > 0).Select(s => up.Start.Z <= up.End.Z ? s[0] : s[^1])
+            .Select(f => section.SteelTension(-gammaN * f.N, gammaN * f.My, gammaN * f.Mz)).DefaultIfEmpty(0).Max();
+        var least = Laps.Compression(phi, concrete, 1, 1);
+        return pulled > 0 ? Math.Max(least, Laps.Tension(phi, concrete, 100, pulled, 1)) : least;
+    }
+
+    // Emenda no pé: as barras do lance de baixo de mesma seção ou as esperas da fundação; zero onde a barra não emenda.
+    private static double CoreFootLap(StructuralModel model, Member m, CoreShape core, IDesignForces forces, double diameter)
+    {
+        var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
+        var below = model.Members.FirstOrDefault(o => o.Id != m.Id && (o.Start.Id == foot.Id || o.End.Id == foot.Id) && IsConcrete(o.Material)
+            && model.EffectiveDesign(o).Role == MemberRole.Column && Above(model, o)?.Id == m.Id);
+        return below is not null ? below.Section.Name == m.Section.Name ? CoreLap(model, m, core, forces, diameter) : 0
+            : model.Foundations.Any(f => f.Columns.Any(c => c.Node == foot.Id)) || model.Supports.Any(s => s.Node.Id == foot.Id) ? CoreLap(model, m, core, forces, diameter) : 0;
+    }
+
+    /// <summary>
+    /// Concreto do pilar em L, T ou U no eixo da viga que chega ao nó, a partir do nó e no sentido da viga: da face de perto do vão (Near) à
+    /// de trás (Far), só o trecho cheio mais perto do vão. (0, 0) quando o eixo da viga não cruza lâmina nenhuma. Nulo nas outras seções.
+    /// </summary>
+    private static (double Near, double Far)? CoreFaces(Member column, Member beam, Node node)
+    {
+        if (CoreOf(column) is not { } core)
+            return null;
+        var into = (node == beam.Start ? beam.EndPoint - beam.StartPoint : beam.StartPoint - beam.EndPoint).Normalized();
+        var axes = column.LocalAxes();
+        var ((cs, ce), (bs, be)) = (AxisOffsets(column), AxisOffsets(beam));
+        var from = (node == beam.Start ? bs : be) - (column.Start == node ? cs : ce);
+        (double Y, double Z) In(Vector3 v) => (axes[1, 0] * v.X + axes[1, 1] * v.Y + axes[1, 2] * v.Z, axes[2, 0] * v.X + axes[2, 1] * v.Y + axes[2, 2] * v.Z);
+        var (p, d) = (In(from), In(into));
+        var hits = new List<(double From, double To)>();
+        foreach (var w in core.Walls)
+        {
+            var (lo, hi) = (double.NegativeInfinity, double.PositiveInfinity);
+            foreach (var (at, dir, a, b) in new[] { (p.Y, d.Y, w.Y0, w.Y1), (p.Z, d.Z, w.Z0, w.Z1) })
+                if (Math.Abs(dir) > 1e-9)
+                    (lo, hi) = (Math.Max(lo, Math.Min((a - at) / dir, (b - at) / dir)), Math.Min(hi, Math.Max((a - at) / dir, (b - at) / dir)));
+                else if (at <= a || at >= b)
+                    hi = double.NegativeInfinity;
+            if (hi > lo)
+                hits.Add((lo, hi));
+        }
+
+        if (hits.Count == 0)
+            return (0, 0);
+        var (far, near) = hits.MaxBy(h => h.To);
+        while (hits.Where(h => h.To >= far - 1e-6 && h.From < far - 1e-6).ToList() is { Count: > 0 } more)
+            far = more.Min(h => h.From);
+        return (near, far);
+    }
+}

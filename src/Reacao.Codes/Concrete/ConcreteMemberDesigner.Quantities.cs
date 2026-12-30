@@ -529,6 +529,8 @@ public sealed partial class ConcreteMemberDesigner
         // Em paralelo como as verificações (MemberChecksRunner): o detalhe de cada pilar refaz a verificação dele.
         ConcreteMemberQuantity? Member(Member m)
         {
+            if (model.EffectiveDesign(m).Role == MemberRole.Column && CoreOf(m) is { } core)
+                return new ConcreteMemberQuantity(m.Id, MemberRole.Column, core.Area * m.Length, core.Perimeter * m.Length, ColumnRebars(model, m.Id, forces) is { } k ? ScheduleOf(k) : []);
             var diameter = CircleOf(m);
             if ((diameter is { } dd ? (dd, dd) : WebOf(m)) is not var (b, h))
                 return null;

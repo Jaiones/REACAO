@@ -217,6 +217,7 @@ public sealed partial class ProfileCatalog
         "concreto-circular" => ProfileShape.ConcreteCircle,
         "concreto-T" => ProfileShape.ConcreteTee,
         "concreto-L" => ProfileShape.ConcreteL,
+        "concreto-U" => ProfileShape.ConcreteU,
         "concreto-I" => ProfileShape.ConcreteI,
         "concreto-retangular-vazada" => ProfileShape.ConcreteHollowRectangle,
         "concreto-circular-vazada" => ProfileShape.ConcreteHollowCircle,

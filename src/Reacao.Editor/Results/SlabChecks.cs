@@ -193,6 +193,12 @@ public static partial class SlabChecks
                 continue;
             }
 
+            if (ConcreteMemberDesigner.IsComposite(column))
+            {
+                rows.Add(Fail(column.Id, "Pilar em L, T ou U direto na laje: o retângulo em volta da seção não é o contorno crítico dela, e a punção não foi verificada."));
+                continue;
+            }
+
             // c1 = largura (y local) e c2 = altura (z local) da seção; planta nos eixos dela, com o pilar girado ou não.
             var (c1, c2) = (b.YMax - b.YMin, b.ZMax - b.ZMin);
             // Pilar circular entra nas fórmulas com o quadrado de mesmo perímetro (πD/4): u0 = πD e u' = π(D + 4d), os do círculo, e

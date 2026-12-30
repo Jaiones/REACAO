@@ -249,6 +249,19 @@ public class ConcreteSectionTests
         Assert.False(ConcreteSections.TryParse("Cir Ø40 vazada 20", out _));
     }
 
+    [Fact]
+    public void Pilar_U_pela_soma_de_retangulos()
+    {
+        // bw = hf = 20 cm, h = bf = 220 cm: o retângulo de fora menos o vão de 200 × 180 cm, encostado na ponta das mesas.
+        var q = ConcreteSections.Create(ProfileShape.ConcreteU, Mm(("bw", 20), ("h", 220), ("bf", 220), ("hf", 20))).Properties;
+        const double area = 2.2 * 2.2 - 2.0 * 1.8, xc = (2.2 * 2.2 * 1.1 - 2.0 * 1.8 * 1.2) / area;
+        Near(area, q.Area);
+        Near(xc, q.CentroidX);
+        Near(1.1, q.CentroidY);
+        Near(2.2 * Math.Pow(2.2, 3) / 12 - 2.0 * Math.Pow(1.8, 3) / 12, q.Ix);
+        Near(Math.Pow(2.2, 4) / 12 + 4.84 * (1.1 - xc) * (1.1 - xc) - 1.8 * 8 / 12 - 3.6 * (1.2 - xc) * (1.2 - xc), q.Iy);
+    }
+
     [Theory]
     [InlineData("Ret 20x50", ProfileShape.ConcreteRectangle)]
     [InlineData("ret 20 x 50", ProfileShape.ConcreteRectangle)]
@@ -257,6 +270,7 @@ public class ConcreteSectionTests
     [InlineData("Cir 40", ProfileShape.ConcreteCircle)]
     [InlineData("T 20x60 mesa 80x10", ProfileShape.ConcreteTee)]
     [InlineData("L 20x50 mesa 60x12", ProfileShape.ConcreteL)]
+    [InlineData("U 20x220 mesa 220x20", ProfileShape.ConcreteU)]
     [InlineData("I 15x100 mesas 60x12 40x20", ProfileShape.ConcreteI)]
     [InlineData("Ret 60x120 vazada 15", ProfileShape.ConcreteHollowRectangle)]
     [InlineData("Cir Ø80 vazada 12,5", ProfileShape.ConcreteHollowCircle)]
@@ -306,7 +320,7 @@ public class ConcreteSectionTests
         var concrete = ProfileLibrary.Embedded.Group(Fabrication.Concrete);
 
         Assert.Equal("Concreto", concrete.Label);
-        Assert.Equal(new[] { "Retangular", "Circular", "T", "L", "I", "Retangular vazada", "Circular vazada", "Caixão celular" }, concrete.Shapes.Select(s => s.Label));
+        Assert.Equal(new[] { "Retangular", "Circular", "T", "L", "I", "Retangular vazada", "Circular vazada", "Caixão celular", "U" }, concrete.Shapes.Select(s => s.Label));
         Assert.All(concrete.Shapes, s =>
         {
             Assert.Empty(s.Series);

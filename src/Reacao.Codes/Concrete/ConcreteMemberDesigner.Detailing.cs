@@ -344,6 +344,9 @@ public sealed partial class ConcreteMemberDesigner
             ? bars.Where(x => x.Kind == RebarKind.Longitudinal).Select(x => x.Diameter).DefaultIfEmpty(0).Max()
               + bars.Where(x => x.Kind == RebarKind.Stirrup).Select(x => x.Diameter).DefaultIfEmpty(0).Max()
             : 0;
+        // Pilar em L, T ou U: o concreto no eixo da viga, e não a caixa da seção; sem contar concreto ao lado da barra.
+        if (CoreFaces(column, m, node) is var (near, far))
+            return near > 0 ? new EndSupport(-far - cage, near, Beside: 0) : default;
         var outer = Math.Max(half - shift - cage, 0);
         return new EndSupport(outer, Math.Max(half + shift, 0), Beside: Beside(1) is var one && Beside(-1) is var other ? Math.Min(one, other) : 0);
 
