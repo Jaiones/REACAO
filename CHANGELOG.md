@@ -323,6 +323,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Choque de veículo em pilar de garagem ou ao lado de via (NBR 6120:2019, 6.6.1): os pilares selecionados ganham os casos excepcionais das Tabelas 13 e 14, em Cargas > Choque de veículo ou pelo assistente.
 - Estribos de suspensão no apoio de viga em viga e armadura da viga-parede (tirante inteiro até os apoios e malha das duas faces) saem no detalhamento, na lista de ferros e nas folhas; antes só um aviso dizia para fazer à mão
 - Barras automáticas de viga estreita: menos camadas quando nenhuma bitola cabe nas do critério, e a compressão e os estribos cobrem o que a altura útil dessas camadas pede.
+- Sobrecarga alternada entre vãos: Gerar combinações cria os casos com vãos alternados, dois vãos vizinhos e xadrez nos pisos em que a NBR 6118 (14.6.6.3) não os dispensa, e os refaz quando a carga ou o piso muda. Critério "Sobrecarga alternada entre vãos" para gerar sempre ou não gerar. O aviso de falta de alternância passa a olhar só as lajes que chegam na viga (ADR 0285).
 - Flecha de viga medida e limitada pelo vão entre os apoios, mesmo com a viga dividida em várias barras; pilar que nasce na viga deixa de contar como apoio dela.
 - Flecha da laje em duas verificações: em relação às vigas, com o vão dela, e do conjunto até os pilares, com a diagonal dos dois vãos.
 - Desaprumo nas quatro direções (+X, −X, +Y e −Y) num cálculo só, em Configurações do concreto, na aba Estabilidade global e no assistente: as combinações saem com os dois sinais e cada barra fica com o pior caso.

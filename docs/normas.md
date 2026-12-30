@@ -68,6 +68,7 @@ var memorial = MemorialBuilder.Build(model);
 | `psi0-efetivo-excepcional` | `psi2`, `psi0` | avançado |
 | `imperfeicoes` | `elu`, `nao` | avançado |
 | `reducao-psi2-incendio` | `nao`, `sim` (vale para o caso excepcional com classe `incendio`) | avançado |
+| `alternancia` | `norma` (padrão: cria os casos da sobrecarga alternada entre vãos onde a NBR 6118, 14.6.6.3, não os dispensa), `sempre`, `nao` | avançado |
 | `limite` | `2000` | avançado |
 
 ## Modelo de análise (formato 7)

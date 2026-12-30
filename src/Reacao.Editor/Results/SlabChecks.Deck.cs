@@ -31,7 +31,7 @@ public static partial class SlabChecks
         var ribs = AnalysisRunner.RibsOf(set.Plumb) ?? AnalysisModel.Build(document).PlateRibs;
         // Lajes e faixas em paralelo; a ordem e a escolha da que governa ficam.
         // Flecha de N.3.2.2: só as ações variáveis de uso (o vento e a temperatura não carregam a laje na vertical).
-        var variable = document.LoadCases.Where(c => c.Nature == LoadNature.Variable).Select(c => c.Name).ToList();
+        var variable = document.LoadCases.Where(c => c.Nature == LoadNature.Variable && !document.IsPartialArrangement(c)).Select(c => c.Name).ToList();
         return plates.AsParallel().AsOrdered().Select(p => DeckOf(p, ribs.GetValueOrDefault(p.Id) ?? [], forces, ultimate, variable,
             Concentrated(document, set.Plumb, p, forces, ultimate))).ToList();
     }

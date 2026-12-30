@@ -86,7 +86,7 @@ public sealed class WindIsopleths
         return best;
     }
 
-    private static bool Inside((double X, double Y) p, IReadOnlyList<(double X, double Y)> ring)
+    internal static bool Inside((double X, double Y) p, IReadOnlyList<(double X, double Y)> ring)
     {
         var inside = false;
         for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)

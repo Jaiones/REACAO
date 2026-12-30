@@ -460,7 +460,8 @@ Começa depois da tag `V0.3.0` (08/12/2026). Boa parte do dimensionamento já en
 - [x] Leitura de Wight e MacGregor, capítulos 7 a 16 (29/12): α do gancho conforme o cobrimento lateral
 - [x] Fundações profundas de Alonso e ligação deformável de El Debs conferidas; consolo muito curto com o maior entre atrito-cisalhamento e bielas (29/12, `AlonsoTests`, `ElDebsTests`); cabeça do chumbador, rompimento lateral e borda do concreto pela cortante nas bases (ACI 318-19)
 - [x] Aviso da viga rotulada no eixo do pilar de concreto, com o momento que falta (29/12, Elliott 6.2.3; `ElliottTests`)
-- [x] Leitura de Wight e MacGregor, capítulos 2 a 6 (29/12): estribos do pilar com a cortante, Vc = 0 na seção tracionada, ligação mesa–alma e aviso da sobrecarga sem alternância; falta gerar os casos alternados
+- [x] Leitura de Wight e MacGregor, capítulos 2 a 6 (29/12): estribos do pilar com a cortante, Vc = 0 na seção tracionada, ligação mesa–alma e aviso da sobrecarga sem alternância
+- [x] Sobrecarga alternada entre vãos (29/12, ADR 0285): os casos saem com as combinações onde a NBR 6118, 14.6.6.3, não os dispensa (`LiveLoadArrangements`), conferidos com Wight e MacGregor, ex. 5-1 e 5-2
 - [x] Pilar por prumada (28/12, pedido do João): janela Concreto dividida por tipo de peça (Pilares, Vigas, Lajes, Escadas, Muros, Reservatórios) e vista Prumada em Pilares, com os lances da fundação ao topo, as barras no lugar que vão para o Revit, As necessária e adotada, resistência usada, envoltória pequena, o que manda em cada lance e o que muda na emenda (`ConcreteMemberDesigner.DetailStack`)
 - [x] IFC físico completo (frente Formato, 22/12): ligações (chapas, parafusos, chumbadores, soldas e cortes das barras), nervuras, capitéis, rebaixos e estacas; galpão com 60 ligações em 1,7 MB e 0,3 s
 - [x] Formato 39 (frente Formato, 22/12, ADR 0263): efeito construtivo gravado em `analysis.constructionSequence`

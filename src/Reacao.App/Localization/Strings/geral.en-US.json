@@ -269,6 +269,7 @@
   "help.option.psi0-efetivo-excepcional": "In accidental combinations, which ψ multiplies the accompanying variables: ψ2 (default) or ψ0.",
   "help.option.imperfeicoes": "Includes global imperfections (out-of-plumb) in ultimate combinations as equivalent horizontal forces. Mainly affects columns and bracing.",
   "help.option.reducao-psi2-incendio": "In fire accidental combinations, allows reducing ψ2 of the leading variable action by 0.7 (NBR 8681).",
+  "help.option.alternancia": "Creates the cases with live load on alternate spans and on two adjacent spans, on the concrete floors where the code requires it. They enter the ultimate combinations with and without wind, and the service ones without wind.",
   "help.option.limite": "Safety cap on generated combinations. Above it, generation stops with a warning; reduce with the grouping options.",
   "help.level": "Basic: choose the code and a few options. Advanced: classify cases and choose how combinations are generated. Expert: any coefficient can be changed; each change is a deviation from the code, with a justification in the report.",
   "help.coefficients": "Enter the adopted value only for coefficients you want to change; empty uses the code value. The justification can be written before the value and goes to the report.",

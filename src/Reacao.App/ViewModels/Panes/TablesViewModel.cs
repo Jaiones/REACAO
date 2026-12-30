@@ -456,15 +456,15 @@ public sealed partial class TablesViewModel : Document
     [RelayCommand]
     public void Generate()
     {
-        var (entries, notes, failed) = CombinationEdits.Nbr8681(Document);
+        var (edit, count, arrangements, notes, failed) = CombinationEdits.Generate(Document);
         if (failed)
         {
             Message = L["tables.generate.failed"] + " " + string.Join(" · ", notes);
             return;
         }
 
-        Run(PropertyEdits.ReplaceGenerated(entries));
-        Message = L.Format("tables.generate.done", entries.Count) + (notes.Count > 0 ? " " + string.Join(" · ", notes) : "");
+        Run(edit ?? PropertyEdits.ReplaceGenerated([]));
+        Message = L.Format("tables.generate.done", count) + (arrangements > 0 ? " " + L.Format("tables.generate.arrangements", arrangements) : "") + (notes.Count > 0 ? " " + string.Join(" · ", notes) : "");
         SelectedTab = (int)TableTab.Combinations;
     }
 

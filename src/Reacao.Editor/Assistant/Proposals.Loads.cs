@@ -126,13 +126,13 @@ public sealed record GenerateCombinationsOp : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
-        var entries = Generate(d);
+        var entries = Generate(CombinationEdits.Arrange(d));
         var before = d.Combinations.Count(c => c.Kind != CombinationKind.User);
         return [new ProposalChange("combinações da NBR 8681", $"{before} gerada(s)",
             $"{entries.Count}: " + string.Join("; ", entries.Take(4).Select(e => $"{e.Name} = {e.Description}")) + (entries.Count > 4 ? "; …" : ""))];
     }
 
-    internal override EditCommand ToEdit(ModelDocument d) => PropertyEdits.ReplaceGenerated(Generate(d));
+    internal override EditCommand ToEdit(ModelDocument d) => CombinationEdits.Generate(d).Edit ?? PropertyEdits.ReplaceGenerated(Generate(d));
 
     private static List<CombinationEntry> Generate(ModelDocument d)
     {

@@ -52,7 +52,21 @@ public enum LoadGroupRelation
 /// Grupo de cargas: casos que formam uma única ação para as combinações. Todos os casos de um grupo têm a mesma
 /// natureza e a mesma ocorrência. Um caso fora de grupo é uma ação sozinho.
 /// </summary>
-public sealed record LoadGroup(string Name, LoadGroupRelation Relation, IReadOnlyList<LoadCase> Cases);
+public sealed record LoadGroup(string Name, LoadGroupRelation Relation, IReadOnlyList<LoadCase> Cases)
+{
+    /// <summary>Começo do nome do grupo que o programa cria com a sobrecarga inteira e os arranjos parciais dela.</summary>
+    public const string ArrangementPrefix = "Sobrecarga alternada: ";
+
+    /// <summary>
+    /// Grupo dos arranjos de uma sobrecarga: o primeiro caso é ela inteira, em todos os vãos, e os outros a põem só em alguns
+    /// (NBR 6118:2023, 14.6.6.3). O nome é a marca, como no grupo do vento gerado.
+    /// </summary>
+    public bool IsArrangement => IsArrangementName(Name, Relation);
+
+    /// <summary>A mesma marca, para quem guarda o grupo pelas chaves dos casos.</summary>
+    public static bool IsArrangementName(string name, LoadGroupRelation relation) =>
+        relation == LoadGroupRelation.Alternative && name.StartsWith(ArrangementPrefix, StringComparison.Ordinal);
+}
 
 /// <summary>
 /// Liga um caso de imperfeição global (forças horizontais equivalentes ao desaprumo) ao caso de cargas verticais de

@@ -231,7 +231,7 @@ public static class NotionalLoads
             ? new[] { LoadDirection.GlobalX }
             : new[] { LoadDirection.GlobalX, LoadDirection.GlobalY };
         var sources = model.LoadCases
-            .Where(c => c.Imperfection is null && c.Nature is LoadNature.Permanent or LoadNature.Variable)
+            .Where(c => c.Imperfection is null && c.Nature is LoadNature.Permanent or LoadNature.Variable && !model.IsPartialArrangement(c))
             .ToList();
         var results = new List<NotionalLoadResult>();
         foreach (var source in sources)

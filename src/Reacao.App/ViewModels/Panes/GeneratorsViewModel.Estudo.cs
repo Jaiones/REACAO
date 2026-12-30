@@ -55,9 +55,7 @@ public sealed partial class GeneratorsViewModel
                     var generated = WindCaseGenerator.Generate(ModelBridge.ToModel(doc with { Wind = wind }));
                     doc = WindEdits.ApplyGenerated(wind, generated.Cases.Select(c => c.Case).ToList()).Apply(doc);
                     // As combinações da NBR 8681 que o Calcular geraria.
-                    var (entries, _, failed) = CombinationEdits.Nbr8681(doc);
-                    if (!failed && entries.Count > 0)
-                        doc = PropertyEdits.ReplaceGenerated(entries).Apply(doc);
+                    doc = CombinationEdits.Generate(doc).Edit?.Apply(doc) ?? doc;
                     var label = L.Format(truss ? "gen.study.truss" : "gen.study.web", n, module.ToString("0.##", L.Culture));
                     list.Add(new ShedCandidate(label, doc, i.Span * i.Naves * length));
                 }

@@ -425,7 +425,8 @@ public sealed class SceneModel
     private static Dictionary<int, (double Permanent, double Variable)> LineLoads(ModelDocument document)
     {
         var sums = new Dictionary<int, (double Permanent, double Variable)>();
-        foreach (var c in document.LoadCases.Where(c => c.Nature is LoadNature.Permanent or LoadNature.Variable))
+        var partial = Editing.CombinationEdits.PartialKeys(document);
+        foreach (var c in document.LoadCases.Where(c => c.Nature is LoadNature.Permanent or LoadNature.Variable && !partial.Contains(c.Key)))
         {
             foreach (var load in c.Loads)
             {

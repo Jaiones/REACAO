@@ -258,7 +258,7 @@ public static class AnalysisRunner
         return new ResultMessage(MessageSeverity.Error, MemoryShortCode,
             $"As {combinations} combinações, resolvidas uma a uma (tirantes, base que descola ou 2ª ordem), precisam de cerca de " +
             $"{need / 1e9:0.0} GB para guardar os resultados, e há {freeBytes / 1e9:0.0} GB livres. Nada foi calculado. Feche outros " +
-            "programas ou reduza as combinações (menos posições da ponte rolante, casos reunidos em grupos de cargas).", []);
+            "programas, reduza as combinações (menos posições da ponte rolante, casos reunidos em grupos de cargas) ou, na 2ª ordem, use a rigidez geométrica única na configuração da análise.", []);
     }
 
     /// <summary>Antes de recusar, libera o que o cálculo anterior já soltou (o número da última coleta ainda o conta) e confere de novo.</summary>
@@ -301,7 +301,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(PanelsOffPlane(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -375,6 +375,13 @@ public static class AnalysisRunner
         return stale.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "VENTO_DESATUALIZADO",
             $"Vento desatualizado: os casos {string.Join(", ", stale.Take(6))}{(stale.Count > 6 ? "…" : "")} diferem do que o gerador dá hoje (geometria ou dados do vento mudados, ou cálculo do gerador corrigido depois que o vento foi gerado). Gere o vento de novo em Cargas > Vento antes de confiar nos resultados.", [])];
     }
+
+    // Os arranjos são cópias parciais da sobrecarga: mudada ela ou o piso, ficam velhos (o Calcular da tela os refaz antes).
+    private static IEnumerable<ResultMessage> StaleArrangements(StructuralModel model) =>
+        model.LoadGroups.Any(g => g.IsArrangement) && Editing.CombinationEdits.ArrangementsAreStale(ModelBridge.FromModel(model))
+            ? [new ResultMessage(MessageSeverity.Warning, "SOBRECARGA_ALTERNADA_DESATUALIZADA",
+                "Os casos da sobrecarga alternada entre vãos diferem das cargas, da geometria ou do critério de agora. Gere as combinações de novo antes de confiar nos resultados.", [])]
+            : [];
 
     /// <summary>
     /// Panos escolhidos para o vento que nenhum caso gerado carrega (telhado fora das tabelas da norma, por exemplo): o
@@ -475,7 +482,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(PanelsOffPlane(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
