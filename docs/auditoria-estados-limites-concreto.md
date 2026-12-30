@@ -72,7 +72,8 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Punção | 19.5 | verificado nos pilares sem viga, com capitel, aberturas e estacas de radier, e em pilar L, T e U pelo polígono circunscrito (19.5.2.6); momento de borda ou de canto invertido pelo vento **(corrigido)**: descontava MSd* em vez de somar |
 | Ligação laje lisa–pilar | 14.7.8 | momento médio da faixa do pilar na face dele e transferência γf·M na borda e no canto **(corrigido)**: saía pelo pico do nó, que cresce com a malha |
 | Flecha e fissuras | 17.3.2.1, 17.3.3.2 | verificado (`SlabChecks.Serviceability`), com a fissuração trecho a trecho nas duas direções e nas duas faces **(corrigido)**: só o momento positivo contava, e o balanço e o negativo dos apoios ficavam sem fissuração e sem abertura de fissuras; limite próprio e depois da parede (Tabela 13.3) pelo critério; flecha medida a partir dos topos dos pilares (sem o encurtamento deles) e balanço (uma borda só apoiada) com ℓ = 2 × comprimento (Tabela 13.3) |
-| Espessura mínima | 13.2.4.1 | verificado no pré-dimensionamento; a tela não avisa: propor nota |
+| Espessura mínima | 13.2.4.1 | verificado: 7 cm, 10 em balanço, 16 na laje lisa (14 com capitel); entre 7 e 8 cm, nota de só cobertura. Laje para veículos (10 e 12 cm) não é reconhecida |
+| Laje em balanço | 13.2.4.1, Tabela 13.2 | verificado: γn nos momentos e na cortante **(corrigido)**: os esforços saíam sem ele, até 1,45 vez menores |
 
 ## Laje nervurada, treliçada e de vigota
 
