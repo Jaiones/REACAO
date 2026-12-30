@@ -33,6 +33,41 @@ public class JoistRebarsTests
         Assert.All(bars.Skip(1), m => Assert.True(Math.PI * m.Diameter * m.Diameter / 4 / m.Spacing >= 0.9e-4 - 1e-9));
     }
 
+    // Duas biapoiadas de 4,0 m em y lado a lado na linha das vigotas (y = 4): vão de 4 m, menor lado de 3 m.
+    [Theory]
+    [InlineData(0.80e-4, 0.9e-4)] // 0,15 × 0,80 / 0,42 = 0,29 cm²/m: manda o mínimo de 0,9
+    [InlineData(4.20e-4, 1.5e-4)] // 0,15 × 4,20 / 0,42 = 1,5 cm²/m
+    public void Pinned_joists_get_one_short_top_bar_over_the_beam_between_two_slabs(double asPerRib, double need)
+    {
+        var m = Model();
+        var first = m.Plates.First();
+        m.SetPlate(first with { Id = 2, Outline = [new(0, 4, 3), new(3, 4, 3), new(3, 8, 3), new(0, 8, 3)] });
+        var steel = m.Plates.ToDictionary(p => p.Id, p => ConcreteMemberDesigner.JoistCrackSteel(p, asPerRib)!.Value);
+        Assert.Equal((double.NaN, need), (steel[1].TopX, Math.Round(steel[1].TopY, 9)));
+
+        var top = Assert.Single(ConcreteMemberDesigner.JoistRebars(m, 1, asPerRib, 0, steel)!.Bars, b => b.Mark.StartsWith("N3", StringComparison.Ordinal));
+        Assert.True(Math.PI * top.Diameter * top.Diameter / 4 / top.Spacing >= need - 1e-9);
+        Assert.Equal(2, top.Points.Count); // reta: na capa não há altura para a perna
+        Assert.Equal((3.25, 4.75), (Math.Round(top.Points.Min(p => p.Y), 6), Math.Round(top.Points.Max(p => p.Y), 6))); // 0,25 × 3 m para cada lado
+        // A comum sai numa laje só, e a borda de fora não ganha negativa.
+        Assert.DoesNotContain(ConcreteMemberDesigner.JoistRebars(m, 2, asPerRib, 0, steel)!.Bars, b => b.Mark[..2] is "N3" or "N4");
+        // Vigota contínua não usa a construtiva.
+        Assert.Null(ConcreteMemberDesigner.JoistCrackSteel(first with { System = first.System! with { PinnedRibs = false } }, asPerRib));
+    }
+
+    [Fact]
+    public void Joists_that_land_on_the_beam_give_the_shared_bar_when_the_other_slab_runs_along_it()
+    {
+        // A laje 1 tem as vigotas em x, paralelas à viga y = 4; as da laje 2, em y, chegam nela.
+        var m = Model();
+        var first = m.Plates.First();
+        m.SetPlate(first with { System = first.System! with { Direction = new Vector3(1, 0, 0) } });
+        m.SetPlate(first with { Id = 2, Outline = [new(0, 4, 3), new(3, 4, 3), new(3, 8, 3), new(0, 8, 3)] });
+        var steel = m.Plates.ToDictionary(p => p.Id, p => ConcreteMemberDesigner.JoistCrackSteel(p, 0.80e-4)!.Value);
+        Assert.DoesNotContain(ConcreteMemberDesigner.JoistRebars(m, 1, 0.80e-4, 0, steel)!.Bars, b => b.Mark[..2] is "N3" or "N4");
+        Assert.Single(ConcreteMemberDesigner.JoistRebars(m, 2, 0.80e-4, 0, steel)!.Bars, b => b.Mark[..2] == "N3");
+    }
+
     [Fact]
     public void Girder_alone_needs_no_extra_bar_and_solid_slab_is_not_a_joist_slab()
     {

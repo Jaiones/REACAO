@@ -107,7 +107,15 @@ public sealed partial class ConcreteModuleViewModel
 
         private MemberRebars? Find(int id)
         {
-            _required ??= Flexure.Where(r => r.Ok).ToDictionary(r => r.Plate, r => (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY));
+            if (_required is null)
+            {
+                var all = Flexure.Where(r => r.Ok).ToDictionary(r => r.Plate, r => (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY));
+                foreach (var (plate, rib) in Ribbed)
+                    if (rib.AsTopPerRib <= 0 && ConcreteMemberDesigner.JoistCrackSteel(model.Plates.First(p => p.Id == plate), rib.AsPerRib) is { } crack)
+                        all[plate] = crack;
+                _required = all;
+            }
+
             if (Ribbed.TryGetValue(id, out var r))
                 return ConcreteMemberDesigner.RibbedRebars(model, id, r.AsPerRib, r.AsTopPerRib, r.SolidTop, _moments, _required, r.SolidBottom, r.Cross)
                     ?? ConcreteMemberDesigner.JoistRebars(model, id, r.AsPerRib, r.AsTopPerRib, _required);

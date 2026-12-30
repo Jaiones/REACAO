@@ -15,9 +15,28 @@ public sealed partial class ConcreteMemberDesigner
             ? (g.BottomChordArea, g.BottomChord / 1000) : null;
 
     /// <summary>
+    /// Armadura de cima construtiva da vigota biapoiada sobre a viga entre duas lajes, m²/m nos eixos da placa (só na direção das
+    /// vigotas): a que resiste a 0,15 do momento máximo do vão (EN 15037-1, anexo D, item D.3, citada em M. O. Cunha, dissertação,
+    /// EESC-USP, 2012, p. 40), com o mínimo de 0,9 cm²/m (NBR 6118, 20.1). Não entra na resistência: segura a fissura sobre a viga.
+    /// O braço de cima é tomado igual ao de baixo. NaN = sem barra (<see cref="SlabLayers"/>; com zero sairia a camada mínima). Nula se a placa não é de vigota biapoiada.
+    /// </summary>
+    public static (double BottomX, double BottomY, double TopX, double TopY)? JoistCrackSteel(Plate plate, double asPerRib)
+    {
+        if (plate.System is not { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: true, RibSpacing: > 0 and var s } system)
+            return null;
+        var need = Math.Max(SecondaryMinimum, 0.15 * asPerRib / s);
+        var alongX = AlongPlateX(plate, system);
+        return (double.NaN, double.NaN, alongX || system.TwoWay ? need : double.NaN, !alongX || system.TwoWay ? need : double.NaN);
+    }
+
+    private static bool AlongPlateX(Plate plate, SlabSystem system) =>
+        Math.Abs(Vector3.Dot(Frame(plate with { LocalAxisX = system.Direction ?? plate.LocalAxisX }).Ex, plate.DesignAxes().X)) > 0.707;
+
+    /// <summary>
     /// Barras da laje treliçada ou de vigota armada, nas mesmas marcas de <see cref="RibbedRebars"/>: N1, a barra adicional da vigota
     /// (o que falta de <paramref name="asPerRib"/> depois dos banzos inferiores da treliça, contados com o fyd do CA-50); N3/N4, os
-    /// negativos na direção das vigotas, só quando o cálculo os dá (vigota contínua); N5/N6, a malha da capa (20.1: 0,9 cm²/m).
+    /// negativos na direção das vigotas, quando o cálculo os dá (vigota contínua); na biapoiada, só o N3 construtivo sobre a viga entre
+    /// duas lajes (<see cref="JoistCrackSteel"/>; a vizinha em <paramref name="neighbours"/> evita o N3 em dobro); N5/N6, a malha da capa (20.1: 0,9 cm²/m).
     /// As vigotas ficam a meio entre-eixo da borda, como no cálculo. Nulo se a placa não é desse tipo ou falta medida.
     /// shortcut: vigotas pelo retângulo envolvente, sem corte nas aberturas; trocar quando a paginação das vigotas estiver no modelo.
     /// </summary>
@@ -63,12 +82,13 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         // Negativos como na maciça, só na direção das vigotas.
-        if (asTopPerRib > 0)
+        var crack = asTopPerRib > 0 ? null : JoistCrackSteel(plate, asPerRib);
+        if (asTopPerRib > 0 || crack is not null)
         {
-            var alongPlateX = Math.Abs(Vector3.Dot(ex, plate.DesignAxes().X)) > 0.707;
+            var alongPlateX = AlongPlateX(plate, system);
             var need = asTopPerRib / s;
-            if (SlabRebars(model, plateId, (0, 0, alongPlateX || system.TwoWay ? need : 0, !alongPlateX || system.TwoWay ? need : 0), null, neighbours) is { } top)
-                list.AddRange(top.Bars.Where(b => IsNegative(b) && (system.TwoWay || Run(b) is var (a, c) && Math.Abs(Vector3.Dot((c - a).Normalized(), ex)) > 0.707)));
+            if (SlabRebars(model, plateId, crack ?? (0, 0, alongPlateX || system.TwoWay ? need : 0, !alongPlateX || system.TwoWay ? need : 0), null, neighbours) is { } top)
+                list.AddRange(top.Bars.Where(b => IsNegative(b) && (crack is null || b.Mark.StartsWith("N3", StringComparison.Ordinal)) && (system.TwoWay || Run(b) is var (a, c) && Math.Abs(Vector3.Dot((c - a).Normalized(), ex)) > 0.707)));
         }
 
         if (ChooseLayer(criteria, SecondaryMinimum, hf, main: false) is { } mesh)
