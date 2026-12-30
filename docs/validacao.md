@@ -878,6 +878,19 @@ Conta própria: Ø 40 cm, C30, V = 250 kN e T = 20 kN·m, estribo com 33,5 cm de
 | Asw/s (dois ramos) | 12,13 cm²/m |
 | TRd2, A90/s e Asl | 66,6 kN·m, 3,25 cm²/m e 3,07 cm² |
 
+## Giro em planta em 2ª ordem (30/12/2026)
+
+Wight e MacGregor, *Reinforced Concrete*, 6ª ed., 12-9, p. 627. Oito pilares num piso rígido a 4 m, quatro engastados a (±c; ±c) do centro e quatro articulados a (±6; ±6), com P em cada topo; α = K_θ·h/ΣP·r² (`TwistStabilityTests`).
+
+| Caso | À mão | Reação |
+|---|---|---|
+| c = 1 m, P = 500 kN | 0,507 (instável) | dentro de 0,5 % |
+| c = 5 m, P = 500 kN | 7,68 (avisa) | dentro de 0,5 % |
+| c = 5 m, P = 100 kN | 38,4 (sem aviso) | dentro de 0,5 % |
+| Quatro andares, contra o 1º modo de flambagem do modelo | – | até 5 % acima |
+
+Em dois prédios completos, o fator que multiplica o giro sai 1,06 (casa) e 1,07 (nove pavimentos), sem aviso.
+
 ## Omissões silenciosas
 
 Varredura de 22/12/2026: casos em que o Reação mostrava "atende" sem a verificação que a norma pede, ou perdia carga, barra ou ligação sem aviso. Cada caso tem um teste de regressão em `tests/Reacao.Mcp.Tests/OmissionRegressionTests.cs`. O teste falha se a barra sair "atende" sem a verificação ou sem a nota de pendência. Os casos que esperam a correção da frente dona estão com `Skip`, e o `Skip` é tirado quando a correção entra no main.

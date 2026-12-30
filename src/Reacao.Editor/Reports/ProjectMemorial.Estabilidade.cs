@@ -130,6 +130,8 @@ public static partial class ProjectMemorial
                             : "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição e o desaprumo da análise está desligado.",
                 .. SecondOrderMethod(set),
                 .. Order(document, set, maxGammaZ) is { } order ? [order] : Array.Empty<string>(),
+                .. set.TwistFactor is not { } twist ? Array.Empty<string>() : twist <= 1 ? ["Giro em planta: a carga vertical passa da crítica; o prédio é instável à rotação."]
+                    : [$"Giro em planta (não visto pelo γz nem pelo B2): a 2ª ordem multiplica a rotação do prédio por {N(1 / (1 - 1 / twist), "0.000")}{(twist < AnalysisRunner.TwistLimit ? ", acima de 1,1. Pendência: calcule com P-Delta" : " ≤ 1,1 e pode ser desprezada (critério do programa; Wight e MacGregor, 12-9)")}."],
                 .. repeated.Count == 0 ? Array.Empty<string>()
                     : [$"Mais {repeated.Count} combinação(ões) com a mesma observação de uma linha do quadro: {string.Join(", ", repeated.Take(12).Select(i => $"{rowsAll[i][0]} ({rowsAll[i][1]})"))}{(repeated.Count > 12 ? $" e mais {repeated.Count - 12}" : "")}."], // a lista inteira ocupava meia página
             ],
