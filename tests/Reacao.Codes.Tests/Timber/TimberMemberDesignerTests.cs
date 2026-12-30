@@ -96,11 +96,12 @@ public class TimberMemberDesignerTests
     public void Secao_abaixo_do_minimo_sai_com_pendencia(double b, double h, MemberRole role, bool note)
     {
         var model = new StructuralModel();
-        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 1, 0, 0), Rectangle(b, h), TimberClasses.C40.ToCoreMaterial(TimberClasses.C40.E0Mean / 16))
+        // Até 70 cm a peça não leva a força de 1 kN de obra (10.2.1), que reprovaria a de 2 × 10 cm.
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 0.6, 0, 0), Rectangle(b, h), TimberClasses.C40.ToCoreMaterial(TimberClasses.C40.E0Mean / 16))
         {
             Design = new MemberDesign { Role = role },
         });
-        var r = Assert.Single(new TimberMemberDesigner().Check(model, new Forces([new(0, 0, 0, 0.1, 0, 0, 0), new(1, 0, 0, 0.1, 0, 0.05, 0)])));
+        var r = Assert.Single(new TimberMemberDesigner().Check(model, new Forces([new(0, 0, 0, 0.1, 0, 0, 0), new(0.6, 0, 0, 0.1, 0, 0.05, 0)])));
         Assert.Equal(note, r.Pending().Any(n => n.Id == "MADEIRA_SECAO_MINIMA"));
     }
 

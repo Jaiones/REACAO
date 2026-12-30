@@ -22,10 +22,14 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         var timber = model.Members.Where(m => m.Material.Kind == MaterialKind.Timber && (memberIds is null || memberIds.Contains(m.Id))).Select(m => m.Id).ToList();
         var joints = TimberBuiltUpDesign.Joints(model, forces, ultimate);
+        var roof = new TimberRoof(model, forces, ultimate);
         return MemberChecksRunner.Each(model, timber, cancellationToken, memberChecked, m =>
         {
             var piece = DesignPiece.Of(model, m, out var pieceNote);
-            var r = CheckMember(model, m, forces, ultimate, piece?.Length ?? m.Length);
+            var length = piece?.Length ?? m.Length;
+            var r = CheckMember(model, m, forces, ultimate, length);
+            r = roof.WithBracing(m, r, length);
+            r = roof.WithConstructionLoad(m, r, length);
             if (joints.TryGetValue(m.Id, out var j))
                 r = r with { Checks = r.Checks.Concat(j.Checks).ToList(), Notes = r.Notes.Concat(j.Notes).ToList() };
             if (ClassNote(m.Material) is { } classNote)
@@ -129,7 +133,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             + $"({minArea * 1e4:0} cm² e {minT * 100:0.#} cm): aumente a seção, ou comprove a menor se a estrutura for industrializada.", Nbr7190.Ref("9.2.1"));
     }
 
-    private sealed record Solid(bool Circle, double B, double H)
+    internal sealed record Solid(bool Circle, double B, double H)
     {
         public static Solid? Of(Section s)
         {
@@ -149,7 +153,7 @@ public sealed class TimberMemberDesigner : IMemberDesigner
         public double Km => Circle ? 1.0 : 0.7;
     }
 
-    private static MemberCheckResult CheckMember(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, double length)
+    internal static MemberCheckResult CheckMember(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, double length)
     {
         var design = model.EffectiveDesign(m);
         if (design.ExcludeFromDesign)

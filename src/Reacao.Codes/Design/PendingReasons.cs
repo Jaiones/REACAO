@@ -24,6 +24,7 @@ public static class PendingReasons
         ["SEM_MK"] = U("Informe m e k do fabricante da fôrma para verificar o cisalhamento longitudinal da laje mista."),
         ["MADEIRA_APOIO_MINIMO"] = D("Informe o comprimento de apoio da peça de madeira."),
         ["MADEIRA_SECAO_MINIMA"] = D("Aumente a seção da peça de madeira até o mínimo da norma."),
+        [Timber.TimberRoof.Pending] = D("Calcule de novo com os casos de carga para verificar a força de 1 kN de obra."),
         ["FLAMBAGEM_DESLIGADA"] = U("Ligue a flambagem no critério da barra, ou justifique o travamento."),
         ["TRACAO_SEM_FUROS"] = U("Informe A_n/A_g ou grave a ligação, para a tração descontar os furos."),
         ["TRACAO_CRITERIO_DIVERGE"] = U("Acerte A_n/A_g e C_t do critério com a ligação gravada no modelo."),
