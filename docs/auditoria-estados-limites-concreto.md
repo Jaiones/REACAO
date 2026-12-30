@@ -35,7 +35,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Largura mínima | 13.2.2 | pendência `VIGA_ESTREITA` abaixo de 12 cm **(corrigido)**: só o pré-dimensionamento olhava |
 | Instabilidade lateral | 15.10 | pendência `INSTABILIDADE_LATERAL` quando nenhuma laje do modelo trava a viga e b < ℓ/50 ou b < 0,4·h **(corrigido)**: não era olhada. T e L do catálogo ficam de fora (mesa comprimida) |
 | Altura útil mínima | — | erro `SECAO_BAIXA` (d' ≥ d) |
-| Furo na alma | 13.2.5 | verificado (`FURO.nbr6118`); seção remanescente pendente `FURO_SECAO_REMANESCENTE` |
+| Furo na alma | 13.2.5 e 21.3 | verificado (`FURO.nbr6118`); sem a dispensa, os banzos da abertura também (`FURO_BANZOS.nbr6118`), com as barras a armar à mão (`FURO_ARMADURA`). Perto do apoio ou de outro furo, banzo fino ou esbelto, torção ou flexão lateral: pendência `FURO_SECAO_REMANESCENTE` |
 | Viga-parede biapoiada | 22.4 | verificado (`VIGA_PAREDE`) por bielas e tirantes, com o tirante e a malha no detalhamento; distribuição em 0,15·h, laços e apoio sem pilar pendentes |
 | Viga-parede contínua, dividida em barras ou com mesa | 22.4.4.1 | verificado (`VIGA_PAREDE`) **(corrigido)**: a contínua ficava sem verificação, e a biapoiada T ou L passava pela conta de viga esbelta sem aviso. Barras da contínua e da dividida por fazer (`VIGA_PAREDE_DETALHAMENTO`); vão que muda de seção ou atravessado por viga da mesma altura, erro `VIGA_PAREDE` |
 | Ancoragem com gancho nos apoios extremos e no topo do pilar | 9.4.2.5 e 18.3.2.4 | verificado (`ANCORAGEM_APOIO`, `ANCORAGEM_TOPO_PILAR`); α = 0,7 só com 3φ de cobrimento ao lado do gancho |

@@ -60,14 +60,33 @@ public class ConcreteMemberDesignerTests
         // 0,455 m e 0,45·d = 0,20475 m. Ø8 cm no eixo: borda de cima a 0,25 − 0,04 = 0,21 m, dispensado.
         var axis = Run(new MemberWebOpening(2.5, 0, 0.08, 0.08, WebOpeningShape.Circle));
         Assert.DoesNotContain(axis.Notes, n => n.Id is "FURO_SECAO_REMANESCENTE" or PendingChecks.WebOpeningsNote);
-        // Ø15 cm no eixo: maior que 12 cm (b) e com a borda a 0,175 m da face de cima (a): seção remanescente pendente,
-        // com a distância à face conferida (6/17,5) e sem a nota genérica de furo não verificado.
+        // Ø15 cm no eixo: maior que 12 cm (b) e com a borda a 0,175 m da face de cima (a): distância à face conferida (6/17,5)
+        // e banzos de 17,5 cm verificados, com z = 0,15 + 0,175 = 0,325 m e N = 120/0,325 = 369 kN; as barras ficam à mão.
         var big = Run(new MemberWebOpening(2.5, 0, 0.15, 0.15, WebOpeningShape.Circle));
         Assert.Equal(0.06 / 0.175, big.Checks.Single(k => k.Id == "FURO.nbr6118").Utilization, 9);
-        var note = Assert.Single(big.Notes, n => n.Id == "FURO_SECAO_REMANESCENTE");
-        Assert.Contains("a, b", note.Message);
-        Assert.True(PendingChecks.IsPending(note));
-        Assert.DoesNotContain(big.Notes, n => n.Id == PendingChecks.WebOpeningsNote);
+        var chords = big.Checks.Single(k => k.Id == "FURO_BANZOS.nbr6118");
+        double Value(MemberCheck k, string symbol) => k.Trail.Symbols.Single(y => y.Name == symbol).Value;
+        Assert.Equal(120 / 0.325, Value(chords, "Ninf"), 6);
+        Assert.Equal(-120 / 0.325, Value(chords, "Nsup"), 6);
+        Assert.True(PendingChecks.IsPending(Assert.Single(big.Notes, n => n.Id == "FURO_ARMADURA")));
+        Assert.DoesNotContain(big.Notes, n => n.Id is "FURO_SECAO_REMANESCENTE" or PendingChecks.WebOpeningsNote);
+
+        // Fora do alcance da conta (perto do apoio, banzo esbelto, outro furo ao lado): segue como não verificada.
+        void Unchecked(string why, params MemberWebOpening[] holes)
+        {
+            var note = Assert.Single(Run(holes).Notes, n => n.Id == "FURO_SECAO_REMANESCENTE");
+            Assert.Contains(why, note.Message);
+            Assert.True(PendingChecks.IsPending(note));
+        }
+
+        Unchecked("nó da ponta", new MemberWebOpening(0.6, 0, 0.30, 0.20, WebOpeningShape.Rectangle));
+        Unchecked("outro furo", new MemberWebOpening(2.2, 0, 0.30, 0.20, WebOpeningShape.Rectangle), new MemberWebOpening(2.8, 0, 0.30, 0.20, WebOpeningShape.Rectangle));
+        Unchecked("esbelto", new MemberWebOpening(2.5, 0, 1.60, 0.20, WebOpeningShape.Rectangle));
+
+        // A mesma abertura com V = 50 kN no meio: banzo comprimido com a cortante toda, V·a/2 nas pontas e 2·V de estribos ao lado.
+        var sheared = Run(new MemberWebOpening(1.25, 0, 0.30, 0.20, WebOpeningShape.Rectangle)).Checks.Single(k => k.Id == "FURO_BANZOS.nbr6118");
+        Assert.Equal(56, Value(sheared, "Vd"), 6); // 100·(1 − 1,10/2,5)
+        Assert.Equal(2 * 56 / 43.478, Value(sheared, "As,susp"), 3);
     }
 
     [Fact]

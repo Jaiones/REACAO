@@ -41,6 +41,7 @@ public static class PendingReasons
         ["FADIGA_PONTE_NAO_VERIFICADA"] = U("Informe as chaves de fadiga da ponte rolante (Anexo H) no critério."),
         ["ENRIJECEDOR_NECESSARIO"] = D("Detalhe o par de enrijecedores indicado sob a carga."),
         ["FURO_SECAO_REMANESCENTE"] = U("Confira o furo na alma da viga de concreto (13.2.5.1) ou mude a posição."),
+        ["FURO_ARMADURA"] = D("Detalhe à mão as barras dos banzos, os estribos ao lado e as barras inclinadas da abertura da viga, com as áreas da nota."),
         [PendingChecks.ActiveDeflection] = U("Confira à mão a flecha depois da construção da parede ou tire o limite de flecha ativa do critério."),
         [PendingChecks.LocalForcesUnchecked] = U("Confira à mão a alma e a mesa sob a carga concentrada (NBR 8800 5.7) ou ponha enrijecedor."),
         [PendingChecks.TorsionWarpingUnchecked] = U("Confira a torção com empenamento à mão ou troque por perfil fechado."),
