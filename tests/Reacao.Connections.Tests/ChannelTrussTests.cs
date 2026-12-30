@@ -155,7 +155,8 @@ public class ChannelTrussTests
     {
         var model = Truss(ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y), Math.PI);
         var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (45, 0), [4] = (-45, 0), [1] = (-50, 5), [2] = (-50, 0) });
-        var joint = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>()
+        // Sem os esforços o gerador não põe as chapas que prolongam a aba, e o cordão fica na borda dela.
+        var joint = BracingTemplates.Generate(model, new ConnectionPreference()).Connections.OfType<GenericConnection>()
             .Single(c => c.Template == nameof(BracingTemplates.ChannelJoint) && c.Node == 1);
         model.Connections = [joint];
         var web = model.Members.First(m => m.Id == 3);
@@ -445,12 +446,62 @@ public class ChannelTrussTests
         model.Connections = [.. made];
 
         Assert.DoesNotContain(ConnectionSolidAudit.Check(model, joint), f => f.Kind == "peças se cruzam");
-        var webs = BracingTemplates.ReadChannelJoint(model, joint)!.Value.Webs.ToDictionary(w => w.Brace.Id, w => w.Web.WeldLength);
-        Assert.Equal([3, 4, 6], webs.Keys.Order());
+        var webs = BracingTemplates.ChannelFootprints(model, model.GetMember(1), 1, [.. new[] { 3, 4, 6 }.Select(model.GetMember)], new Dictionary<int, double> { [3] = 30, [4] = 30, [6] = 5 })
+            .ToDictionary(w => w.Brace.Id, w => w.Length);
+        Assert.Equal([3, 4, 6], BracingTemplates.ReadChannelJoint(model, joint)!.Value.Webs.Select(w => w.Brace.Id).Order());
         Assert.True(webs[6] < webs[3] && webs[6] < webs[4], string.Join(", ", webs));
         Assert.All(webs, w => Assert.InRange(w.Value, 0.005, (w.Key == 6 ? 0.05 : 0.05 / Math.Sin(Math.PI / 4)) + 1e-6));
         // Cada barra para na face de dentro da alma do banzo e, onde encosta numa vizinha, no plano de corte entre as duas.
         Assert.All(webs.Keys, id => Assert.Contains(joint.Operations.OfType<CutOperation>(), c => c.Member == id && c.Part is not null));
+    }
+
+    /// <summary>
+    /// Chapas que prolongam as abas do banzo (escolha do João, 29/12/2026), quando a solda na borda da aba não leva a força
+    /// mínima. Conta à mão, diagonal U 125 × 50 × 2,25 a 45°, com rasgo de 15 mm ao longo dela e lado menor ℓ: a borda de fora da
+    /// chapa corta a barra em 50·√2 mm e o rasgo tira 15·√2, então L = ℓ + (ℓ + 15) + 15 + 35·√2 por chapa. Filete com L/t ≥ 25:
+    /// 0,75·t·L·f_u/2,00 (NBR 14762:2010, 10.2.3-a). Ruptura: C_t = 1 − 1,2·x/ℓ, com x do meio U = 62,5·31,25/(62,5 + 50) =
+    /// 17,36 mm (9.6.2). Na borda da aba, com as duas diagonais simétricas, V = Σ(N/2)·cos 45° e N = (N/2)·sen 45° da maior.
+    /// </summary>
+    [Fact]
+    public void Chapa_prolonga_a_aba_quando_a_solda_na_borda_nao_basta()
+    {
+        var model = Truss(ProfileCatalogs.All.SelectMany(x => x.Profiles).First(p => p.Designation == "U 150 x 50 x 4,75").ToCoreSection(BendingAxis.Y), Math.PI);
+        var forces = new Forces(new Dictionary<int, (double, double)> { [3] = (30, 0), [4] = (-30, 0), [1] = (-50, 5), [2] = (-50, 0) });
+        var joint = BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.OfType<GenericConnection>()
+            .Single(c => c.Template == nameof(BracingTemplates.ChannelJoint) && c.Node == 1);
+        model.Connections = [joint];
+        var plate = BracingTemplates.ReadChannelPlate(model, joint)!;
+        Assert.Equal((0.060, 0.00475), (plate.Height, plate.Thickness));
+        Assert.Equal(2, joint.Operations.OfType<PlateOperation>().Count());
+
+        var trail = ConnectionChecks.Run(model, forces).Single().Trail!;
+        Assert.True(trail.Verdict!.Ok, trail.ToText());
+        var web = model.GetMember(3);
+        var half = 0.5 * web.Section.Area * 250e3 / 1.10 / 2; // metade da força mínima, por chapa
+        var notch = BracingTemplates.ChannelNotchWeld(model, joint, model.GetMember(1), web, plate.Height)!.Value;
+        var l = notch.NotchLength;
+        var length = 2 * l + 0.030 + 0.035 * Math.Sqrt(2);
+        Assert.Equal(length, notch.Length, 4);
+        var steps = trail.All().ToList();
+        Assert.Equal(0.75 * 0.00225 * Math.Round(length, 4) * 400e3 / 2.00, steps.First(s => s.Title.StartsWith("Filete na borda e no rasgo", StringComparison.Ordinal)).Value, 1);
+        var ct = 1 - 1.2 * (0.0625 * 0.03125 / 0.1125) / l;
+        Assert.Equal(ct * web.Section.Area * 400e3 / 1.65, steps.Single(s => s.Title.StartsWith("Barra à tração", StringComparison.Ordinal)).Value, 2);
+
+        var root = steps.Single(s => s.Id == "ligacao.no-u.chapa");
+        double Of(string name) => root.Symbols.Single(x => x.Name == name).Value;
+        // A diagonal comprimida leva metade da N_c,Rd dela, menor que a da tração.
+        var pushed = steps.Single(s => s.Id == "ligacao.forca-minima.4.aviso").Value / 2;
+        Assert.Equal((half + pushed) * Math.Sqrt(0.5), Of("V"), 6);
+        Assert.Equal(half * Math.Sqrt(0.5), Of("N"), 6);
+        var (sigma, tau) = (Of("N") / (plate.Length * 0.00475) + 6 * Of("M") / (plate.Length * plate.Length * 0.00475), 1.5 * Of("V") / (plate.Length * 0.00475));
+        Assert.Equal(Math.Sqrt(sigma * sigma + 3 * tau * tau), root.Value, 6);
+
+        // Nada se cruza, e a solda declarada existe no sólido.
+        Assert.DoesNotContain(ConnectionSolidAudit.Check(model, joint), f => f.Kind == "peças se cruzam");
+        Assert.Empty(ConnectionInterference.Members(model, joint));
+        // A tração da barra usa o mesmo C_t.
+        var (an, one) = new ConnectionNetSections(model).At(3, true)!.ColdFormed(web.Section.Area, 0.00225, false);
+        Assert.Equal((ct * web.Section.Area, 1.0), (an, one));
     }
 
     /// <summary>
