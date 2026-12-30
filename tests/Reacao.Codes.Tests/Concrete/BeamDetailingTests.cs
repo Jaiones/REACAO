@@ -1144,7 +1144,7 @@ public class ConcreteBeamDetailTests
         // As,calc do apoio (90 kN·m) sobre a menor das duas (3 φ16).
         var d = 0.50 - 0.03 - 0.005 - 0.010;
         var ratio = Math.Min(1, RectangularBeamFlexure.Design(0.20, 0.50, d, 0.045, 90, new ConcreteDesignParameters(30)).AsRequired / (3 * Math.PI * 0.016 * 0.016 / 4));
-        var half = ratio * 0.016 * 0.016 / 2;
+        var half = ratio * 0.016 * 0.016 / 2 * 500 / 600; // φ16 CA-50 com ramos φ5 CA-60
         var third = (x1 - x0) / 3;
         foreach (var (from, to) in new[] { (x0, Math.Min(x0 + third, 6 - column / 2)), (Math.Max(x1 - third, 6 + column / 2), x1) })
         {
