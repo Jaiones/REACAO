@@ -107,9 +107,16 @@ public class ColumnRebarsTests
 
         double Force(double from, double to) => z.Count(v => v >= from - 1e-6 && v <= to + 1e-6) * Math.PI * 0.005 * 0.005 / 4;
         var half = ratio * Math.PI * phi * phi / 4 / 2;
-        Assert.True(Force(0, lap / 3) >= half - 1e-9, $"{Force(0, lap / 3)} < {half}");
-        Assert.True(Force(2 * lap / 3, lap) >= half - 1e-9);
+        // Figura 9.5, barras comprimidas: o estribo a 4φ além da ponta conta no terço dela; o do pé é o do topo do lance de baixo.
+        var one = Math.PI * 0.005 * 0.005 / 4;
+        Assert.True(Force(0, lap / 3) + one >= half - 1e-9, $"{Force(0, lap / 3) + one} < {half}");
+        Assert.True(Force(2 * lap / 3, lap) + one >= half - 1e-9);
         Assert.Contains(z, v => v >= lap && v <= lap + 4 * phi + 1e-6);
+        // 9.5.2.4.2: e um até 4φ além da ponta de baixo, no topo do lance de baixo; entre ele e o primeiro daqui, nunca mais que o passo.
+        var below = ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars.Single(b => b.Kind == RebarKind.Stirrup);
+        var tip = 3 - (below.Points[0].Z + (below.Count - 1) * below.Spacing);
+        Assert.InRange(tip, upper.Cover, 4 * phi + 1e-9);
+        Assert.True(tip + z[0] <= spacing + 1e-9);
         Assert.All(z.Zip(z.Skip(1)).Where(p => p.Second <= lap / 3 || p.First >= 2 * lap / 3 && p.Second <= lap), p => Assert.True(p.Second - p.First <= 0.15 + 1e-9));
         Assert.All(z.Zip(z.Skip(1)), p => Assert.True(p.Second - p.First > 0.015)); // nenhum em cima do outro
         Assert.True(z[0] >= upper.Cover && z[^1] <= 3 - upper.Cover);
@@ -119,6 +126,29 @@ public class ColumnRebarsTests
         Assert.True(hoops.Count > 1);
         Assert.Equal(z.Zip(z.Skip(1)).Min(p => p.Second - p.First), ConcreteMemberDesigner.LapSpacing(upper.Bars)!.Value, 6);
         Assert.Null(ConcreteMemberDesigner.LapSpacing(ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars));
+    }
+
+    [Fact]
+    public void Stirrups_too_thin_for_the_lap_are_reported()
+    {
+        // φ20 emendada inteira com φt 5: 20²/(2·5²) = 8 estribos em cada terço (9.5.2.4), um deles além da ponta; no traspasse curto do C50 só
+        // cabem com menos de 2,5 cm de passo. Com φt 8, 20²/(2·8²) = 4 estribos.
+        bool Thin(double hoop)
+        {
+            var model = new StructuralModel();
+            foreach (var i in new[] { 1, 2, 3 })
+                model.AddNode(i, 0, 0, 3 * (i - 1));
+            foreach (var i in new[] { 1, 2 })
+                model.AddMember(new Member(i, model.GetNode(i), model.GetNode(i + 1), new RectangleSection(0.30, 0.30).ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(50).ToCoreMaterial())
+                    { Design = new MemberDesign { Role = MemberRole.Column } });
+            model.Reinforcements = [.. new[] { 1, 2 }.Select(i => new MemberReinforcement(i) { Longitudinal = new BarSet(8, 0.020), Stirrups = new StirrupSet(hoop, 0.20) })];
+            var forces = new Compression(4500);
+            return ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, forces), model, forces, []).Single(r => r.MemberId == 2)
+                .Notes.Any(n => n.Id == "ESTRIBO_FINO_NA_EMENDA");
+        }
+
+        Assert.False(Thin(0.008));
+        Assert.True(Thin(0.005));
     }
 
     private sealed class Compression(double load) : IDesignForces
@@ -183,9 +213,11 @@ public class ColumnRebarsTests
             Assert.True(Math.Abs(foot.X) < 1e-9 || Math.Abs(foot.Y) < 1e-9); // paralelo a a ou a b, nunca na diagonal
         });
 
-        // Estribos do arranque: os do pilar (φ5 c/15) do topo da malha + 5 cm (−0,5 + 0,0725 + 0,05 = −0,3775) até o nó: ⌊0,3775/0,15⌋ + 1 = 3.
+        // Estribos do arranque: os do pilar (φ5 c/15) do topo da malha + 5 cm (−0,5 + 0,0725 + 0,05 = −0,3775) até 4φ = 4,8 cm
+        // do nó, além da ponta das barras do pilar (NBR 6118:2023, 9.5.2.4.2): ⌈0,3295/0,15⌉ + 1 = 4, a 10,98 cm.
         var ties = withStarters.Bars.Single(x => x.Mark == "F1.T");
-        Assert.Equal((RebarKind.Stirrup, 0.005, 3, 0.15, 1.0), (ties.Kind, ties.Diameter, ties.Count, ties.Spacing, ties.Direction.Z));
+        Assert.Equal((RebarKind.Stirrup, 0.005, 4, 1.0), (ties.Kind, ties.Diameter, ties.Count, ties.Direction.Z));
+        Assert.Equal(-0.048, ties.Points[0].Z + 3 * ties.Spacing, 9);
         Assert.Equal(-0.5 + 0.0725 + 0.05, ties.Points[0].Z, 9);
     }
 
@@ -435,10 +467,11 @@ public class ColumnRebarsTests
         var upper = ConcreteMemberDesigner.ColumnRebars(model, 2, new Forces())!;
         Assert.Equal(2, lower.Bars.Count(b => b.Kind == RebarKind.Tie));
 
-        // Estribos: 20 por lance, de 7,5 cm a 2,925 m; o do lance de cima começa em 3,075 m (nenhum no nó).
+        // Estribos: 20 por lance, de 10 cm a 2,95 m, a 4φ do nó, além da ponta das barras do lance de cima (9.5.2.4.2); o do lance de
+        // cima, sem emenda no topo, começa em 3,075 m.
         var s1 = lower.Bars.Single(b => b.Kind == RebarKind.Stirrup);
         var s2 = upper.Bars.First(b => b.Kind == RebarKind.Stirrup); // os da emenda vêm depois
-        Assert.Equal(2.925, s1.Points[0].Z + (s1.Count - 1) * s1.Spacing, 9);
+        Assert.Equal(2.95, s1.Points[0].Z + (s1.Count - 1) * s1.Spacing, 9);
         Assert.Equal(3.075, s2.Points[0].Z, 9);
 
         // Espera: dobra 1:6 de um φ para dentro e segue ao lado da barra de cima (entre eixos = φ, por contato).

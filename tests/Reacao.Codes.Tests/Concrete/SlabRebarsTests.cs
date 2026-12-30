@@ -78,11 +78,15 @@ public class SlabRebarsTests
         Assert.DoesNotContain(two.Bars, b => b.Mark == "N3");
 
         var edge = one.Bars.Single(b => b.Mark == "N4");
-        Assert.Equal(4, edge.Points.Count);
-        Assert.Equal(-0.04, edge.Points[1].X, 9);
-        Assert.Equal(0.80, edge.Points[2].X, 9);
-        Assert.All(new[] { (1, 0), (2, 3) }, k => Assert.Equal(0.10 - 2 * c - 0.008, edge.Points[k.Item1].Z - edge.Points[k.Item2].Z, 9));
-        Assert.Equal(8.04, two.Bars.Single(b => b.Mark == "N4").Points[1].X, 9);
+        // No apoio a perna de h − 2c − φ = 4,2 cm não tem os 8φ retos do gancho de ângulo reto: sai o semicircular (9.4.2.3), com 6φ entre
+        // eixos e volta de 5φ (metade da dobra e 2φ retos). A ponta de dentro fica com a perna.
+        Assert.Equal(5, edge.Points.Count);
+        Assert.Equal(-0.04, edge.Points[2].X, 9);
+        Assert.Equal(-0.04 + 5 * 0.008, edge.Points[0].X, 9);
+        Assert.Equal(6 * 0.008, (edge.Points[1] - edge.Points[2]).Length, 9);
+        Assert.Equal(0.80, edge.Points[3].X, 9);
+        Assert.All(new[] { (2, 1), (3, 4) }, k => Assert.Equal(0.10 - 2 * c - 0.008, edge.Points[k.Item1].Z - edge.Points[k.Item2].Z, 9));
+        Assert.Equal(8.04, two.Bars.Single(b => b.Mark == "N4").Points.Max(p => p.X), 9);
     }
 
     [Fact]
@@ -103,7 +107,7 @@ public class SlabRebarsTests
         var shared = r.Bars.Single(b => b.Mark == "N3");
         Assert.Equal(4 - reach, shared.Points[0].X, 9);
         Assert.Equal(4 + reach, shared.Points[2].X, 9);
-        Assert.Equal(0.80, r.Bars.Single(b => b.Mark == "N4").Points[2].X, 9);
+        Assert.Equal(0.80, r.Bars.Single(b => b.Mark == "N4").Points[3].X, 9);
     }
 
     [Fact]
@@ -123,8 +127,8 @@ public class SlabRebarsTests
         // O N4 da borda x = 0 (sem viga em nenhuma borda, ela conta como apoio) cobria a sacada inteira, na mesma linha do N3:
         // viram uma barra só, com o gancho do N4 em x = −0,04 e a perna do N3 na outra ponta.
         Assert.DoesNotContain(r.Bars, b => b.Mark.StartsWith("N4"));
-        Assert.Equal(4, shared.Points.Count);
-        Assert.Equal(-0.04, shared.Points[1].X, 9);
+        Assert.Equal(5, shared.Points.Count);
+        Assert.Equal(-0.04, shared.Points[2].X, 9);
     }
 
     [Fact]
@@ -241,9 +245,9 @@ public class SlabRebarsTests
         Assert.Equal(0.035, (wire.Points[1] - wire.Points[2]).Length, 9);
 
         // Negativo de borda: perna nas duas pontas; sem a de dentro, sobra a do apoio.
-        Assert.Equal(4, legs.Points.Count);
+        Assert.Equal(5, legs.Points.Count);
         var (_, _, one) = Lay(0.10, 0.20, 0.008, (ConcreteCriteriaKeys.SlabTopLegs, "false"));
-        Assert.Equal(3, one.Points.Count);
+        Assert.Equal(4, one.Points.Count);
         var hooked = one.Points.MinBy(p => p.Z);
         Assert.True(Math.Min(Math.Abs(hooked.X), Math.Abs(hooked.X - 4)) < 0.1);
     }
@@ -297,7 +301,7 @@ public class SlabRebarsTests
         Beam(4, 3.2, 4, 5);
         var r = ConcreteMemberDesigner.SlabRebars(model, 1)!;
         var edge = r.Bars.Single(b => b.Mark.StartsWith("N4") && b.Points.Max(p => p.X) > 3.9);
-        Assert.Equal(4, edge.Points.Count);
+        Assert.Equal(5, edge.Points.Count);
         Assert.Equal(4.04, edge.Points.Max(p => p.X), 9);
     }
 
@@ -349,8 +353,8 @@ public class SlabRebarsTests
         Assert.InRange(top.Spacing, 0.10, 0.33);
         Assert.Equal(balcony.Cover, top.Points.Min(p => p.Y), 9);
         Assert.Equal(5 - balcony.Cover, top.Points.Max(p => p.Y), 9);
-        Assert.Equal(4, top.Points.Count); // gancho para baixo nas duas bordas livres
-        Assert.True(top.Points[1].Z > 3 && top.Points[2].Z > 3 && top.Points[0].Z < top.Points[1].Z); // em cima
+        Assert.Equal(6, top.Points.Count); // gancho semicircular para baixo nas duas bordas livres: a laje de 10 cm não tem os 8φ retos (9.4.2.3)
+        Assert.True(top.Points[2].Z > 3 && top.Points[3].Z > 3 && top.Points[0].Z < top.Points[2].Z); // em cima
         Assert.DoesNotContain(ConcreteMemberDesigner.SlabRebars(model, 1)!.Bars, b => b.Mark == "N5"); // a laje apoiada não leva
     }
 

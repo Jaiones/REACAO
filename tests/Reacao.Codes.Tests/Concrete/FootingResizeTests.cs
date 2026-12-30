@@ -186,6 +186,10 @@ public class SlopedFootingTests
         model.AddNode(1, 0, 0, 0);
         model.Foundations = [Sloped() with { Bars = [new FoundationBars("a", 0.0125, 10)] }];
         var bar = ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars.Single();
-        Assert.Equal(0.10 - 0.0125 / 2, (bar.Points[0] - bar.Points[1]).Length, 9);
+        // Sem lugar para os 8φ do ângulo reto, o gancho é semicircular com 2φ retos (9.4.2.3): 6φ = 7,5 cm entre eixos, em pé.
+        Assert.Equal(6, bar.Points.Count);
+        Assert.Equal(6 * 0.0125, (bar.Points[1] - bar.Points[2]).Length, 9);
+        Assert.Equal(5 * 0.0125, (bar.Points[0] - bar.Points[1]).Length, 9);
+        Assert.True(bar.Points.Max(p => p.Z) - bar.Points[2].Z <= 0.10 - 0.0125 / 2 + 1e-9);
     }
 }

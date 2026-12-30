@@ -78,8 +78,8 @@ public sealed partial class ConcreteMemberDesigner
         var straight = own.Where(b => b.Kind == RebarKind.Longitudinal).ToList();
         var hoops = own.Where(b => b.Kind == RebarKind.Stirrup).ToList();
         IEnumerable<Vector3> Each(RebarPlacement b, Vector3 p) => Enumerable.Range(0, b.Count).Select(k => p + b.Direction * (k * b.Spacing));
-        // O ponto da barra que corta a seção é o primeiro do trecho deitado.
-        Vector3 Cut(RebarPlacement b) => b.Points.Count > 2 ? b.Points[1] : b.Points[0];
+        // O ponto da barra que corta a seção é o primeiro do trecho mais comprido, fora dos ganchos.
+        Vector3 Cut(RebarPlacement b) => b.Points.Zip(b.Points.Skip(1)).MaxBy(s => (s.Second - s.First).Length).First;
         return blank with
         {
             Bars = [.. straight.SelectMany(b => (b.Direction.Z > 0.5 ? Each(b, new(0, 0, 0)) : [new(0, 0, 0)]).Select(d => (b.Mark, (IReadOnlyList<(double, double)>)[.. b.Points.Select(p => (X(p), p.Z + d.Z - baseZ))])))],

@@ -251,6 +251,12 @@ public static class SafetyFixes
             .Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas de concreto de seção T ou L com momento negativo: verifique de novo e refaça as barras e as folhas de viga (a armadura mínima de cima contava só a alma, sem a mesa tracionada, NBR 6118:2023, 17.3.5.2.1)"),
         new(1667, 61, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null or { Type: SlabType.Solid } && IsConcrete(p.Material) && p.Thickness < 0.19 - 1e-9
             && Results.SlabChecks.PastColumns(m, p).Count > 0).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes lisas com menos de 19 cm que passam dos últimos pilares: verifique de novo e refaça as barras e as folhas de laje (o trecho em balanço não levava o γn da NBR 6118:2023, 13.2.4.1)"),
+        new(1676, 62, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null or { Type: SlabType.Solid } && IsConcrete(p.Material) && p.Thickness < 0.16 - 1e-9).Select(p => new EntityRef(EntityKind.Plate, p.Id)),
+            "lajes maciças de concreto com menos de 16 cm: refaça as barras e as folhas de laje (na borda apoiada o negativo ficava com 1φ a 6φ retos depois da dobra, e o gancho de ângulo reto da NBR 6118:2023, 9.4.2.3, pede 8φ; agora sai semicircular)"),
+        new(1676, 62, m => m.Foundations.Where(f => f.IsSloped).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)),
+            "sapatas piramidais: refaça as barras e as folhas de fundação (o gancho da malha parava na altura da borda com menos de 8φ retos, NBR 6118:2023, 9.4.2.3; agora sai semicircular)"),
+        new(1676, 62, BeamsEndingAtColumns, "vigas de concreto que acabam em pilar com barras de cima em duas camadas: verifique de novo e refaça as barras e as folhas (as camadas dobram no mesmo plano, e a NBR 6118:2023, 18.2.2, multiplica o pino pelo número delas)"),
+        new(1676, 62, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "pilares de concreto com emenda ou esperas da fundação: refaça as barras e as folhas de pilar e de fundação (faltava o estribo a até 4φ além da ponta de baixo das barras emendadas, NBR 6118:2023, 9.5.2.4.2)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).

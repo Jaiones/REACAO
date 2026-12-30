@@ -147,6 +147,9 @@ public sealed partial class ConcreteMemberDesigner
             if (model.EffectiveDesign(m).Role == MemberRole.Column)
                 return r with
                 {
+                    Notes = !ThinLapStirrups(model, m.Id, forces) ? r.Notes : [.. r.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "ESTRIBO_FINO_NA_EMENDA",
+                        "Na emenda do pé os estribos só somam, em cada terço extremo, a força de uma barra emendada com passo menor que 2,5 cm, que não se monta: use estribo mais grosso ou barra mais fina.",
+                        Norm with { Item = "9.5.2.4" })],
                     Checks = [.. r.Checks, .. (ColumnFrame(model, m.Id, forces)?.Detail.Checks ?? []).Where(c => !c.Ok && c.Id != "AS_PILAR").Select(c =>
                     {
                         var u = c.Provided > 0 && c.Required > 0 ? Math.Max(c.Required / c.Provided, c.Provided / c.Required) : double.PositiveInfinity;

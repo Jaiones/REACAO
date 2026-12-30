@@ -22,6 +22,8 @@ public class ColumnDetailingTests
 
         // Estribo: φt = máx(5, 16/4) = 5 mm; s = mín(200, 200, 12·16 = 192) → 19 cm.
         var stirrups = ColumnDetailing.AutoStirrups(0.20, 0.40, 0.016, 0.005);
+        // C55 a C90: a nota de 18.4.3 recomenda metade do espaçamento máximo.
+        Assert.Equal(0.09, ColumnDetailing.AutoStirrups(0.20, 0.40, 0.016, 0.005, highStrength: true).Spacing, 9);
         Assert.Equal(new AdoptedStirrups(0.005, 0.19), stirrups);
 
         var checks = ColumnDetailing.Check(0.20, 0.40, 0.03, 12e-4, new AdoptedBars(8, 0.016), stirrups, 0.019);
