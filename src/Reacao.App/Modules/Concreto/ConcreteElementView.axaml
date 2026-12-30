@@ -43,14 +43,19 @@
         </DockPanel>
       </Grid>
       <!-- Viga: a seção à esquerda; a elevação e, no mesmo x, As necessária e usada. -->
-      <Grid Grid.Row="2" IsVisible="{Binding IsBeam}" ColumnDefinitions="170,*" RowDefinitions="Auto,Auto,Auto,*">
+      <Grid Grid.Row="2" IsVisible="{Binding IsBeam}" ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto,*">
         <Border Grid.RowSpan="4" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,0,8,0">
-          <m:ConcreteSectionView Detail="{Binding Detail}" />
+          <Grid RowDefinitions="Auto,*,Auto,*">
+            <TextBlock Text="{l:Tr concreteModule.cut.middle}" Classes="text2" FontSize="12" Margin="6,6,6,0" />
+            <m:ConcreteSectionView Grid.Row="1" Detail="{Binding Detail}" Cut="{Binding MiddleCut}" />
+            <TextBlock Grid.Row="2" Text="{l:Tr concreteModule.cut.support}" Classes="text2" FontSize="12" Margin="6,6,6,0" />
+            <m:ConcreteSectionView Grid.Row="3" Detail="{Binding Detail}" Cut="{Binding SupportCut}" />
+          </Grid>
         </Border>
         <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.elevation}" FontWeight="SemiBold" TextWrapping="Wrap" />
         <Border Grid.Column="1" Grid.Row="1" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0">
-          <ScrollViewer MaxHeight="360">
-            <m:ConcreteElevationView Detail="{Binding Detail}" Bands="{Binding StirrupBands}" Layers="{Binding BarLayers}" Steel="{Binding Steel}" />
+          <ScrollViewer MaxHeight="420">
+            <m:ConcreteElevationView Run="{Binding BeamRun}" Selected="{Binding SelectedMember.Id}" />
           </ScrollViewer>
         </Border>
         <WrapPanel Grid.Column="1" Grid.Row="2" Margin="0,8,0,0">
@@ -65,7 +70,7 @@
           </StackPanel>
         </WrapPanel>
         <Border Grid.Column="1" Grid.Row="3" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" Margin="0,6,0,0" MinHeight="150">
-          <m:BeamSteelChartView Steel="{Binding Steel}" Detail="{Binding Detail}" ToolTip.Tip="{l:Tr concreteCharts.legend.tip}" />
+          <m:BeamSteelChartView Run="{Binding BeamRun}" ToolTip.Tip="{l:Tr concreteCharts.legend.tip}" />
         </Border>
       </Grid>
     </Grid>

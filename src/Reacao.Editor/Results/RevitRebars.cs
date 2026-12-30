@@ -46,7 +46,7 @@ public static class RevitRebars
         return package with
         {
             Rebars = [.. pieces.SelectMany(p => p.Column ? ColumnMarks(p.Bars).Select(b => RebarOf(p.Element, b))
-                : Gathered([.. Together([.. p.Bars.Select(b => marks[(p.Element, KeyOf(b))] is var (mark, sides) ? Fitted(b, sides) with { Mark = mark } : b)]).Select(b => RebarOf(p.Element, b))])
+                : Gathered([.. Together([.. p.Bars.Select(b => marks[(p.Element, ConcreteMemberDesigner.PositionKey(b))] is var (mark, sides) ? Fitted(b, sides) with { Mark = mark } : b)]).Select(b => RebarOf(p.Element, b))])
                     .Select(b => b with { Bar = HostOf(package, b) }))],
             Warnings = without.Count == 0 ? package.Warnings
                 : [.. package.Warnings, $"Barras de concreto sem detalhamento, sem armadura no pacote: {string.Join(", ", without)}."],
@@ -64,11 +64,10 @@ public static class RevitRebars
         var marks = new Dictionary<(int, (RebarKind, double, string)), (string, IReadOnlyList<double>)>();
         foreach (var beam in beams.GroupBy(p => bars[p.Element] is { Mark.Length: > 0 } b ? (b.Mark, Math.Round(b.Start.Z, 2)) : ($"{p.Element}", 0)))
         {
-            var numbers = beam.SelectMany(p => p.Bars).OrderBy(b => b.Kind != RebarKind.Longitudinal).GroupBy(KeyOf)
-                .Select((g, i) => (g.Key, Mark: $"N{i + 1}", Sides: g.Select(SidesOf).Aggregate((a, b) => [.. a.Zip(b, Math.Min)]))).ToDictionary(p => p.Key, p => (p.Mark, p.Sides));
+            var numbers = ConcreteMemberDesigner.PositionsOf(beam.SelectMany(p => p.Bars));
             foreach (var (element, placed) in beam)
             {
-                foreach (var key in placed.Select(KeyOf))
+                foreach (var key in placed.Select(ConcreteMemberDesigner.PositionKey))
                     marks[(element, key)] = numbers[key];
             }
         }
@@ -102,19 +101,6 @@ public static class RevitRebars
         return [.. bars.OrderBy(b => b.Kind != RebarKind.Longitudinal).Select(b => b with { Mark = MarkOf(b) })];
     }
 
-    /// <summary>Tipo, bitola e trechos em centímetros inteiros, iguais nos dois sentidos da barra. O aço sai da bitola.</summary>
-    private static (RebarKind, double, string) KeyOf(RebarPlacement b) => (b.Kind, b.Diameter, Written(SidesOf(b)));
-
-    private static string Written(IEnumerable<double> sides) => string.Join("-", sides.Select(s => Math.Round(s * 100)));
-
-    /// <summary>Trechos da barra em metros, no sentido em que a posição é escrita.</summary>
-    private static IReadOnlyList<double> SidesOf(RebarPlacement b)
-    {
-        List<double> sides = [.. b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length)];
-        List<double> back = [.. Enumerable.Reverse(sides)];
-        return string.CompareOrdinal(Written(sides), Written(back)) <= 0 ? sides : back;
-    }
-
     /// <summary>
     /// A barra com os trechos da posição dela: milímetros de diferença entre duas iguais davam dois comprimentos (C=1097 e C=1098) na mesma posição.
     /// Só encurta, menos de 1 cm por trecho, com o meio no mesmo lugar.
@@ -123,7 +109,7 @@ public static class RevitRebars
     {
         if (b.Kind != RebarKind.Longitudinal || b.Points.Count < 2)
             return b;
-        var own = SidesOf(b);
+        var own = ConcreteMemberDesigner.PositionSides(b);
         if (own.Zip(sides).All(s => Math.Abs(s.First - s.Second) < 1e-6))
             return b;
         var forward = Math.Abs(own[0] - (b.Points[1] - b.Points[0]).Length) < 1e-9 && Math.Abs(own[^1] - (b.Points[^1] - b.Points[^2]).Length) < 1e-9;

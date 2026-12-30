@@ -85,28 +85,25 @@ public abstract class ConcreteChart : Control
 /// </summary>
 public sealed class BeamSteelChartView : ConcreteChart
 {
-    public static readonly StyledProperty<BeamSteelChart?> SteelProperty = AvaloniaProperty.Register<BeamSteelChartView, BeamSteelChart?>(nameof(Steel));
+    public static readonly StyledProperty<BeamRun?> RunProperty = AvaloniaProperty.Register<BeamSteelChartView, BeamRun?>(nameof(Run));
 
-    public static readonly StyledProperty<ConcreteBeamDetail?> DetailProperty = AvaloniaProperty.Register<BeamSteelChartView, ConcreteBeamDetail?>(nameof(Detail));
+    static BeamSteelChartView() => AffectsRender<BeamSteelChartView>(RunProperty);
 
-    static BeamSteelChartView() => AffectsRender<BeamSteelChartView>(SteelProperty, DetailProperty);
-
-    public BeamSteelChart? Steel { get => GetValue(SteelProperty); set => SetValue(SteelProperty, value); }
-
-    public ConcreteBeamDetail? Detail { get => GetValue(DetailProperty); set => SetValue(DetailProperty, value); }
+    /// <summary>A viga inteira: cada vão tem a sua mínima e a leitura é no x da viga.</summary>
+    public BeamRun? Run { get => GetValue(RunProperty); set => SetValue(RunProperty, value); }
 
     public override void Render(DrawingContext context)
     {
         // Fundo transparente: sem ele o ponteiro só é visto em cima das linhas.
         context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
         var width = Bounds.Width - ConcreteElevationView.Left - 14 - ConcreteElevationView.StirrupWidth;
-        if (Steel is not { Points: { Count: > 1 } points } steel || Detail is not { } detail || width < 100 || Bounds.Height < 80)
+        if (Run is not { } run || run.Spans.Any(s => s.Steel.Points.Count < 2) || width < 100 || Bounds.Height < 80)
             return;
-        var (from, to) = ConcreteElevationView.Range(detail.Envelope[^1].X, steel.Bars, steel);
+        var (from, to) = ConcreteElevationView.Range(run);
         // A mínima só vale na face que tem momento: o porta-estribos não precisa dela.
-        var (minimumTop, minimumBottom) = (points.Any(p => p.NeedTop > 0) ? steel.MinimumTop : 0, points.Any(p => p.NeedBottom > 0) ? steel.MinimumBottom : 0);
-        var up = Math.Max(points.Max(p => Math.Max(p.NeedTop, p.HaveTop)), minimumTop) * 1e4 * 1.08;
-        var down = Math.Max(points.Max(p => Math.Max(p.NeedBottom, p.HaveBottom)), minimumBottom) * 1e4 * 1.08;
+        double Minimum(BeamSteelChart s, bool top) => s.Points.Any(p => (top ? p.NeedTop : p.NeedBottom) > 0) ? top ? s.MinimumTop : s.MinimumBottom : 0;
+        var up = run.Spans.Max(s => Math.Max(s.Steel.Points.Max(p => Math.Max(p.NeedTop, p.HaveTop)), Minimum(s.Steel, true))) * 1e4 * 1.08;
+        var down = run.Spans.Max(s => Math.Max(s.Steel.Points.Max(p => Math.Max(p.NeedBottom, p.HaveBottom)), Minimum(s.Steel, false))) * 1e4 * 1.08;
         var scale = (Bounds.Height - 30) / (up + down);
         var zero = 8 + up * scale;
         double X(double x) => ConcreteElevationView.Left + (x - from) / (to - from) * width;
@@ -120,22 +117,26 @@ public sealed class BeamSteelChartView : ConcreteChart
             ConcreteSectionView.Text(context, Num(Math.Abs(k * step)), new Point(6, y - 7), Mute, 10);
         }
 
-        foreach (var x in new[] { points[0].X, points[^1].X })
+        foreach (var x in run.Spans.SelectMany(s => new[] { s.Steel.Points[0].X, s.Steel.Points[^1].X }))
             context.DrawLine(GridPen, new Point(X(x), 8), new Point(X(x), Bounds.Height - 22));
         var xStep = Step(to - from, 8);
-        for (var x = 0.0; x <= detail.Envelope[^1].X + 1e-9; x += xStep)
+        for (var x = 0.0; x <= run.Spans[^1].To + 1e-9; x += xStep)
             ConcreteSectionView.Text(context, Num(x) + (x == 0 ? " m" : ""), new Point(X(x) - 4, Bounds.Height - 17), Mute, 10);
 
-        foreach (var (top, need, have, minimum) in new (bool, Func<BeamSteelPoint, double>, Func<BeamSteelPoint, double>, double)[]
-                 { (true, p => p.NeedTop, p => p.HaveTop, minimumTop), (false, p => p.NeedBottom, p => p.HaveBottom, minimumBottom) })
+        foreach (var (top, need, have) in new (bool, Func<BeamSteelPoint, double>, Func<BeamSteelPoint, double>)[] { (true, p => p.NeedTop, p => p.HaveTop), (false, p => p.NeedBottom, p => p.HaveBottom) })
         {
-            if (minimum > 0)
-                context.DrawLine(new Pen(Red, 1, new DashStyle([5, 4], 0)), new Point(X(points[0].X), Y(minimum, top)), new Point(X(points[^1].X), Y(minimum, top)));
-            using (context.PushOpacity(0.35))
-                foreach (var (p, q) in points.Zip(points.Skip(1)).Where(s => need(s.First) > have(s.First) + 1e-7 || need(s.Second) > have(s.Second) + 1e-7))
-                    context.FillRectangle(Red, new Rect(new Point(X(p.X), Y(Math.Min(have(p), have(q)), top)), new Point(X(q.X), Y(Math.Max(need(p), need(q)), top))).Normalize());
-            Polyline(context, new Pen(Red, 2), points.Select(p => new Point(X(p.X), Y(need(p), top))));
-            Polyline(context, new Pen(Green, 2), points.Select(p => new Point(X(p.X), Y(have(p), top))));
+            foreach (var steel in run.Spans.Select(s => s.Steel))
+            {
+                var points = steel.Points;
+                if (Minimum(steel, top) is > 0 and var minimum)
+                    context.DrawLine(new Pen(Red, 1, new DashStyle([5, 4], 0)), new Point(X(points[0].X), Y(minimum, top)), new Point(X(points[^1].X), Y(minimum, top)));
+                using (context.PushOpacity(0.35))
+                    foreach (var (p, q) in points.Zip(points.Skip(1)).Where(s => need(s.First) > have(s.First) + 1e-7 || need(s.Second) > have(s.Second) + 1e-7))
+                        context.FillRectangle(Red, new Rect(new Point(X(p.X), Y(Math.Min(have(p), have(q)), top)), new Point(X(q.X), Y(Math.Max(need(p), need(q)), top))).Normalize());
+                Polyline(context, new Pen(Red, 2), points.Select(p => new Point(X(p.X), Y(need(p), top))));
+                Polyline(context, new Pen(Green, 2), points.Select(p => new Point(X(p.X), Y(have(p), top))));
+            }
+
             ConcreteSectionView.Text(context, T(top ? "concreteCharts.top" : "concreteCharts.bottom"), new Point(X(to) + 8, top ? 6 : Bounds.Height - 38), Ink, 11);
         }
 
@@ -147,9 +148,9 @@ public sealed class BeamSteelChartView : ConcreteChart
             ConcreteSectionView.Text(context, T("concreteCharts.legend." + key), new Point(X(to) + 31, y - 7), Ink, 10.5);
         }
 
-        if (Pointer is not { } at || at.X < X(points[0].X) || at.X > X(points[^1].X))
+        if (Pointer is not { } at || at.X < X(run.Spans[0].Steel.Points[0].X) || at.X > X(run.Spans[^1].Steel.Points[^1].X))
             return;
-        var near = points.MinBy(p => Math.Abs(X(p.X) - at.X))!;
+        var near = run.Spans.SelectMany(s => s.Steel.Points).MinBy(p => Math.Abs(X(p.X) - at.X))!;
         var isTop = at.Y < zero;
         var (n, h) = isTop ? (near.NeedTop, near.HaveTop) : (near.NeedBottom, near.HaveBottom);
         context.DrawLine(new Pen(Mute, 1), new Point(X(near.X), 8), new Point(X(near.X), Bounds.Height - 22));
