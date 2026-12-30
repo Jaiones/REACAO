@@ -420,7 +420,7 @@ public sealed partial class ConcreteMemberDesigner
         // Esperas próprias das barras de cima que ficaram sem par ou longe demais.
         if (upper is not null && Fck(m.Material) is { } fckLap)
         {
-            var lb = Math.Max(Anchorage.Basic(phiUp, new ConcreteDesignParameters(fckLap), 500_000, goodBond: true), detail.Lap);
+            var lb = Math.Max(Anchorage.Basic(phiUp, new ConcreteDesignParameters(fckLap), goodBond: true), detail.Lap);
             for (var j = 0; j < upper.Count; j++)
             {
                 var i = Array.IndexOf(match, j);
@@ -803,7 +803,7 @@ public sealed partial class ConcreteMemberDesigner
         double Hook(double phi) => Bend(phi) / 2 + 8 * phi; // do vértice à ponta (9.4.2.3)
         var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
         // Aderência de 9.3.1 por altura; na emenda e na vizinha vale a pior, para as barras iguais saírem com o mesmo comprimento.
-        double LbAt(double phi, double z) => Anchorage.Basic(phi, concrete, 500_000, goodBond: z <= (h < 0.60 ? 0.30 : h - 0.30));
+        double LbAt(double phi, double z) => Anchorage.Basic(phi, concrete, goodBond: z <= (h < 0.60 ? 0.30 : h - 0.30));
         double Lb(double phi) => LbAt(phi, z1);
 
         // Pontas da corrida em apoio de extremidade: a barra dobra em gancho reto, com a parte de Asl do vão dela a ancorar a partir da
