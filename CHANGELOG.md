@@ -370,6 +370,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Janela Concreto em abas por tipo de peça: Pilares, Vigas, Lajes, Escadas, Muros, Reservatórios, Consolos e furos e Quantitativo.
 - Vista Prumada na aba Pilares: o pilar inteiro, da fundação ao topo, com a armadura, a envoltória, o aproveitamento de cada lance e o que muda na emenda.
 - Laje que atende à flecha ganha um aviso, na tela e no memorial, quando passaria do limite se fissurasse com 2/3 do momento de fissuração. Essa fração também é critério, em Configurações do concreto > Flecha e vibração; vazio segue a NBR 6118.
+- Muro de arrimo: saem as barras do fuste, da ponta e do talão, com a fissuração (NBR 6118, 17.3.3.2), a ancoragem do fuste na base e a distribuição; antes vinham só as áreas, e a tela não avisava que essas contas faltavam. O que segue fora (nó do fuste com a base, estabilidade do talude e drenagem) aparece no resultado.
 - Muro de arrimo: fatores mínimos ao tombamento e ao deslizamento digitados na tela (padrão 2,0 e 1,5).
 - Configurações do concreto > Detalhamento: comprimento comercial da barra (padrão 12 m) e alcance mínimo dos negativos das lajes (padrão 0,25 e 0,20 do vão).
 - Configurações do concreto em janela própria, fora da janela onde se editam vigas, pilares e lajes: análise, dimensionamento e detalhamento por tipo de peça, com a explicação e o item da norma ao lado de cada campo. Entraram nela o nó de viga e pilar, o efeito construtivo, o aumento da tensão do solo com vento e a biela do bloco sobre estacas.

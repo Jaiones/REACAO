@@ -33,6 +33,31 @@ public class HandCheckedElementsTests
         Near(153.17, r.StemVRd1);
         Near(97.80, r.ToeVd);
         Near(87.15, r.HeelVd); // pesos e sobrecarga sobre o talão × 1,4
+
+        // Fissura com M de serviço 90,67 (fuste), 28,74 (ponta) e 72,9 kN·m/m (talão): em docs/validacao.md.
+        var stem = r.StemBars!;
+        Assert.Equal((0.016, 0.15), (stem.Diameter, stem.Spacing)); // 13,40 cm²/m, acima dos 12,4 com d = 25,2 cm
+        Near(0.2877e-3, stem.Crack, 2e-3);
+        Assert.Equal(0.16, stem.Bend, 9); // 41 cm retos ≥ 0,7·60,3·0,93 = 39: gancho de 8φ, mais 2φ da curva
+        Assert.True(r.CrackOk && r.AnchorageOk);
+        var toe = r.ToeBars!;
+        Assert.Equal((0.0125, 0.18), (toe.Diameter, toe.Spacing)); // mínima de 6,75 cm²/m
+        Near(0.0314e-3, toe.Crack, 3e-3);
+        Near(0.1999e-3, r.HeelBars!.Crack, 3e-3);
+    }
+
+    [Fact]
+    public void Retaining_wall_too_thin_for_the_crack_limit_or_the_anchorage()
+    {
+        RetainingWallResult Wall(double toe, double hb, double crack = 0.3e-3) =>
+            RetainingWall.Check(new(4, 0.30, toe, 1.90, hb), new(18, 30, 0.55, 200, 10), new ConcreteDesignParameters(25), crackLimit: crack);
+        // Limite menor pede barras mais finas ou mais aço; com 0,01 mm nenhuma serve.
+        Assert.True(Wall(0.80, 0.45, 0.2e-3).StemBars!.Crack <= 0.2e-3);
+        Assert.False(Wall(0.80, 0.45, 0.01e-3).CrackOk);
+        // Fuste de 20 cm e base de 20 cm sem ponta: 16 cm retos e só 12 cm para a dobra; a φ 10 pede 37,7·0,97 − 16 + 2 = 22 cm.
+        Assert.False(RetainingWall.Check(new(3, 0.20, 0, 1.80, 0.20), new(18, 30, 0.5, 200, 10), new ConcreteDesignParameters(25)).AnchorageOk);
+        Assert.Null(Wall(0, 0.45).ToeBars);
+        Assert.True(Wall(0, 0.45).CrackOk);
     }
 
     [Fact]

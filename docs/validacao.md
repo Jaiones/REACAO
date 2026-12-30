@@ -570,7 +570,15 @@ Fuste de 4,00 × 0,30 m, ponta de 0,80, talão de 1,90, base de 3,00 × 0,45 m; 
 
 A primeira versão desta conta dava 127,4 kN·m/m no talão, porque punha a sobrecarga como carga sobre o talão e a tirava da pressão embaixo dele. Os quatro casos do ELU são pesos × 1,4 ou × 1,0 (ação favorável, NBR 8681), com e sem a sobrecarga sobre o talão nos dois lados da conta.
 
-Fora do que o Reação calcula: com φ12,5 c/10 no fuste e a carga toda como frequente, a tensão no aço dá 324 MPa e a fissura, 0,26 mm, abaixo de 0,3 mm. Passa com pouca folga, então confira a fissuração do muro à parte.
+Fissuração, com a carga toda como frequente e cobrimento de 4 cm: com φ12,5 c/10 no fuste a tensão no aço dá 325 MPa e a fissura, 0,26 mm, abaixo de 0,3 mm. O Reação passou a escolher as barras e a conferir a fissura e a ancoragem:
+
+| Parte | Momento de serviço | Barras do Reação | Fissura à mão | Reação |
+|---|---|---|---|---|
+| Fuste | 126,93/1,4 = 90,67 kN·m/m | φ16 c/15 | 0,288 mm | 0,288 mm |
+| Ponta | pressão de 108,4 a 86,3 menos 11,25: 28,7 kN·m/m | φ12,5 c/18, pela mínima | 0,031 mm | 0,031 mm |
+| Talão | 83,25 menos a pressão de 78,0 a 25,3: 72,9 kN·m/m | φ12,5 c/18, pela mínima | 0,200 mm | 0,200 mm |
+
+A φ16 do fuste desce 41 cm na base, mais que os 0,7·60,3·0,93 = 39 cm da barra com gancho (9.4.2.5).
 
 #### Consolo
 

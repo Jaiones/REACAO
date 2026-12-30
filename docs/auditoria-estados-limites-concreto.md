@@ -83,8 +83,8 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Cortante da nervura | 13.2.4.2, 19.4.1 ou 17.4 | verificado pelo entre-eixo; na bidirecional, cortante pelo equilíbrio dos momentos da casca equivalente (picos junto a pilar no meio da borda dependem da torção da casca e da região maciça, com a Motor) |
 | Punção sobre pilar sem viga | 19.5 | verificado na região maciça da bidirecional, como laje de altura total (PR 1649); sem região, ou com ela a menos de 2d da face, sai "não verificada" |
 | Flexão e cortante da região maciça | 17.2.2, 19.4.1 | verificado: momento médio da faixa do pilar na face dele (PR 1649); cortante fora do contorno C' da punção |
-| Flexão da mesa entre nervuras | 13.2.4.2 | não verificado: `SlabGeometry` marca `FlangeBendingRequired` com entre-eixo acima de 65 cm, mas ninguém lê a marca. Refazer: mesa como laje entre nervuras, ou pendência |
-| Flecha e fissuras | 17.3 | não verificado na tela de lajes (só a maciça): refazer com a inércia da nervura T e Branson |
+| Flexão da mesa entre nervuras | 13.2.4.2 | verificado com entre-eixo acima de 65 cm (`RibbedFlange`), com a malha no detalhamento; sob parede lançada na laje, pendência `MESA_CARGA_LINEAR` |
+| Flecha e fissuras | 17.3 | verificado com a grelha das nervuras (`RibbedServiceOf`); quando a conta não sai, pendência `NERVURADA_SEM_ELS` |
 
 ## Laje protendida
 
@@ -136,7 +136,9 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Tombamento, deslizamento e tensão no solo | NBR 11682 / 6122 | verificado (`RetainingWall.Check`) |
 | Flexão de fuste, ponta e talão | 17.2.2 | verificado |
 | Cortante sem estribos | 19.4.1 | verificado |
-| Fissuras no fuste | 17.3.3.2 | não verificado: o fuste fica em contato com o solo (CAA mais severa); refazer com o momento de serviço contra a Tabela 13.4 |
+| Fissuras no fuste, na ponta e no talão | 17.3.3.2 | verificado: saem barras que atendem o limite de 0,3 mm, com a carga toda como frequente **(corrigido)** |
+| Ancoragem do fuste na base | 9.4.2.5 | verificado, com a dobra para a ponta **(corrigido)** |
+| Nó do fuste com a base | 21.4 | não verificado: a tela e o assistente avisam; sem ponta, a terra abre o canto |
 | Estabilidade global do talude | NBR 11682 | não se aplica: é de geotecnia, fora do programa |
 
 ## Reservatório
