@@ -111,6 +111,9 @@ public interface IDesignForces
     /// <summary>Deslocamento do nó (m, eixos globais) na combinação; nulo quando a fonte não tem deslocamentos.</summary>
     (double X, double Y, double Z)? NodeDisplacement(int nodeId, string combination) => null;
 
+    /// <summary>Deslocamento do nó (m, eixos globais) num caso de carga; nulo quando a fonte não tem os casos.</summary>
+    (double X, double Y, double Z)? CaseNodeDisplacement(int nodeId, string loadCase) => null;
+
     /// <summary>
     /// Esforços da barra num caso de carga (não numa combinação) numa posição qualquer (m), para a faixa de variação de
     /// tensões da fadiga; nulo quando a fonte não tem os casos.

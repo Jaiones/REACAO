@@ -177,9 +177,11 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 163. #1684: Lajes e paredes de concreto com barras de 5 mm: verifique de novo e refaça as barras e as folhas (o fio de 5 mm é CA-60, com a aderência η1 = 1,00 da NBR 6118:2023, Tabela 8.2, e era contado com a do CA-50, 2,25: a ancoragem e o traspasse saíam com 37 % do comprimento e a abertura de fissuras com 44 % do valor).
 164. #1693: Pilares de concreto que acabam em viga alinhada com o topo deles ou que nascem em viga: verifique de novo e refaça as barras e as folhas (as barras de cima acabavam retas, sem conferir a ancoragem, e as esperas do pé não eram verificadas nem saíam no desenho e na lista, NBR 6118:2023, 9.4.2.1 e 9.4.2.5).
 165. #1693: Sapatas de divisa com viga alavanca e atrito da base gravado: verifique de novo o deslizamento (o empuxo que a viga, engastada no pilar, faz na base não entrava).
+166. #1693: Pilares de concreto em projeto com vento: verifique de novo (o deslocamento horizontal pelo vento não era verificado nem avisado: H/1700 no total e Hi/850 entre pavimentos, NBR 6118:2023, Tabela 13.3).
 
 ### Aço e estabilidade (v0.4)
 
+- Pilares de aço: a laje lançada como placa também conta como pavimento no limite do topo (H/400 e h/500 em vez de H/300). Antes só o pano de carga e a malha contavam. (#1693)
 - Verificação por barra na tela, pela NBR 8800:2024 e NBR 14762: I/H em pé e deitado, tubos, U laminado e enrijecido, cantoneira, T, área líquida pelos furos das ligações; Cb pelo diagrama, flechas, ficha de verificação por barra e trilha de cálculo em folha.
 - Correções achadas ao comparar um galpão treliçado com um memorial externo: esbeltez da barra tracionada por eixo e com os travamentos, C_b da terça em peça, L_b informado no perfil deitado, dois U formando I ou caixão verificados, torção até 10% da resistência desprezada, treliça da cobertura lida como um pavimento só e barra só tração que não vira mais mecanismo no P-Delta.
 - Memorial igual à tela, achado ao levar um galpão do modelo ao PDF: a base de pilar aparece com o aproveitamento que governa (antes a pressão no concreto ficava fora do quadro, e uma base reprovada podia sair com 0,52), e a conclusão não diz mais "há itens que não atendem" por causa de um B2 que não se aplica no cálculo em 2ª ordem. Gere de novo os memoriais com base de pilar de perfil I.

@@ -37,9 +37,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        return MemberChecksRunner.Each(model, memberIds, cancellationToken, memberChecked, m => CheckMember(model, m, forces, ultimate) is var r && ClassNote(m.Material) is { } note
-            ? r with { Notes = r.Notes.Append(note).ToList() }
-            : r, m => Turn(model, m));
+        var lines = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, memberChecked, m =>
+        {
+            var r = CheckMember(model, m, forces, ultimate);
+            // Fora da escolha das barras, que não mudam o deslocamento da estrutura.
+            if (r.Checks.Count > 0 && model.EffectiveDesign(m).Role == MemberRole.Column)
+                r = r with { Checks = [.. r.Checks, .. WindDrift(model, m, forces, lines.Value)] };
+            return ClassNote(m.Material) is { } note ? r with { Notes = r.Notes.Append(note).ToList() } : r;
+        }, m => Turn(model, m));
     }
 
     // Vez de cada peça: o pilar usa a armadura do lance de cima, a viga a dos pilares e a que passa por dentro no nó a das que a
