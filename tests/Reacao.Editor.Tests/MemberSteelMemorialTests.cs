@@ -12,7 +12,7 @@ namespace Reacao.Editor.Tests;
 /// <summary>
 /// Tabela de vigas e pilares do memorial. Viga biapoiada de 6 m, 20 × 50 cm, C30, q = 20 kN/m de cálculo: M = qℓ²/8 = 90 kN·m e V = qℓ/2 = 60 kN
 /// (Gere e Goodno, Mecânica dos Materiais, 7ª ed., Tabela G-2, caso 1). Com d entre 45 e 46 cm e o bloco retangular de 17.2.2 da
-/// NBR 6118:2023, As = Md/(fyd·z) fica entre 4,8 e 4,9 cm². Pilar 20 × 30 de 3 m engastado no pé, com 500 kN no topo.
+/// NBR 6118:2023, As = Md/(fyd·z) fica entre 4,8 e 4,9 cm². Pilar 20 × 30 de 3 m engastado no pé, com 500 kN no topo e ℓe = 3 m digitado (travado no topo fora do modelo).
 /// </summary>
 public sealed class MemberSteelMemorialTests
 {
@@ -27,7 +27,7 @@ public sealed class MemberSteelMemorialTests
         m.AddNode(3, 0, 9, 0);
         m.AddNode(4, 0, 9, 3);
         m.AddMember(new Member(1, m.GetNode(1), m.GetNode(2), Rectangle(0.20, 0.50), c30) { Design = new MemberDesign { Role = MemberRole.Beam } });
-        m.AddMember(new Member(2, m.GetNode(3), m.GetNode(4), Rectangle(0.20, 0.30), c30) { Design = new MemberDesign { Role = MemberRole.Column } });
+        m.AddMember(new Member(2, m.GetNode(3), m.GetNode(4), Rectangle(0.20, 0.30), c30) { Design = new MemberDesign { Role = MemberRole.Column, BucklingY = new BucklingAxis { Length = 3 }, BucklingZ = new BucklingAxis { Length = 3 } } });
         m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, false, false]));
         m.AddSupport(new Support(m.GetNode(2), [false, true, true, false, false, false]));
         m.AddSupport(new Support(m.GetNode(3), [true, true, true, true, true, true]));

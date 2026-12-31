@@ -631,6 +631,44 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Column_with_a_free_top_buckles_with_twice_its_length()
+    {
+        // NBR 6118:2023, 15.6: engastado na base e livre no topo, ℓe = 2ℓ; 15.8.2 c: αb = 1 (limite de cima do balanço).
+        // 40 × 40, ℓ = 4 m: λ = 8·√12/0,40 = 69,3. Nd = 800 kN e 60 kN·m na base (e1 = 7,5 cm):
+        // ν = 800/(0,16·30000/1,4) = 0,2333; 1/r = 0,005/0,40 = 0,0125 (ν + 0,5 < 1); M = 60 + 800·8²/10·0,0125 = 124 kN·m.
+        var m = Model(0.40, 0.40, MemberRole.Column, 4);
+        m.AddSupport(Support.Fixed(m.GetNode(1)));
+        var forces = new Forces([new(0, -800, 0, 0, 0, 60, 0), new(4, -800, 0, 0, 0, 0, 0)]);
+        var r = new ConcreteMemberDesigner().Check(m, forces).Single();
+        double Get(string n) => r.Checks.Single(c => c.Id == "FLEXO_COMPRESSAO").Trail.Symbols.Single(x => x.Name == n).Value;
+        Assert.Equal((8.0, 8.0), (Math.Round(Get("ℓe,y"), 9), Math.Round(Get("ℓe,z"), 9)));
+        Assert.Equal(124, Get("Md,tot,y"), 6);
+        Assert.Equal(2, r.Notes.Count(n => n.Id == "FLAMBAGEM_TOPO_LIVRE"));
+        Assert.True(ConcreteMemberDesigner.HasFreeTop(m, m.GetMember(1)));
+
+        // Laje sobre o topo, também a inclinada: trava as duas direções.
+        foreach (var rise in new[] { 0.0, 0.5 })
+        {
+            m.SetPlate(new Plate(1, [new(-1, -1, 4 - rise), new(1, -1, 4 + rise), new(1, 1, 4 + rise), new(-1, 1, 4 - rise)], 0.10, m.Members.First().Material, 0.5));
+            Assert.False(ConcreteMemberDesigner.HasFreeTop(m, m.GetMember(1)));
+        }
+    }
+
+    [Theory]
+    [InlineData(0.30, 0.70, true)]
+    [InlineData(0.50, 0.60, false)]
+    [InlineData(0.30, 0.40, false)]
+    public void Column_with_a_wider_storey_above_is_pending(double b, double h, bool pending)
+    {
+        var m = Model(0.50, 0.60, MemberRole.Column, 3);
+        m.AddSupport(Support.Fixed(m.GetNode(1)));
+        m.AddNode(3, 0, 0, 6);
+        m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), new RectangleSection(b, h).ToCoreSection(), m.Members.First().Material) { Design = new MemberDesign { Role = MemberRole.Column } });
+        var r = new ConcreteMemberDesigner().Check(m, new Forces([new(0, -100, 0, 0, 0, 0, 0), new(3, -100, 0, 0, 0, 0, 0)]), [1]).Single();
+        Assert.Equal(pending, r.Pending().Any(n => n.Id == "PILAR_LANCE_MAIOR" && n.Message.Contains("5 cm")));
+    }
+
+    [Fact]
     public void Column_check_uses_the_bars_where_the_detailing_places_them()
     {
         // Pilar 47 do prédio de Paiva (27/12): 20 × 50, 8 φ 25, a verificação dava 0,97 com as barras a cobrimento + 1,5 cm,

@@ -92,4 +92,17 @@ public sealed class FlatSlabServiceTests
         // O pico da casca no canto da região maciça crescia com a malha: 28 % aqui, de 0,50 para 0,25 m.
         Assert.InRange(fine / coarse, 0.9, 1.2);
     }
+
+    [Fact]
+    public void Rib_hogging_is_read_at_the_edge_of_the_solid_region_and_the_solid_shear_is_averaged()
+    {
+        RibbedSlabRow Row(double mesh, double live = 4) => Slab(2, 8, 0.35, live, Ribbed(2, 8, 1.2), mesh) is var (model, set) ? SlabChecks.Ribbed(model, set).Single() : default!;
+        var (coarse, fine) = (Row(1), Row(0.25));
+        // Pelo centro da casca, o momento de cima da nervura saía menor quanto maior a malha: 43 e 69 kN·m aqui.
+        Assert.InRange(coarse.MdNegative / fine.MdNegative, 0.95, 1.05);
+        Assert.InRange(fine.SolidVd / coarse.SolidVd, 0.9, 1.25);
+        // Malha maior que a altura útil com a cortante do maciço acima de metade da resistência: pendência; com a fina, não.
+        Assert.Contains(Row(1, 10).Pending, p => p.Code == "MACICO_MALHA_GROSSA");
+        Assert.DoesNotContain(Row(0.25, 10).Pending, p => p.Code == "MACICO_MALHA_GROSSA");
+    }
 }

@@ -160,9 +160,12 @@ public sealed partial class ConcreteMemberDesigner
         // 2ª ordem local do pilar inteiro. Sem eixo de simetria (L), a flambagem é em torno do eixo principal fraco: o raio de giração
         // mínimo nas duas direções, a favor da segurança.
         var axes = m.LocalAxes();
-        var bracedY = design.BucklingY is null ? BracedLength(model, m, new Vector3(axes[2, 0], axes[2, 1], axes[2, 2])).Length : m.Length;
-        var bracedZ = design.BucklingZ is null ? BracedLength(model, m, new Vector3(axes[1, 0], axes[1, 1], axes[1, 2])).Length : m.Length;
-        var (leY, leZ) = (Le(design.BucklingY, bracedY), Le(design.BucklingZ, bracedZ));
+        var (reachY, _, freeY) = BracedLength(model, m, new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
+        var (reachZ, _, freeZ) = BracedLength(model, m, new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]));
+        var (bracedY, bracedZ) = (design.BucklingY is null ? reachY : m.Length, design.BucklingZ is null ? reachZ : m.Length);
+        var (leY, leZ) = (Le(design.BucklingY, m, reachY, freeY), Le(design.BucklingZ, m, reachZ, freeZ));
+        (freeY, freeZ) = (freeY && leY > reachY * (1 + 1e-9), freeZ && leZ > reachZ * (1 + 1e-9));
+        notes.AddRange(new[] { ("y", leY, freeY), ("z", leZ, freeZ) }.Where(x => x.Item3).Select(x => FreeTopNote(x.Item1, x.Item2)));
         var weakest = Math.Sqrt(((core.Iy + core.Iz) / 2 - Math.Sqrt(Math.Pow((core.Iy - core.Iz) / 2, 2) + core.Iyz * core.Iyz)) / ac);
         var (ry, rz) = core.Skew ? (weakest, weakest) : (Math.Sqrt(core.Iy / ac), Math.Sqrt(core.Iz / ac));
         if (Math.Max(leY / ry, leZ / rz) > 90)
@@ -190,12 +193,12 @@ public sealed partial class ConcreteMemberDesigner
             if (nd > 0)
             {
                 least = Math.Max(least, ColumnLimits.MinimumSteel(nd, ac));
-                ColumnMoment About(double b, double h, double le, double r, Func<SectionForces, double> of, bool minimum) =>
+                ColumnMoment About(double b, double h, double le, double r, Func<SectionForces, double> of, bool minimum, bool free = false) =>
                     minimum ? ColumnSecondOrder.Design(b, h, le, nd, 0, 0, concrete, area: ac, gyration: r)
-                    : s.Max(f => Math.Abs(of(f))) is var most && most > Math.Max(Math.Abs(of(s[0])), Math.Abs(of(s[^1]))) + 1e-9
+                    : s.Max(f => Math.Abs(of(f))) is var most && (free || most > Math.Max(Math.Abs(of(s[0])), Math.Abs(of(s[^1]))) + 1e-9)
                         ? ColumnSecondOrder.Design(b, h, le, nd, most, most, concrete, alphaBIsOne: true, area: ac, gyration: r, minimumFloor: false)
                         : ColumnSecondOrder.Design(b, h, le, nd, of(s[^1]), of(s[0]), concrete, area: ac, gyration: r, minimumFloor: false);
-                var (y, z) = (About(core.Width, core.Height, leY, ry, f => f.My, false), About(core.Height, core.Width, leZ, rz, f => f.Mz, false));
+                var (y, z) = (About(core.Width, core.Height, leY, ry, f => f.My, false, freeY), About(core.Height, core.Width, leZ, rz, f => f.Mz, false, freeZ));
                 if (y.SecondOrderConsidered || z.SecondOrderConsidered)
                     demands.AddRange(from i in new[] { 1, -1 } from j in new[] { 1, -1 } select new CoreDemand(combination, at.X, nd, i * y.MdTotal, j * z.MdTotal, at));
                 // Envoltória mínima (15.3.2 e 11.3.3.4.3) em toda a volta: a seção não é simétrica.

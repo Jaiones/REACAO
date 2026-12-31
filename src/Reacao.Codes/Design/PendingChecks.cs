@@ -30,6 +30,7 @@ public static class PendingChecks
         "ATERRO_NAO_INFORMADO", // fundação sem a altura do aterro: solo e arrancamento só com o peso do concreto
         "COBRIMENTO_PILAR_SOLO", // pilar enterrado no aterro: 45 mm de cobrimento nesse trecho, não conferido na barra do pilar
         "VIGA_ALAVANCA", // sapata de divisa: a viga alavanca tem os esforços, mas a seção não está na fundação
+        "PILAR_LANCE_MAIOR", // lance de cima que sai do contorno do de baixo: o nó não é verificado
         "CORTANTE_PILAR_CIRCULAR",
         "TORCAO_PILAR_NAO_VERIFICADA",
         Fire, // TRRF no critério e peça fora do alcance dos métodos da NBR 15200 que o programa faz

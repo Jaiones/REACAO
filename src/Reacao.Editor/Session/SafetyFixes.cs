@@ -266,6 +266,8 @@ public static class SafetyFixes
         new(1699, 62, SolidRegions, "lajes nervuradas com região maciça sobre o pilar: verifique de novo a flexão, a punção e as fissuras dela (com mais armadura do que cabe em φ20 a cada 8 cm, a região saía como atendida e a punção contava a armadura pedida, e não a que cabe; a fissura em cima da região não era verificada)"),
         new(1699, 62, CatalogForms, "lajes nervuradas com cubeta do catálogo: verifique de novo o cortante, o incêndio e as barras das nervuras (valia a largura média da nervura, e não a menor, NBR 6118:2023, 19.4.1: até 42 % a mais de resistência ao cortante)"),
         new(1699, 62, BeamsOffTheMesh, "lajes com a borda a milímetros do eixo da viga ou com viga torta em planta: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava solta da viga, sem aviso: a viga saía com até metade do momento)"),
+        new(1703, 63, FreeTops, "pilares de concreto com o topo sem viga nem laje em alguma direção: verifique de novo e refaça as barras (a flambagem usava ℓe = ℓ, e não 2ℓ, NBR 6118:2023, 15.6: pilar de 25 × 60 com 13,90 m, λ = 385, saía como atendido, e um de 6 m pede 4 vezes o aço)"),
+        new(1703, 63, SolidRegions, "lajes nervuradas em duas direções com região maciça: verifique de novo e refaça as barras (o momento de cima da nervura era lido no centro da casca, e não na borda do maciço: 26 no lugar de 35 kN·m por nervura; e a cortante da região maciça muda com a malha: com malha grossa sai uma pendência)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -447,6 +449,10 @@ public static class SafetyFixes
                 || parallel.Any(s => Math.Abs(Cross(s.D, a - s.A)) is > 1e-6 and < 0.3);
         })).Select(x => new EntityRef(EntityKind.Member, x.Id));
     }
+
+    // Pilares de concreto que acabam em cima sem viga em alguma das duas direções dele (a laje que cobre o nó trava as duas).
+    private static IEnumerable<EntityRef> FreeTops(StructuralModel m) => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column)
+        .Where(x => Reacao.Codes.Concrete.ConcreteMemberDesigner.HasFreeTop(m, x)).Select(x => new EntityRef(EntityKind.Member, x.Id));
 
     // Pilares de concreto com uma ponta só na viga: sem outro pilar, apoio nem fundação no nó.
     private static IEnumerable<EntityRef> ColumnsHeldByBeams(StructuralModel m)

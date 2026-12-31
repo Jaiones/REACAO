@@ -58,6 +58,7 @@ public static class PendingReasons
         ["VIGA_PAREDE_APOIO_INDIRETO"] = D("Confira se as vigas transversais apoiam esta viga; se apoiam, lance pilar ou trate a viga como viga-parede (22.4)."),
         ["MALHA_LAJE_GROSSA"] = U("Refine a malha da laje (0,25 m ou menos) e calcule de novo."),
         ["SAPATA_FACE_SUPERIOR"] = U("Arme a face de cima da sapata com a As indicada (ou aumente a base até ela não descolar no ELU)."),
+        ["PILAR_LANCE_MAIOR"] = D("Aumente o lance de baixo até cobrir o de cima, ou confira à mão a passagem da carga e a ancoragem das barras no nó."),
         ["ESPACAMENTO_LIVRE"] = D("Ajuste as barras do trecho (bitola, número de camadas ou posição da emenda) até a folga mínima de 18.3.2.2."),
         ["ARMADURA_SUSPENSAO"] = D("Detalhe os estribos de suspensão do apoio indireto."),
         ["LIGACAO_MESA_ALMA"] = D("Confira se as barras da laje que cruzam a viga cobrem a armadura transversal pedida na mesa; se não, acrescente."),

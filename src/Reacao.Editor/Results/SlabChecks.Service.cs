@@ -416,7 +416,7 @@ public static partial class SlabChecks
             : shells.Where(x => !solid.Contains(x.Id)).Select(x => Along(state.Shell(x.Id), x, ribs)).Select(f => (alongX switch { true => f.Mx, false => f.My, _ => Math.Max(f.Mx, f.My) }) * s).DefaultIfEmpty(0).Max();
         // Maior negativo de uma nervura, em valor absoluto: na casca equivalente, na face dos apoios e fora das regiões maciças.
         var inside = new Dictionary<int, Vector3?>();
-        var toFace = gridNodes.Count > 0 ? [] : ToSupportFace(document, set.Plumb, plate, shells, inside);
+        var toFace = gridNodes.Count > 0 ? [] : ToSupportFace(document, set.Plumb, plate, shells, inside, solid);
         double MaxNegative(string combination, Reacao.Solver.IResultState state, bool alongX) => gridNodes.Count > 0
             ? alongX ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => -topping * f.My).DefaultIfEmpty(0).Max() : 0
             : shells.Where(x => !solid.Contains(x.Id)).SelectMany(x => AtFaces(state.Shell(x.Id), x, toFace.GetValueOrDefault(x.Id), ribs)).Select(f => -(alongX ? f.Mx : f.My) * s).DefaultIfEmpty(0).Max();

@@ -20,10 +20,11 @@ public sealed class ConcreteWindDriftTests
         var m = new StructuralModel();
         var c30 = new Material("C30", 27e6, 0.2, 27e6 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete, Fck = 30_000 };
         var section = new Section("30x30", 0.09, Math.Pow(0.3, 4) / 12, Math.Pow(0.3, 4) / 12, 1.14e-3) { Bounds = new(-0.15, 0.15, -0.15, 0.15) };
+        var le = new BucklingAxis { Length = 6 }; // com 2ℓ, λ > 90 e a verificação pediria a combinação quase permanente
         var (foot, floor, top) = (m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 3), m.AddNode(3, 0, 0, 6));
         m.AddSupport(new Support(foot, [true, true, true, true, true, true]));
-        m.AddMember(new Member(1, foot, floor, section, c30) { Design = new MemberDesign { Role = MemberRole.Column } });
-        m.AddMember(new Member(2, floor, top, section, c30) { Design = new MemberDesign { Role = MemberRole.Column } });
+        m.AddMember(new Member(1, foot, floor, section, c30) { Design = new MemberDesign { Role = MemberRole.Column, BucklingY = le, BucklingZ = le } });
+        m.AddMember(new Member(2, floor, top, section, c30) { Design = new MemberDesign { Role = MemberRole.Column, BucklingY = le, BucklingZ = le } });
         m.SetLoadPanel(new LoadPanel(1, [new(10, 0, 6), new(11, 0, 6), new(11, 1, 6)]));
         var (g, w) = (new LoadCase("G") { Nature = LoadNature.Permanent }, new LoadCase("V") { Nature = LoadNature.Wind });
         g.Add(new NodalLoad(top, Fx: 5, Fz: -200));

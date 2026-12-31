@@ -114,13 +114,14 @@ public static partial class SlabChecks
     }
 
     // Cascas na largura de uma nervura (o entre-eixo) em volta do centro de cada casca, na linha perpendicular a ela, com pesos de
-    // soma 1: X para as nervuras ao longo de ax e Y para as outras. Na borda ou junto ao maciço vale só a parte que existe.
-    private static Dictionary<int, (List<RowPart> X, List<RowPart> Y)> RibStrips(IReadOnlyList<ShellElement> shells, Vector3 ax, Vector3 ay, double spacing)
+    // soma 1: X para as nervuras ao longo de ax e Y para as outras. Na borda ou junto ao maciço vale só a parte que existe; com shift,
+    // a faixa anda para dentro e mantém a largura inteira.
+    private static Dictionary<int, (List<RowPart> X, List<RowPart> Y)> RibStrips(IReadOnlyList<ShellElement> shells, Vector3 ax, Vector3 ay, double spacing, bool shift = false)
     {
         var parts = shells.Select(s => s.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).Select(p => (X: Vector3.Dot(p, ax), Y: Vector3.Dot(p, ay))).ToList())
             .Zip(shells, (points, s) => (s.Id, Points: points, X: points.Average(p => p.X), Y: points.Average(p => p.Y))).ToList();
-        // Quadros do tamanho da maior casca mais meio entre-eixo: a faixa de uma casca só alcança os quadros vizinhos.
-        var cell = spacing / 2 + parts.Select(p => Math.Max(p.Points.Max(q => q.X) - p.Points.Min(q => q.X), p.Points.Max(q => q.Y) - p.Points.Min(q => q.Y))).DefaultIfEmpty().Max();
+        // Quadros do tamanho da maior casca mais o alcance da faixa: a faixa de uma casca só alcança os quadros vizinhos.
+        var cell = (shift ? spacing : spacing / 2) + parts.Select(p => Math.Max(p.Points.Max(q => q.X) - p.Points.Min(q => q.X), p.Points.Max(q => q.Y) - p.Points.Min(q => q.Y))).DefaultIfEmpty().Max();
         (int, int) Cell(double x, double y) => ((int)Math.Floor(x / cell), (int)Math.Floor(y / cell));
         var cells = parts.ToLookup(p => Cell(p.X, p.Y));
         return parts.AsParallel().ToDictionary(p => p.Id, p =>
@@ -129,7 +130,18 @@ public static partial class SlabChecks
             var near = (from a in Enumerable.Range(i - 1, 3) from b in Enumerable.Range(j - 1, 3) from o in cells[(a, b)] select o).ToList();
             List<RowPart> Strip(Func<(double X, double Y), (double, double)> turn)
             {
-                var row = near.Select(o => new RowPart(o.Id, Chord([.. o.Points.Select(turn)], 5e-4, spacing / 2))).Where(o => o.Width > 1e-6).ToList();
+                List<RowPart> Row(double at) => near.Select(o => new RowPart(o.Id, Chord([.. o.Points.Select(turn).Select(q => (q.Item1, q.Item2 - at))], 5e-4, spacing / 2)))
+                    .Where(o => o.Width > 1e-6).ToList();
+                var center = 0.0;
+                if (shift)
+                {
+                    // Laje que existe a cada lado do centro, até uma largura de faixa.
+                    var (left, right) = (Row(-spacing / 2).Sum(o => o.Width), Row(spacing / 2).Sum(o => o.Width));
+                    center = left < spacing / 2 ? Math.Min(spacing / 2 - left, Math.Max(right - spacing / 2, 0))
+                        : -Math.Min(Math.Max(spacing / 2 - right, 0), left - spacing / 2);
+                }
+
+                var row = Row(center);
                 var total = row.Sum(o => o.Width);
                 return [.. row.Select(o => o with { Width = o.Width / total })];
             }
