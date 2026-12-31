@@ -87,11 +87,11 @@ public sealed class MacGregorTests(ITestOutputHelper output)
         foreach (var id in new[] { 1, 2 })
             Assert.InRange(Check(m, f, id).Checks.Single(c => c.Id == "ARMADURA_SUSPENSAO").Utilization, 0.3, 1);
 
-        // Os estribos desenhados até bw/2 + h1/2 do nó, 16,5 pol., cobrem metade da suspensão mais a cortante e a torção do trecho.
+        // Os estribos desenhados até h2/2 do nó, 15 pol. (menos que bw/2 + h1/2, 16,5), cobrem metade da suspensão mais a cortante e a torção do trecho.
         var detail = ConcreteMemberDesigner.DetailBeam(m, 1, f)!;
         Assert.True(detail.Result.Checks.Single(c => c.Id == "ESTRIBOS").Ok);
         var near = ConcreteMemberDesigner.BeamRebars(m, 1, f)!.Bars.Where(b => b.Kind == RebarKind.Stirrup)
-            .SelectMany(b => Enumerable.Range(0, b.Count).Select(i => b.Points[0].X + i * b.Spacing)).Count(x => x > 3 - 16.5 * In - 1e-6);
+            .SelectMany(b => Enumerable.Range(0, b.Count).Select(i => b.Points[0].X + i * b.Spacing)).Count(x => x > 3 - 15 * In - 1e-6);
         Assert.True(near * detail.Stirrups.AreaPerLength * detail.Stirrups.Spacing * 1e4 >= area / 2, $"{near} estribos {detail.Stirrups}");
 
         // O estribo que só cobre cortante e torção não tem sobra: a da torção não conta como suspensão.
