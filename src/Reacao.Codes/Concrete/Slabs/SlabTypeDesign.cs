@@ -20,6 +20,16 @@ public static class SlabTypeDesign
     }
 
     /// <summary>
+    /// Menor largura da nervura, m: na cubeta do catálogo o <see cref="SlabSystem.RibWidth"/> gravado é a largura média (a do
+    /// peso e da rigidez), e bw na resistência é a menor largura ao longo da altura útil (17.4.2.2 e 19.4.1). Largura digitada
+    /// diferente da média da fôrma: vale a digitada.
+    /// </summary>
+    public static double? MinimumWidth(SlabSystem system) =>
+        system is { Type: SlabType.Ribbed, Filler: { } filler, RibWidth: { } mean, TotalHeight: { } h, Topping: { } hf }
+            && SlabCatalog.Embedded.Find(filler) is RibForm form && form.At((h - hf) * 1000) is { } height && Math.Abs(mean * 1000 - height.RibMean) < 0.5
+            ? Math.Min(height.RibBottom, height.RibTop) / 1000 : system.RibWidth;
+
+    /// <summary>
     /// Armadura de uma nervura como viga T com mesa igual ao entre-eixo. <paramref name="mdPerRib"/> é o momento de uma
     /// nervura (o da casca equivalente por metro vezes o entre-eixo).
     /// </summary>
@@ -38,7 +48,7 @@ public static class SlabTypeDesign
         table.At(span) is { } capacity ? (capacity > 0 ? demand / capacity : double.PositiveInfinity) : null;
 
     /// <summary>
-    /// Cortante numa nervura (13.2.4.2 com 19.4.1): pelo critério de laje, VSd ≤ VRd1 com bw da nervura e sem estribo;
+    /// Cortante numa nervura (13.2.4.2 com 19.4.1): pelo critério de laje, VSd ≤ VRd1 com bw a menor largura da nervura e sem estribo;
     /// pelo de viga, VSd/VRd2 do modelo I com os estribos de <c>AswPerS</c>. <paramref name="vdPerRib"/> é a cortante de
     /// uma nervura e <paramref name="as1"/> a armadura de tração ancorada da nervura.
     /// </summary>
@@ -47,6 +57,7 @@ public static class SlabTypeDesign
     {
         var (s, bw, _, hf) = Ribbed(system);
         var mode = SlabGeometry.Ribbed(s, bw, hf).Shear;
+        bw = MinimumWidth(system)!.Value;
         var vd = Math.Abs(vdPerRib);
         if (mode == RibShearCheck.AsSlab)
             return (vd / SlabShear.VRd1(bw, d, as1, concrete), mode, null);

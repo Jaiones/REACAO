@@ -2004,6 +2004,8 @@ public static class LinearStaticAnalysis
 
         var locks = FindNullRotations(nodes, index, k, springs, skipLock);
         var ignoredMoment = new double[3];
+        // Resto de arredondamento da montagem (10⁻⁴⁹ kN·m, por exemplo) sai do sistema sem aviso.
+        var roundoff = 1e-9 * f.Select(Math.Abs).DefaultIfEmpty(0).Max();
         var fSolve = (double[])f.Clone();
         foreach (var (dofs, v, _) in locks)
         {
@@ -2016,10 +2018,14 @@ public static class LinearStaticAnalysis
             if (Math.Abs(fv) > 0)
             {
                 var nodeId = nodes[dofs[0] / DofPerNode].Id;
-                notes.Add(Diagnostic.Create(
-                    "MOMENTO_IGNORADO",
-                    $"Um momento aplicado no nó {nodeId} foi ignorado: nenhuma barra transmite momento a esse nó nessa direção.",
-                    EntityRef.Node(nodeId)));
+                if (Math.Abs(fv) > roundoff)
+                {
+                    notes.Add(Diagnostic.Create(
+                        "MOMENTO_IGNORADO",
+                        string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Um momento de {Math.Abs(fv):G4} kN·m aplicado no nó {nodeId} foi ignorado: nenhuma barra transmite momento a esse nó nessa direção."),
+                        EntityRef.Node(nodeId), ("momento", Math.Abs(fv))));
+                }
+
                 for (var i = 0; i < dofs.Length; i++)
                 {
                     fSolve[dofs[i]] -= fv * v[i];
@@ -2120,7 +2126,7 @@ public static class LinearStaticAnalysis
                     catch (SingularDirectionException singular)
                     {
                         var dof = independent[singular.Index];
-                        throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], () => MechanismMode.Explain(kq, independent, nodes));
+                        throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], () => ShortBar(model) ?? MechanismMode.Explain(kq, independent, nodes));
                     }
 
                     uq = solution;
@@ -2148,7 +2154,7 @@ public static class LinearStaticAnalysis
                             if (chol is null)
                             {
                                 var dof = independent[failed];
-                                throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], () => MechanismMode.Explain(kq, independent, nodes));
+                                throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], () => ShortBar(model) ?? MechanismMode.Explain(kq, independent, nodes));
                             }
 
                             options.Factors?.Keep(kq, chol);
@@ -2906,6 +2912,13 @@ public static class LinearStaticAnalysis
 
         return result;
     }
+
+    // Barra de poucos milímetros: a rigidez dela (1/L³) come os algarismos das vizinhas, e a fatoração acusa um mecanismo que não há.
+    private static string? ShortBar(StructuralModel model) =>
+        model.Members.Count > 0 && model.Members.MinBy(m => m.Length) is { Length: < 0.005 } m && m.Length < 1e-3 * model.Members.Max(x => x.Length)
+            ? string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"A barra {m.Id} (nós {m.Start.Id} e {m.End.Id}) tem só {m.Length * 1000:0.###} mm, e uma barra tão curta estraga a precisão do cálculo: junte os dois nós ou apague a barra.")
+            : null;
 
     /// <summary>Num modelo plano, nenhuma carga pode ter componente fora do plano XZ.</summary>
     private static void EnsureLoadsInPlane(double[] f, IReadOnlyList<Node> nodes)

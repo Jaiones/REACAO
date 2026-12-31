@@ -344,8 +344,10 @@ public static partial class SlabChecks
         from x in RibbedStrength(document, set).Rows
         where x.Row.Error is null && Math.Max(x.Row.SolidAs, x.Row.SolidAsBottom) > 0
         let h = x.Plate.System!.TotalHeight!.Value
+        // A taxa da punção é a das barras que cabem, e não a pedida quando nenhuma bitola a cobre.
+        let top = Math.Min(x.Row.SolidAs, ConcreteMemberDesigner.SolidLayer(x.Row.SolidAs, h).AreaPerMeter)
         select (x.Plate with { Thickness = h }, new SlabFlexureRow(x.Plate.Id, x.Row.Name, h, x.Row.D, 0, 0, 0, 0,
-            x.Row.SolidAsBottom, x.Row.SolidAsBottom, x.Row.SolidAs, x.Row.SolidAs, 0, 0, null), new Dictionary<int, (double, double, double, double)>());
+            x.Row.SolidAsBottom, x.Row.SolidAsBottom, top, top, 0, 0, null), new Dictionary<int, (double, double, double, double)>());
 
     // O contorno a reach da caixa do pilar fica todo em concreto maciço (o que cai fora das lajes não conta).
     private static bool Covered(IReadOnlyList<Plate> plates, Node node, Member column, double c1, double c2, double reach)
@@ -711,7 +713,7 @@ public static partial class SlabChecks
         (RibSteel Steel, bool Ok) Way(double depth, double positiveMd, double negativeMd, double vd)
         {
             var positive = SlabTypeDesign.RibFlexure(sys, depth, positiveMd, concrete);
-            var negative = negativeMd < 0 ? Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(bw, h, depth, h - depth, -negativeMd, concrete) : null;
+            var negative = negativeMd < 0 ? Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(SlabTypeDesign.MinimumWidth(sys)!.Value, h, depth, h - depth, -negativeMd, concrete) : null;
             return (new RibSteel(depth, positiveMd, positive.As, negativeMd, negative?.As ?? 0, vd),
                 !positive.ExceedsMaximum && !positive.DoubleReinforced && negative is not { ExceedsMaximum: true } and not { DoubleReinforced: true });
         }
@@ -745,6 +747,9 @@ public static partial class SlabChecks
                     var (anchored, fits) = ConcreteMemberDesigner.HookedSolidTop(required, h, room, concrete, top.As);
                     (solidAs, solidOk) = (Math.Max(solidAs, anchored), solidOk && fits);
                 }
+
+                // Sem bitola que cubra a área no menor espaçamento, não atende, como a maciça.
+                solidOk = solidOk && ConcreteMemberDesigner.SolidBarsFit(solidAs, h) && ConcreteMemberDesigner.SolidBarsFit(solidAsBottom, h);
             }
             catch (ArgumentException)
             {

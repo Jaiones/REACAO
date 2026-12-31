@@ -121,6 +121,8 @@ public sealed class IfcStructurePropertyTests(ITestOutputHelper output)
         if (set.States.SingleOrDefault(s => s.Name == "G")?.State is not { } state)
             yield break;
         var up = model.Supports.Sum(s => state.Reaction(s.Node.Id).Fz);
+        // O concreto comum a laje e viga conta uma vez só (SharedSelfWeightTests confere o volume).
+        weight -= set.Model!.LoadCases.Single(c => c.Name == "G").DistributedLoads.Sum(l => l.StartValue * (l.EndPosition!.Value - l.StartPosition));
         if (Math.Abs(up - weight) > 0.02 * weight)
             yield return $"reações {up:0.0} kN e peso {weight:0.0} kN";
         var (node, uz) = model.Nodes.Select(n => (n, state.Displacement(n.Id).Uz)).MinBy(x => x.Uz);

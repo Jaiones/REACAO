@@ -179,6 +179,10 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 165. #1693: Pilares de concreto que acabam em viga alinhada com o topo deles ou que nascem em viga: verifique de novo e refaça as barras e as folhas (as barras de cima acabavam retas, sem conferir a ancoragem, e as esperas do pé não eram verificadas nem saíam no desenho e na lista, NBR 6118:2023, 9.4.2.1 e 9.4.2.5).
 166. #1693: Sapatas de divisa com viga alavanca e atrito da base gravado: verifique de novo o deslizamento (o empuxo que a viga, engastada no pilar, faz na base não entrava).
 167. #1693: Pilares de concreto em projeto com vento: verifique de novo (o deslocamento horizontal pelo vento não era verificado nem avisado: H/1700 no total e Hi/850 entre pavimentos, NBR 6118:2023, Tabela 13.3).
+168. #1699: Lajes sobre pilares com mais de um vão na mesma placa: verifique de novo a flecha (o limite ℓ/250 usava o lado da placa inteira, e não o vão entre os pilares: 112 mm no lugar de 28 mm numa placa de 4 vãos de 7 m, NBR 6118:2023, 13.3).
+169. #1699: Lajes nervuradas com região maciça sobre o pilar: verifique de novo a flexão, a punção e as fissuras dela (com mais armadura do que cabe em φ20 a cada 8 cm, a região saía como atendida e a punção contava a armadura pedida, e não a que cabe; a fissura em cima da região não era verificada).
+170. #1699: Lajes nervuradas com cubeta do catálogo: verifique de novo o cortante, o incêndio e as barras das nervuras (valia a largura média da nervura, e não a menor, NBR 6118:2023, 19.4.1: até 42 % a mais de resistência ao cortante).
+171. #1699: Lajes com a borda a milímetros do eixo da viga ou com viga torta em planta: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava solta da viga, sem aviso: a viga saía com até metade do momento).
 
 ### Aço e estabilidade (v0.4)
 
@@ -346,6 +350,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- O concreto que a laje e a viga moldadas no local têm em comum conta uma vez só no peso próprio, em todos os projetos; o cálculo diz quantos kN são. As cargas dos prédios de concreto caem: os projetos já calculados mudam ao recalcular, e as reações, as fundações e as armaduras com eles.
 - Pilares, emenda: as barras dos lances e as esperas da fundação emendam com o comprimento de ancoragem inteiro (φ 10 em C30: 33 cm, antes 20). "Reduzir a emenda pela sobra de aço", na janela Concreto, volta ao comprimento menor de 9.5.2.3. As barras e as folhas de pilar de projetos existentes mudam: refaça-as. Sapata de divisa: o memorial explica por que a altura não é comparada com (a − ap)/3 na direção da viga alavanca. (#1693)
 - Memorial: tabela com todas as vigas e todos os pilares, com Md, As calculada, As adotada, barras e situação. (#1693)
 - Pilar circular com a cortante e a torção verificadas e levadas ao estribo (`CORTANTE` e `TORCAO`); antes saíam só como pendência. A NBR não dá bw e d da seção circular: valem D e 0,8·D do ACI 318.

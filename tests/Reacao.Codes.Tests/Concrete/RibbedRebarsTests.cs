@@ -109,6 +109,18 @@ public class RibbedRebarsTests
     }
 
     [Fact]
+    public void Solid_top_that_no_bar_covers_does_not_fit()
+    {
+        // φ20 c/8 dá 39,3 cm²/m. Com 60 pedidos e 22 cm de folga, ancorava na conta e saía "atende" com o φ20 c/8 desenhado.
+        var concrete = new ConcreteDesignParameters(40);
+        Assert.False(ConcreteMemberDesigner.HookedSolidTop(60e-4, 0.35, 0.22, concrete).Fits);
+        Assert.False(ConcreteMemberDesigner.HookedSolidTop(5e-4, 0.35, 2.0, concrete, 60e-4).Fits);
+        Assert.False(ConcreteMemberDesigner.SolidBarsFit(60e-4, 0.35));
+        Assert.True(ConcreteMemberDesigner.SolidBarsFit(39e-4, 0.35));
+        Assert.Equal(39.27e-4, ConcreteMemberDesigner.SolidLayer(60e-4, 0.35).AreaPerMeter, 6);
+    }
+
+    [Fact]
     public void Solid_slab_is_not_a_ribbed_slab() =>
         Assert.Null(ConcreteMemberDesigner.RibbedRebars(SolidModel(), 1, 1e-4, 1e-4));
 

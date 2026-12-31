@@ -130,7 +130,8 @@ public sealed class PanelSharesTests
     public void Memorial_shows_the_vertical_load_of_each_storey_per_square_metre()
     {
         // Dois pavimentos de 6 × 4 m, lajes de 10 cm (25 kN/m³) e, só no de cima, 1,5 kN/m² de uso em dobro num arranjo que não soma.
-        // À mão: laje 2,5·24 = 60 kN; pilares 4·25·0,04·3 = 12 kN por andar; vigas (0,15 × 0,40) 20·25·0,06 = 30 kN: 102 kN, 4,25 kN/m².
+        // À mão: laje 2,5·24 = 60 kN; pilares 4·25·0,04·3 = 12 kN por andar; vigas (0,15 × 0,40) 20·25·0,06 = 30 kN, menos a
+        // laje dentro das vigas de borda, 20·0,075·0,10·25 = 3,75 kN: 98,25 kN, 4,09 kN/m².
         // Uso: 1,5·24 = 36 kN em cima. A viga baldrame de 6 m entre apoios (9 kN) vai direto a eles: linha da base.
         var m = new StructuralModel();
         var c = new Material("C25", 2.4e7, 25, 1.0e7, 1e-5, 2.5) { Kind = MaterialKind.CastInPlaceConcrete };
@@ -165,16 +166,16 @@ public sealed class PanelSharesTests
         var core = ModelBridge.ToModel(document);
         var set = AnalysisRunner.Run(document, 1, TestContext.Current.CancellationToken);
         var table = ProjectMemorial.LoadsPerStorey(core, set, PanelShares.Of(core))!;
-        Assert.Equal(["6", "24,0", "102,0", "36,0", "4,3", "1,5", "5,8"], table.Rows[0]);
-        Assert.Equal(["3", "24,0", "102,0", "0,0", "4,3", "0,0", "4,3"], table.Rows[1]);
+        Assert.Equal(["6", "24,0", "98,3", "36,0", "4,1", "1,5", "5,6"], table.Rows[0]);
+        Assert.Equal(["3", "24,0", "98,3", "0,0", "4,1", "0,0", "4,1"], table.Rows[1]);
         Assert.Equal(["base", "—", "9,0", "0,0", "—", "—", "—"], table.Rows[2]);
-        Assert.Equal(["total", "48,0", "213,0", "36,0", "4,4", "0,8", "5,2"], table.Rows[3]);
+        Assert.Equal(["total", "48,0", "205,5", "36,0", "4,3", "0,8", "5,0"], table.Rows[3]);
 
         // Um pano de telhado sobre as vigas do último andar: a média por m² de laje deixa de ter sentido ali e no total.
         core.SetLoadPanel(new LoadPanel(1, [.. corners.Select(p => new Vector3(p.Item1, p.Item2, 6))]));
         table = ProjectMemorial.LoadsPerStorey(core, set, [new PanelShare(1, null, 24, new Dictionary<int, double> { [5] = 24 }, 0, [])])!;
-        Assert.Equal(["6", "24,0", "102,0", "36,0", "—", "—", "—"], table.Rows[0]);
-        Assert.Equal("4,3", table.Rows[1][6]);
+        Assert.Equal(["6", "24,0", "98,3", "36,0", "—", "—", "—"], table.Rows[0]);
+        Assert.Equal("4,1", table.Rows[1][6]);
         Assert.Equal("—", table.Rows[3][6]);
     }
 }

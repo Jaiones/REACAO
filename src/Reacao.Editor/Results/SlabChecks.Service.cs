@@ -1,5 +1,6 @@
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Slabs;
 using Reacao.Core.Model;
 using Reacao.Core.Preprocessing;
 
@@ -173,8 +174,13 @@ public static partial class SlabChecks
     {
         var criteria = Criteria(document, plate);
         var creep = criteria.Creep;
-        var lx = CantileverLength(document, plate) is { } overhang ? 2 * overhang : span;
-        var chords = CantileverLength(document, plate) is null ? BeamChords(document, plate, nodes, lx, along) : null;
+        var cantilever = CantileverLength(document, plate);
+        var most = cantilever is { } overhang ? 2 * overhang : span;
+        var chords = cantilever is null ? BeamChords(document, plate, nodes, most, along) : null;
+        // Uma placa pode ter muitos vãos: o limite é o do vão onde está cada nó, e não o do lado da placa inteira.
+        var spans = cantilever is not null ? null
+            : chords is not null ? nodes.ToDictionary(n => n.Id, n => chords.MinBy(c => Math.Pow(c.At.X - n.X, 2) + Math.Pow(c.At.Y - n.Y, 2))?.Span ?? most)
+            : PanelSpans(document, plate, nodes, most);
         var forces = new Lazy<ResultDesignForces>(() => new ResultDesignForces(set));
         var slabFactor = Math.Min(plate.StiffnessFactor, 1);
         (double Total, double Slab) early = (0, 0);
@@ -183,7 +189,10 @@ public static partial class SlabChecks
         {
             Func<Node, double> Relative(Reacao.Solver.IResultState s) => SupportPlane(document, plate, s) is var support ? n => s.Displacement(n.Id).Uz - support(n.X, n.Y) : _ => 0;
             var w = Relative(state);
-            var parts = Integral(document, plate, nodes, n => Math.Abs(w(n)));
+            // Sem vigas dos dois lados, o nó que mais usa o limite do vão dele; com elas, o que mais desce (o vão dele entra na diagonal).
+            var peak = nodes.MaxBy(n => Math.Abs(w(n)) / (chords is null ? spans?[n.Id] ?? 1 : 1))!;
+            var lx = spans?[peak.Id] ?? most;
+            var parts = Integral(document, plate, nodes, n => Math.Min(Math.Abs(w(n)), Math.Abs(w(peak))));
             var (factor, earlyFactor, moment) = cracking(combination.Name, state);
             var total = Total(parts, factor, creep, beams);
             // Da laje contra as vigas: o ponto que mais usa o limite do próprio vão.
@@ -211,7 +220,6 @@ public static partial class SlabChecks
                 (double Late, double Limit) Wall(double span, double value, double elastic, double measured, Func<Func<Node, double>, double> read) =>
                     (value - Math.Clamp(weights.Sum(t => t.Factor * read(Relative(t.State!))) * Math.Sign(measured) * elastic / Math.Max(Math.Abs(measured), 1e-12), 0, value),
                         Math.Min(span / n, n > 250 ? 0.010 : 0.025));
-                var peak = nodes.MaxBy(x => Math.Abs(w(x)))!;
                 wall = Wall(setSpan, total, parts.Slab + parts.Beam, w(peak), f => f(peak));
                 if (chord is not null && Wall(chord.Span, slab!.Value, Math.Abs(chord.Sag(w)) * slabFactor, chord.Sag(w), chord.Sag) is var alone
                     && alone.Late / alone.Limit > wall.Value.Late / wall.Value.Limit)
@@ -230,6 +238,52 @@ public static partial class SlabChecks
         return !worst!.DeflectionOk ? worst
             : early.Slab - worst.Camber > worst.SlabLimit ? worst with { EarlyCracking = early.Slab }
             : early.Total - worst.Camber > worst.DeflectionLimit ? worst with { EarlyCracking = early.Total } : worst;
+    }
+
+    /// <summary>
+    /// Vão da laje em cada nó sem vigas dos dois lados, m: o menor dos dois entre as linhas de apoio em volta dele (o apoio mais
+    /// perto em cada quadrante das direções das barras; no apoio em linha, a reta nelas): pilares que chegam por baixo, nós apoiados e paredes. Fora
+    /// das linhas de apoio nas duas direções, o dobro da distância ao apoio (balanço, Tabela 13.3). Nunca acima de <paramref name="most"/>.
+    /// </summary>
+    private static Dictionary<int, double> PanelSpans(StructuralModel document, Plate plate, IReadOnlyList<Node> nodes, double most)
+    {
+        var (ax, ay, normal) = plate.DesignAxes();
+        var o = plate.Outline[0];
+        bool Level(Vector3 p) => Math.Abs(Vector3.Dot(p - o, normal)) < 0.01;
+        static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+        (double X, double Y) Flat(Vector3 p) => (Vector3.Dot(p - o, ax), Vector3.Dot(p - o, ay));
+        var held = document.Members.Where(m => Math.Abs(m.End.Z - m.Start.Z) > 0.9 * m.Length).Select(m => P(m.Start.Z > m.End.Z ? m.Start : m.End))
+            .Concat(document.Supports.Where(x => x.Fixes[2]).Select(x => P(x.Node))).Where(Level).Select(Flat).Distinct().ToList();
+        // Apoio em linha: parede, ou apoios a até 1 m um do outro. Os demais são pontos.
+        var close = held.SelectMany((a, i) => held.Skip(i + 1).Where(b => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) < 1).Select(b => (A: a, B: b))).ToList();
+        var lines = close.Concat(document.Plates.Where(p => p.Kind == PlateKind.Wall).SelectMany(p => p.Outline.Select((a, i) => (A: a, B: p.Outline[(i + 1) % p.Outline.Count])))
+            .Where(e => Level(e.A) && Level(e.B)).Select(e => (A: Flat(e.A), B: Flat(e.B)))).ToList();
+        var points = held.Except(close.SelectMany(e => new[] { e.A, e.B })).ToList();
+        return nodes.ToDictionary(n => n.Id, n =>
+        {
+            var at = Flat(P(n));
+            var near = points.Select(p => (X: p.X - at.X, Y: p.Y - at.Y)).OrderBy(r => r.X * r.X + r.Y * r.Y).ToList();
+            (double X, double Y)? Quadrant(int sx, int sy) => near.Where(r => sx * r.X > -Tolerance && sy * r.Y > -Tolerance).Select(r => ((double, double)?)r).FirstOrDefault();
+            var (ne, nw, se, sw) = (Quadrant(1, 1), Quadrant(-1, 1), Quadrant(1, -1), Quadrant(-1, -1));
+            // Do nó ao apoio em linha que a reta na direção pedida cruza primeiro.
+            double? Ray(bool x, int sign) => lines.Select(e =>
+            {
+                var (a, b) = x ? ((U: e.A.X - at.X, V: e.A.Y - at.Y), (U: e.B.X - at.X, V: e.B.Y - at.Y)) : ((U: e.A.Y - at.Y, V: e.A.X - at.X), (U: e.B.Y - at.Y, V: e.B.X - at.X));
+                if (Math.Abs(a.V - b.V) < Tolerance || Math.Min(a.V, b.V) > Tolerance || Math.Max(a.V, b.V) < -Tolerance)
+                    return null;
+                var u = sign * (a.U - a.V * (b.U - a.U) / (b.V - a.V));
+                return u > -Tolerance ? (double?)Math.Max(u, 0) : null;
+            }).Min();
+            var gaps = new[]
+            {
+                (Ray(true, 1) ?? new[] { ne?.X, se?.X }.Average()) + (Ray(true, -1) ?? new[] { -nw?.X, -sw?.X }.Average()),
+                (Ray(false, 1) ?? new[] { ne?.Y, nw?.Y }.Average()) + (Ray(false, -1) ?? new[] { -se?.Y, -sw?.Y }.Average()),
+            }.Where(g => g > 0.01).ToList();
+            // Sobre o apoio, ou a menos de meio metro dele, não há balanço a limitar.
+            var reach = new[] { Ray(true, 1), Ray(true, -1), Ray(false, 1), Ray(false, -1) }.Append(near.Count > 0 ? Math.Sqrt(near[0].X * near[0].X + near[0].Y * near[0].Y) : null).Min();
+            var overhang = 2 * (reach ?? 0);
+            return Math.Min(most, gaps.Min() ?? (overhang < 1 ? most : overhang));
+        });
     }
 
     /// <summary>Ponto da laje entre duas vigas: a flecha dele contra a reta entre as duas, e o vão que dá o limite (m).</summary>
@@ -322,7 +376,7 @@ public static partial class SlabChecks
     {
         var (ab, an) = (new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, 0), new Vector3(n.X - m.Start.X, n.Y - m.Start.Y, 0));
         var t = Math.Clamp(Vector3.Dot(an, ab) / Vector3.Dot(ab, ab), 0, 1);
-        return (an - ab * t).Length < 1e-3;
+        return (an - ab * t).Length < 0.025; // a viga um pouco torta em planta entra na malha por trecho rígido
     }
 
     /// <summary>Texto curto da flecha e da fissura, com os limites (tela e memorial).</summary>
@@ -354,13 +408,15 @@ public static partial class SlabChecks
         var forces = new ResultDesignForces(set);
         var gridNodes = ribIds is { Count: > 0 } && ribModel is not null
             ? ribIds.SelectMany(id => new[] { ribModel.GetMember(id).Start.Id, ribModel.GetMember(id).End.Id }).Distinct().ToList() : [];
+        // As regiões maciças têm outra seção: ficam fora da nervura e são verificadas como laje de altura total.
+        var solid = gridNodes.Count > 0 ? [] : AnalysisRunner.SolidShellsOf(set.Plumb)?.GetValueOrDefault(plate.Id)?.ToHashSet() ?? [];
         // Maior momento positivo de uma nervura: grelha pelas estações das nervuras; casca equivalente por metro × entre-eixo.
         double MaxPositive(string combination, Reacao.Solver.IResultState state, bool? alongX = null) => gridNodes.Count > 0
             ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => topping * f.My).DefaultIfEmpty(0).Max()
-            : shells.Select(x => Along(state.Shell(x.Id), x, ribs)).Select(f => (alongX switch { true => f.Mx, false => f.My, _ => Math.Max(f.Mx, f.My) }) * s).DefaultIfEmpty(0).Max();
+            : shells.Where(x => !solid.Contains(x.Id)).Select(x => Along(state.Shell(x.Id), x, ribs)).Select(f => (alongX switch { true => f.Mx, false => f.My, _ => Math.Max(f.Mx, f.My) }) * s).DefaultIfEmpty(0).Max();
         // Maior negativo de uma nervura, em valor absoluto: na casca equivalente, na face dos apoios e fora das regiões maciças.
-        var solid = AnalysisRunner.SolidShellsOf(set.Plumb)?.GetValueOrDefault(plate.Id)?.ToHashSet() ?? [];
-        var toFace = gridNodes.Count > 0 ? [] : ToSupportFace(document, set.Plumb, plate, shells);
+        var inside = new Dictionary<int, Vector3?>();
+        var toFace = gridNodes.Count > 0 ? [] : ToSupportFace(document, set.Plumb, plate, shells, inside);
         double MaxNegative(string combination, Reacao.Solver.IResultState state, bool alongX) => gridNodes.Count > 0
             ? alongX ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => -topping * f.My).DefaultIfEmpty(0).Max() : 0
             : shells.Where(x => !solid.Contains(x.Id)).SelectMany(x => AtFaces(state.Shell(x.Id), x, toFace.GetValueOrDefault(x.Id), ribs)).Select(f => -(alongX ? f.Mx : f.My) * s).DefaultIfEmpty(0).Max();
@@ -377,11 +433,21 @@ public static partial class SlabChecks
             // Nós da casca (a capa, na grelha; a casca equivalente, na bidirecional) e as pontas das nervuras.
             // Na vigota biapoiada, sem os nós da capa entre as vigotas, que só 1/1000 da flexão segura.
             var nodes = shells.SelectMany(x => x.Nodes).Select(n => n.Id).Concat(gridNodes).Except(LooseToppingNodes.Of(set.Plumb)).Select(id => set.Plumb.GetNode(id)).ToList();
+            // Inércia por metro da nervura sobre a da região maciça.
+            var lighter = BeamDeflection.TeeStiffness(s, hf, bw, h, wayX.D, 1e-6, 0, concrete, ecs, flangeCompressed: true).Ic / (s * h * h * h / 12);
             // Trechos da nervura: entre estações na grelha (comprimento, momento médio); na casca equivalente, cada casca nas
             // duas direções. No negativo a mesa é a tracionada, com a armadura sobre o apoio.
-            IEnumerable<SlabPatch> Patches(string combination, Reacao.Solver.IResultState state) => gridNodes.Count > 0
+            IEnumerable<SlabPatch> Patches(string combination, Reacao.Solver.IResultState state, double fraction) => gridNodes.Count > 0
                 ? ribIds!.Select(id => forces.Stations(id, combination)).SelectMany(st => st.Zip(st.Skip(1), (a, b) => new SlabPatch(b.X - a.X, topping * (a.My + b.My) / 2)))
-                : shells.Select(x => (x.Area, F: Along(state.Shell(x.Id), x, ribs))).Select(x => new SlabPatch(x.Area, x.F.Mx * s, x.F.My * s));
+                : shells.Select(x => (Shell: x, F: Along(state.Shell(x.Id), x, ribs))).Select(x => solid.Contains(x.Shell.Id)
+                    ? new SlabPatch(x.Shell.Area * lighter, x.F.Mx * s, x.F.My * s) { Stiffness = SolidStiffness(fraction) } : new SlabPatch(x.Shell.Area, x.F.Mx * s, x.F.My * s));
+            // Região maciça: seção de 1 m com a altura total, as barras dela em cima e, embaixo, as dela ou as das nervuras, que passam por ela.
+            double SolidSteel(bool below, RibSteel way) => below ? Math.Max(row.SolidAsBottom, way.AsPositive / s) : row.SolidAs;
+            Func<double, bool, double> SolidStiffness(double fraction) => (moment, alongX) =>
+            {
+                var st = BeamDeflection.Stiffness(1, h, row.D, Math.Max(SolidSteel(moment > 0, alongX ? wayX : wayY), 1e-6), moment / s, concrete, ecs, cracking: fraction);
+                return st.EI / (ecs * st.Ic);
+            };
             Func<double, bool, double> Stiffness(double fraction) => (moment, alongX) =>
             {
                 var way = alongX ? wayX : wayY;
@@ -391,8 +457,8 @@ public static partial class SlabChecks
 
             var (critical, governing) = CriticalSection(document, plate, criteria);
             var worstDeflection = DeflectionOf(document, set, plate, qps, nodes, span, beams, (combination, state) =>
-                (SlabCracking.Factor(Patches(combination, state), Stiffness(criteria.SlabCrackingMoment), 0, critical),
-                    SlabCracking.Factor(Patches(combination, state), Stiffness(EarlyFraction(criteria)), 0, governing), MaxPositive(combination, state)),
+                (SlabCracking.Factor(Patches(combination, state, criteria.SlabCrackingMoment), Stiffness(criteria.SlabCrackingMoment), 0, critical),
+                    SlabCracking.Factor(Patches(combination, state, EarlyFraction(criteria)), Stiffness(EarlyFraction(criteria)), 0, governing), MaxPositive(combination, state)),
                 gridNodes.Count > 0 ? ribs : null);
 
             // Fissura na nervura: σs no estádio II com a mesa comprimida; Acr = bw × (h − d + 7,5φ), sem passar da metade da altura.
@@ -421,10 +487,35 @@ public static partial class SlabChecks
                     var area = Math.Max(way.AsNegative, layer.AreaPerMeter * s);
                     var deep = Math.Min(h - way.D + 7.5 * layer.Diameter, h / 2);
                     var acr = s * Math.Min(deep, hf) + bw * Math.Max(deep - hf, 0);
-                    var w = BeamCracking.Width(layer.Diameter, BeamCracking.SteelStress(bw, way.D, area, m), area / acr, concrete).Wk;
+                    var w = BeamCracking.Width(layer.Diameter, BeamCracking.SteelStress(SlabTypeDesign.MinimumWidth(plate.System)!.Value, way.D, area, m), area / acr, concrete).Wk;
                     if (w > wk)
                         (mf, wk, bar) = (-m, w, layer.Diameter);
                 }
+            }
+
+            // Região maciça, nas duas faces e direções, como a laje maciça: junto ao pilar, a média da faixa dele.
+            if (solid.Count > 0)
+            {
+                var massive = plate with { Thickness = h, LocalAxisX = ribs };
+                var byId = shells.Where(x => solid.Contains(x.Id)).ToDictionary(x => x.Id);
+                var near = RowsAt(massive, [.. byId.Values], ColumnsOn(document, massive));
+                foreach (var (x, way) in new[] { (true, wayX), (false, wayY) })
+                    foreach (var sign in new[] { 1, -1 })
+                    {
+                        double Value(Reacao.Solver.ShellForces f) => sign * (x ? f.Mx : f.My);
+                        var m = frs.SelectMany(f => byId.Values.SelectMany(sh => near.TryGetValue(sh.Id, out var lines)
+                            ? [RowAverage(x ? lines.X : lines.Y, id => Value(Along(f.State.Shell(id), byId[id], ribs)), Value(Along(f.State.Shell(sh.Id), sh, ribs)))]
+                            : (inside.GetValueOrDefault(sh.Id) is { } step ? AtFaces(f.State.Shell(sh.Id), sh, [step], ribs).Skip(1)
+                                : AtFaces(f.State.Shell(sh.Id), sh, toFace.GetValueOrDefault(sh.Id), ribs)).Select(Value))).DefaultIfEmpty(0).Max();
+                        if (m <= 0)
+                            continue;
+                        var ownBars = sign < 0 || row.SolidAsBottom * s >= way.AsPositive;
+                        var layer = ConcreteMemberDesigner.SolidLayer(sign < 0 ? row.SolidAs : row.SolidAsBottom, h);
+                        var (phi, area) = ownBars ? (layer.Diameter, layer.AreaPerMeter) : (ConcreteMemberDesigner.RibBars(document, plate, way.AsPositive).Phi, way.AsPositive / s);
+                        var w = BeamCracking.Width(phi, BeamCracking.SteelStress(1, row.D, area, m), area / Math.Min(h - row.D + 7.5 * phi, h / 2), concrete).Wk;
+                        if (w > wk)
+                            (mf, wk, bar) = (sign * m, w, phi);
+                    }
             }
 
             return worstDeflection with { MaFrequent = mf, Diameter = bar, Wk = wk, WkLimit = criteria.CrackWidthLimit };

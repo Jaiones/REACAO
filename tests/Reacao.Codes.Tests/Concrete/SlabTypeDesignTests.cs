@@ -48,6 +48,25 @@ public class SlabTypeDesignTests
     }
 
     [Fact]
+    public void CatalogFormTakesTheNarrowestRibForStrengthAndTheMeanForWeight()
+    {
+        // Atex 800, 12,5 cm embaixo em toda altura: a média gravada (14 a 19 cm) dava até 42 % a mais de VRd1 (19.4.1).
+        var concrete = new ConcreteDesignParameters(40);
+        var form = SlabCatalog.Embedded.RibForms.Single(f => f.Designation == "Atex 800");
+        foreach (var height in form.Heights)
+        {
+            var system = Ribbed with { Filler = form.Designation, RibSpacing = 0.80, RibWidth = height.RibMean / 1000, TotalHeight = height.Height / 1000 + 0.05, Topping = 0.05 };
+            Assert.Equal(height.RibBottom / 1000, SlabTypeDesign.MinimumWidth(system)!.Value, 9);
+            var d = height.Height / 1000 + 0.02;
+            Assert.Equal(10 / SlabShear.VRd1(height.RibBottom / 1000, d, 4e-4, concrete), SlabTypeDesign.RibShear(system, d, 10, 4e-4, concrete).Utilization, 9);
+            // Largura digitada no lugar da média da fôrma: vale a digitada.
+            Assert.Equal(0.10, SlabTypeDesign.MinimumWidth(system with { RibWidth = 0.10 }));
+        }
+
+        Assert.Equal(Ribbed.RibWidth, SlabTypeDesign.MinimumWidth(Ribbed));
+    }
+
+    [Fact]
     public void RibShearUsesTheSlabRuleUpTo65CentimetresAndTheBeamRuleAbove()
     {
         var c = new ConcreteDesignParameters(30);
