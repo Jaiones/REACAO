@@ -97,7 +97,8 @@ public readonly record struct EndSupport(double Outer, double Inner, bool Beam =
 /// as pontas, cada uma com a sua cobertura do diagrama (18.3.2.3); nulo = corrida. fullBottom: nenhuma barra de baixo é cortada.
 /// hanger: φ do porta-estribo; com ele, também as duas barras corridas de cima, se mais grossas, viram duas por apoio nessa folga, a partir de
 /// 1,50 m, e o trecho do meio fica para o porta-estribo (ConcreteMemberDesigner.Hangers). Nulo = as duas correm sempre.
-/// equalWithin: barras cujos comprimentos diferem até isto (m) saem com um corte só, o que cobre todas.
+/// equalWithin: barras cujos comprimentos diferem até isto (m) saem com um corte só, o que cobre todas; as que sobram sozinhas saem aos pares
+/// quando a mais curta cresce até três vezes isso.
 /// flexure: As pedida em cada face pela flexão, com a normal e a mesa (sem a torção); nulo = só o momento, na alma retangular.
 /// vibrator: folga livre para o vibrador entre as barras de cima, m (BarChoice.PerLayer).
 /// fireNegatives: TRRF de 90 min ou mais (NBR 15200:2024, 8.2.2) — as negativas cobrem As(0)·(1 − 2,5·x/ℓ) até 0,3·ℓ de cada apoio, com x
@@ -190,6 +191,7 @@ public static class BeamDetailing
             let pins = ends.Select(e => Pins(e, n, spare)).ToList()
             where pins.Zip(ends).All(p => p.First is not null || Passes(p.Second, n))
             select (n, spare, Pins: pins.Sum(p => p?.Count ?? 0), Past: pins.Count(p => p is null))).OrderBy(x => x.Past).ThenBy(x => x.Pins > 0)
+            .ThenBy(x => x.n % 2 == 1 && bottom.Count % 2 == 0) // ímpar no apoio deixa também ímpar o que se corta
             .Select(x => (x.n, x.spare, x.Pins)).FirstOrDefault((ends.Any(e => e.Support.Width > 0) ? bottom.Count : toSupports, 0, 0));
         bars.AddRange(Equal(Face(true, bottom, toSupports, x => Math.Max(Chord(true, x), Shifted(points, x, shift, p => p.MPositive)))));
         foreach (var e in ends)
@@ -347,27 +349,43 @@ public static class BeamDetailing
         double Chord(bool isBottom, double x) => (openings ?? []).Where(o => o.Bottom == isBottom && x >= o.From && x <= o.To).Select(o => o.Area * fyd * z).DefaultIfEmpty(0).Max();
 
         // Barras de comprimento parecido viram uma posição só, do começo da que começa antes ao fim da que acaba depois: nenhuma encurta.
+        // As cortadas que sobram sozinhas saem de duas em duas, simétricas no estribo, enquanto a mais curta cresce até três vezes a tolerância.
         List<DetailedBar> Equal(IEnumerable<DetailedBar> face)
         {
+            static double Grown(DetailedBar a, DetailedBar b, double shortest) => Math.Max(a.End, b.End) - Math.Min(a.Start, b.Start) - shortest;
+            static DetailedBar Union(DetailedBar one, DetailedBar bar)
+            {
+                var (first, last) = (bar.Start < one.Start ? bar : one, bar.End > one.End ? bar : one);
+                var hooks = (first.HookStart ? 1 : 0) + (last.HookEnd ? 1 : 0);
+                return one with { Quantity = one.Quantity + bar.Quantity, Start = first.Start, End = last.End, HookStart = first.HookStart, HookEnd = last.HookEnd,
+                    Length = last.End - first.Start + hooks * HookExtra(one.Diameter) };
+            }
+
             var groups = new List<(DetailedBar Bar, double Shortest)>();
             foreach (var bar in face)
             {
                 var own = bar.End - bar.Start;
-                var i = groups.FindIndex(g => Math.Max(g.Bar.End, bar.End) - Math.Min(g.Bar.Start, bar.Start) - Math.Min(g.Shortest, own) <= equalWithin + 1e-9);
+                var i = groups.FindIndex(g => Grown(g.Bar, bar, Math.Min(g.Shortest, own)) <= equalWithin + 1e-9);
                 if (i < 0)
-                {
                     groups.Add((bar, own));
-                    continue;
-                }
-
-                var (one, shortest) = groups[i];
-                var (first, last) = (bar.Start < one.Start ? bar : one, bar.End > one.End ? bar : one);
-                var hooks = (first.HookStart ? 1 : 0) + (last.HookEnd ? 1 : 0);
-                groups[i] = (one with { Quantity = one.Quantity + bar.Quantity, Start = first.Start, End = last.End, HookStart = first.HookStart, HookEnd = last.HookEnd,
-                    Length = last.End - first.Start + hooks * HookExtra(one.Diameter) }, Math.Min(shortest, own));
+                else
+                    groups[i] = (Union(groups[i].Bar, bar), Math.Min(groups[i].Shortest, own));
             }
 
-            return [.. groups.Select(g => g.Bar)];
+            // Da mais longa à mais curta, cada uma sozinha ou com a seguinte: o arranjo com menos sozinhas e, entre esses, com menos aço a mais.
+            var alone = groups.Select(g => g.Bar).Where(x => x.Quantity == 1).OrderByDescending(x => x.End - x.Start).ToList();
+            var best = new (int Alone, double Grown, List<DetailedBar> Bars)[alone.Count + 1];
+            best[^1] = (0, 0, []);
+            for (var k = alone.Count - 1; k >= 0; k--)
+            {
+                best[k] = (best[k + 1].Alone + 1, best[k + 1].Grown, [alone[k], .. best[k + 1].Bars]);
+                if (k + 1 < alone.Count && alone[k] is var a && alone[k + 1] is var b && Math.Min(a.End, b.End) > Math.Max(a.Start, b.Start)
+                    && Grown(a, b, b.End - b.Start) is var grown && grown <= 3 * equalWithin + 1e-9
+                    && (best[k + 2].Alone, best[k + 2].Grown + grown).CompareTo((best[k].Alone, best[k].Grown)) < 0)
+                    best[k] = (best[k + 2].Alone, best[k + 2].Grown + grown, [Union(a, b), .. best[k + 2].Bars]);
+            }
+
+            return [.. groups.Select(g => g.Bar).Where(x => x.Quantity > 1), .. best[0].Bars];
         }
 
         // Barras de uma face: as "full" primeiras vão de ponta a ponta; cada uma das outras cobre o trecho em que o
