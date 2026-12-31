@@ -104,13 +104,15 @@ public static partial class AssistantReports
     {
         if (model is null)
             return 0;
+        var loose = LooseToppingNodes.Of(model);
+        var nodes = model.Nodes.Where(n => !loose.Contains(n.Id));
         if (state.IsEnvelope)
-            return model.Nodes.Select(n => state.Envelope!.Displacement(n.Id).Max)
+            return nodes.Select(n => state.Envelope!.Displacement(n.Id).Max)
                 .Select(u => Math.Sqrt(u.Ux * u.Ux + u.Uy * u.Uy + u.Uz * u.Uz))
                 .DefaultIfEmpty(0).Max();
         if (state.State is null)
             return 0;
-        return model.Nodes.Select(n => state.State.Displacement(n.Id))
+        return nodes.Select(n => state.State.Displacement(n.Id))
             .Select(u => Math.Sqrt(u.Ux * u.Ux + u.Uy * u.Uy + u.Uz * u.Uz))
             .DefaultIfEmpty(0).Max();
     }

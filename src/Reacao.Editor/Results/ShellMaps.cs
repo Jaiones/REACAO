@@ -68,7 +68,10 @@ public static class ShellMaps
             return null;
         var faces = new List<MapFace>(model.Shells.Count);
         var jumps = quantity == ShellMapQuantity.StressJump ? StressJumps(model, s) : null;
-        double U(Node n)
+        // Capa sem flexão: entre as vigotas vale o deslocamento delas, e não o do nó solto da malha.
+        var loose = quantity == ShellMapQuantity.Displacement ? LooseToppingNodes.Fill(model, Own) : [];
+        double U(Node n) => loose.TryGetValue(n.Id, out var u) ? u : Own(n);
+        double Own(Node n)
         {
             var u = s.Displacement(n.Id);
             return Math.Sqrt(u.Ux * u.Ux + u.Uy * u.Uy + u.Uz * u.Uz);

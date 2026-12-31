@@ -14,11 +14,12 @@ public sealed record RunSummary(double Mass, double MaxDisplacement, int Member,
         if (!set.HasResults || set.Model is null)
             return null;
         var mass = Catalogs.Quantities.Quantities.Of(document.Members.Values).Sum(l => l.Mass);
+        var loose = LooseToppingNodes.Of(set.Model);
         var best = (U: 0.0, Member: 0, Node: 0, State: "");
         foreach (var s in set.States.Where(s => s.Kind is ResultKind.Case or ResultKind.Combination && s.State is not null))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var n in set.Model.Nodes)
+            foreach (var n in set.Model.Nodes.Where(n => !loose.Contains(n.Id)))
             {
                 var d = s.State!.Displacement(n.Id);
                 var u = Math.Sqrt(d.Ux * d.Ux + d.Uy * d.Uy + d.Uz * d.Uz);

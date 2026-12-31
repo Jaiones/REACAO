@@ -1425,6 +1425,75 @@ public sealed class SlabChecksTests
         Assert.DoesNotContain(Reacao.Editor.Session.SafetyFixes.All, f => f.Pr == 1455 && f.Applies(Model(0)));
     }
 
+    /// <summary>
+    /// Vigotas biapoiadas com um nó da viga entre duas delas (a divisa das lajes do outro lado): a malha ganha ali uma linha de nós
+    /// que só 1/1000 da flexão da capa segura. A flecha é a das vigotas e não muda com a divisa; é a de uma vigota biapoiada,
+    /// 5·q·s·L⁴/(384·E·I) (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3). Vale o mesmo para o mapa de deslocamentos e, na
+    /// alveolar e no steel deck, para o maior deslocamento.
+    /// </summary>
+    [Theory]
+    [InlineData(SlabType.Lattice)]
+    [InlineData(SlabType.HollowCore)]
+    [InlineData(SlabType.SteelDeck)]
+    public void Deflection_of_pinned_joists_ignores_topping_nodes_between_them(SlabType type)
+    {
+        const double L = 3, B = 4, S = 0.5;
+        (double Slab, double Map, double Peak, double Raw) Solve(double? cut)
+        {
+            var m = new StructuralModel();
+            double[] xs = cut is { } c ? [0, c, B] : [0, B];
+            var beam = new Section("V 20x100", 0.2, 0.2 / 12, 6.67e-4, 2e-3);
+            var id = 1;
+            foreach (var y in new[] { 0, L })
+            {
+                var line = xs.Select(x => m.AddNode(id++, x, y, 3)).ToList();
+                foreach (var (a, b) in line.Zip(line.Skip(1)))
+                    m.AddMember(new Member(id++, a, b, beam, C30));
+                foreach (var t in new[] { line[0], line[^1] })
+                {
+                    var foot = m.AddNode(id++, t.X, t.Y, 0);
+                    m.AddSupport(Support.Fixed(foot));
+                    m.AddMember(new Member(id++, foot, t, new Section("P 50x50", 0.25, 5.2e-3, 5.2e-3, 8.8e-3), C30));
+                }
+            }
+
+            var dir = new Vector3(0, 1, 0);
+            m.SetPlate(new Plate(1, [new(0, 0, 3), new(B, 0, 3), new(B, L, 3), new(0, L, 3)], 0.14, C30, 0.5)
+            {
+                Name = "L1", LocalAxisX = dir,
+                System = type == SlabType.Lattice
+                    ? new SlabSystem(type) { Direction = dir, RibSpacing = S, RibWidth = 0.09, TotalHeight = 0.14, Topping = 0.05, Product = "TR 08644", PinnedRibs = true }
+                    : new SlabSystem(type) { Direction = dir, Product = "teste", StripWidth = S, InertiaPerMeter = 1e-4, SelfWeight = 2, Topping = 0.05 },
+            });
+            var g = new LoadCase("G");
+            g.Add(new PlatePressure(1, -1));
+            m.AddLoadCase(g);
+            foreach (var (name, kind) in new[] { ("ELU", CombinationKind.UltimateNormal), ("QP", CombinationKind.ServiceQuasiPermanent), ("CF", CombinationKind.ServiceFrequent) })
+                m.AddCombination(new LoadCombination(name, [(g, 1.0)]) { Kind = kind });
+            var set = Run(m);
+            Assert.DoesNotContain(set.Messages, x => x.Severity == MessageSeverity.Error);
+            var state = set.States.First(x => x.Name == "QP");
+            return (type == SlabType.Lattice ? Assert.Single(SlabChecks.Ribbed(m, set)).Service!.SlabDeflection!.Value : 0,
+                ShellMaps.Build(set.Model, state, ShellMapQuantity.Displacement)!.Max,
+                Reacao.Editor.Assistant.AssistantReports.MaxDisplacement(state, set.Model),
+                set.Model!.Nodes.Max(n => Math.Abs(state.State!.Displacement(n.Id).Uz)));
+        }
+
+        var (plain, split) = (Solve(null), Solve(2.0));
+        Assert.True(split.Raw > 1.2 * plain.Peak, $"a divisa tem de criar nós soltos: {split.Raw} contra {plain.Peak}");
+        Assert.InRange(split.Map, 0.95 * plain.Map, 1.05 * plain.Map);
+        Assert.InRange(split.Peak, 0.95 * plain.Peak, 1.05 * plain.Peak);
+        Assert.InRange(split.Slab, 0.95 * plain.Slab, 1.05 * plain.Slab);
+        if (type != SlabType.Lattice)
+            return;
+        // Não fissurada: imediata × (1 + αf); T de 50 × 5 + 9 × 9 cm.
+        var (af, aw) = (S * 0.05, 0.09 * 0.09);
+        var yg = (af * 0.025 + aw * 0.095) / (af + aw);
+        var i = S * Math.Pow(0.05, 3) / 12 + af * Math.Pow(yg - 0.025, 2) + 0.09 * Math.Pow(0.09, 3) / 12 + aw * Math.Pow(0.095 - yg, 2);
+        var closed = 5 * 1 * S * Math.Pow(L, 4) / (384 * E * i) * (1 + Reacao.Codes.Concrete.Beams.BeamDeflection.CreepFactor(1));
+        Assert.InRange(plain.Slab, 0.9 * closed, 1.2 * closed);
+    }
+
     [Fact]
     public void Unbonded_increase_uses_the_span_between_the_column_lines_around_the_station()
     {
