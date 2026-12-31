@@ -111,7 +111,7 @@
   "concreteModule.crackLimit": "Limite de abertura de fissura (mm)",
   "concreteModule.crackLimit.note": "De 0,05 a 0,4 mm, na combinação frequente. Vale o menor entre ele e o da Tabela 13.4 (0,4 na classe I, 0,3 nas II e III, 0,2 na IV). Use para peça em contato com água ou com exigência do cliente.",
   "concreteModule.beamFewestBars": "Preferir menos barras",
-  "concreteModule.beamFewestBars.note": "A viga automática sai com o menor número de barras que cobre a As, mais grossas, sem passar das camadas preferidas. Desmarcado, sai com a menor área de aço. Barras gravadas não mudam.",
+  "concreteModule.beamFewestBars.note": "A viga automática sai com o menor número de barras que cobre a As, mais grossas, sem passar das camadas preferidas. Desmarcado, aceita até 5 % a mais de aço para ter menos barras. Barras gravadas não mudam.",
   "concreteModule.columnLeastSteel": "Preferir a menor área de aço",
   "concreteModule.columnLeastSteel.note": "O pilar automático sai com a combinação de barras de menor área que atende, mesmo com mais barras. Desmarcado, aceita até 10 % a mais de aço para ter menos barras. Barras gravadas não mudam.",
   "concreteModule.columnMinBars": "Número mínimo de barras",

@@ -13,14 +13,17 @@ public sealed record ChosenBars(int Count, double Diameter, int Layers)
 }
 
 /// <summary>
-/// Escolha de bitolas para uma área de aço (a "As adotada"): a menor área que cobre a necessária com pelo menos duas
-/// barras, preferindo uma camada. Espaçamento livre horizontal mínimo de 18.3.2.2 da ABNT NBR 6118:2023: o maior entre
+/// Escolha de bitolas para uma área de aço (a "As adotada"): com pelo menos duas barras e preferindo uma camada, a menor área que
+/// cobre a necessária e, até 5 % acima dela, menos barras. Espaçamento livre horizontal mínimo de 18.3.2.2 da ABNT NBR 6118:2023: o maior entre
 /// 20 mm, φ e 1,2 vez o diâmetro máximo do agregado.
 /// </summary>
 public static class BarChoice
 {
     /// <summary>Bitolas comerciais de CA-50 usuais em vigas e pilares, m.</summary>
     public static IReadOnlyList<double> Standard { get; } = [0.008, 0.010, 0.0125, 0.016, 0.020, 0.025, 0.032];
+
+    // Aço a mais que se aceita na face da viga para ter menos barras.
+    private const double FewerBarsWorth = 1.05;
 
     /// <param name="area">Área necessária, m².</param>
     /// <param name="width">Largura da peça onde ficam as barras, m.</param>
@@ -35,17 +38,23 @@ public static class BarChoice
     {
         if (!(area >= 0 && width > 0 && cover >= 0 && stirrup >= 0 && aggregate > 0)) throw new ArgumentException("Exige área, largura, cobrimento e agregado válidos.");
         var free = width - 2 * (cover + stirrup);
-        ChosenBars? best = null;
+        var choices = new List<ChosenBars>();
         foreach (var phi in diameters ?? Standard)
         {
             var count = Math.Max(2, (int)Math.Ceiling(area / (Math.PI * phi * phi / 4) - 1e-9));
             var perLayer = PerLayer(free, phi, aggregate, vibrator);
             if (perLayer < 2) continue;
             var choice = new ChosenBars(count, phi, (int)Math.Ceiling((double)count / perLayer));
-            if (best is null || Better(choice, best, maxLayers ?? 2, fewest)) best = choice;
+            choices.Add(choice);
         }
 
-        return best ?? throw new ArgumentException("Nenhuma bitola cabe duas barras na largura.", nameof(width));
+        if (choices.Count == 0) throw new ArgumentException("Nenhuma bitola cabe duas barras na largura.", nameof(width));
+        // Uma camada antes de duas; acima das preferidas, menos camadas (cada uma baixa a altura útil).
+        var preferred = maxLayers ?? 2;
+        var ranked = choices.GroupBy(c => c.Layers <= preferred ? Math.Min(c.Layers, 2) : 1 + c.Layers + preferred).MinBy(g => g.Key)!.ToList();
+        // Até 5 % acima da menor área, menos barras: poucas e mais grossas ficam nos cantos do estribo e pedem menos ganchos.
+        var most = fewest ? double.PositiveInfinity : ranked.Min(c => c.Area) * FewerBarsWorth + 1e-9;
+        return ranked.Where(c => c.Area <= most).OrderBy(c => c.Count).ThenBy(c => c.Area).First();
     }
 
     /// <summary>
@@ -74,13 +83,4 @@ public static class BarChoice
         var step = Math.Max(0, axes - vibrator - phi) / (count - 2);
         return index < (count + 1) / 2 ? step * index : axes - step * (count - 1 - index);
     }
-
-    // Uma camada antes de duas; acima das preferidas, menos camadas (cada uma baixa a altura útil); depois a menor área (sobra menor) e, por fim, menos barras; com fewest, estas duas trocam.
-    private static bool Better(ChosenBars a, ChosenBars b, int maxLayers, bool fewest) =>
-        (a.Layers <= maxLayers) != (b.Layers <= maxLayers) ? a.Layers <= maxLayers
-        : (a.Layers == 1) != (b.Layers == 1) ? a.Layers == 1
-        : a.Layers > maxLayers && a.Layers != b.Layers ? a.Layers < b.Layers
-        : fewest && a.Count != b.Count ? a.Count < b.Count
-        : Math.Abs(a.Area - b.Area) > 1e-9 ? a.Area < b.Area
-        : a.Count < b.Count;
 }
