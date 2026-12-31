@@ -853,6 +853,13 @@ public class ConcreteMemberDesignerTests
         public double DeflectionSpanFactor(int memberId) => 2;
     }
 
+    private static double Area(int count, double phi) => count * Math.PI * phi * phi / 4;
+
+    // Barras gravadas (3 φ16 em cima, 2 φ10 embaixo): a flecha tem de usar estas, e não a As calculada no ELU.
+    private static readonly MemberReinforcement Saved = new(1) { Bottom = new BarSet(2, 0.010), Top = new BarSet(3, 0.016) };
+
+    // A parte da flexão do balanço (∫M·(3 − x)dx/EcIc, à mão: 180 − 1,5·M da ponta) leva a rigidez e a fluência dele, com ρ' das
+    // barras de baixo no engaste (17.3.2.1.2; MacGregor, 6ª ed., eq. 9-13); o resto dos 4 mm é giro do apoio, só com a fluência.
     // Balanço 20 × 50 de 3 m, C30, com −60 kN·m no engaste na QP (−90 no ELU) e flecha elástica de 4 mm. Todo negativo, a seção
     // crítica é a do engaste e a rigidez de Branson dela vale na barra inteira (NBR 6118:2023, 17.3.2.1.1); com momento positivo
     // na ponta (+20), ela vale até onde o diagrama linear cruza o zero, 3·60/80 = 2,25 m. Antes valia só em 0,15·ℓ.
@@ -867,17 +874,20 @@ public class ConcreteMemberDesignerTests
         model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
         SectionForces[] Line(double root, double free) => [.. Enumerable.Range(0, 7).Select(i => i / 6.0)
             .Select(t => new SectionForces(3 * t, 0, 0, 0, 0, rootAtEnd ? free + (root - free) * t : root + (free - root) * t, 0))];
+        model.Reinforcements = [Saved];
         var check = Assert.Single(new ConcreteMemberDesigner().Check(model, new Overhang(Line(-90, 1.5 * tip), Line(-60, tip), 0.004))).Checks.Single(c => c.Id == "FLECHA");
 
         var c = new ConcreteDesignParameters(30);
         var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
         var d = 0.50 - edge;
         var ecs = model.GetMember(1).Material.ElasticModulus;
-        var neg = BeamDeflection.Stiffness(0.2, 0.5, d, RectangularBeamFlexure.Design(0.2, 0.5, d, edge, 90, c).As, 60, c, ecs);
-        var pos = BeamDeflection.Stiffness(0.2, 0.5, d, RectangularBeamFlexure.Design(0.2, 0.5, d, edge, 1.5 * tip, c).As, tip, c, ecs);
+        var neg = BeamDeflection.Stiffness(0.2, 0.5, d, Area(3, 0.016), 60, c, ecs);
+        var pos = BeamDeflection.Stiffness(0.2, 0.5, d, Area(2, 0.010), tip, c, ecs);
         Assert.False(neg.Uncracked);
         var ei = (neg.EI * stretch + pos.EI * (3 - stretch)) / 3;
-        Assert.Equal(0.004 * ecs * neg.Ic / ei * (1 + BeamDeflection.CreepFactor(1)) / (6 / 250.0), check.Utilization, 9);
+        var flexure = (180 - 1.5 * tip) / (ecs * neg.Ic);
+        var total = flexure * ecs * neg.Ic / ei * (1 + BeamDeflection.CreepFactor(1, Area(2, 0.010) / (0.2 * d))) + (0.004 - flexure) * (1 + BeamDeflection.CreepFactor(1));
+        Assert.Equal(total / (6 / 250.0), check.Utilization, 9);
     }
 
     // NBR 6118:2023, 17.5.1.4.1: c1 vai da face lateral ao eixo da barra do canto. A verificação usa o do detalhamento (ou da
@@ -913,22 +923,26 @@ public class ConcreteMemberDesignerTests
     {
         // Vão interno de viga contínua 20 × 50, 6 m, C30: na QP −30 kN·m nos apoios e +20 kN·m no meio, flecha elástica do
         // cálculo 4 mm. Figura 17.3 da NBR 6118:2023: (EI)eq = [(EI)1·a1 + (EI)0·a0 + (EI)2·a2]/ℓ com a1 = a2 = 0,15·ℓ,
-        // cada trecho com a sua armadura (a do ELU, −60 e +40 kN·m) e o seu Ma. Flecha total = δel·Ecs·Ic/(EI)eq·(1 + αf).
+        // cada trecho com a sua armadura (a adotada) e o seu Ma, e αf com ρ' das barras de cima que passam no meio. Flecha total = δel·Ecs·Ic/(EI)eq·(1 + αf).
         var model = Model(0.20, 0.50, MemberRole.Beam, 6);
         model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
         var forces = new WithDeflection([new(0, 0, 0, 50, 0, -60, 0), new(3, 0, 0, 0, 0, 40, 0), new(6, 0, 0, -50, 0, -60, 0)],
             [new(0, 0, 0, 25, 0, -30, 0), new(3, 0, 0, 0, 0, 20, 0), new(6, 0, 0, -25, 0, -30, 0)], -0.004);
+        model.Reinforcements = [Saved];
+        var over = ConcreteMemberDesigner.DetailBeam(model, 1, forces, new(2, 0.010), new(3, 0.016))!.Result.Bars
+            .Where(k => !k.Bottom && k.Start <= 3 && k.End >= 3).Sum(k => Area(k.Quantity, k.Diameter));
+        Assert.True(over > 0);
         var check = Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Checks.Single(c => c.Id == "FLECHA");
 
         var c = new ConcreteDesignParameters(30);
         var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
         var d = 0.50 - edge;
         var ecs = model.GetMember(1).Material.ElasticModulus;
-        var neg = BeamDeflection.Stiffness(0.2, 0.5, d, RectangularBeamFlexure.Design(0.2, 0.5, d, edge, 60, c).As, 30, c, ecs);
-        var pos = BeamDeflection.Stiffness(0.2, 0.5, d, RectangularBeamFlexure.Design(0.2, 0.5, d, edge, 40, c).As, 20, c, ecs);
+        var neg = BeamDeflection.Stiffness(0.2, 0.5, d, Area(3, 0.016), 30, c, ecs);
+        var pos = BeamDeflection.Stiffness(0.2, 0.5, d, Area(2, 0.010), 20, c, ecs);
         var ei = (neg.EI * 0.9 + pos.EI * 4.2 + neg.EI * 0.9) / 6;
         Assert.Equal(ei, BeamDeflection.WeightedStiffness(6, neg.EI, 0.9, pos.EI, neg.EI, 0.9), 6);
-        var total = 0.004 * ecs * pos.Ic / ei * (1 + BeamDeflection.CreepFactor(1));
+        var total = 0.004 * ecs * pos.Ic / ei * (1 + BeamDeflection.CreepFactor(1, over / (0.2 * d)));
         Assert.Equal(total / (6 / 250.0), check.Utilization, 9);
     }
 
@@ -1059,16 +1073,20 @@ public class ConcreteMemberDesignerTests
         model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
         var forces = new WithDeflection([new(0, 0, 0, 50, 0, -60, 0), new(3, 0, 0, 0, 0, 40, 0), new(6, 0, 0, -50, 0, -60, 0)],
             [new(0, 0, 0, 25, 0, -30, 0), new(3, 0, 0, 0, 0, 20, 0), new(6, 0, 0, -25, 0, -30, 0)], -0.004);
+        model.Reinforcements = [Saved];
+        var over = ConcreteMemberDesigner.DetailBeam(model, 1, forces, new(2, 0.010), new(3, 0.016))!.Result.Bars
+            .Where(k => !k.Bottom && k.Start <= 3 && k.End >= 3).Sum(k => Area(k.Quantity, k.Diameter));
+        Assert.True(over > 0);
         var check = Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Checks.Single(c => c.Id == "FLECHA");
 
         var c = new ConcreteDesignParameters(30);
         var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
         var d = 0.60 - edge;
         var ecs = model.GetMember(1).Material.ElasticModulus;
-        var neg = BeamDeflection.TeeStiffness(0.8, 0.12, 0.2, 0.6, d, RectangularBeamFlexure.Design(0.2, 0.6, d, edge, 60, c).As, 30, c, ecs, false);
-        var pos = BeamDeflection.TeeStiffness(0.8, 0.12, 0.2, 0.6, d, TeeBeamFlexure.Design(0.8, 0.12, 0.2, 0.6, d, edge, 40, c).As, 20, c, ecs, true);
+        var neg = BeamDeflection.TeeStiffness(0.8, 0.12, 0.2, 0.6, d, Area(3, 0.016), 30, c, ecs, false);
+        var pos = BeamDeflection.TeeStiffness(0.8, 0.12, 0.2, 0.6, d, Area(2, 0.010), 20, c, ecs, true);
         var ei = BeamDeflection.WeightedStiffness(6, neg.EI, 0.9, pos.EI, neg.EI, 0.9);
-        var total = 0.004 * ecs * pos.Ic / ei * (1 + BeamDeflection.CreepFactor(1));
+        var total = 0.004 * ecs * pos.Ic / ei * (1 + BeamDeflection.CreepFactor(1, over / (0.2 * d)));
         Assert.Equal(total / (6 / 250.0), check.Utilization, 9);
     }
 

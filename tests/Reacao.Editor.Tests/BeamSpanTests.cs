@@ -144,4 +144,50 @@ public sealed class BeamSpanTests
         Assert.All(new[] { 1, 2, 3, 4 }, id => Assert.Equal(6.0, forces.DeflectionSpan(id)!.Sum(p => p.Length), 9));
         Assert.Equal([1, 2], forces.DeflectionSpan(1)!.Select(p => p.Member).Order());
     }
+
+    // Vão de 6 m com balanço de 2 m, 20 × 50, apoios simples e P na ponta. Resistência dos materiais (Gere, cap. 9): a ponta desce
+    // P·L³/(3EI) pela flexão do balanço e (P·L)·a/(3EI)·L pelo giro do apoio, que é flexão do vão de 6 m. Cada parte leva a
+    // rigidez fissurada e a fluência da viga que se deforma (NBR 6118:2023, 17.3.2.1).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cantilever_separates_the_support_rotation_from_its_own_bending(bool lifted)
+    {
+        const double A = 6, L = 2, P = 35;
+        var m = new StructuralModel();
+        var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var section = new RectangleSection(0.20, 0.50).ToCoreSection();
+        var (n1, n2, n3) = (m.AddNode(1, 0, 0, 3), m.AddNode(2, A, 0, 3), m.AddNode(3, A + L, 0, 3));
+        m.AddSupport(new Support(n1, [true, true, true, true, false, false]));
+        m.AddSupport(new Support(n2, [false, true, true, true, false, false]));
+        m.AddMember(new Member(1, n1, n2, section, c30) { Design = new() { Role = MemberRole.Beam } });
+        m.AddMember(new Member(2, n3, n2, section, c30) { Design = new() { Role = MemberRole.Beam } });
+        var g = new LoadCase("G");
+        g.Add(new NodalLoad(n3, Fz: -P));
+        if (lifted)
+            g.Add(new MemberUniformLoad(m.GetMember(1), LoadDirection.GlobalZ, -20)); // o vão carregado gira o apoio ao contrário
+        m.AddLoadCase(g);
+        m.AddCombination(new LoadCombination("ELU", [(g, 1.4)]) { Kind = CombinationKind.UltimateNormal });
+        m.AddCombination(new LoadCombination("QP", [(g, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var doc = ModelBridge.FromModel(m);
+        var model = ModelBridge.ToModel(doc);
+        var forces = new ResultDesignForces(AnalysisRunner.Run(doc, 1, TestContext.Current.CancellationToken));
+        var checks = new ConcreteMemberDesigner().Check(model, forces, cancellationToken: TestContext.Current.CancellationToken);
+        var (span, tip) = (checks.Single(r => r.MemberId == 1).Checks.Single(c => c.Id == "FLECHA"), checks.Single(r => r.MemberId == 2).Checks.Single(c => c.Id == "FLECHA"));
+        if (lifted)
+        {
+            Assert.DoesNotContain(tip.Trail.Symbols, s => s.Name == "δg" && !double.IsNaN(s.Value));
+            return;
+        }
+
+        var ei = c30.ElasticModulus * 0.20 * Math.Pow(0.50, 3) / 12;
+        var (flexure, turn) = (P * L * L * L / (3 * ei), P * L * A / (3 * ei) * L);
+        Assert.Equal(flexure + turn, Value(tip, "δel"), 6);
+        Assert.Equal(turn, Value(tip, "δg"), 6);
+        var (kv, k) = (ei / Value(span, "(EI)eq"), ei / Value(tip, "(EI)eq"));
+        Assert.True(k > 1.2 * kv && kv > 1, $"{k} {kv}");
+        Assert.Equal(kv, Value(tip, "kv"), 9);
+        var own = Reacao.Codes.Concrete.Beams.BeamDeflection.CreepFactor(1, Value(tip, "ρ'") / 100);
+        Assert.Equal(flexure * k * (1 + own) + turn * kv * (1 + Value(span, "αf")), Value(tip, "δ"), 5);
+    }
 }
