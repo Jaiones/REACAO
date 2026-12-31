@@ -29,6 +29,14 @@ public static partial class FoundationDesigner
         return sized.H < criteria.FootingMinHeight - 1e-9 ? sized with { H = criteria.FootingMinHeight } : sized;
     }
 
+    /// <summary>A sapata com as medidas de <paramref name="model"/> e a malha dela estendida até elas, com o mesmo φ e espaçamento.</summary>
+    public static Foundation SizedAs(Foundation f, Foundation model)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(model);
+        return f with { A = model.A, B = model.B, H = model.H, EdgeHeight = model.EdgeHeight, TopMargin = model.TopMargin, Bars = Rebar(f, model.A, model.B, fewer: false) };
+    }
+
     private static double Side(double v, ConcreteCriteria criteria)
     {
         var side = Math.Max(v, criteria.FootingMinSide);

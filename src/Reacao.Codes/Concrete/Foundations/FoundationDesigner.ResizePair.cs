@@ -135,7 +135,7 @@ public static partial class FoundationDesigner
                     return bar;
                 // Mais barras do mesmo φ até 10 cm de passo; daí em diante, φ maior.
                 var free = (position == "a" ? after.B : after.A) - 2 * cover;
-                var (phi, count) = Detailing.BarChoice.Standard.Where(p => p >= bar.Diameter - 1e-9)
+                var (phi, count) = office.FootingBarDiameters.Where(p => p >= bar.Diameter - 1e-9)
                     .Select(p => (Phi: p, N: Math.Max((int)Math.Ceiling(bar.Count * need / have * Area(bar.Diameter) / Area(p) - 1e-9), (int)Math.Ceiling(free / 0.20 - 1e-9) + 1)))
                     .FirstOrDefault(x => free / (x.N - 1) >= 0.10 - 1e-9, (Phi: bar.Diameter, N: (int)Math.Ceiling(bar.Count * need / have - 1e-9)));
                 return bar with { Diameter = phi, Count = count, Spacing = bar.Spacing is null || count < 2 ? bar.Spacing : Math.Floor(free / (count - 1) * 100) / 100 };
@@ -159,7 +159,7 @@ public static partial class FoundationDesigner
             return Most("As," + main, "As,sup") > Fits(main) * width || Most("As," + cross) > Fits(cross) * length;
         }
 
-        Foundation? WithTop(Foundation g, MemberCheckResult check) => CombinedBars(g, check, office.Aggregate) is { Count: > 0 } bars
+        Foundation? WithTop(Foundation g, MemberCheckResult check) => CombinedBars(g, check, office.Aggregate, office.FootingBarDiameters) is { Count: > 0 } bars
             ? g with { Bars = [.. (g.Bars ?? []).Where(b => !CombinedPositions.IsCombined(b)), .. bars] } : null;
 
         double Lowest(double width)
@@ -192,7 +192,7 @@ public static partial class FoundationDesigner
                     var check = Verify(tried);
                     if (check.Checks.FirstOrDefault(c => c.Id == "VIGA_ALAVANCA_SECAO") is not { } section)
                         return null;
-                    if (section.Utilization > 1 || LeverBars(tried, check, office.Aggregate) is not { Count: > 0 } bars)
+                    if (section.Utilization > 1 || LeverBars(tried, check, office.Aggregate, office.FootingBarDiameters) is not { Count: > 0 } bars)
                         continue;
                     var full = tried with { Bars = [.. tried.Bars ?? [], .. bars] };
                     if (Verify(full).Checks.All(c => c.Id is not ("VIGA_ALAVANCA_BARRAS" or "VIGA_ALAVANCA_FLECHA") || c.Utilization <= 1 + 1e-9))

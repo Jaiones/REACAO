@@ -213,6 +213,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             return;
         }
 
+        var office = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria);
         foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && !IsCapExtra(r.Position) && !IsBeam(r)))
         {
             var rows = FourPiles ? 2 : 1; // filas de estacas: a área e as barras de cada uma na faixa da estaca
@@ -220,8 +221,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
             try
             {
                 var mesh = !FourPiles && row.Position is ("a" or "b");
-                var bars = mesh ? FoundationDesigner.MeshBars(row.Required!.Value / 1e4, width - 2 * v[2]) : null;
-                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
+                var bars = mesh ? FoundationDesigner.MeshBars(row.Required!.Value / 1e4, width - 2 * v[2], office.FootingBarDiameters) : null;
+                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, office.Aggregate, office.FootingBarDiameters);
                 row.Diameter = Num(bars.Diameter * 1000);
                 row.Count = (bars.Count * rows).ToString(CultureInfo.InvariantCulture);
                 row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
@@ -242,10 +243,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
     {
         if (!IsPair || _checked is not { } last || (IsEdge && last.Record.LeverBeam is null))
             return;
-        var aggregate = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate;
+        var office = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria);
         // A altura útil da associada conta com as malhas que acabaram de ser sugeridas.
-        var bars = IsEdge ? FoundationDesigner.LeverBars(last.Record, last.Result, aggregate)
-            : FoundationDesigner.CombinedBars(last.Record with { Bars = [.. Bars.Where(r => !IsBeam(r)).Select(r => new FoundationBars(r.Position, (Parse(r.Diameter) ?? 10) / 1000, 1))] }, last.Result, aggregate);
+        var bars = IsEdge ? FoundationDesigner.LeverBars(last.Record, last.Result, office.Aggregate, office.FootingBarDiameters)
+            : FoundationDesigner.CombinedBars(last.Record with { Bars = [.. Bars.Where(r => !IsBeam(r)).Select(r => new FoundationBars(r.Position, (Parse(r.Diameter) ?? 10) / 1000, 1))] }, last.Result, office.Aggregate, office.FootingBarDiameters);
         if (bars.Count == 0)
         {
             Error = _l[IsEdge ? "foundations.lever.noBars" : "foundations.combined.noBars"];

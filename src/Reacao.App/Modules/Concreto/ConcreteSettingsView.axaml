@@ -169,6 +169,9 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.footingSideStep}" Tag="{l:Tr concreteModule.footingSideStep.note}">
               <TextBox Text="{Binding FootingSideStep}" PlaceholderText="{l:Tr concreteModule.footingSideStep.none}" />
             </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.footingEqualSizes}" Tag="{l:Tr concreteModule.footingEqualSizes.note}">
+              <TextBox Text="{Binding FootingEqualSizes}" PlaceholderText="{l:Tr concreteModule.footingEqualSizes.none}" />
+            </HeaderedContentControl>
             <TextBlock Classes="sec" Text="{l:Tr concreteModule.sec.pileCaps}" />
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.pileStrut}" Tag="{l:Tr concreteModule.pileStrut.note}">
               <CheckBox IsChecked="{Binding PileStrut}" />
@@ -416,26 +419,28 @@
           <StackPanel Classes="page">
             <TextBlock Classes="title" Text="{l:Tr concreteModule.page.bars.title}" />
             <TextBlock Text="{l:Tr concreteModule.library.note}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-            <Grid Margin="0,10,0,0" ColumnDefinitions="80,80,100,100,100,100,110">
+            <Grid Margin="0,10,0,0" ColumnDefinitions="80,80,90,90,90,90,90,110">
               <TextBlock Text="{l:Tr concreteModule.library.bar}" Classes="text2" FontSize="12" />
               <TextBlock Grid.Column="1" Text="{l:Tr concreteModule.library.steel}" Classes="text2" FontSize="12" />
               <TextBlock Grid.Column="2" Text="{l:Tr concreteModule.for.beams}" Classes="text2" FontSize="12" />
               <TextBlock Grid.Column="3" Text="{l:Tr concreteModule.for.columns}" Classes="text2" FontSize="12" />
               <TextBlock Grid.Column="4" Text="{l:Tr concreteModule.for.slabs}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="5" Text="{l:Tr concreteModule.library.area}" Classes="text2" FontSize="12" />
-              <TextBlock Grid.Column="6" Text="{l:Tr concreteModule.library.mass}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="5" Text="{l:Tr concreteModule.for.foundations}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="6" Text="{l:Tr concreteModule.library.area}" Classes="text2" FontSize="12" />
+              <TextBlock Grid.Column="7" Text="{l:Tr concreteModule.library.mass}" Classes="text2" FontSize="12" />
             </Grid>
             <ItemsControl ItemsSource="{Binding LibraryRows}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="m:LibraryRow">
-                  <Grid ColumnDefinitions="80,80,100,100,100,100,110">
+                  <Grid ColumnDefinitions="80,80,90,90,90,90,90,110">
                     <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Text="{Binding Steel}" VerticalAlignment="Center" />
                     <CheckBox Grid.Column="2" IsChecked="{Binding Beam}" IsEnabled="{Binding BeamAllowed}" />
                     <CheckBox Grid.Column="3" IsChecked="{Binding Column}" IsEnabled="{Binding ColumnAllowed}" />
                     <CheckBox Grid.Column="4" IsChecked="{Binding Slab}" IsEnabled="{Binding SlabAllowed}" />
-                    <TextBlock Grid.Column="5" Text="{Binding Area}" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="6" Text="{Binding Mass}" VerticalAlignment="Center" />
+                    <CheckBox Grid.Column="5" IsChecked="{Binding Footing}" IsEnabled="{Binding FootingAllowed}" />
+                    <TextBlock Grid.Column="6" Text="{Binding Area}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="7" Text="{Binding Mass}" VerticalAlignment="Center" />
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
