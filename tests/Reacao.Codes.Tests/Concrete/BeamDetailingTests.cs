@@ -883,6 +883,31 @@ public class ConcreteBeamDetailTests
     }
 
     [Theory]
+    [InlineData(0.50, true, false)] // A viga de apoio cobre a altura desta.
+    [InlineData(0.35, true, true)] // Mais baixa: as barras de baixo passam 15 cm sob ela.
+    [InlineData(0.50, false, false)] // Canto na ponta de dois balanços: a de apoio acaba no nó, e o gancho fica na largura dela.
+    public void The_end_where_the_bottom_bars_miss_the_carrier_is_pending(double height, bool continues, bool pending)
+    {
+        // NBR 6118:2023, 18.3.2.4.1: a ancoragem conta da face do apoio. Viga 20 × 50 de 6 m entre duas de 30 cm. Sem concreto da outra na
+        // altura das barras não há o que comparar, e "atende" seria falso: a peça fica pendente. Antes saía atendida, sem o comprimento disponível.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        foreach (var (id, x, y) in new[] { (1, 0.0, 0.0), (2, 6, 0), (3, 0, -4), (4, 6, -4), (5, 0, 4), (6, 6, 4) })
+            m.AddNode(id, x, y, 0);
+        foreach (var (id, a, b) in new[] { (1, 1, 2), (2, 3, 1), (3, 4, 2), (4, 1, 5), (5, 2, 6) }.Take(continues ? 5 : 3))
+            m.AddMember(new(id, m.GetNode(a), m.GetNode(b), id == 1 ? Rect(0.20, 0.50) : Rect(0.30, height), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        // As de apoio levam a carga para longe do nó: V > 0 no fim delas.
+        var forces = new SpanForces((id, x) => id == 1 ? (60 - 20 * x, 10 * x * (6 - x)) : (60, 60 * (x - 4)), id => m.GetMember(id).Length);
+        var checks = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!.Result.Checks.Where(c => c.Id == "ANCORAGEM_APOIO").ToList();
+        Assert.Equal(pending, checks.Any(c => double.IsNaN(c.Provided) && !c.Ok));
+        Assert.Equal(!pending, checks.Any(c => c.Provided > 0.2));
+        var result = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []).Single(r => r.MemberId == 1);
+        Assert.Equal(pending ? 2 : 0, result.Notes.Count(n => n.Id == "ANCORAGEM_APOIO_PENDENTE"));
+        Assert.Equal(pending, result.Status == Reacao.Codes.Design.CheckStatus.NotChecked);
+    }
+
+    [Theory]
     [InlineData(120, true)]
     [InlineData(900, false)]
     public void HairpinsSitAboveTheBottomBarsInsideTheEndColumn(double shear, bool holds)
