@@ -155,6 +155,7 @@
   "foundations.detail.none": "The drawing shows after checking the foundation with a support node picked.",
   "foundations.detail.plan": "Plan (cm)",
   "foundations.detail.cut": "Section along a (cm)",
+  "foundations.detail.cutB": "Section along b (cm)",
   "foundations.bars.bottom": "bottom bars, position {0}",
   "foundations.bars.side": "horizontal stirrups",
   "foundations.bars.top": "top bars",

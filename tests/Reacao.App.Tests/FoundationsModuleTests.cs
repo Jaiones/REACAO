@@ -65,6 +65,8 @@ public sealed class FoundationsModuleTests : IDisposable
         Assert.NotNull(saved.LeverBeam);
         Assert.Equal(saved.LeverBeam!.Height, double.Parse(f.LeverH, _s.L.Culture), 9);
         Assert.NotNull(f.Detail!.Lever);
+        Assert.Equal(f.Detail.Marks.Keys.ToHashSet(), f.Detail.Labels.Keys.ToHashSet()); // toda posição tem chamada no desenho
+        Assert.All(f.Detail.Labels, x => Assert.Matches($@"^N{f.Detail.Marks[x.Key]} \d+ φ .* C = \d+ cm", x.Value));
         var model = Reacao.Editor.Document.ModelBridge.ToModel(_s.Vm.Session.Document);
         var bars = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, saved.Id)!.Bars;
         Assert.Superset(new HashSet<string> { "F1.AS", "F1.AI", "F1.AE1", "F1.AE2" }, bars.Select(b => b.Mark).ToHashSet());
