@@ -640,13 +640,11 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         // Lajes: área do contorno menos as aberturas × espessura; fôrma do fundo; barras gravadas ou automáticas como vão para o Revit.
+        var plateSteel = WithJoists(model, slabSteel, ribbedSteel);
         var slabs = model.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>
         {
             var area = PlaneGeometry.Area(p.Outline) - (p.Openings ?? []).Sum(o => PlaneGeometry.Area(o));
-            // Nervurada com a nervura calculada: as barras de RibbedRebars, como no Revit (sem isso o aço dela ficava fora do total).
-            var bars = ribbedSteel?.TryGetValue(p.Id, out var rib) == true
-                ? RibbedRebars(model, p.Id, rib.AsPerRib, rib.AsTopPerRib, rib.SolidTop, slabMoments, slabSteel, rib.SolidBottom, rib.Cross)
-                : SlabRebars(model, p.Id, slabSteel?.TryGetValue(p.Id, out var need) == true ? need : null, slabMoments, slabSteel);
+            var bars = PlateRebars(model, p.Id, plateSteel, slabMoments, ribbedSteel);
             return new ConcreteElementQuantity(p.Id, SlabConcreteVolume(p, area), area, bars is { } r ? ScheduleOf(r) : []) { Studs = slabStuds?.GetValueOrDefault(p.Id) ?? [] };
         }).ToList();
 

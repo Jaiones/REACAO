@@ -9,17 +9,68 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>Bitolas da barra adicional da vigota, m (até duas por vigota).</summary>
     private static readonly double[] JoistDiameters = [0.005, 0.0063, 0.008, 0.010, 0.0125, 0.016];
 
-    /// <summary>Aço dos dois banzos inferiores da treliça do catálogo, m² e bitola em m; nulo sem treliça escolhida.</summary>
-    public static (double Area, double Diameter)? JoistChord(Plate plate) =>
-        plate.System is { Type: SlabType.Lattice, Product: { Length: > 0 } name } && SlabCatalog.Embedded.Find(name) is LatticeGirder g
-            ? (g.BottomChordArea, g.BottomChord / 1000) : null;
+    /// <summary>Aço de baixo que já vem na vigota do catálogo (os dois banzos da treliça ou as barras da vigota armada): m², bitola em m e
+    /// quantidade; nulo sem peça escolhida.</summary>
+    public static (double Area, double Diameter, int Count)? JoistChord(Plate plate) =>
+        plate.System is not { Product: { Length: > 0 } name } system ? null
+        : (system.Type, SlabCatalog.Embedded.Find(name)) switch
+        {
+            (SlabType.Lattice, LatticeGirder g) => (g.BottomChordArea, g.BottomChord / 1000, 2),
+            (SlabType.PrecastJoist, PrecastJoist j) => (j.Bars * Math.PI * Math.Pow(j.BarDiameter / 1000, 2) / 4, j.BarDiameter / 1000, j.Bars),
+            _ => null,
+        };
+
+    /// <summary>
+    /// Armadura das lajes para a borda comum (<c>neighbours</c>): a das maciças mais a construtiva das vigotas biapoiadas calculadas.
+    /// </summary>
+    public static IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)> WithJoists(StructuralModel model,
+        IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? solid,
+        IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)>? ribbed)
+    {
+        var all = solid?.ToDictionary(s => s.Key, s => s.Value) ?? [];
+        foreach (var p in model.Plates)
+            if (ribbed?.TryGetValue(p.Id, out var rib) == true && rib.AsTopPerRib <= 0 && JoistCrackSteel(p, rib.AsPerRib) is { } crack)
+                all[p.Id] = crack;
+        return all;
+    }
+
+    /// <summary>
+    /// Barras da laje como na tela, no quantitativo, no memorial e no Revit: <see cref="RibbedRebars"/> ou <see cref="JoistRebars"/> com a
+    /// nervura calculada, <see cref="SlabRebars"/> nas outras.
+    /// </summary>
+    /// <param name="steel">A armadura das lajes por <see cref="WithJoists"/>.</param>
+    public static MemberRebars? PlateRebars(StructuralModel model, int plateId, IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? steel,
+        IReadOnlyList<SlabMoment>? moments, IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)>? ribbed) =>
+        ribbed?.TryGetValue(plateId, out var rib) == true
+            ? RibbedRebars(model, plateId, rib.AsPerRib, rib.AsTopPerRib, rib.SolidTop, moments, steel, rib.SolidBottom, rib.Cross) ?? JoistRebars(model, plateId, rib.AsPerRib, rib.AsTopPerRib, steel)
+            : SlabRebars(model, plateId, steel?.TryGetValue(plateId, out var need) == true ? need : null, moments, steel);
+
+    /// <summary>
+    /// Armadura de cima construtiva da vigota biapoiada sobre as vigas de apoio, m²/m nos eixos da placa (só na direção das
+    /// vigotas): a que resiste a 0,15 do momento máximo do vão (EN 15037-1, anexo D, item D.3, citada em M. O. Cunha, dissertação,
+    /// EESC-USP, 2012, p. 40), com o mínimo de 0,9 cm²/m (NBR 6118, 20.1). Não entra na resistência: segura a fissura sobre a viga.
+    /// O braço de cima é tomado igual ao de baixo. NaN = sem barra (<see cref="SlabLayers"/>; com zero sairia a camada mínima). Nula se a placa não é de vigota biapoiada.
+    /// </summary>
+    public static (double BottomX, double BottomY, double TopX, double TopY)? JoistCrackSteel(Plate plate, double asPerRib)
+    {
+        if (plate.System is not { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: true, RibSpacing: > 0 and var s } system)
+            return null;
+        var need = Math.Max(SecondaryMinimum, 0.15 * asPerRib / s);
+        var alongX = AlongPlateX(plate, system);
+        return (double.NaN, double.NaN, alongX || system.TwoWay ? need : double.NaN, !alongX || system.TwoWay ? need : double.NaN);
+    }
+
+    private static bool AlongPlateX(Plate plate, SlabSystem system) =>
+        Math.Abs(Vector3.Dot(Frame(plate with { LocalAxisX = system.Direction ?? plate.LocalAxisX }).Ex, plate.DesignAxes().X)) > 0.707;
 
     /// <summary>
     /// Barras da laje treliçada ou de vigota armada, nas mesmas marcas de <see cref="RibbedRebars"/>: N1, a barra adicional da vigota
     /// (o que falta de <paramref name="asPerRib"/> depois dos banzos inferiores da treliça, contados com o fyd do CA-50); N3/N4, os
-    /// negativos na direção das vigotas, só quando o cálculo os dá (vigota contínua); N5/N6, a malha da capa (20.1: 0,9 cm²/m).
+    /// negativos na direção das vigotas, quando o cálculo os dá (vigota contínua); na biapoiada, os construtivos (<see cref="JoistCrackSteel"/>;
+    /// a vizinha em <paramref name="neighbours"/>, por <see cref="WithJoists"/>, evita o N3 em dobro); N5/N6, a malha da capa (20.1: 0,9 cm²/m),
+    /// emendada por traspasse sobre a viga com a da laje vizinha que também tem capa.
     /// As vigotas ficam a meio entre-eixo da borda, como no cálculo. Nulo se a placa não é desse tipo ou falta medida.
-    /// shortcut: vigotas pelo retângulo envolvente, sem corte nas aberturas; trocar quando a paginação das vigotas estiver no modelo.
+    /// shortcut: vigotas pelo retângulo envolvente, sem reforço nas aberturas; trocar quando a paginação das vigotas estiver no modelo.
     /// </summary>
     public static MemberRebars? JoistRebars(StructuralModel model, int plateId, double asPerRib, double asTopPerRib,
         IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? neighbours = null)
@@ -36,11 +87,29 @@ public sealed partial class ConcreteMemberDesigner
         var rect = Rect(frame, plate.Outline);
         var list = new List<RebarPlacement>();
 
-        void Add(string mark, double phi, bool alongX, double from, double to, double across, double z, int count, double spacing)
+        var openings = (plate.Openings ?? []).Select(o => Rect(frame, o)).ToList();
+
+        // Barras paralelas a partir de "first", cada uma de From a To na posição dela, cortadas a um cobrimento das aberturas; as
+        // seguidas com os mesmos trechos formam um conjunto.
+        void Add(string mark, double phi, bool alongX, Func<double, (double From, double To)> ends, double first, double z, int count, double spacing)
         {
-            Vector3 G(double t) => origin + (alongX ? ex * t + ey * across : ex * across + ey * t) + ez * z;
-            if (count > 0 && to > from)
-                list.Add(new RebarPlacement(mark, RebarKind.Longitudinal, phi, [G(from), G(to)], 0, 0, BeamDetailing.MandrelDiameter(phi), count, spacing, alongX ? ey : ex));
+            Vector3 G(double t, double across) => origin + (alongX ? ex * t + ey * across : ex * across + ey * t) + ez * z;
+            var groups = new List<(int First, int Count, List<(double From, double To)> Pieces)>();
+            for (var k = 0; k < count; k++)
+            {
+                var at = first + k * spacing;
+                List<(double From, double To)> pieces = [ends(at)];
+                foreach (var (a0, a1, f, t) in openings.Select(o => alongX ? (o.Y0, o.Y1, o.X0, o.X1) : (o.X0, o.X1, o.Y0, o.Y1)).Where(o => at > o.Item1 - cover && at < o.Item2 + cover))
+                    pieces = [.. pieces.SelectMany(p => new[] { (p.From, Math.Min(p.To, f - cover)), (Math.Max(p.From, t + cover), p.To) }).Where(p => p.Item2 - p.Item1 > 2 * cover)];
+                if (groups.Count > 0 && groups[^1].Pieces.SequenceEqual(pieces))
+                    groups[^1] = groups[^1] with { Count = groups[^1].Count + 1 };
+                else
+                    groups.Add((k, 1, pieces));
+            }
+
+            foreach (var (g, n, pieces) in groups)
+                list.AddRange(pieces.Select(p => new RebarPlacement(mark, RebarKind.Longitudinal, phi, [G(p.From, first + g * spacing), G(p.To, first + g * spacing)],
+                    0, 0, BeamDetailing.MandrelDiameter(phi), n, spacing, alongX ? ey : ex)));
         }
 
         if (asPerRib - (JoistChord(plate)?.Area ?? 0) is > 1e-9 and var extra)
@@ -53,7 +122,7 @@ public sealed partial class ConcreteMemberDesigner
                 var (from, to, a0, a1) = alongX ? (rect.X0, rect.X1, rect.Y0, rect.Y1) : (rect.Y0, rect.Y1, rect.X0, rect.X1);
                 var count = (int)Math.Ceiling((a1 - a0) / s - 0.5 - 1e-6);
                 for (var k = 0; k < n; k++)
-                    Add(alongX ? "N1" : "N2", phi, alongX, from - SlabDetailing.SupportExtension, to + SlabDetailing.SupportExtension,
+                    Add(alongX ? "N1" : "N2", phi, alongX, _ => (from - SlabDetailing.SupportExtension, to + SlabDetailing.SupportExtension),
                         a0 + s / 2 + (k - (n - 1) / 2.0) * gap, -h / 2 + cover + phi / 2, count, s);
             }
 
@@ -63,11 +132,12 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         // Negativos como na maciça, só na direção das vigotas.
-        if (asTopPerRib > 0)
+        var crack = asTopPerRib > 0 ? null : JoistCrackSteel(plate, asPerRib);
+        if (asTopPerRib > 0 || crack is not null)
         {
-            var alongPlateX = Math.Abs(Vector3.Dot(ex, plate.DesignAxes().X)) > 0.707;
+            var alongPlateX = AlongPlateX(plate, system);
             var need = asTopPerRib / s;
-            if (SlabRebars(model, plateId, (0, 0, alongPlateX || system.TwoWay ? need : 0, !alongPlateX || system.TwoWay ? need : 0), null, neighbours) is { } top)
+            if (SlabRebars(model, plateId, crack ?? (0, 0, alongPlateX || system.TwoWay ? need : 0, !alongPlateX || system.TwoWay ? need : 0), null, neighbours) is { } top)
                 list.AddRange(top.Bars.Where(b => IsNegative(b) && (system.TwoWay || Run(b) is var (a, c) && Math.Abs(Vector3.Dot((c - a).Normalized(), ex)) > 0.707)));
         }
 
@@ -75,8 +145,23 @@ public sealed partial class ConcreteMemberDesigner
         {
             var (z, e) = (h / 2 - hf / 2, cover + mesh.Diameter / 2);
             int Count(double width) => (int)Math.Floor((width - 2 * e) / mesh.Spacing + 1e-9) + 1;
-            Add("N5", mesh.Diameter, true, rect.X0 + cover, rect.X1 - cover, rect.Y0 + e, z, Count(rect.Y1 - rect.Y0), mesh.Spacing);
-            Add("N6", mesh.Diameter, false, rect.Y0 + cover, rect.Y1 - cover, rect.X0 + e, z - mesh.Diameter, Count(rect.X1 - rect.X0), mesh.Spacing);
+            // Traspasse com a malha da vizinha (9.5.2.2), todas as barras na mesma seção; as duas não caem na mesma linha, e a distância
+            // livre vai até meio passo. Cada laje entra metade na outra. Sem vizinha com capa, a barra para a um cobrimento da borda.
+            var lap = Fck(plate.Material) is { } fck ? Laps.Tension(mesh.Diameter, new ConcreteDesignParameters(fck), 100, SecondaryMinimum, mesh.AreaPerMeter, mesh.Spacing / 2) : 80 * mesh.Diameter;
+            var beside = model.Plates.Where(p => p.Id != plateId && p.Kind == PlateKind.Slab && IsConcrete(p.Material)
+                && p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist } && p.Outline.All(q => Math.Abs(Vector3.Dot(q - origin, ez)) < 1e-3))
+                .Select(p => Rect(frame, p.Outline)).ToList();
+            (double From, double To) Ends(bool alongX, double at)
+            {
+                const double tol = 0.02;
+                var near = beside.Select(o => alongX ? (A0: o.Y0, A1: o.Y1, T0: o.X0, T1: o.X1) : (A0: o.X0, A1: o.X1, T0: o.Y0, T1: o.Y1)).Where(o => at > o.A0 && at < o.A1).ToList();
+                var (lo, hi) = alongX ? (rect.X0, rect.X1) : (rect.Y0, rect.Y1);
+                double Into(IEnumerable<double> widths) => widths.Select(w => Math.Min(lap / 2, w - cover)).DefaultIfEmpty(-cover).Max();
+                return (lo - Into(near.Where(o => Math.Abs(o.T1 - lo) < tol).Select(o => o.T1 - o.T0)), hi + Into(near.Where(o => Math.Abs(o.T0 - hi) < tol).Select(o => o.T1 - o.T0)));
+            }
+
+            Add("N5", mesh.Diameter, true, at => Ends(true, at), rect.Y0 + e, z, Count(rect.Y1 - rect.Y0), mesh.Spacing);
+            Add("N6", mesh.Diameter, false, at => Ends(false, at), rect.X0 + e, z - mesh.Diameter, Count(rect.X1 - rect.X0), mesh.Spacing);
         }
 
         return new MemberRebars(plateId, cover, Distinct(list));

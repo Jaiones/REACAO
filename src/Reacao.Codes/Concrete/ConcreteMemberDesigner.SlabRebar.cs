@@ -20,7 +20,7 @@ public sealed partial class ConcreteMemberDesigner
     /// comum com outra laje no mesmo plano, avançam <see cref="ConcreteCriteria.SlabNegativeReach"/> do maior lx das duas para cada lado
     /// (só a laje de menor número os gera); na borda sem continuidade, <see cref="ConcreteCriteria.SlabEdgeReach"/>·lx para dentro, com
     /// gancho de 90° para baixo no apoio. As pontas que acabam na laje maciça também descem até o cobrimento de baixo (Carvalho
-    /// e Figueiredo Filho, fig. 7.19): a perna apoia a barra na altura certa; na nervurada, em que elas ficam na capa, param retas.</item>
+    /// e Figueiredo Filho, fig. 7.19): a perna apoia a barra na altura certa; na nervurada e na de vigota, em que elas ficam na capa, param retas.</item>
     /// <item>Aberturas (pelo retângulo de cada uma): as barras que passam por ela são cortadas a um cobrimento da borda,
     /// e a área cortada volta como reforço no contorno (13.2.5): metade de cada lado, barras paralelas encostadas na
     /// abertura, com ℓb (9.4.2.4) além de cada canto.</item>
@@ -443,7 +443,7 @@ public sealed partial class ConcreteMemberDesigner
                 var under = others.Append(plate).Where(o => Rect(frame, o.Outline) is var r && at.X >= r.X0 - 1e-6 && at.X <= r.X1 + 1e-6 && at.Y >= r.Y0 - 1e-6 && at.Y <= r.Y1 + 1e-6).ToList();
                 var inside = !criteria.SlabTopLegs && under.Any(o => Rect(frame, o.Outline) is var r
                     && (alongX ? Math.Min(at.X - r.X0, r.X1 - at.X) : Math.Min(at.Y - r.Y0, r.Y1 - at.Y)) > cover + b.Diameter);
-                var leg = inside || under.Count == 0 || under.Any(o => o.System is { Type: SlabType.Ribbed }) ? 0
+                var leg = inside || under.Count == 0 || under.Any(o => o.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist }) ? 0
                     : Vector3.Dot(end - origin, ez) + under.Min(o => o.Thickness) / 2 - cover - b.Diameter / 2;
                 return leg > 0.02 ? [end - ez * leg] : [];
             }
