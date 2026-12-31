@@ -259,6 +259,9 @@ public static class SafetyFixes
         new(1676, 62, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "pilares de concreto com emenda ou esperas da fundação: refaça as barras e as folhas de pilar e de fundação (faltava o estribo a até 4φ além da ponta de baixo das barras emendadas, NBR 6118:2023, 9.5.2.4.2)"),
         new(1684, 62, m => Plates(m, IsConcrete), "lajes e paredes de concreto com barras de 5 mm: verifique de novo e refaça as barras e as folhas (o fio de 5 mm é CA-60, com a aderência η1 = 1,00 da NBR 6118:2023, Tabela 8.2, e era contado com a do CA-50, 2,25: a ancoragem e o traspasse saíam com 37 % do comprimento e a abertura de fissuras com 44 % do valor)"),
         new(1692, 62, BeamsMeetingOffColumns, "vigas de concreto que se apoiam em outras vigas fora dos pilares: verifique de novo (onde a viga de apoio é mais baixa ou acaba no nó, a ancoragem das barras de baixo saía atendida sem ter sido calculada, NBR 6118:2023, 18.3.2.4.1; agora fica pendente ou é conferida)"),
+        new(1693, 62, ColumnsHeldByBeams, "pilares de concreto que acabam em viga alinhada com o topo deles ou que nascem em viga: verifique de novo e refaça as barras e as folhas (as barras de cima acabavam retas, sem conferir a ancoragem, e as esperas do pé não eram verificadas nem saíam no desenho e na lista, NBR 6118:2023, 9.4.2.1 e 9.4.2.5)"),
+        new(1693, 62, m => m.Foundations.Where(f => f is { Kind: FoundationKind.EdgeFooting, LeverBeam: not null, SoilFriction: not null }).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "sapatas de divisa com viga alavanca e atrito da base gravado: verifique de novo o deslizamento (o empuxo que a viga, engastada no pilar, faz na base não entrava)"),
+        new(1693, 62, m => m.LoadCases.Any(c => c.Nature == LoadNature.Wind) ? m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "pilares de concreto em projeto com vento: verifique de novo (o deslocamento horizontal pelo vento não era verificado nem avisado: H/1700 no total e Hi/850 entre pavimentos, NBR 6118:2023, Tabela 13.3)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -404,6 +407,15 @@ public static class SafetyFixes
     {
         var (z0, levels) = Reacao.Codes.Stability.StoreyLevels.Of(m);
         return levels.Count == 0 ? [] : m.Supports.Where(s => s.Node.Z > z0 + 1e-3 && s.Node.Z < levels[0] - 1e-3).Select(s => new EntityRef(EntityKind.Node, s.Node.Id));
+    }
+
+    // Pilares de concreto com uma ponta só na viga: sem outro pilar, apoio nem fundação no nó.
+    private static IEnumerable<EntityRef> ColumnsHeldByBeams(StructuralModel m)
+    {
+        var held = m.Supports.Select(s => s.Node.Id).Concat(m.Foundations.SelectMany(f => f.Columns).Select(c => c.Node)).ToHashSet();
+        return m.Members.Where(x => IsConcrete(x.Material)).SelectMany(x => new[] { (Node: x.Start.Id, Member: x), (Node: x.End.Id, Member: x) }).GroupBy(p => p.Node, p => p.Member)
+            .Where(g => !held.Contains(g.Key)).Select(g => g.ToLookup(x => m.EffectiveDesign(x).Role == MemberRole.Column))
+            .Where(g => g[true].Count() == 1 && g[false].Any()).Select(g => g[true].First().Id).Distinct().Select(id => new EntityRef(EntityKind.Member, id));
     }
 
     // Barras de aço com furos de ligação nas mesas (5.4.2.6).

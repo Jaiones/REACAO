@@ -147,6 +147,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Barras de fora dos cantos só nas faces maiores do pilar (<see cref="ConcreteCriteriaKeys.ColumnLongFaces"/>).</summary>
     public bool ColumnLongFaces { get; init; }
 
+    /// <summary>Emenda comprimida do pilar reduzida pela sobra de aço (<see cref="ConcreteCriteriaKeys.ColumnReducedLap"/>).</summary>
+    public bool ColumnReducedLap { get; init; }
+
     /// <summary>Perna de 90° na ponta de dentro dos negativos da laje (<see cref="ConcreteCriteriaKeys.SlabTopLegs"/>).</summary>
     public bool SlabTopLegs { get; init; } = true;
 
@@ -408,6 +411,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             // Em incêndio, mais de 4 barras dão 12 min a mais (FireDesign.Column). Ímpar sobe para o par seguinte: as barras vão aos pares nas faces opostas.
             ColumnMinBars = 2 * (int)Math.Ceiling(Within(ConcreteCriteriaKeys.ColumnMinBars, 4, 40, c.FireMinutes is null ? c.ColumnMinBars : 6) / 2),
             ColumnLongFaces = options.TryGetValue(ConcreteCriteriaKeys.ColumnLongFaces, out var lf) && lf == "true",
+            ColumnReducedLap = options.TryGetValue(ConcreteCriteriaKeys.ColumnReducedLap, out var rl) && rl == "true",
             FullBottomBars = options.TryGetValue(ConcreteCriteriaKeys.FullBottomBars, out var fb) && fb == "true",
             SlabNegativeReach = Within(ConcreteCriteriaKeys.SlabNegativeReach, 0.1, 0.5, c.SlabNegativeReach),
             SlabEdgeReach = Within(ConcreteCriteriaKeys.SlabEdgeReach, 0.1, 0.5, c.SlabEdgeReach),

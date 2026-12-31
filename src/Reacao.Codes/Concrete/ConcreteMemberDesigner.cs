@@ -37,9 +37,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        return MemberChecksRunner.Each(model, memberIds, cancellationToken, memberChecked, m => CheckMember(model, m, forces, ultimate) is var r && ClassNote(m.Material) is { } note
-            ? r with { Notes = r.Notes.Append(note).ToList() }
-            : r, m => Turn(model, m));
+        var lines = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
+        return MemberChecksRunner.Each(model, memberIds, cancellationToken, memberChecked, m =>
+        {
+            var r = CheckMember(model, m, forces, ultimate);
+            // Fora da escolha das barras, que não mudam o deslocamento da estrutura.
+            if (r.Checks.Count > 0 && model.EffectiveDesign(m).Role == MemberRole.Column)
+                r = r with { Checks = [.. r.Checks, .. WindDrift(model, m, forces, lines.Value)] };
+            return ClassNote(m.Material) is { } note ? r with { Notes = r.Notes.Append(note).ToList() } : r;
+        }, m => Turn(model, m));
     }
 
     // Vez de cada peça: o pilar usa a armadura do lance de cima, a viga a dos pilares e a que passa por dentro no nó a das que a
@@ -1292,28 +1298,20 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     /// <summary>
-    /// Pilar que nasce numa viga (sem apoio nem pilar embaixo): as barras dele ancoram na viga, por aderência, sem
-    /// gancho por estarem comprimidas (9.4.2.4 e 9.4.2.5). Aviso com o maior φ cujo ℓb cabe na altura da viga menos o cobrimento.
+    /// Pilar que nasce numa viga (<see cref="CarryingBeams"/>): as barras dele ancoram na viga, por aderência, sem gancho por estarem
+    /// comprimidas (9.4.2.4 e 9.4.2.5). Aviso com o maior φ cujo ℓb cabe nela; as barras escolhidas são conferidas em ANCORAGEM_PILAR_NA_VIGA.
     /// </summary>
     private static CriteriaIssue? ColumnOnBeam(StructuralModel model, Member m, ConcreteDesignParameters concrete, double cover)
     {
-        var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
-        if (model.Supports.Any(s => s.Node.Id == foot.Id))
+        if (StartersOnBeam(model, m, cover, 0.010) is not { Room: var room, Beam: var beam })
             return null;
-        var here = model.Members.Where(o => o.Id != m.Id && (o.Start.Id == foot.Id || o.End.Id == foot.Id)).ToList();
-        if (here.Any(o => IsRole(model, o, MemberRole.Column) && Math.Min(o.Start.Z, o.End.Z) < foot.Z - 1e-3))
-            return null;
-        var beams = here.Where(o => IsRole(model, o, MemberRole.Beam) && o.Section.Bounds is not null).ToList();
-        if (beams.Count == 0)
-            return null;
-        var hb = beams.Max(o => o.Section.Bounds!.ZMax - o.Section.Bounds!.ZMin);
-        var room = hb - cover;
+        var hb = beam.Section.Bounds!.ZMax - beam.Section.Bounds.ZMin;
         var pt = CultureInfo.GetCultureInfo("pt-BR");
         var fits = new[] { 0.010, 0.0125, 0.016, 0.020, 0.025, 0.032 }.Where(d => Detailing.Anchorage.Basic(d, concrete) <= room).ToList();
         var text = fits.Count == 0 ? "nenhuma bitola de 10 a 32 mm ancora reta nessa altura: use gancho no fim da espera ou aumente a viga"
             : $"cabem barras retas até φ{(fits[^1] * 1000).ToString("0.#", pt)} (ℓb = {(Detailing.Anchorage.Basic(fits[^1], concrete) * 100).ToString("0", pt)} cm)";
         return new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_SOBRE_VIGA",
-            $"O pilar nasce na viga {beams.MaxBy(o => o.Section.Bounds!.ZMax - o.Section.Bounds!.ZMin)!.Id} (viga de transição, h = {(hb * 100).ToString("0", pt)} cm): "
+            $"O pilar nasce na viga {beam.Id} (viga de transição, h = {(hb * 100).ToString("0", pt)} cm): "
             + $"as barras dele ancoram na viga (9.4.2.4); {text}. A viga já recebe a carga do pilar no cálculo.");
     }
 

@@ -22,7 +22,8 @@ internal static class ColumnDrift
         {
             // Pavimento é onde há laje ou pano de carga na horizontal: a altura das barras (longarina, travessa, mesa de uma torre)
             // não serve, porque daria pavimentos a um galpão.
-            _levels = model.Shells.Select(x => x.Nodes.Select(n => n.Z)).Concat(model.LoadPanels.Select(x => x.Outline.Select(v => v.Z)))
+            _levels = model.Shells.Select(x => x.Nodes.Select(n => n.Z)).Concat(model.Plates.Select(x => x.Outline)
+                .Concat(model.LoadPanels.Select(x => x.Outline)).Select(o => o.Select(v => v.Z)))
                 .Where(z => z.Max() - z.Min() < 1e-3).Select(z => z.First()).Distinct().ToList();
             var columns = StoreyLevels.Columns(model).Select(m => (m.Id, Low: m.Start.Z < m.End.Z ? m.Start : m.End, High: m.Start.Z < m.End.Z ? m.End : m.Start)).ToList();
             var from = columns.ToLookup(c => c.Low.Id);

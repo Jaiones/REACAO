@@ -263,7 +263,7 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.SlabHinged = true;
         vm.TwoLegWidth = "40";
         (vm.ColumnLeastSteel, vm.BeamFewestBars) = (true, true);
-        (vm.ColumnMinBars, vm.ColumnLongFaces) = ("6", true);
+        (vm.ColumnMinBars, vm.ColumnLongFaces, vm.ColumnReducedLap) = ("6", true, true);
         (vm.VibratorGap, vm.CrackLimit) = ("6", "0.2");
         (vm.PunchingDiameter, vm.PunchingFirst, vm.PunchingSpacing, vm.PunchingGlobal) = ("12.5", "0.4", "0.5", true);
         (vm.PileCapMinAngle, vm.PileCapMaxAngle, vm.PileCapMinSpacing, vm.PileCapEdge) = ("45", "55", "3", "20");
@@ -308,6 +308,7 @@ public sealed class ConcreteModuleTests : IDisposable
             MinAngle = 45, MaxAngle = 55, MinSpacing = 3, UpliftRatio = 0.3, EdgeDistance = 0.20, SideDiameter = 0.010, SideSpacing = 0.15, TopDiameter = 0.0125, TopRatio = 0.25,
         }, ConcreteCriteria.ForSlabs(model).PileCap);
         Assert.Equal((6, 6, false, true), (beam.ColumnMinBars, column.ColumnMinBars, beam.ColumnLongFaces, column.ColumnLongFaces));
+        Assert.Equal((false, true), (beam.ColumnReducedLap, column.ColumnReducedLap));
         Assert.Equal((true, false), (beam.BeamFewestBars, column.BeamFewestBars));
         Assert.Equal((true, 0.010, 0.45, 0.0063), (beam.StirrupSingleBand, beam.HangerDiameter, beam.SkinHeight, beam.SkinDiameter));
         Assert.Equal((false, null, 0.60, 0.008), (column.StirrupSingleBand, column.HangerDiameter, column.SkinHeight, column.SkinDiameter));

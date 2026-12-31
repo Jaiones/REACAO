@@ -127,6 +127,8 @@ public static partial class ProjectMemorial
             chapters.Add(slabs with { Tables = [.. slabs.Tables, .. PrestressDesign(document, set)] });
         if (Stairs(document) is { } stairs)
             chapters.Add(stairs);
+        if (ultimate && MemberSteel(document, forces, results) is { } memberSteel)
+            chapters.Add(memberSteel);
         Step("Lajes e punção");
         var ultimateNames = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var supports = SupportEnvelopes(document, set, ultimateNames);
