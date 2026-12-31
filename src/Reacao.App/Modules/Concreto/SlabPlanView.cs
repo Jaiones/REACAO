@@ -282,10 +282,15 @@ public sealed class SlabPlanView : Control
         // Laje escolhida sem barra na camada: dizer, em vez de deixar em branco.
         if (selected is not null && BarsOf(selected, layer).Count == 0)
         {
-            var none = Text(Localizer.Instance[selected.Bars.Count == 0 ? "slabPlan.noBars" : layer switch { SlabPlanLayer.Top => "slabPlan.noTop", SlabPlanLayer.Topping => "slabPlan.noTopping", _ => "slabPlan.noBottom" }], 12, strong);
             var o = selected.Plate.Outline;
+            // O negativo comum sai na lista de uma das duas lajes: dizer em qual.
+            var shared = layer == SlabPlanLayer.Top ? floor.Slabs.Where(s => s != selected && BarsOf(s, layer).Any(b => b.Bar.Points.Any(p =>
+                Within(p, o) || Within(p + b.Bar.Direction * ((b.Bar.Count - 1) * b.Bar.Spacing), o)))).Select(s => $"L{s.Id}").ToList() : [];
+            var none = Text(shared.Count > 0 ? Localizer.Instance.Format("slabPlan.sharedTop", string.Join(", ", shared)) : Localizer.Instance[selected.Bars.Count == 0 ? "slabPlan.noBars" : layer switch { SlabPlanLayer.Top => "slabPlan.noTop", SlabPlanLayer.Topping => "slabPlan.noTopping", _ => "slabPlan.noBottom" }], 12, strong);
             context.DrawText(none, P((o.Min(p => p.X) + o.Max(p => p.X)) / 2, (o.Min(p => p.Y) + o.Max(p => p.Y)) / 2) + new Vector(-none.Width / 2, 14));
         }
+
+        static bool Within(Vector3 p, IReadOnlyList<Vector3> o) => p.X > o.Min(v => v.X) + 0.05 && p.X < o.Max(v => v.X) - 0.05 && p.Y > o.Min(v => v.Y) + 0.05 && p.Y < o.Max(v => v.Y) - 0.05;
 
         Vector3 Shift(RebarPlacement bar, int i) => bar.Direction * (i * bar.Spacing);
 

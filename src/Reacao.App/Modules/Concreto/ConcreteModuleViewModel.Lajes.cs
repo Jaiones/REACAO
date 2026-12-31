@@ -107,12 +107,8 @@ public sealed partial class ConcreteModuleViewModel
 
         private MemberRebars? Find(int id)
         {
-            _required ??= Flexure.Where(r => r.Ok).ToDictionary(r => r.Plate, r => (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY));
-            if (Ribbed.TryGetValue(id, out var r))
-                return ConcreteMemberDesigner.RibbedRebars(model, id, r.AsPerRib, r.AsTopPerRib, r.SolidTop, _moments, _required, r.SolidBottom, r.Cross)
-                    ?? ConcreteMemberDesigner.JoistRebars(model, id, r.AsPerRib, r.AsTopPerRib, _required);
-            return IsRibbed(model.Plates.First(p => p.Id == id)) ? null
-                : ConcreteMemberDesigner.SlabRebars(model, id, _required.TryGetValue(id, out var need) ? need : null, _moments, _required);
+            _required ??= ConcreteMemberDesigner.WithJoists(model, Flexure.Where(r => r.Ok).ToDictionary(r => r.Plate, r => (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY)), Ribbed);
+            return IsRibbed(model.Plates.First(p => p.Id == id)) && !Ribbed.ContainsKey(id) ? null : ConcreteMemberDesigner.PlateRebars(model, id, _required, _moments, Ribbed);
         }
     }
 
@@ -179,8 +175,8 @@ public sealed partial class ConcreteModuleViewModel
             {
                 _l.Format("slabPlan.rib.required", Num(rib.AsPerRib * 1e4), Num(rib.AsTopPerRib * 1e4)),
                 rib.Cross is var (crossBottom, crossTop) ? _l.Format("slabPlan.rib.cross", Num(crossBottom * 1e4), Num(crossTop * 1e4)) : "",
-                ConcreteMemberDesigner.JoistChord(plate) is var (area, phi) ? _l.Format(area >= rib.AsPerRib ? "slabPlan.rib.chordEnough" : "slabPlan.rib.chord",
-                    plate.System!.Product!, Num(phi * 1000, "0.0"), Num(area * 1e4), Num((rib.AsPerRib - area) * 1e4)) : "",
+                ConcreteMemberDesigner.JoistChord(plate) is var (area, phi, count) ? _l.Format(area >= rib.AsPerRib ? "slabPlan.rib.chordEnough" : "slabPlan.rib.chord",
+                    plate.System!.Product!, Num(phi * 1000, "0.0"), Num(area * 1e4), Num((rib.AsPerRib - area) * 1e4), count) : "",
                 plate.System is { PinnedRibs: true } && rib.AsTopPerRib <= 0 ? _l["slabPlan.rib.pinned"] : "",
             }.Where(t => t.Length > 0));
         else if (!SlabIsMesh)
