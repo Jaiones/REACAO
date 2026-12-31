@@ -1,4 +1,5 @@
 using Reacao.Catalogs;
+using Reacao.Codes.Design;
 using Reacao.Codes.Concrete;
 using Reacao.Core.Model;
 using Xunit;
@@ -19,6 +20,12 @@ public class JoistRebarsTests
         return m;
     }
 
+    private sealed class NoForces : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => [];
+        public IReadOnlyList<SectionForces> Stations(int member, string combination) => [];
+    }
+
     [Fact]
     public void Extra_bar_covers_what_the_girder_lacks_in_every_joist()
     {
@@ -29,8 +36,90 @@ public class JoistRebarsTests
         Assert.Equal(0.27, Math.Min(extra.Points[0].X, extra.Points[0].X + 6 * extra.Spacing * extra.Direction.X), 9);
         Assert.Equal(4.08, (extra.Points[1] - extra.Points[0]).Length, 9); // 4 cm além de cada borda
         Assert.Equal(0, extra.Points[1].X - extra.Points[0].X, 9);
-        Assert.Equal(["N1", "N5", "N6"], bars.Select(b => b.Mark));
+        Assert.Equal(["N1", "N4", "N4", "N5", "N6"], bars.Select(b => b.Mark));
         Assert.All(bars.Skip(1), m => Assert.True(Math.PI * m.Diameter * m.Diameter / 4 / m.Spacing >= 0.9e-4 - 1e-9));
+    }
+
+    // Duas biapoiadas de 4,0 m em y lado a lado na linha das vigotas (y = 4): vão de 4 m, menor lado de 3 m.
+    [Theory]
+    [InlineData(0.80e-4, 0.9e-4)] // 0,15 × 0,80 / 0,42 = 0,29 cm²/m: manda o mínimo de 0,9
+    [InlineData(4.20e-4, 1.5e-4)] // 0,15 × 4,20 / 0,42 = 1,5 cm²/m
+    public void Pinned_joists_get_one_short_top_bar_over_the_beam_between_two_slabs(double asPerRib, double need)
+    {
+        var m = Model();
+        var first = m.Plates.First();
+        m.SetPlate(first with { Id = 2, Outline = [new(0, 4, 3), new(3, 4, 3), new(3, 8, 3), new(0, 8, 3)] });
+        var steel = m.Plates.ToDictionary(p => p.Id, p => ConcreteMemberDesigner.JoistCrackSteel(p, asPerRib)!.Value);
+        Assert.Equal((double.NaN, need), (steel[1].TopX, Math.Round(steel[1].TopY, 9)));
+
+        var top = Assert.Single(ConcreteMemberDesigner.JoistRebars(m, 1, asPerRib, 0, steel)!.Bars, b => b.Mark.StartsWith("N3", StringComparison.Ordinal));
+        Assert.True(Math.PI * top.Diameter * top.Diameter / 4 / top.Spacing >= need - 1e-9);
+        Assert.Equal(2, top.Points.Count); // reta: na capa não há altura para a perna
+        Assert.Equal((3.25, 4.75), (Math.Round(top.Points.Min(p => p.Y), 6), Math.Round(top.Points.Max(p => p.Y), 6))); // 0,25 × 3 m para cada lado
+        // A comum sai numa laje só; a borda de fora de cada uma ganha a N4, 0,20 × 3 m para dentro.
+        Assert.DoesNotContain(ConcreteMemberDesigner.JoistRebars(m, 2, asPerRib, 0, steel)!.Bars, b => b.Mark[..2] == "N3");
+        var edge = Assert.Single(ConcreteMemberDesigner.JoistRebars(m, 2, asPerRib, 0, steel)!.Bars, b => b.Mark[..2] == "N4");
+        Assert.Equal(7.40, edge.Points.Min(p => p.Y), 6);
+        // Vigota contínua não usa a construtiva.
+        Assert.Null(ConcreteMemberDesigner.JoistCrackSteel(first with { System = first.System! with { PinnedRibs = false } }, asPerRib));
+    }
+
+    [Fact]
+    public void Joists_that_land_on_the_beam_give_the_shared_bar_when_the_other_slab_runs_along_it()
+    {
+        // A laje 1 tem as vigotas em x, paralelas à viga y = 4; as da laje 2, em y, chegam nela.
+        var m = Model();
+        var first = m.Plates.First();
+        m.SetPlate(first with { System = first.System! with { Direction = new Vector3(1, 0, 0) } });
+        m.SetPlate(first with { Id = 2, Outline = [new(0, 4, 3), new(3, 4, 3), new(3, 8, 3), new(0, 8, 3)] });
+        var steel = m.Plates.ToDictionary(p => p.Id, p => ConcreteMemberDesigner.JoistCrackSteel(p, 0.80e-4)!.Value);
+        Assert.DoesNotContain(ConcreteMemberDesigner.JoistRebars(m, 1, 0.80e-4, 0, steel)!.Bars, b => b.Mark[..2] == "N3");
+        Assert.Single(ConcreteMemberDesigner.JoistRebars(m, 2, 0.80e-4, 0, steel)!.Bars, b => b.Mark[..2] == "N3");
+    }
+
+    [Fact]
+    public void Topping_mesh_laps_over_the_beam_only_where_the_next_slab_has_a_topping()
+    {
+        // A laje 2 ocupa metade da borda y = 4 da laje 1 (x de 0 a 1,5).
+        var m = Model();
+        m.SetPlate(m.Plates.First() with { Id = 2, Outline = [new(0, 4, 3), new(1.5, 4, 3), new(1.5, 8, 3), new(0, 8, 3)] });
+        IEnumerable<RebarPlacement> Mesh(int id) => ConcreteMemberDesigner.JoistRebars(m, id, 0.39e-4, 0)!.Bars.Where(b => b.Mark[..2] is "N5" or "N6" && Math.Abs(b.Points[1].X - b.Points[0].X) < 1e-9);
+        var one = Mesh(1).ToList();
+        Assert.Equal(2, one.Count);
+        var (into, stops) = (one.Max(b => b.Points.Max(p => p.Y)), one.Min(b => b.Points.Max(p => p.Y)));
+        Assert.True(stops < 4);
+        var back = Assert.Single(Mesh(2)).Points.Min(p => p.Y);
+        Assert.Equal(into - 4, 4 - back, 9); // metade do traspasse em cada laje
+        // C25, φ5 CA-60 liso (η1 = 1): ℓb = 51 cm, traspasse de 2·ℓb com todas as barras na mesma seção, reduzido pela folga de aço.
+        Assert.InRange(into - back, 0.90, 1.15);
+        Assert.All(one, b => Assert.True(b.Points.Min(p => p.Y) > 0));
+    }
+
+    [Fact]
+    public void Bars_stop_at_the_openings()
+    {
+        var m = Model();
+        m.SetPlate(m.Plates.First() with { Openings = [[new(1, 1, 3), new(2, 1, 3), new(2, 2, 3), new(1, 2, 3)]] });
+        Assert.All(ConcreteMemberDesigner.JoistRebars(m, 1, 0.80e-4, 0)!.Bars.Where(b => b.Mark[..2] is "N1" or "N5" or "N6"), b =>
+        {
+            for (var i = 0; i < b.Count; i++)
+            {
+                var (p, q) = (b.Points[0] + b.Direction * (i * b.Spacing), b.Points[1] + b.Direction * (i * b.Spacing));
+                Assert.False(Math.Max(Math.Min(p.X, q.X), 1) <= Math.Min(Math.Max(p.X, q.X), 2) && Math.Max(Math.Min(p.Y, q.Y), 1) <= Math.Min(Math.Max(p.Y, q.Y), 2));
+            }
+        });
+    }
+
+    [Fact]
+    public void Quantities_count_the_joist_slab_steel()
+    {
+        var m = Model();
+        var ribbed = new Dictionary<int, (double, double, double, double, (double, double)?)> { [1] = (0.80e-4, 0, 0, 0, null) };
+        var slab = Assert.Single(ConcreteMemberDesigner.Quantities(m, new NoForces(), ribbedSteel: ribbed).Slabs);
+        var bars = ConcreteMemberDesigner.PlateRebars(m, 1, ConcreteMemberDesigner.WithJoists(m, null, ribbed), null, ribbed)!.Bars;
+        Assert.Contains(bars, b => b.Mark == "N1");
+        Assert.Equal(bars.Sum(b => b.Count), slab.Steel.Sum(s => s.Quantity));
+        Assert.True(slab.SteelMass > 0);
     }
 
     [Fact]
