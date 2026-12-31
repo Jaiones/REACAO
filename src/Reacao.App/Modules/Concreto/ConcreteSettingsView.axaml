@@ -362,6 +362,9 @@
             <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.columnLongFaces}" Tag="{l:Tr concreteModule.columnLongFaces.note}" IsEnabled="{Binding HasColumnCriteria}">
               <CheckBox IsChecked="{Binding ColumnLongFaces}" />
             </HeaderedContentControl>
+            <HeaderedContentControl Classes="opt" Header="{l:Tr concreteModule.columnReducedLap}" Tag="{l:Tr concreteModule.columnReducedLap.note}" IsEnabled="{Binding HasColumnCriteria}">
+              <CheckBox IsChecked="{Binding ColumnReducedLap}" />
+            </HeaderedContentControl>
           </StackPanel>
         </ScrollViewer>
       </TabItem>

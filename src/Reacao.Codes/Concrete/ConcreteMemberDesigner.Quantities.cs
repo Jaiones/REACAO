@@ -214,7 +214,7 @@ public sealed partial class ConcreteMemberDesigner
             var above = Above(model, m);
             var up = above is null ? null : ColumnFrame(model, above.Id, forces);
             var lap = above is null || Fck(m.Material) is not { } fck ? 0
-                : up is null ? Laps.Compression(bars.Diameter, new ConcreteDesignParameters(fck), double.IsFinite(required) ? required : bars.Area, bars.Area)
+                : up is null ? Laps.Compression(bars.Diameter, new ConcreteDesignParameters(fck), criteria.ColumnReducedLap && double.IsFinite(required) ? required : bars.Area, bars.Area)
                 : UpperLap(model, up, forces, bars.Diameter, double.IsFinite(required) ? required / bars.Area : 1,
                     circle || up.Detail.Circle ? bars.Area : StarterArea(bars.Diameter, up.Detail));
             var positions = ColumnBarPositions(model, m, circle, b, h, cover, stirrups.Diameter, bars.Diameter, bars.Count, criteria.ColumnLongFaces);
@@ -553,7 +553,7 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Traspasse das esperas no pé do lance <paramref name="up"/>, pela maior das duas bitolas e o concreto dele: o comprimido
-    /// (9.5.2.3) com a maior relação As,calc/As,ef dos dois lances e, se alguma combinação última traciona barras ali, o
+    /// (9.5.2.3) inteiro, ou com a maior relação As,calc/As,ef dos dois lances se o critério do lance deixa reduzir, e, se alguma combinação última traciona barras ali, o
     /// tracionado (9.5.2.2) com 100 % das barras na mesma seção (α0t = 2) e a tensão que elas têm.
     /// </summary>
     private static double UpperLap(StructuralModel model, ColumnGeometry up, IDesignForces forces, double diameter, double ratio, double starters)
@@ -562,7 +562,7 @@ public sealed partial class ConcreteMemberDesigner
         var concrete = new ConcreteDesignParameters(Fck(up.Member.Material)!.Value);
         var phi = Math.Max(diameter, d.Bars.Diameter);
         var least = Math.Min(starters, d.Bars.Area);
-        var used = Math.Min(1, Math.Max(ratio, double.IsFinite(d.RequiredArea) ? d.RequiredArea / least : 1));
+        var used = !ConcreteCriteria.For(model, up.Member).ColumnReducedLap ? 1 : Math.Min(1, Math.Max(ratio, double.IsFinite(d.RequiredArea) ? d.RequiredArea / least : 1));
         var compression = Laps.Compression(phi, concrete, used, 1);
         var tension = Math.Min(1, FootTension(up, forces, concrete) * d.Bars.Area / least);
         return tension > 0 ? Math.Max(compression, Laps.Tension(phi, concrete, 100, tension, 1)) : compression;

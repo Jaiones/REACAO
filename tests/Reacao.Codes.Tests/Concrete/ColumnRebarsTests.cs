@@ -85,7 +85,7 @@ public class ColumnRebarsTests
     }
 
     [Theory]
-    [InlineData(800, 0.012, 0.15, 2)]
+    [InlineData(800, 0.012, 0.15, 3)]
     [InlineData(1900, 0.016, 0.19, 5)]
     [InlineData(3200, 0.020, 0.20, 6)]
     public void Lapped_bars_at_the_foot_get_closer_stirrups_in_the_outer_thirds(double load, double phi, double spacing, int parts)
@@ -621,12 +621,16 @@ public class ColumnRebarsTests
             : [new(0, -800, 0, 0, 0, 0, 0), new(3, -800, 0, 0, 0, 0, 0)];
     }
 
-    private static (StructuralModel Model, ConcreteColumnDetail Lower, List<RebarPlacement> Bars) Storeys(double lower, double upper, double axial, double moment)
+    private static (StructuralModel Model, ConcreteColumnDetail Lower, List<RebarPlacement> Bars) Storeys(double lower, double upper, double axial, double moment, bool reduced = false)
     {
         var model = Model(new RectangleSection(0.30, 0.40).ToCoreSection());
+        model.SetDesignCriterion(new DesignCriterion("Pilar", MaterialKind.CastInPlaceConcrete, new MemberDesign { Role = MemberRole.Column })
+        {
+            Options = reduced ? new Dictionary<string, string> { [ConcreteCriteriaKeys.ColumnReducedLap] = "true" } : [],
+        });
         model.AddNode(3, 2, 5, 6);
         model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), new RectangleSection(0.30, 0.40).ToCoreSection(),
-            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Column } });
+            Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Column }, Criterion = new CriterionLink("Pilar") });
         model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(8, lower) }, new MemberReinforcement(2) { Longitudinal = new BarSet(8, upper) }];
         var forces = new TwoStoreys(axial, moment);
         return (model, ConcreteMemberDesigner.DetailColumn(model, 1, forces, new(8, lower))!, [.. ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal)]);
@@ -638,9 +642,12 @@ public class ColumnRebarsTests
         var c30 = new ConcreteDesignParameters(30);
         double Lb(double phi) => Reacao.Codes.Concrete.Detailing.Anchorage.Basic(phi, c30, 500_000, goodBond: true);
 
-        // Só compressão, bitolas diferentes: o traspasse conta pela maior (φ 20), com o mínimo de 0,6ℓb (9.5.2.3). A As,mín de
+        // Sem reduzir pela sobra de aço (escolha do João, 30/12/2026), o traspasse comprimido é ℓb da maior bitola.
+        Assert.Equal(Lb(0.020), Storeys(0.010, 0.020, 800, 0).Lower.Lap, 9);
+
+        // Com a opção, só compressão, bitolas diferentes: o traspasse conta pela maior (φ 20), com o mínimo de 0,6ℓb (9.5.2.3). A As,mín de
         // cima (4,8 cm²) cabe nos 8 φ 10 de baixo (6,28 cm²), que servem de espera: 4,8/6,28 = 0,76 da tensão cheia.
-        var (_, light, bars) = Storeys(0.010, 0.020, 800, 0);
+        var (_, light, bars) = Storeys(0.010, 0.020, 800, 0, reduced: true);
         Assert.Equal(0.004 * 0.30 * 0.40 / (8 * Math.PI * 0.010 * 0.010 / 4) * Lb(0.020), light.Lap, 3);
         Assert.DoesNotContain(bars, b => b.Mark == "N4");
 

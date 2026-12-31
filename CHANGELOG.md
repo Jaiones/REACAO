@@ -343,6 +343,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Pilares, emenda: as barras dos lances e as esperas da fundação emendam com o comprimento de ancoragem inteiro (φ 10 em C30: 33 cm, antes 20). "Reduzir a emenda pela sobra de aço", na janela Concreto, volta ao comprimento menor de 9.5.2.3. As barras e as folhas de pilar de projetos existentes mudam: refaça-as. Sapata de divisa: o memorial explica por que a altura não é comparada com (a − ap)/3 na direção da viga alavanca. (#1693)
+- Memorial: tabela com todas as vigas e todos os pilares, com Md, As calculada, As adotada, barras e situação. (#1693)
 - Pilar circular com a cortante e a torção verificadas e levadas ao estribo (`CORTANTE` e `TORCAO`); antes saíam só como pendência. A NBR não dá bw e d da seção circular: valem D e 0,8·D do ACI 318.
 - Memorial com a carga vertical de cada pavimento, permanente e de uso, em kN e por m² de laje: a laje esquecida ou a carga lançada em dobro salta à vista (Kimura, 2007, cap. 5).
 - Aviso quando o prédio calculado em 1ª ordem é pouco rígido ao giro em planta, que o γz e o B2 não mostram, com o aumento do giro no memorial (Wight e MacGregor, 6ª ed., 12-9). Prédio com as paredes ou o núcleo perto do centro é o caso comum.

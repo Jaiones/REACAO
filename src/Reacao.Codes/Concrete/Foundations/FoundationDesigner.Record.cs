@@ -335,6 +335,10 @@ public static partial class FoundationDesigner
                         edgeChecks.Add(deflection);
                     if (pending is not null)
                         edgeNotes.Add(pending);
+                    // Escolha do João (30/12/2026), como Bastos, Sapatas de fundação, UNESP, 2023, item 1.10.4 e exemplo 8.
+                    edgeNotes.Add(new(CriteriaIssueKind.Note, "RIGIDEZ_VIGA_ALAVANCA",
+                        $"Na direção da viga alavanca a altura da sapata não é comparada com (a − ap)/3 = {(100 * (length - side) / 3).ToString("0", pt)} cm (h = {(100 * f.H).ToString("0", pt)} cm): "
+                        + "quem leva a flexão nessa direção é a viga alavanca, verificada na força cortante e na flexão. A rigidez é exigida na direção transversal a ela.", Norm with { Item = "22.6.1" }));
                 }
                 else if (levers.Count > 0)
                     edgeNotes.Add(new(CriteriaIssueKind.Note, "VIGA_ALAVANCA",

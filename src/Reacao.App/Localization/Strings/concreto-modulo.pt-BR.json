@@ -118,6 +118,8 @@
   "concreteModule.columnMinBars.note": "O pilar automático começa por esse número (4 a 40; em branco, 4, ou 6 com verificação de incêndio) e só passa dele quando o espaçamento ou o cálculo pede. Número ímpar sobe para o par seguinte, e o pilar circular leva ao menos 6 (18.4.2.2). Barras gravadas não mudam.",
   "concreteModule.columnLongFaces": "Barras só nas faces maiores",
   "concreteModule.columnLongFaces.note": "No pilar retangular, as barras de fora dos cantos vão todas para as duas faces maiores, também nas gravadas. Desmarcado, elas se dividem conforme o tamanho dos lados. Com a menor face acima de 40 cm, vale sempre a divisão pelos lados, porque ali a norma pede barra no meio (18.4.2.2).",
+  "concreteModule.columnReducedLap": "Reduzir a emenda pela sobra de aço",
+  "concreteModule.columnReducedLap.note": "Desmarcado, a emenda das barras do pilar sai com o comprimento de ancoragem inteiro e continua servindo se a armadura mudar na obra. Marcado, ela diminui na proporção entre a armadura calculada e a adotada, até o mínimo da NBR 6118:2023, 9.5.2.3. Onde o momento traciona as barras no pé do lance, vale também a emenda tracionada, com a tensão calculada. Vale para o pilar retangular e o circular.",
   "concreteModule.fullBottomBars": "Barras de baixo sem corte",
   "concreteModule.fullBottomBars.note": "Todas as barras de baixo vão de apoio a apoio, em vez de parar onde o diagrama de momentos deixa de pedir (18.3.2.3).",
   "concreteModule.negativeReach": "Negativo entre lajes: fração do vão",

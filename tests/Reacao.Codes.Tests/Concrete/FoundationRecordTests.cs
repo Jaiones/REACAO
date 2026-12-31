@@ -246,6 +246,8 @@ public class FoundationRecordTests
         Assert.Equal(moment / 2, sliding.Symbols.Single(s => s.Name == "H,alavanca").Value, 6);
         Assert.Equal(Math.Sqrt(Math.Pow(10 + moment / 2, 2) + 25), sliding.Symbols.Single(s => s.Name == "Hd").Value, 6);
         Assert.Single(r.Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA");
+        // Bastos, Sapatas de fundação, UNESP, 2023, 1.10.4: a rigidez é conferida só na direção transversal à viga, e o memorial diz isso.
+        Assert.Contains("quem leva a flexão nessa direção é a viga alavanca", Assert.Single(r.Notes, n => n.Id == "RIGIDEZ_VIGA_ALAVANCA").Message);
 
         // Mesmo sem força horizontal na análise ele é conferido; sem pilar de concreto ou sem a seção da viga, não há pórtico.
         Assert.Contains(FoundationDesigner.Check(framed, StrapLoads, At).Checks, k => k.Id == "DESLIZAMENTO");
