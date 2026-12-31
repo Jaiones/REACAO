@@ -705,7 +705,7 @@ public class ConcreteBeamDetailTests
     [Fact]
     public void SpacingOfOneBeamMatchesTheWholeModel()
     {
-        // Corrida 20 + 24 + 24 + 24 cm com 28 φ 20 em cima nas pontas, de 8 m para que os 17 m não caibam numa barra comercial: as barras da quarta viga atravessam a terceira,
+        // Corrida 20 + 24 + 24 + 24 cm com 28 φ 20 em cima nas pontas e 4 φ 10 nas do meio, de 8 m para que os 17 m não caibam numa barra comercial: as barras da quarta viga atravessam a terceira,
         // de 45 cm, e barras de vigas vizinhas ficam apertadas. Os avisos pedidos viga a viga são os do modelo inteiro (NBR 6118:2023, 18.3.2.2).
         var m = new Reacao.Core.Model.StructuralModel();
         var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
@@ -718,7 +718,7 @@ public class ConcreteBeamDetailTests
         // Cada vão com a sua bitola: com a mesma nos quatro, as barras das vigas curtas deixam de apertar as vizinhas.
         m.SetDesignCriterion(new("Concreto, viga", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new() { Role = Reacao.Core.Model.MemberRole.Beam })
             { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SameDiameter] = "0" } });
-        m.Reinforcements = [.. new[] { 1, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = new Reacao.Core.Model.BarSet(28, 0.020) })];
+        m.Reinforcements = [.. new[] { 1, 2, 3, 4 }.Select(i => new Reacao.Core.Model.MemberReinforcement(i) { Top = i is 1 or 4 ? new(28, 0.020) : new(4, 0.010), Bottom = new(i == 1 ? 3 : 4, 0.008) })];
         var forces = new SpanForces((_, _) => (20, -60), id => x[id] - x[id - 1]);
         var all = ConcreteMemberDesigner.SpacingIssues(m, forces);
         Assert.Contains(all, i => i.Member != i.OtherMember);
@@ -1373,9 +1373,13 @@ public class ConcreteBeamDetailTests
         Assert.True(Far(2, false) >= 4 - 0.10);
         Assert.DoesNotContain(ConcreteMemberDesigner.SpacingIssues(m, forces), i => i.Member != i.OtherMember);
 
-        // Sem a vizinha, a mesma viga reprova na ancoragem.
+        // Sem a vizinha, a mesma viga reprova na ancoragem com as φ 16 adotadas; a automática escolhe a bitola que ancora, de ℓb menor (9.4.2.4).
         m.RemoveMember(2);
-        Assert.Contains(ConcreteMemberDesigner.DetailBeam(m, 1, forces)!.Result.Checks, c => c.Id == "ANCORAGEM_APOIO_SUPERIOR" && !c.Ok);
+        bool Loose(ConcreteBeamDetail x) => x.Result.Checks.Any(c => c.Id == "ANCORAGEM_APOIO_SUPERIOR" && !c.Ok);
+        Assert.True(Loose(ConcreteMemberDesigner.DetailBeam(m, 1, forces, top: new(2, 0.016))!));
+        var free = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        Assert.False(Loose(free));
+        Assert.True(free.Top!.Diameter < 0.016);
     }
 
     [Fact]
@@ -1726,8 +1730,8 @@ public class ConcreteBeamDetailTests
     }
 
     [Theory]
-    [InlineData("0", 0.010, 0.0125)] // Cada vão com a menor área: 3 φ 10 (2,36 cm²) e 2 φ 12,5 (2,45).
-    [InlineData(null, 0.0125, 0.0125)] // 4 % de aço a mais no primeiro vão, e o par corre os dois.
+    [InlineData("0", 0.0125, 0.016)] // Cada vão com a sua: 3 φ 12,5 (3,68 cm²) e 2 φ 16 (4,02).
+    [InlineData(null, 0.016, 0.016)] // 9 % de aço a mais no primeiro vão, e o par corre os dois.
     public void Neighbouring_spans_take_the_same_diameter_when_it_costs_little(string? extra, double first, double second)
     {
         // As de 2,21 e 2,38 cm² pelo momento do meio do vão. Uniformizar as bitolas da viga contínua é prática de prancha
@@ -1738,7 +1742,7 @@ public class ConcreteBeamDetailTests
             m.SetDesignCriterion(new("Concreto, viga", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new() { Role = Reacao.Core.Model.MemberRole.Beam })
                 { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.SameDiameter] = extra } });
 
-        var forces = new SpanForces((id, x) => id < 10 ? (0, (id == 1 ? 48 : 51) * (1 - Math.Pow((x - 2) / 2, 2)) - 5) : (0, 0), id => id < 10 ? 4 : 3);
+        var forces = new SpanForces((id, x) => id < 10 ? (0, (id == 1 ? 72 : 78) * (1 - Math.Pow((x - 2) / 2, 2)) - 5) : (0, 0), id => id < 10 ? 4 : 3);
         var details = new[] { 1, 2 }.Select(id => ConcreteMemberDesigner.DetailBeam(m, id, forces)!).ToList();
         Assert.Equal([first, second], details.Select(d => d.Bottom.Diameter));
         Assert.All(details, d => Assert.True(d.Result.Ok, string.Join(", ", d.Result.Checks.Where(k => !k.Ok).Select(k => k.Id))));

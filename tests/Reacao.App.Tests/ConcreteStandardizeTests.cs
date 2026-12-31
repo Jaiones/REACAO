@@ -9,7 +9,7 @@ using Xunit;
 namespace Reacao.App.Tests;
 
 // Tela da padronização das armaduras por grupo (ConcreteMemberDesigner.Standardize, #923; contas no StandardizeTests do
-// Codes). Duas vigas biapoiadas 20 × 50 de 6 m, com 20 e 22 kN/m: Md = qL²/8 = 90 e 99 kN·m (Martha, Análise de
+// Codes). Duas vigas biapoiadas 20 × 50 de 6 m, com 15 e 16 kN/m: Md = qL²/8 = 67,5 e 72 kN·m (Martha, Análise de
 // Estruturas, 2. ed., 2017, cap. 3), armaduras próximas, um grupo só.
 public sealed class ConcreteStandardizeTests : IDisposable
 {
@@ -30,7 +30,7 @@ public sealed class ConcreteStandardizeTests : IDisposable
                 { Design = new MemberDesign { Role = MemberRole.Beam } });
             m.AddSupport(new Support(m.GetNode(2 * i + 1), [true, true, true, true, false, false]));
             m.AddSupport(new Support(m.GetNode(2 * i + 2), [false, true, true, true, false, false]));
-            q.Add(new MemberUniformLoad(b, LoadDirection.GlobalZ, i == 0 ? -20 : -22));
+            q.Add(new MemberUniformLoad(b, LoadDirection.GlobalZ, i == 0 ? -15 : -16));
         }
 
         m.AddLoadCase(q);

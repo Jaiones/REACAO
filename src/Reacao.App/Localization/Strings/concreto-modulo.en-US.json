@@ -111,7 +111,7 @@
   "concreteModule.crackLimit": "Crack width limit (mm)",
   "concreteModule.crackLimit.note": "From 0.05 to 0.4 mm, in the frequent combination. The smaller of this and Table 13.4 applies (0.4 in class I, 0.3 in II and III, 0.2 in IV). Use it for members in contact with water or when the client asks for it.",
   "concreteModule.beamFewestBars": "Prefer fewer bars",
-  "concreteModule.beamFewestBars.note": "Automatic beams take the smallest number of bars that covers As, thicker ones, within the preferred layers. When off, they take the least steel area. Saved bars do not change.",
+  "concreteModule.beamFewestBars.note": "Automatic beams take the smallest number of bars that covers As, thicker ones, within the preferred layers. When off, they accept up to 5 % more steel to have fewer bars. Saved bars do not change.",
   "concreteModule.columnLeastSteel": "Prefer the least steel area",
   "concreteModule.columnLeastSteel.note": "Automatic columns take the bar arrangement with the least area that passes, even with more bars. When off, they accept up to 10 % more steel to have fewer bars. Saved bars do not change.",
   "concreteModule.columnMinBars": "Minimum number of bars",

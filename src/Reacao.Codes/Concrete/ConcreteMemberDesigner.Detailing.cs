@@ -75,8 +75,29 @@ public sealed partial class ConcreteMemberDesigner
         return own is null || DetailSpan(model, memberId, forces, bottom, top, stirrups, phi) is not { } common || own.Result.Ok && !common.Result.Ok ? own : common;
     }
 
-    // O detalhe do vão sem olhar os vizinhos; com phi, a bitola de cada face que vier.
+    // O detalhe do vão sem olhar os vizinhos; com phi, a bitola de cada face que vier. A automática que não ancora no apoio extremo dá lugar à
+    // próxima mais fina que ancora, de comprimento básico menor (NBR 6118:2023, 9.4.2.4): antes era preciso limitar a biblioteca da viga à mão.
     private static ConcreteBeamDetail? DetailSpan(StructuralModel model, int memberId, IDesignForces forces, AdoptedBars? bottom, AdoptedBars? top, AdoptedStirrups? stirrups, (double? Bottom, double? Top) phi)
+    {
+        var detail = DetailWith(model, memberId, forces, bottom, top, stirrups, phi);
+        foreach (var low in new[] { true, false })
+        {
+            bool Loose(ConcreteBeamDetail d) => d.Result.Checks.Any(k => !k.Ok && !double.IsNaN(k.Provided) && k.Id == (low ? "ANCORAGEM_APOIO" : "ANCORAGEM_APOIO_SUPERIOR"));
+            if ((low ? bottom ?? (object?)phi.Bottom : top ?? (object?)phi.Top) is not null || detail is null || !Loose(detail) || (low ? detail.Bottom : detail.Top) is not { } bars)
+                continue;
+            foreach (var thinner in ConcreteCriteria.For(model, model.GetMember(memberId)).BarDiameters.Where(d => d < bars.Diameter - 1e-9).OrderDescending())
+                if (DetailWith(model, memberId, forces, bottom, top, stirrups, low ? (thinner, phi.Top) : (phi.Bottom, thinner)) is { } next && !Loose(next)
+                    && next.Result.Checks.Count(k => !k.Ok) < detail.Result.Checks.Count(k => !k.Ok))
+                {
+                    (detail, phi) = (next, low ? (thinner, phi.Top) : (phi.Bottom, thinner));
+                    break;
+                }
+        }
+
+        return detail;
+    }
+
+    private static ConcreteBeamDetail? DetailWith(StructuralModel model, int memberId, IDesignForces forces, AdoptedBars? bottom, AdoptedBars? top, AdoptedStirrups? stirrups, (double? Bottom, double? Top) phi)
     {
         // O aço de torção depende de onde fica a barra do canto (c1, 17.5.1.4.1), e a barra e o estribo, do aço de torção: detalha
         // com um c1 de partida e de novo com o das barras achadas. Da terceira volta em diante c1 só cresce, e o laço fecha.
@@ -549,7 +570,8 @@ public sealed partial class ConcreteMemberDesigner
     // Viga cujas barras passam por dentro das da que a cruza.
     private static bool Inner(Member o) => Math.Abs(o.EndPoint.Y - o.StartPoint.Y) > Math.Abs(o.EndPoint.X - o.StartPoint.X) + 1e-9;
 
-    // Nós da corrida de vigas alinhadas a que a viga pertence (os dela e os dos vizinhos, andando pelos dois lados).
+    // Nós da corrida de vigas alinhadas a que a viga pertence (os dela e os dos vizinhos, andando pelos dois lados), também de outra largura:
+    // o par que corre por elas (BeamLayout.Joined) cruza as vigas de todos os nós na mesma cota.
     private static List<Node> RunNodes(StructuralModel model, Member m)
     {
         var nodes = new List<Node> { m.Start, m.End };
@@ -557,7 +579,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             var (current, node) = (m, from);
             var seen = new HashSet<int> { m.Id };
-            while (ContinuesAt(model, current, node) is { } id && seen.Add(id))
+            while (ContinuesAt(model, current, node, anyWidth: true) is { } id && seen.Add(id))
             {
                 current = model.GetMember(id);
                 node = current.Start == node ? current.End : current.Start;
