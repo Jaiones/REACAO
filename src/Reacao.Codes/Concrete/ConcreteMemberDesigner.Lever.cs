@@ -6,7 +6,7 @@ namespace Reacao.Codes.Concrete;
 
 public sealed partial class ConcreteMemberDesigner
 {
-    /// <summary>Barra da viga alavanca em <see cref="FoundationRebars"/>: "F{id}.AS" de cima, ".AI" de baixo, ".AP" de pele, ".AE1" e ".AE2" os estribos.</summary>
+    /// <summary>Barra da viga alavanca em <see cref="FoundationRebars"/>: "F{id}.AS" de cima, ".AC" as de cima curtas, ".AI" de baixo, ".AP" de pele, ".AE1" e ".AE2" os estribos.</summary>
     public static bool IsLeverMark(string mark)
     {
         ArgumentNullException.ThrowIfNull(mark);
@@ -103,7 +103,7 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     /// <summary>
-    /// Barras gravadas da viga alavanca (<see cref="LeverPositions"/>): as de cima da divisa ao pilar interno, com gancho nas duas pontas;
+    /// Barras gravadas da viga alavanca (<see cref="LeverPositions"/>): as de cima da divisa ao pilar interno, com gancho nas duas pontas, e as curtas até o comprimento gravado;
     /// as de baixo e as de pele no mesmo comprimento; estribos fechados com um passo na sapata e outro no vão. A viga fica com o fundo no da
     /// sapata quando é mais alta que ela, com as barras por cima da malha (<paramref name="mesh"/>, da base ao topo da malha), e com o topo no da sapata quando é mais baixa.
     /// </summary>
@@ -120,7 +120,27 @@ public sealed partial class ConcreteMemberDesigner
         var low = Math.Max(Math.Max(f.H - s.Height, 0) + c, mesh);
         Vector3 At(double x, double t, double z) => new Vector3(axis.Start.X, axis.Start.Y, baseZ) + dir * x + across * t + up * z;
 
-        foreach (var (bar, name, upper) in new[] { (Of(LeverPositions.Top), "AS", true), (Of(LeverPositions.Bottom), "AI", false) })
+        if (Of(LeverPositions.Top) is { } whole && Of(LeverPositions.TopShort) is { Length: { } length } cut)
+        {
+            // As duas dividem as camadas: as inteiras tomam os cantos, de fora para dentro a partir da de cima, e as curtas o que sobra.
+            var phi = Math.Max(whole.Diameter, cut.Diameter);
+            var perLayer = BeamDetailing.PerLayer(phi, s.Width, c, stirrup, aggregate);
+            var free = s.Width - 2 * (c + stirrup) - phi;
+            var total = whole.Count + cut.Count;
+            var slots = Enumerable.Range(0, total).Select(i => (Layer: i / perLayer, Place: i % perLayer, Row: Math.Min(perLayer, total - i / perLayer * perLayer)))
+                .Select(p => (p.Layer, T: p.Row > 1 ? -free / 2 + free * p.Place / (p.Row - 1) : 0.0)).OrderBy(p => p.Layer).ThenByDescending(p => Math.Abs(p.T)).ToList();
+            foreach (var (slot, i) in slots.Select((p, i) => (p, i)))
+            {
+                var bar = i < whole.Count ? whole : cut;
+                var z = top - stirrup - bar.Diameter / 2 - slot.Layer * BeamDetailing.LayerPitch(phi, aggregate);
+                var leg = Math.Min(BeamDetailing.MandrelDiameter(bar.Diameter) / 2 + bar.Diameter / 2 + 12 * bar.Diameter, z - low - stirrup);
+                var (a, b) = (At(c + bar.Diameter / 2, slot.T, z), At(Math.Min(bar == cut ? length : axis.Far, axis.Far) - (bar == cut ? 0 : c + bar.Diameter / 2), slot.T, z));
+                yield return new RebarPlacement($"F{f.Id}.{(bar == cut ? "AC" : "AS")}", RebarKind.Longitudinal, bar.Diameter, bar == cut ? [a - up * leg, a, b] : [a - up * leg, a, b, b - up * leg],
+                    0, 0, BeamDetailing.MandrelDiameter(bar.Diameter)) { Layer = slot.Layer + 1 };
+            }
+        }
+
+        foreach (var (bar, name, upper) in new[] { (Of(LeverPositions.TopShort) is null ? Of(LeverPositions.Top) : null, "AS", true), (Of(LeverPositions.Bottom), "AI", false) })
         {
             if (bar is not null)
                 foreach (var placed in Layers($"F{f.Id}.{name}", bar, At, c, axis.Far - c, s.Width, c, stirrup, top, low, upper, upper, 12, aggregate, across, up))

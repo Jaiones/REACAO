@@ -35,7 +35,11 @@ public sealed record FoundationPile(double X, double Y);
 /// Armadura adotada numa posição da fundação: <paramref name="Position"/> é livre para a tela (por exemplo "a", "b",
 /// "superior", "tirante x"); diâmetro (m), quantidade de barras e espaçamento (m) quando a armadura é distribuída.
 /// </summary>
-public sealed record FoundationBars(string Position, double Diameter, int Count, double? Spacing = null);
+public sealed record FoundationBars(string Position, double Diameter, int Count, double? Spacing = null)
+{
+    /// <summary>Da divisa à ponta da barra cortada (m; formato 63, ADR 0287), só em <see cref="LeverPositions.TopShort"/>; nulo = a peça inteira.</summary>
+    public double? Length { get; init; }
+}
 
 /// <summary>Seção retangular da viga alavanca (sapata de divisa): largura bw e altura h (m; formato 59, ADR 0281).</summary>
 public sealed record LeverSection(double Width, double Height);
@@ -44,6 +48,9 @@ public sealed record LeverSection(double Width, double Height);
 public static class LeverPositions
 {
     public const string Top = "viga superior", Bottom = "viga inferior", Skin = "viga pele";
+
+    /// <summary>Barras de cima só junto à divisa, até <see cref="FoundationBars.Length"/>; somam-se às de <see cref="Top"/>, que vão ao pilar interno.</summary>
+    public const string TopShort = "viga superior curta";
 
     /// <summary>Estribos no comprimento da sapata de divisa, onde a cortante é a do pilar menos a reação sob ele.</summary>
     public const string EdgeStirrups = "viga estribo sapata";
@@ -231,6 +238,9 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
         {
             if (string.IsNullOrWhiteSpace(b.Position) || !(b.Diameter > 0) || b.Count < 1 || b.Spacing is <= 0)
                 errors.Add($"{what}: armadura \"{b.Position}\" sem posição, diâmetro, quantidade ou espaçamento válido.");
+            var isShort = b.Position.Trim().Equals(LeverPositions.TopShort, StringComparison.OrdinalIgnoreCase);
+            if (isShort ? !(b.Length > Cover && double.IsFinite(b.Length.Value)) : b.Length is not null)
+                errors.Add($"{what}: o comprimento é o das barras \"{LeverPositions.TopShort}\" da viga alavanca, maior que o cobrimento, e só delas.");
         }
 
         return errors;

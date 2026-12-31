@@ -189,7 +189,7 @@ public class FoundationRecordTests
         Assert.True(PendingChecks.IsPending(Assert.Single(open.Notes, n => n.Id == "VIGA_ALAVANCA")));
 
         var bars = FoundationDesigner.LeverBars(f, open);
-        Assert.Equal([LeverPositions.Top, LeverPositions.Bottom, LeverPositions.Skin, LeverPositions.EdgeStirrups, LeverPositions.SpanStirrups], bars.Select(b => b.Position));
+        Assert.Equal([LeverPositions.Top, LeverPositions.TopShort, LeverPositions.Bottom, LeverPositions.Skin, LeverPositions.EdgeStirrups, LeverPositions.SpanStirrups], bars.Select(b => b.Position));
         var done = FoundationDesigner.Check(f with { Bars = [.. bars] }, StrapLoads, At);
         Assert.InRange(done.Checks.Single(k => k.Id == "VIGA_ALAVANCA_BARRAS").Utilization, 0.5, 1);
         Assert.DoesNotContain(done.Notes, n => n.Id == "VIGA_ALAVANCA");
@@ -204,6 +204,27 @@ public class FoundationRecordTests
         Assert.Empty(FoundationDesigner.LeverBars(f with { LeverBeam = new(0.20, 0.40) }, small));
         Assert.NotEmpty((f with { Kind = FoundationKind.Footing, LeverNode = null }).Validate());
         Assert.NotEmpty((f with { LeverBeam = new(0.35, 0.04) }).Validate());
+    }
+
+    [Fact]
+    public void LeverTopBarsAreCutWhereTheDiagramNoLongerAsksForThem()
+    {
+        var f = Strap with { LeverBeam = new(0.40, 1.00) };
+        var bars = FoundationDesigner.LeverBars(f, FoundationDesigner.Check(f, StrapLoads, At));
+        var (whole, cut) = (bars.Single(b => b.Position == LeverPositions.Top), bars.Single(b => b.Position == LeverPositions.TopShort));
+        double Bars(FoundationBars top, FoundationBars? part) => FoundationDesigner.Check(f with { Bars = [top, .. part is null ? [] : new[] { part }, .. bars.Where(b => b != whole && b != cut)] }, StrapLoads, At)
+            .Checks.Single(k => k.Id == "VIGA_ALAVANCA_BARRAS").Utilization;
+        Assert.InRange(whole.Count, 2, 99);
+        Assert.InRange(Bars(whole, cut), 0.5, 1);
+        Assert.True(Bars(whole, cut with { Length = cut.Length - 0.05 }) > 1); // 5 cm mais curta já não cobre
+        // Aqui as inteiras já levam o momento e as curtas só dividem a ancoragem na divisa: passam ℓb da face de dentro do pilar, com
+        // fbd = 2,25·0,7·fctd na má aderência (NBR 6118:2023, 9.3.2.1 e 9.4.2.4): ℓb = φ/4·434,8/2,281 = 47,65φ.
+        Assert.Equal(Math.Ceiling((0.30 + 47.65 * cut.Diameter) / 0.05) * 0.05, cut.Length!.Value, 9);
+        // Só as inteiras, sem as curtas, não cobrem; todas inteiras, sim.
+        Assert.True(Bars(whole, null) > 1);
+        Assert.InRange(Bars(whole with { Count = whole.Count + cut.Count }, null), 0.5, 1);
+        Assert.NotEmpty((f with { Bars = [cut with { Length = null }] }).Validate());
+        Assert.NotEmpty((f with { Bars = [whole with { Length = 2 }] }).Validate());
     }
 
     [Fact]

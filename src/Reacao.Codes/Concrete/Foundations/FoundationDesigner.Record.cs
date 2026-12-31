@@ -299,7 +299,7 @@ public static partial class FoundationDesigner
                 var e1 = length / 2 - Math.Max(gap, 0) - side / 2;
                 LeverLoad? Lever(FoundationLoad l)
                 {
-                    try { return AssociatedFootings.LeverForces(l.N, Math.Abs(Moments(l).Along), span, length, side, Math.Max(gap, 0)) is var v ? new(l.Combination, v.EdgeShear, v.SpanShear, v.Moment, v.X) : null; }
+                    try { return AssociatedFootings.LeverForces(l.N, Math.Abs(Moments(l).Along), span, length, side, Math.Max(gap, 0)) is var v ? new(l.Combination, v.EdgeShear, v.SpanShear, v.Moment, v.X, Math.Max(gap, 0) + side / 2 + span) : null; }
                     catch (ArgumentException) { return null; }
                 }
 

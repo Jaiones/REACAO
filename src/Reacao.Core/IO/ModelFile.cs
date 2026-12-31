@@ -186,6 +186,10 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 63 (ADR 0287): barras de cima curtas da viga alavanca, na posição "viga superior curta" de <c>foundations[].bars</c>, com
+/// <c>length</c> (m, da divisa à ponta), omitido nas demais.
+/// </para>
+/// <para>
 /// Versão 62 (ADR 0286): empuxo de terra ou de água na placa (<c>loadCases[].platePressures[].gradient</c>, kN/m³, e
 /// <c>surface</c>, cota do nível em m), omitidos na carga uniforme.
 /// </para>
@@ -235,7 +239,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 62;
+    public const int FormatVersion = 63;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";

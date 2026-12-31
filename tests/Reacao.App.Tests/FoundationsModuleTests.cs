@@ -341,7 +341,7 @@ public sealed class FoundationsModuleTests : IDisposable
         Assert.Equal("", f.Error);
         f.CheckCommand.Execute(null);
         Assert.True(Assert.Single(f.Checks, x => x.Item == "Viga alavanca: barras gravadas").Ok);
-        Assert.Equal(5, f.Bars.Count(b => b.Position.StartsWith("viga ", StringComparison.Ordinal)));
+        Assert.Equal(6, f.Bars.Count(b => b.Position.StartsWith("viga ", StringComparison.Ordinal)));
         Assert.DoesNotContain(f.Notes, n => n.StartsWith("Viga alavanca", StringComparison.Ordinal));
         f.LeverH = "";
         f.CheckCommand.Execute(null);

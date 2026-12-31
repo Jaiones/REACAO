@@ -328,7 +328,7 @@ public sealed partial class FoundationsViewModel
     {
         "L" => _l["foundations.bars.side"], "S" => _l["foundations.bars.top"], "V" => _l["foundations.bars.vertical"],
         "P" => _l["foundations.bars.pedestal"], "PE" => _l["foundations.bars.pedestalTies"], "E" => _l["foundations.bars.starters"],
-        "AS" => _l["foundations.bars.leverTop"], "AI" => _l["foundations.bars.leverBottom"], "AP" => _l["foundations.bars.leverSkin"],
+        "AS" => _l["foundations.bars.leverTop"], "AC" => _l["foundations.bars.leverTopShort"], "AI" => _l["foundations.bars.leverBottom"], "AP" => _l["foundations.bars.leverSkin"],
         "AE1" => _l["foundations.bars.leverEdge"], "AE2" => _l["foundations.bars.leverSpan"],
         "T" or "T1" or "T2" => _l["foundations.bars.starterTies"],
         var n => int.TryParse(n, out var i) && i <= (Bars.Count) ? Bars[i - 1].Position switch

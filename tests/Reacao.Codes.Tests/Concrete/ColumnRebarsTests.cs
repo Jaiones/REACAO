@@ -222,6 +222,12 @@ public class ColumnRebarsTests
         Assert.Equal((RebarKind.Stirrup, 0.005, 4, 1.0), (ties.Kind, ties.Diameter, ties.Count, ties.Direction.Z));
         Assert.Equal(-0.048, ties.Points[0].Z + 3 * ties.Spacing, 9);
         Assert.Equal(-0.5 + 0.0725 + 0.05, ties.Points[0].Z, 9);
+
+        // Pilar na divisa, com a borda da sapata a 2,5 cm da face dele: nenhum pé de espera sai do concreto.
+        model.Foundations = [model.Foundations[0] with { OffsetX = 0.875 }];
+        var edge = ConcreteMemberDesigner.FoundationRebars(model, 1, new Forces())!.Bars.Where(x => x.Mark == "F1.E").ToList();
+        Assert.Equal(6, edge.Count);
+        Assert.All(edge, x => Assert.InRange(x.Points[0].X, 1 + 0.875 - 1.0, 1 + 0.875 + 1.0));
     }
 
     [Theory]
