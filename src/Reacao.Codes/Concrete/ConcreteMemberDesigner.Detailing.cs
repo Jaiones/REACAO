@@ -391,7 +391,7 @@ public sealed partial class ConcreteMemberDesigner
         var half = (Math.Abs(Vector3.Dot(into, ey)) * (r.YMax - r.YMin) + Math.Abs(Vector3.Dot(into, ez)) * (r.ZMax - r.ZMin)) / 2;
         var (offStart, offEnd) = AxisOffsets(column);
         var shift = Vector3.Dot(column.Start == node ? offStart : offEnd, into);
-        var cage = ColumnRebars(model, column.Id, forces)?.Bars is { } bars
+        var cage = ColumnCage(model, column.Id, forces)?.Bars is { } bars
             ? bars.Where(x => x.Kind == RebarKind.Longitudinal).Select(x => x.Diameter).DefaultIfEmpty(0).Max()
               + bars.Where(x => x.Kind == RebarKind.Stirrup).Select(x => x.Diameter).DefaultIfEmpty(0).Max()
             : 0;

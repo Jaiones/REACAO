@@ -216,7 +216,8 @@ public sealed partial class ConcreteMemberDesigner
             catch (ArgumentException) { r = null; } // peça sem solução já sai recusada na verificação
             return (r?.Bars ?? []).Where(b => b.Kind == RebarKind.Longitudinal)
                 .SelectMany(b => b.Points.Zip(b.Points.Skip(1), (p, q) => new SpacingSegment(m.Id, column, b.Mark, b.Diameter, p, q, m.StartPoint, (m.EndPoint - m.StartPoint).Normalized())))
-                .Where(s => (s.B - s.A).Length > 0.05);
+                // O gancho da espera do pilar que nasce na viga pousa nas barras de baixo dela: não é barra da seção.
+                .Where(s => (s.B - s.A).Length > 0.05 && !(column && s.Mark == "N5" && Math.Abs(s.B.Z - s.A.Z) < 1e-6));
         }).ToList();
         return ClearSpacing(segs, ConcreteCriteria.ForSlabs(model).Aggregate);
     }

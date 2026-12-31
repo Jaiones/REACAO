@@ -231,6 +231,29 @@ public class FoundationRecordTests
     }
 
     [Fact]
+    public void LeverBeamWithTheColumnClampedOnItPushesTheBase()
+    {
+        // Comparação do Beachlife com o Eberick (30/12), que põe a viga alavanca no pórtico. Pilar 30 × 30 de 3 m, viga 40 × 100, e = 0,85 m,
+        // ℓ = 5 m, N1d = 1120 kN. Rotação no balanço com N e com M = 1 (Gere e Goodno, Mecânica dos Materiais, 7. ed., 2010, tabelas
+        // G-1 e G-2): Mc = N·e·(e/2 + 4,15/3)/(EIv·h/(4·EIc) + e + 4,15/3) e H = 1,5·Mc/h.
+        var (iv, ic, third) = (0.4 / 12, Math.Pow(0.3, 4) / 12, 4.15 / 3);
+        var ecs = Reacao.Catalogs.Materials.Concrete.FromFck(30).SecantModulus;
+        var moment = 1120 * 0.85 * (0.425 + third) / (iv * 3 / (4 * ic) + 0.85 + third);
+        var framed = Strap with { LeverBeam = new(0.40, 1.00), SoilFriction = 0.5, Columns = [new(1, 0.3, 0.3) { Lift = (ecs, 3) }] };
+        FoundationLoad[] loads = [new("ELS", false, 800), new("ELU", true, 1120, Ha: -10, Hb: 5)];
+        var r = FoundationDesigner.Check(framed, _ => loads, At);
+        var sliding = r.Checks.Single(k => k.Id == "DESLIZAMENTO").Trail;
+        Assert.Equal(moment / 2, sliding.Symbols.Single(s => s.Name == "H,alavanca").Value, 6);
+        Assert.Equal(Math.Sqrt(Math.Pow(10 + moment / 2, 2) + 25), sliding.Symbols.Single(s => s.Name == "Hd").Value, 6);
+        Assert.Single(r.Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA");
+
+        // Mesmo sem força horizontal na análise ele é conferido; sem pilar de concreto ou sem a seção da viga, não há pórtico.
+        Assert.Contains(FoundationDesigner.Check(framed, StrapLoads, At).Checks, k => k.Id == "DESLIZAMENTO");
+        foreach (var f in new[] { framed with { LeverBeam = null }, framed with { Columns = [new(1, 0.3, 0.3)] } })
+            Assert.DoesNotContain(FoundationDesigner.Check(f, StrapLoads, At).Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA");
+    }
+
+    [Fact]
     public void LeverBeamDeflectionUsesTheQuasiPermanentWithCrackingAndCreep()
     {
         var f = Strap with { LeverBeam = new(0.40, 1.00) };

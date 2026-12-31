@@ -548,7 +548,7 @@ public static partial class FoundationDesigner
     /// Hb de cálculo, Nd já de cálculo (sem outro coeficiente), o peso da sapata e do aterro minorado por γm = 1,2 e a
     /// resistência do solo por γm = 1,4. Nulo sem força horizontal; base tracionada dá aproveitamento infinito.
     /// </summary>
-    internal static MemberCheck? Sliding(IReadOnlyList<FoundationLoad> loads, double weight, double mu, string axial = "força normal de cálculo")
+    internal static MemberCheck? Sliding(IReadOnlyList<FoundationLoad> loads, double weight, double mu, string axial = "força normal de cálculo", Func<FoundationLoad, double>? frame = null)
     {
         var pushed = loads.Where(l => l.Ultimate && Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).ToList();
         if (pushed.Count == 0)
@@ -560,7 +560,7 @@ public static partial class FoundationDesigner
             var u = resist > 0 ? h / resist : double.PositiveInfinity;
             return new MemberCheck("DESLIZAMENTO", "Deslizamento da base", Geotechnical with { Item = "6.2.1.1.2" }, l.Combination, 0, u,
                 Step("DESLIZAMENTO", "Deslizamento da base", "Hd ≤ μ·(Nd + W/1,2)/1,4", u,
-                    Sym("Hd", h, "kN", "força horizontal de cálculo"), Sym("Nd", l.N, "kN", axial),
+                    Sym("Hd", h, "kN", "força horizontal de cálculo"), Sym("H,alavanca", frame?.Invoke(l) is > 0 and var push ? push : double.NaN, "kN", "parte do Hd que vem do pórtico da viga alavanca com o pilar"), Sym("Nd", l.N, "kN", axial),
                     Sym("W", weight, "kN", "peso da sapata e do aterro"), Sym("μ", mu, "", "atrito base–solo"),
                     Sym("γm,peso", 1 / FavorableWeight, "", "minoração do peso favorável"), Sym("γm,solo", SoilResistanceFactor, "", "minoração da resistência do solo"),
                     Sym("Rd", resist, "kN", "resistência ao deslizamento")));

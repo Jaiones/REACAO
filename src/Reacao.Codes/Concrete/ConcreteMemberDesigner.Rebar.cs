@@ -62,6 +62,9 @@ public sealed partial class ConcreteMemberDesigner
         ColumnFrames.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, memberId),
             _ => new(() => NewColumnFrame(model, memberId, forces))).Value;
 
+    /// <summary>O mesmo de <see cref="SavedBeamDetail"/> para o pilar.</summary>
+    public static ConcreteColumnDetail? SavedColumnDetail(StructuralModel model, int memberId, IDesignForces forces) => ColumnFrame(model, memberId, forces)?.Detail;
+
     // O detalhamento de uma viga pede o dos pilares dos apoios e o das vigas que cruzam a corrida dela, os mesmos para dezenas
     // de vigas. Ficam guardados com os esforços, que são de um cálculo só, como em Columns.
     private static readonly DetailTable<ConcurrentDictionary<DetailKey, Lazy<ColumnGeometry?>>> ColumnFrames = new();
@@ -208,7 +211,7 @@ public sealed partial class ConcreteMemberDesigner
         if (model.Members.Where(o => o.Id != m.Id && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column
                 && (o.Start.Id == foot.Id || o.End.Id == foot.Id)).FirstOrDefault(o => Above(model, o)?.Id == m.Id) is { } below)
             return ColumnFrame(model, below.Id, forces)?.Detail.Lap ?? 0;
-        return model.Foundations.Any(f => f.Columns.Any(c => c.Node == foot.Id)) || model.Supports.Any(s => s.Node.Id == foot.Id)
+        return model.Foundations.Any(f => f.Columns.Any(c => c.Node == foot.Id)) || model.Supports.Any(s => s.Node.Id == foot.Id) || CarryingBeams(model, m).Count > 0
             ? UpperLap(model, frame, forces, frame.Detail.Bars.Diameter, 1, frame.Detail.Bars.Area) : 0;
     }
 
@@ -290,7 +293,56 @@ public sealed partial class ConcreteMemberDesigner
     /// detalhamento automático: longitudinais do pé ao topo mais a espera (traspasse de 9.5.2.2 e 9.5.2.3) e os
     /// estribos como conjunto. Null quando o pilar não se detalha (<see cref="DetailColumn"/>).
     /// </summary>
-    public static MemberRebars? ColumnRebars(StructuralModel model, int memberId, IDesignForces forces)
+    public static MemberRebars? ColumnRebars(StructuralModel model, int memberId, IDesignForces forces) =>
+        ColumnCage(model, memberId, forces) is { } cage ? cage with { Bars = [.. cage.Bars, .. BeamStarterBars(model, memberId, forces, cage.Bars)] } : null;
+
+    // Pilar que nasce em viga: uma espera por barra, das barras de baixo da viga ao traspasse acima da face de cima dela. As vigas se
+    // resolvem sem elas, e cada espera procura o lugar mais livre entre as barras das vigas, dentro da gaiola do pilar.
+    private static IEnumerable<RebarPlacement> BeamStarterBars(StructuralModel model, int memberId, IDesignForces forces, IReadOnlyList<RebarPlacement> cage)
+    {
+        var column = model.GetMember(memberId);
+        if (CarryingBeams(model, column).Count == 0 || ColumnFrame(model, memberId, forces) is not { } frame)
+            yield break;
+        var (m, detail, bottom, _, _, At, positions) = frame;
+        var phi = detail.Bars.Diameter;
+        if (StartersOnBeam(model, m, detail.Cover, phi) is not { } rest)
+            yield break;
+        var node = m.StartPoint.Z <= m.EndPoint.Z ? m.Start : m.End;
+        var (pin, lap) = (BeamDetailing.MandrelDiameter(phi), FootLap(model, frame, forces));
+        var taken = new Occupied([node], AggregateOf(model, m));
+        taken.Take(cage);
+        foreach (var o in model.Members.Where(o => (o.Start == node || o.End == node) && IsRole(model, o, MemberRole.Beam) && WebOf(o) is not null))
+            taken.Take(MainRebars(model, o, forces));
+        var (y0, y1, z0, z1) = (positions.Min(p => p.Y), positions.Max(p => p.Y), positions.Min(p => p.Z), positions.Max(p => p.Z));
+        var steps = Enumerable.Range(-6, 13).Select(i => 0.004 * i).ToList();
+        foreach (var p in positions)
+        {
+            var bar = At(bottom, p.Y, p.Z);
+            if (rest.Far(bar))
+                continue; // sem viga embaixo: ANCORAGEM_PILAR_NA_VIGA reprova
+            Vector3[] Points(Vector3 at, Vector3 leg)
+            {
+                // Barras afastadas mais de 4φ livres: o traspasse cresce da distância livre (9.5.2.2.1).
+                var clear = (at - Flat(bar)).Length - phi;
+                var low = new Vector3(at.X, at.Y, rest.Rest + phi / 2);
+                return [low + leg * (pin / 2 + phi / 2 + 8 * phi), low, new Vector3(at.X, at.Y, Math.Max(rest.Upper, bottom.Z) + lap + (clear > 4 * phi ? clear : 0))];
+            }
+
+            var best = (from dy in steps
+                        from dz in steps
+                        where p.Y + dy >= y0 - 1e-9 && p.Y + dy <= y1 + 1e-9 && p.Z + dz >= z0 - 1e-9 && p.Z + dz <= z1 + 1e-9
+                        let place = rest.Place(At(bottom, p.Y + dy, p.Z + dz))
+                        let points = Points(place.At, place.Leg)
+                        select (Points: points, Cost: Math.Round(taken.Overlap(phi, points[1], points[2]) + taken.Overlap(phi, true, points[0], points[1]), 4), Away: (place.At - Flat(bar)).Length))
+                .OrderBy(x => x.Cost).ThenBy(x => x.Away).First().Points;
+            var starter = new RebarPlacement("N5", RebarKind.Longitudinal, phi, best, 0, 0, pin);
+            taken.Take([starter]);
+            yield return starter;
+        }
+    }
+
+    // As barras do próprio lance, sem as esperas que dependem das vigas: é o que a disposição das barras das vigas enxerga.
+    private static MemberRebars? ColumnCage(StructuralModel model, int memberId, IDesignForces forces)
     {
         if (model.GetMember(memberId) is var own0 && model.EffectiveDesign(own0).Role == MemberRole.Column && IsConcrete(own0.Material) && CoreOf(own0) is { } core)
             return CoreRebars(model, own0, core, forces);
@@ -532,7 +584,10 @@ public sealed partial class ConcreteMemberDesigner
 
         // Quanto a polilinha entra nas outras barras, somado (m); 0 = livre de todas. Abaixo da folga de 18.3.2.2 de uma paralela,
         // 2 cm mais o que falta: barras que se cruzam afastam-se na amarração, paralelas apertadas não deixam passar o concreto.
-        public double Overlap(double phi, params Vector3[] points)
+        public double Overlap(double phi, params Vector3[] points) => Overlap(phi, false, points);
+
+        // clash: só o que entra nas outras, sem a folga das paralelas.
+        public double Overlap(double phi, bool clash, params Vector3[] points)
         {
             var sum = 0.0;
             for (var i = 1; i < points.Length; i++)
@@ -547,7 +602,7 @@ public sealed partial class ConcreteMemberDesigner
                     var clear = SegmentDistance(p, q, o.A, o.B) - (phi + o.Phi) / 2;
                     sum += Math.Max(0, -5e-4 - clear);
                     var (u, v) = (q - p, o.B - o.A);
-                    if (clear is >= -5e-4 and <= Contact || Math.Abs(Vector3.Dot(u, v)) < 0.999 * u.Length * v.Length)
+                    if (clash || clear is >= -5e-4 and <= Contact || Math.Abs(Vector3.Dot(u, v)) < 0.999 * u.Length * v.Length)
                         continue;
                     var across = o.A - p - u * (Vector3.Dot(o.A - p, u) / Vector3.Dot(u, u));
                     var need = ClearNeed(phi, o.Phi, vertical: Math.Abs(u.Z) < 0.5 * u.Length && Math.Abs(across.Z) > 0.7 * across.Length, aggregate);
@@ -1276,8 +1331,8 @@ public sealed partial class ConcreteMemberDesigner
     // Outra viga de concreto (não pilar) no mesmo nó e na mesma direção: o nó é apoio intermediário de viga contínua.
     private sealed record TopBar(double Phi, double Reach, bool FarHook, bool Pairable, double FarLeg, double Bend);
 
-    // Detalhe da viga com a armadura gravada, como vai para o Revit.
-    private static ConcreteBeamDetail? SavedBeamDetail(StructuralModel model, int id, IDesignForces forces) =>
+    /// <summary>Detalhe da viga com a armadura gravada ou, sem ela, a automática, como vai para o Revit; nulo sem detalhamento.</summary>
+    public static ConcreteBeamDetail? SavedBeamDetail(StructuralModel model, int id, IDesignForces forces) =>
         BeamDetails.Of(forces, model).GetOrAdd(new(model, model.Reinforcements, id), _ => new(() => NewBeamDetail(model, id, forces))).Value;
 
     private static ConcreteBeamDetail? NewBeamDetail(StructuralModel model, int id, IDesignForces forces)

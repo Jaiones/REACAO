@@ -413,6 +413,78 @@ public class ColumnRebarsTests
             x => x.Id == "ANCORAGEM_TOPO_PILAR");
     }
 
+    [Fact]
+    public void Top_storey_bars_anchor_in_the_beam_whatever_its_alignment()
+    {
+        // Comparação do Beachlife com o Eberick (30/12): com a viga alinhada pela face de cima (de 2,60 a 3,00 m) as barras paravam retas
+        // na face do concreto e a verificação não rodava. As mesmas barras e a mesma ancoragem da viga centrada, 20 cm abaixo.
+        (IReadOnlyList<RebarPlacement> Bars, Reacao.Codes.Concrete.Detailing.DetailingCheck Check) Of(SectionPlacement? placement)
+        {
+            var model = Model(new RectangleSection(0.20, 0.40).ToCoreSection());
+            model.AddNode(3, 6, 5, 3);
+            model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), new RectangleSection(0.20, 0.40).ToCoreSection(),
+                Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam }, Placement = placement });
+            model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012), Stirrups = new StirrupSet(0.005, 0.15) }];
+            return ([.. ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!.Bars.Where(b => b.Kind == RebarKind.Longitudinal)],
+                ConcreteMemberDesigner.DetailColumn(model, 1, new Forces(), new(6, 0.012), new(0.005, 0.15))!.Checks.Single(x => x.Id == "ANCORAGEM_TOPO_PILAR"));
+        }
+
+        var (centred, aligned) = (Of(null), Of(new() { Point = InsertionPoint.TopCenter }));
+        Assert.Equal(centred.Check, aligned.Check);
+        Assert.All(centred.Bars.Zip(aligned.Bars), x =>
+        {
+            Assert.Equal(3, x.Second.Points.Count);
+            Assert.Equal(x.First.Points[1].Z - 0.20, x.Second.Points[1].Z, 9);
+            Assert.True(x.Second.Points.Max(p => p.Z) < 3 - 0.025);
+        });
+    }
+
+    [Fact]
+    public void Column_on_a_beam_gets_starters_that_fit_in_it()
+    {
+        // Pilar 20 × 40 que nasce no meio de uma viga 20 × 50 em X, C30, de face de cima no nó (2,50 a 3,00 m).
+        StructuralModel Of(double width, double depth, BarSet? bars = null)
+        {
+            var model = Model(new RectangleSection(0.20, 0.40).ToCoreSection());
+            model.AddNode(3, -1, 5, 0);
+            model.AddNode(4, 5, 5, 0);
+            var section = new RectangleSection(width, depth).ToCoreSection();
+            foreach (var (id, a, b) in new[] { (2, 3, 1), (3, 1, 4) })
+                model.AddMember(new Member(id, model.GetNode(a), model.GetNode(b), section, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+                    { Design = new MemberDesign { Role = MemberRole.Beam }, Placement = new() { Point = InsertionPoint.TopCenter } });
+            if (bars is not null)
+                model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = bars, Stirrups = new StirrupSet(0.005, 0.15) }];
+            return model;
+        }
+
+        static Reacao.Codes.Concrete.Detailing.DetailingCheck Check(ConcreteColumnDetail d) => d.Checks.Single(x => x.Id == "ANCORAGEM_PILAR_NA_VIGA");
+        var model = Of(0.20, 0.50, new BarSet(6, 0.0125));
+        var detail = ConcreteMemberDesigner.DetailColumn(model, 1, new Forces(), new(6, 0.0125), new(0.005, 0.15))!;
+        // Da face de cima às barras de baixo: 50 cm menos cobrimento, estribo de 5 mm e camada de 25 mm.
+        var room = 0.50 - detail.Cover - 0.03;
+        Assert.Equal(room, Check(detail).Provided, 9);
+        Assert.True(Check(detail).Ok);
+        var starters = ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!.Bars.Where(b => b.Mark == "N5").ToList();
+        Assert.Equal(6, starters.Count);
+        Assert.All(starters, b =>
+        {
+            Assert.Equal(-room + 0.0125 / 2, b.Points[1].Z, 9);
+            Assert.Equal(b.Points[0].Z, b.Points[1].Z, 9);
+            Assert.InRange(b.Points[2].Z, 15 * 0.0125, 1.0); // traspasse
+            Assert.All(b.Points, p => Assert.InRange(p.Y, 5 - 0.10 + detail.Cover, 5 + 0.10 - detail.Cover));
+        });
+        // E entram na lista de ferros.
+        Assert.Equal(6, ConcreteMemberDesigner.ScheduleOf(ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!).Where(x => x.Mark == "N5").Sum(x => x.Quantity));
+
+        // Numa viga de 25 cm φ20 (ℓb,mín = 10φ) não ancora: a gravada reprova, e a automática é a que cabe.
+        var shallow = ConcreteMemberDesigner.DetailColumn(Of(0.20, 0.25), 1, new Forces(), new(6, 0.020), new(0.005, 0.15))!;
+        Assert.False(Check(shallow).Ok);
+        Assert.True(Check(ConcreteMemberDesigner.DetailColumn(Of(0.20, 0.50), 1, new Forces())!).Ok);
+
+        // Sem viga embaixo, nada muda.
+        Assert.DoesNotContain(ConcreteMemberDesigner.DetailColumn(Model(new RectangleSection(0.20, 0.40).ToCoreSection()), 1, new Forces())!.Checks, x => x.Id == "ANCORAGEM_PILAR_NA_VIGA");
+    }
+
     [Theory]
     // Viga de 15 cm ao longo do lado de 40 cm (X): as barras ficam 2,5 cm fora da largura dela e desviam a 1:6.
     [InlineData(6.0, 5.0, false)]

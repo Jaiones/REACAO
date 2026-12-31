@@ -136,6 +136,21 @@ public static class AssociatedFootings
     }
 
     /// <summary>
+    /// Pórtico que a viga alavanca forma com o pilar de divisa engastado nela: ela gira no pé do pilar com N1 no balanço e, e o lance
+    /// (outra ponta engastada: k = 4EI/h) segura parte do giro. Viga apoiada no centro da sapata e no pilar interno, pelo método das forças:
+    /// Mc = N1·e·(e/2 + (ℓ − e)/3)/(EIv/k + e + (ℓ − e)/3) no pé do pilar e o empuxo H = 1,5·Mc/h na base.
+    /// shortcut: seções brutas, sem o solo segurando o giro da sapata; com a viga no modelo de análise esta conta sai.
+    /// </summary>
+    public static (double Moment, double Thrust) LeverFrame(double n1, double e, double span, double leverStiffness, double columnStiffness, double height)
+    {
+        if (!(n1 > 0 && e > 0 && e < span && leverStiffness > 0 && columnStiffness > 0 && height > 0))
+            return default;
+        var reach = (span - e) / 3;
+        var moment = n1 * e * (e / 2 + reach) / (leverStiffness * height / (4 * columnStiffness) + e + reach);
+        return (moment, 1.5 * moment / height);
+    }
+
+    /// <summary>
     /// Flexão de serviço da viga alavanca, com os carregamentos de <see cref="LeverForces"/>: o maior momento (kN·m) e, para EI = 1 constante,
     /// os deslocamentos (kN·m³) em relação à reta entre o centro da sapata e o eixo do pilar interno, para baixo no eixo do
     /// pilar de divisa (Tip) e o maior para cima entre os dois pontos (Rise).
