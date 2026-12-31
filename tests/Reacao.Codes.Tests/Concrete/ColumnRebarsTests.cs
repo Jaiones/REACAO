@@ -454,6 +454,7 @@ public class ColumnRebarsTests
             var model = Model(new RectangleSection(0.20, 0.40).ToCoreSection());
             model.AddNode(3, -1, 5, 0);
             model.AddNode(4, 5, 5, 0);
+            model.AddSupport(Support.Fixed(model.GetNode(2))); // topo travado: só a base interessa aqui
             var section = new RectangleSection(width, depth).ToCoreSection();
             foreach (var (id, a, b) in new[] { (2, 3, 1), (3, 1, 4) })
                 model.AddMember(new Member(id, model.GetNode(a), model.GetNode(b), section, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())

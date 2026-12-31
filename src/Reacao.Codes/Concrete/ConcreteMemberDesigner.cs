@@ -1399,13 +1399,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Sem ℓe informado, o comprimento vai de travamento a travamento em cada direção: nó sem viga, laje, diafragma ou
         // apoio que segure o deslocamento naquela direção não divide o pilar (o lance de cima ou de baixo entra junto).
         var axes = m.LocalAxes();
-        var (bracedY, unbracedY) = design.BucklingY is null ? BracedLength(model, m, new Vector3(axes[2, 0], axes[2, 1], axes[2, 2])) : (m.Length, null);
-        var (bracedZ, unbracedZ) = design.BucklingZ is null ? BracedLength(model, m, new Vector3(axes[1, 0], axes[1, 1], axes[1, 2])) : (m.Length, null);
-        var (leY, leZ) = (Le(design.BucklingY, bracedY), Le(design.BucklingZ, bracedZ));
+        var (reachY, unbracedY, freeY) = BracedLength(model, m, new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
+        var (reachZ, unbracedZ, freeZ) = BracedLength(model, m, new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]));
+        var (leY, leZ) = (Le(design.BucklingY, m, reachY, freeY), Le(design.BucklingZ, m, reachZ, freeZ));
+        // Só quem balança tem ℓe maior que o próprio comprimento: com ℓe menor digitado, há travamento fora do modelo.
+        (freeY, freeZ) = (freeY && leY > reachY * (1 + 1e-9), freeZ && leZ > reachZ * (1 + 1e-9));
         // Raio de giração: h/√12 no retângulo, D/4 no círculo.
         var (lambdaY, lambdaZ) = circle ? (4 * leY / b, 4 * leZ / b) : (leY * Math.Sqrt(12) / h, leZ * Math.Sqrt(12) / b);
         if (Math.Max(lambdaY, lambdaZ) > 200)
-            return Refuse(m, "PILAR_ESBELTO", "Pilar com λ > 200, fora do que a norma permite (15.8.1): aumente a seção ou trave o pilar.");
+            return Refuse(m, "PILAR_ESBELTO", "Pilar com λ > 200, fora do que a norma permite (15.8.1): aumente a seção ou trave o pilar."
+                + ((lambdaY >= lambdaZ ? freeY : freeZ) ? " " + FreeTopNote(lambdaY >= lambdaZ ? "y" : "z", lambdaY >= lambdaZ ? leY : leZ).Message : ""));
 
         // 15.8.4: acima de λ = 90 a fluência entra como ecc, com Msg e Nsg da combinação quase permanente.
         double eccY = 0, eccZ = 0, phi = 0;
@@ -1422,13 +1425,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             phi = ConcreteCreep.Coefficient(concrete.FckMPa, criteria.Humidity, ConcreteCreep.RectangleNotionalThicknessCm(b, h), criteria.LoadingAge);
             // Eci = Ecs/αi (8.2.8): o material guarda o módulo secante da análise.
             var eci = m.Material.ElasticModulus / Math.Min(1, 0.8 + 0.2 * concrete.FckMPa / 80);
-            var ea = Math.Clamp(1 / (100 * Math.Sqrt(m.Length)), 1.0 / 300, 1.0 / 200) * m.Length / 2; // 11.3.3.4.2
+            // 11.3.3.4.2: falta de retilineidade a meia altura ou, com o topo livre, desaprumo na altura toda.
+            static double Ea(double length, double arm) => Math.Clamp(1 / (100 * Math.Sqrt(length)), 1.0 / 300, 1.0 / 200) * arm;
+            var (eaY, eaZ) = (freeY ? Ea(reachY, reachY) : Ea(m.Length, m.Length / 2), freeZ ? Ea(reachZ, reachZ) : Ea(m.Length, m.Length / 2));
             try
             {
                 if (nsg > 0 && lambdaY > 90)
-                    eccY = ColumnSecondOrder.CreepEccentricity(qp.Max(f => Math.Abs(f.My)), nsg, ea, phi, eci, circle ? Math.PI * Math.Pow(b, 4) / 64 : b * h * h * h / 12, leY);
+                    eccY = ColumnSecondOrder.CreepEccentricity(qp.Max(f => Math.Abs(f.My)), nsg, eaY, phi, eci, circle ? Math.PI * Math.Pow(b, 4) / 64 : b * h * h * h / 12, leY);
                 if (nsg > 0 && lambdaZ > 90)
-                    eccZ = ColumnSecondOrder.CreepEccentricity(qp.Max(f => Math.Abs(f.Mz)), nsg, ea, phi, eci, circle ? Math.PI * Math.Pow(b, 4) / 64 : h * b * b * b / 12, leZ);
+                    eccZ = ColumnSecondOrder.CreepEccentricity(qp.Max(f => Math.Abs(f.Mz)), nsg, eaZ, phi, eci, circle ? Math.PI * Math.Pow(b, 4) / 64 : h * b * b * b / 12, leZ);
             }
             catch (ArgumentException)
             {
@@ -1442,12 +1447,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var least = 0.0;
         var demands = new List<(string Combination, double Nd, Func<double, IReadOnlyList<ReinforcingBar>?, (double Y, double Z)[]?> Moments)>();
         var notes = new List<CriteriaIssue>();
-        foreach (var (axis, le, nodes) in new[] { ("y", leY, unbracedY), ("z", leZ, unbracedZ) })
-            if (nodes is { Count: > 0 })
+        foreach (var (axis, le, nodes, free) in new[] { ("y", leY, design.BucklingY is null ? unbracedY : null, freeY), ("z", leZ, design.BucklingZ is null ? unbracedZ : null, freeZ) })
+            if (free)
+                notes.Add(FreeTopNote(axis, le));
+            else if (nodes is { Count: > 0 })
                 notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FLAMBAGEM_SEM_TRAVAMENTO",
                     $"Em torno de {axis} nada trava o pilar no(s) nó(s) {string.Join(", ", nodes)}: ℓe = {le.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} m, somando os lances até o travamento (15.6). Informe ℓe se houver travamento fora do modelo."));
         if (ColumnOnBeam(model, m, concrete, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)) is { } onBeam)
             notes.Add(onBeam);
+        if (WiderAbove(model, m) is { } wider)
+            notes.Add(wider);
         notes.AddRange(EccentricBeams(model, m, b, h, circle, forces, combinations));
         // As combinações mais carregadas primeiro: as outras só são calculadas se não passarem com a armadura já achada.
         var ordered = combinations.Select(c => (Name: c, S: forces.Stations(m.Id, c))).Where(c => c.S.Count > 0)
@@ -1469,8 +1478,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             {
                 if (nd > 0)
                 {
-                    var y = Direction(h, b, leY, lambdaY, nd, s[^1].My, s[0].My, myMax, eccY, edge, concrete, circle, minimumFloor: false);
-                    var z = Direction(b, h, leZ, lambdaZ, nd, s[^1].Mz, s[0].Mz, mzMax, eccZ, edge, concrete, circle, minimumFloor: false);
+                    // Topo livre: αb = 1 (15.8.2 c, a favor da segurança), com o momento do engaste nas duas pontas do pilar
+                    // biapoiado equivalente de 2ℓ, em que o engaste é o meio.
+                    var y = Direction(h, b, leY, lambdaY, nd, freeY ? myMax : s[^1].My, freeY ? myMax : s[0].My, myMax, eccY, edge, concrete, circle, minimumFloor: false);
+                    var z = Direction(b, h, leZ, lambdaZ, nd, freeZ ? mzMax : s[^1].Mz, freeZ ? mzMax : s[0].Mz, mzMax, eccZ, edge, concrete, circle, minimumFloor: false);
                     if (Math.Max(lambdaY, lambdaZ) <= 90)
                     {
                         // 15.3.2 e Figura 15.2: a oblíqua leva os momentos da análise (com 2ª ordem); o mínimo de 11.3.3.4.3,
@@ -1863,26 +1874,45 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// <summary>
     /// Comprimento do pilar entre nós travados contra o deslocamento na direção <paramref name="dir"/> (horizontal),
     /// seguindo os lances colineares para cima e para baixo. Trava: apoio, barra não vertical com componente na direção,
-    /// diafragma rígido ou laje horizontal que cobre o nó. Devolve também os nós sem travamento que ficaram no meio.
+    /// diafragma rígido ou laje horizontal que cobre o nó. Devolve também os nós sem travamento que ficaram no meio e se
+    /// o topo do último lance fica livre nessa direção.
     /// </summary>
-    private static (double Length, List<int>? Unbraced) BracedLength(StructuralModel model, Member m, Vector3 dir)
+    private static (double Length, List<int>? Unbraced, bool FreeTop) BracedLength(StructuralModel model, Member m, Vector3 dir)
     {
         var axis = Along(m, m.Start);
         var total = m.Length;
         List<int>? loose = null;
+        var (free, based) = (false, false);
         foreach (var start in new[] { m.Start, m.End })
             for (var (at, n, seen) = (m, start, new HashSet<int> { m.Id }); ;)
             {
                 var here = model.Members.Where(o => o.Id != at.Id && (o.Start.Id == n.Id || o.End.Id == n.Id)).ToList();
                 var next = here.FirstOrDefault(o => Math.Abs(Vector3.Dot(Along(o, n), axis)) > 0.98 && IsConcrete(o.Material) && seen.Add(o.Id));
-                if (next is null || Braced(n, here))
+                var braced = Braced(n, here);
+                if (braced || next is null)
+                {
+                    // shortcut: só o topo fica livre; a base que nasce em viga segue como travada por ela.
+                    if (n.Z > (at.Start.Id == n.Id ? at.End : at.Start).Z)
+                        free = !braced && !Held(n);
+                    else
+                        based = braced || here.Count > 0 || Held(n);
                     break;
+                }
+
                 (loose ??= []).Add(n.Id);
                 total += next.Length;
                 (at, n) = (next, next.Start.Id == n.Id ? next.End : next.Start);
             }
 
-        return (total, loose);
+        // Pilar solto do resto do modelo nas duas pontas não balança em lugar nenhum: fica o biapoiado.
+        return (total, loose, free && based);
+
+        // Ligações que Braced não conta nos nós do meio e que também seguram o topo: laje inclinada, parede, casca, corpo rígido.
+        bool Held(Node n) => OnSoil(model, n) || WallBelow(model, n) || model.Shells.Any(e => e.Nodes.Any(x => x.Id == n.Id))
+            || model.RigidBodies.Any(r => r.Nodes.Any(x => x.Id == n.Id)) || model.EqualConstraints.Any(r => r.Nodes.Any(x => x.Id == n.Id))
+            || model.Plates.Any(p => p.Kind == PlateKind.Slab && p.Outline.Min(v => v.X) - 0.01 <= n.X && n.X <= p.Outline.Max(v => v.X) + 0.01
+                && p.Outline.Min(v => v.Y) - 0.01 <= n.Y && n.Y <= p.Outline.Max(v => v.Y) + 0.01
+                && Math.Abs(Vector3.Dot(PlaneGeometry.Normal(p.Outline), new Vector3(n.X, n.Y, n.Z) - p.Outline[0])) < 0.01);
 
         bool Braced(Node n, List<Member> here) =>
             model.Supports.Any(s => s.Node.Id == n.Id)
@@ -1893,7 +1923,46 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 && p.Outline.Min(v => v.Y) - 0.01 <= n.Y && n.Y <= p.Outline.Max(v => v.Y) + 0.01);
     }
 
-    private static double Le(BucklingAxis? axis, double length) => axis?.Length ?? (axis?.Factor ?? 1.0) * length;
+    /// <summary>O lance (ou a prumada dele) acaba em cima sem nada que o trave em alguma das duas direções da seção.</summary>
+    public static bool HasFreeTop(StructuralModel model, Member m) => m.LocalAxes() is var a
+        && Enumerable.Range(1, 2).Any(i => BracedLength(model, m, new Vector3(a[i, 0], a[i, 1], a[i, 2])).FreeTop);
+
+    // ℓe digitado, K digitado vezes o lance ou, sem nenhum dos dois, a distância entre travamentos (2ℓ com o topo livre, 15.6).
+    private static double Le(BucklingAxis? axis, Member m, double braced, bool freeTop) =>
+        axis is null ? (freeTop ? 2 : 1) * braced : axis.Length ?? (axis.Factor ?? 1.0) * m.Length;
+
+    private static CriteriaIssue FreeTopNote(string axis, double le) => new(CriteriaIssueKind.Note, "FLAMBAGEM_TOPO_LIVRE",
+        $"Em torno de {axis} nada trava o topo do pilar: ℓe = {le.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} m, como pilar engastado na base e livre no topo (15.6). Informe ℓe se houver travamento fora do modelo.");
+
+    /// <summary>
+    /// Lance de cima com alguma parte fora do contorno do de baixo (mais de 5 mm): as barras e o concreto dessa parte não têm
+    /// pilar embaixo, e a passagem da carga no nó não é verificada. Só retângulo e círculo, na posição em que são desenhados.
+    /// </summary>
+    private static CriteriaIssue? WiderAbove(StructuralModel model, Member m)
+    {
+        if (Above(model, m) is not { Section.Bounds: { } upper } up || m.Section.Bounds is not { } lower || CoreOf(up) is not null)
+            return null;
+        var node = up.Start.Id == m.Start.Id || up.Start.Id == m.End.Id ? up.Start : up.End;
+        // Centroide do lance no nó.
+        Vector3 At(Member o, SectionBounds box)
+        {
+            var (start, end) = o.Placement?.AxisOffsets(o, box) ?? (Vector3.Zero, Vector3.Zero);
+            return o.Start.Id == node.Id ? start + o.OffsetAtStart : end + o.OffsetAtEnd;
+        }
+
+        static (Vector3 Y, Vector3 Z) Axes(Member o) => o.LocalAxes() is var a ? (new(a[1, 0], a[1, 1], a[1, 2]), new(a[2, 0], a[2, 1], a[2, 2])) : default;
+        var ((uy, uz), (ly, lz)) = (Axes(up), Axes(m));
+        var shift = At(up, upper) - At(m, lower);
+        var outline = CircleOf(up) is { } upperD
+            ? Enumerable.Range(0, 36).Select(i => i * Math.PI / 18).Select(t => (Y: upperD / 2 * Math.Cos(t), Z: upperD / 2 * Math.Sin(t)))
+            : from y in new[] { upper.YMin, upper.YMax } from z in new[] { upper.ZMin, upper.ZMax } select (Y: y, Z: z);
+        var lowerD = CircleOf(m);
+        var beyond = outline.Select(p => shift + uy * p.Y + uz * p.Z).Select(p => (Y: Vector3.Dot(p, ly), Z: Vector3.Dot(p, lz))).Max(p => lowerD is { } d
+            ? Math.Sqrt(p.Y * p.Y + p.Z * p.Z) - d / 2
+            : Math.Max(Math.Max(p.Y - lower.YMax, lower.YMin - p.Y), Math.Max(p.Z - lower.ZMax, lower.ZMin - p.Z)));
+        return beyond <= 0.005 ? null : new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_LANCE_MAIOR",
+            $"O lance de cima (barra {up.Id}) passa até {(beyond * 100).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"))} cm para fora deste: essa parte fica sem pilar embaixo, e a passagem da carga e a ancoragem das barras no nó não são verificadas. Aumente o lance de baixo ou confira o nó à mão.");
+    }
 
     /// <summary>
     /// Momento total numa direção ("side" é o lado na direção da flexão, "other" o outro) em função da armadura total.
