@@ -432,11 +432,11 @@ public sealed partial class ConcreteMemberDesigner
                 var legLength = ta.Bend / 2 + phi / 2 + ta.Leg;
                 var leg = inward * legLength;
                 // Barra fora da largura das vigas: desvia a 1:6 até entrar nela antes da face de baixo; longe demais
-                // (mais que a dobra de mudança de seção), para no topo do pilar com a perna para dentro.
+                // (mais que a dobra de mudança de seção), sobe reta no pilar ao lado da viga ou, se ele acaba embaixo dela, para ali.
                 var shift = ta.Shift(foot);
                 if (shift.Length > MaxColumnBarOffset)
                 {
-                    var low = foot + ex * (ta.Lower - c - phi / 2 - ta.Bend / 2);
+                    var low = foot + ex * (ta.FarRise is { } rise ? rise - (inward.X + 1e-3 * inward.Y < 0 ? phi : 0) : ta.Lower - c - phi / 2 - ta.Bend / 2);
                     points = [At(bottom, p.Y, p.Z), low, low + leg];
                 }
                 else

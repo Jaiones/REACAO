@@ -495,7 +495,7 @@ public class ColumnRebarsTests
     [Theory]
     // Viga de 15 cm ao longo do lado de 40 cm (X): as barras ficam 2,5 cm fora da largura dela e desviam a 1:6.
     [InlineData(6.0, 5.0, false)]
-    // Viga de 15 cm ao longo do lado de 20 cm (Y): as dos cantos ficam 12 cm fora (mais que os 7,5 cm da dobra) e param no topo do pilar.
+    // Viga de 15 cm ao longo do lado de 20 cm (Y): as dos cantos ficam 12 cm fora (mais que os 7,5 cm da dobra) e sobem no pilar, ao lado dela.
     [InlineData(2.0, 9.0, true)]
     public void Top_storey_bars_outside_the_beam_width_never_leave_the_concrete(double x, double y, bool far)
     {
@@ -513,8 +513,8 @@ public class ColumnRebarsTests
         bool InBeam(Vector3 p) => Math.Abs(x == 2.0 ? p.X - 2 : p.Y - 5) <= half + 1e-6;
         foreach (var b in r.Bars.Where(b => b.Kind == RebarKind.Longitudinal))
         {
-            // Acima da face de baixo da viga (2,80 m) só há a viga: todo ponto ali fica na largura dela.
-            Assert.All(b.Points.Where(p => p.Z > 2.80 + 1e-6), p => Assert.True(InBeam(p), $"{p}"));
+            // Acima do topo do pilar (3,00 m) só há a viga: todo ponto ali fica na largura dela; ao lado dela, com o cobrimento.
+            Assert.All(b.Points.Where(p => p.Z > 3.00 - c - 0.006 + 1e-6), p => Assert.True(InBeam(p), $"{p}"));
             if (!InBeam(b.Points[0]) && !far)
             {
                 // Desvio a 1:6: seis vezes o deslocamento na vertical, terminando na face de baixo da viga.
@@ -526,9 +526,35 @@ public class ColumnRebarsTests
 
         var detail = ConcreteMemberDesigner.DetailColumn(model, 1, new Forces(), new Reacao.Codes.Concrete.Detailing.AdoptedBars(6, 0.012), new Reacao.Codes.Concrete.Detailing.AdoptedStirrups(0.005, 0.15))!;
         var check = detail.Checks.Single(k => k.Id == "ANCORAGEM_TOPO_PILAR");
-        // Parando no topo do pilar só a perna ancora: não chega ao ℓb,nec e fica como pendência.
+        // Reto da face de baixo da viga ao topo do pilar, menos cobrimento, um φ da perna oposta e a dobra: 20 cm não dão o gancho todo.
         if (far)
-            Assert.False(check.Ok);
+            Assert.InRange(check.Provided, 0.10, 0.25);
+    }
+
+    [Theory]
+    [InlineData(InsertionPoint.TopCenter, 0.48)] // face de cima da viga no topo do pilar: a altura toda dela
+    [InlineData(null, 0.18)] // viga centrada no nó: só até o topo do pilar, meia altura
+    public void Bars_beside_a_narrow_top_beam_rise_in_the_column_itself(InsertionPoint? point, double least)
+    {
+        // Comparação com o Eberick (31/12): pilar 30 × 70 (70 cm em Y) sob viga 25 × 60 só na direção X, 8 φ 12,5. As barras longe da viga
+        // paravam embaixo dela, só com a perna: 10 cm de 29 pedidos.
+        var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var model = Model(new Section("30x70", 0.21, 0.30 * 0.343 / 12, 0.70 * 0.027 / 12, 0.0046) { Bounds = new SectionBounds(-0.35, 0.35, -0.15, 0.15) });
+        model.AddNode(3, 8, 5, 3);
+        model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), new RectangleSection(0.25, 0.60).ToCoreSection(), concrete)
+            { Design = new MemberDesign { Role = MemberRole.Beam }, Placement = point is { } p ? new() { Point = p } : null });
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(8, 0.0125), Stirrups = new StirrupSet(0.005, 0.15) }];
+        var check = ConcreteMemberDesigner.DetailColumn(model, 1, new Forces(), new(8, 0.0125), new(0.005, 0.15))!.Checks.Single(k => k.Id == "ANCORAGEM_TOPO_PILAR");
+        Assert.True(point is null ? check.Provided > 0.30 : check.Ok, $"{check.Provided} de {check.Required}"); // antes, 10 cm nos dois
+        var bars = ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!;
+        var under = point is null ? 2.70 : 2.40;
+        var beside = bars.Bars.Where(b => b.Kind == RebarKind.Longitudinal && Math.Abs(b.Points[0].Y - 5) > 0.2).ToList();
+        Assert.NotEmpty(beside);
+        Assert.All(beside, b =>
+        {
+            Assert.InRange(b.Points[1].Z, under + least, 3 - bars.Cover);
+            Assert.Equal((b.Points[0].X, b.Points[0].Y), (b.Points[1].X, b.Points[1].Y)); // reta, sem desvio
+        });
     }
 
     [Fact]
