@@ -105,4 +105,82 @@ public sealed class FlatSlabServiceTests
         Assert.Contains(Row(1, 10).Pending, p => p.Code == "MACICO_MALHA_GROSSA");
         Assert.DoesNotContain(Row(0.25, 10).Pending, p => p.Code == "MACICO_MALHA_GROSSA");
     }
+
+    [Theory]
+    [InlineData(0.02)]
+    [InlineData(0.10)]
+    public void A_column_slightly_off_its_row_does_not_become_a_span_of_the_slab(double off)
+    {
+        // Comparação com o Eberick (31/12): 4 vãos de 4 m por 3 de 9 m, com um pilar fora da fila. O limite ia de 16 para 0,1 mm.
+        SlabServiceRow Row(double d)
+        {
+            var m = new StructuralModel();
+            m.SetPlate(new Plate(1, [new(0, 0, 0), new(16, 0, 0), new(16, 27, 0), new(0, 27, 0)], 0.24, C40, 1) { LocalAxisX = new Vector3(1, 0, 0) });
+            for (var i = 0; i < 20; i++)
+                Column(m, i + 1, i / 4 * 4, i % 4 * 9 + (i == 9 ? d : 0));
+            return Assert.Single(SlabChecks.Serviceability(m, Solve(m, 2)));
+        }
+
+        var (straight, moved) = (Row(0), Row(off));
+        Assert.Equal(4, straight.Lx, 6);
+        Assert.Equal(straight.Lx, moved.Lx, 6);
+        Assert.InRange(moved.Deflection / straight.Deflection, 0.9, 1.1);
+    }
+
+    [Fact]
+    public void A_column_off_the_axis_of_a_band_beam_does_not_pry_the_slab()
+    {
+        // Comparação com o Eberick (31/12): nervurada rotulada em vigas-faixa 160 × 60, com um pilar 13 cm fora do eixo da faixa. A laje
+        // presa ao pilar e à viga dava 96 e 146 kN·m de momento de cima (malhas de 0,8 e 0,4 m), contra 5 e 6 com o pilar no eixo.
+        static Section Rect(double b, double h) => new($"{b}x{h}", b * h, b * h * h * h / 12, h * b * b * b / 12, 0.2 * Math.Max(b, h) * Math.Pow(Math.Min(b, h), 3)) { Bounds = new SectionBounds(-b / 2, b / 2, -h / 2, h / 2) };
+        RibbedSlabRow Row(double off, double mesh)
+        {
+            var m = new StructuralModel();
+            double[] xs = [0, 5, 10];
+            for (var i = 0; i < 6; i++)
+                Column(m, i + 1, xs[i % 3], i / 3 * 7 + (i == 1 ? off : 0));
+            void Beam(int id, int a, int b, Section s) => m.AddMember(new Member(id, m.GetNode(a), m.GetNode(b), s, C40)
+                { OffsetAtStart = new(0, a == 2 ? -off : 0, 0), OffsetAtEnd = new(0, b == 2 ? -off : 0, 0), Design = new MemberDesign { Role = MemberRole.Beam } });
+            foreach (var (id, a) in new[] { (11, 1), (12, 2), (13, 4), (14, 5) })
+                Beam(id, a, a + 1, Rect(1.6, 0.6));
+            Beam(15, 1, 4, Rect(0.25, 0.6));
+            Beam(16, 3, 6, Rect(0.25, 0.6));
+            m.SetPlate(new Plate(1, [new(0, 0, 0), new(10, 0, 0), new(10, 7, 0), new(0, 7, 0)], 0.3, C40, mesh)
+            {
+                LocalAxisX = new Vector3(1, 0, 0), Hinged = true,
+                System = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.8, RibWidth = 0.125, TotalHeight = 0.3, Topping = 0.05 },
+            });
+            Assert.Equal(off > 0, Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Pr == 1704).Applies(m)); // aviso ao abrir
+            return Assert.Single(SlabChecks.Ribbed(m, Solve(m, 3)));
+        }
+
+        foreach (var mesh in new[] { 0.8, 0.4 })
+        {
+            var (on, off) = (Row(0, mesh), Row(0.13, mesh));
+            Assert.InRange(Math.Abs(off.MdNegative), 0, Math.Abs(on.MdNegative) + 3);
+            Assert.InRange(off.MdPositive / on.MdPositive, 0.97, 1.03);
+            Assert.InRange(off.ShearUtilization / on.ShearUtilization, 0.95, 1.05);
+            Assert.InRange(off.Service!.DeflectionLimit / on.Service!.DeflectionLimit, 0.95, 1.05); // o vão entre as vigas segue o eixo delas
+        }
+    }
+
+    private static void Column(StructuralModel m, int id, double x, double y)
+    {
+        var (top, foot) = (m.AddNode(id, x, y, 0), m.AddNode(100 + id, x, y, -3));
+        m.AddSupport(Support.Fixed(foot));
+        m.AddMember(new Member(100 + id, foot, top, new Section("Ret 40x40", C * C, C * C * C * C / 12, C * C * C * C / 12, 0.14 * C * C * C * C) { Bounds = new SectionBounds(-C / 2, C / 2, -C / 2, C / 2) }, C40)
+            { Design = new MemberDesign { Role = MemberRole.Column } });
+    }
+
+    private static ResultSet Solve(StructuralModel m, double live)
+    {
+        var (g, q) = (new LoadCase("G", includeSelfWeight: true), new LoadCase("Q"));
+        q.Add(new PlatePressure(1, -live));
+        m.AddLoadCase(g);
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (g, 1.4), (q, 1.4));
+        m.AddCombination(new LoadCombination("CQP", [(g, 1.0), (q, 0.4)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("CF", [(g, 1.0), (q, 0.6)]) { Kind = CombinationKind.ServiceFrequent });
+        return AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+    }
 }

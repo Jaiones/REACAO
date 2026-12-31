@@ -240,6 +240,9 @@ public static partial class SlabChecks
             : early.Total - worst.Camber > worst.DeflectionLimit ? worst with { EarlyCracking = early.Total } : worst;
     }
 
+    // Distância, numa direção, até a qual dois pilares são da mesma fila, m.
+    private const double SameRow = 0.5;
+
     /// <summary>
     /// Vão da laje em cada nó sem vigas dos dois lados, m: o menor dos dois entre as linhas de apoio em volta dele (o apoio mais
     /// perto em cada quadrante das direções das barras; no apoio em linha, a reta nelas): pilares que chegam por baixo, nós apoiados e paredes. Fora
@@ -258,11 +261,26 @@ public static partial class SlabChecks
         var close = held.SelectMany((a, i) => held.Skip(i + 1).Where(b => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) < 1).Select(b => (A: a, B: b))).ToList();
         var lines = close.Concat(document.Plates.Where(p => p.Kind == PlateKind.Wall).SelectMany(p => p.Outline.Select((a, i) => (A: a, B: p.Outline[(i + 1) % p.Outline.Count])))
             .Where(e => Level(e.A) && Level(e.B)).Select(e => (A: Flat(e.A), B: Flat(e.B)))).ToList();
-        var points = held.Except(close.SelectMany(e => new[] { e.A, e.B })).ToList();
+        var exact = held.Except(close.SelectMany(e => new[] { e.A, e.B })).ToList();
+        // Pilares a até meio metro um do outro numa direção são da mesma fila: os centímetros entre eles não são vão da laje.
+        static Func<double, double> Rows(IEnumerable<double> values)
+        {
+            var rows = new List<List<double>>();
+            foreach (var v in values.Distinct().Order())
+                if (rows.Count > 0 && v - rows[^1][0] <= SameRow)
+                    rows[^1].Add(v);
+                else
+                    rows.Add([v]);
+            return v => rows.FirstOrDefault(r => v > r[0] - Tolerance && v < r[^1] + Tolerance)?.Average() ?? v;
+        }
+
+        var (rowX, rowY) = (Rows(exact.Select(p => p.X)), Rows(exact.Select(p => p.Y)));
+        var points = exact.Select(p => (X: rowX(p.X), Y: rowY(p.Y))).ToList();
         return nodes.ToDictionary(n => n.Id, n =>
         {
             var at = Flat(P(n));
-            var near = points.Select(p => (X: p.X - at.X, Y: p.Y - at.Y)).OrderBy(r => r.X * r.X + r.Y * r.Y).ToList();
+            var row = (X: rowX(at.X), Y: rowY(at.Y)); // o nó na linha de um pilar está na fila dele
+            var near = points.Select(p => (X: p.X - row.X, Y: p.Y - row.Y)).OrderBy(r => r.X * r.X + r.Y * r.Y).ToList();
             (double X, double Y)? Quadrant(int sx, int sy) => near.Where(r => sx * r.X > -Tolerance && sy * r.Y > -Tolerance).Select(r => ((double, double)?)r).FirstOrDefault();
             var (ne, nw, se, sw) = (Quadrant(1, 1), Quadrant(-1, 1), Quadrant(1, -1), Quadrant(-1, -1));
             // Do nó ao apoio em linha que a reta na direção pedida cruza primeiro.
@@ -274,11 +292,14 @@ public static partial class SlabChecks
                 var u = sign * (a.U - a.V * (b.U - a.U) / (b.V - a.V));
                 return u > -Tolerance ? (double?)Math.Max(u, 0) : null;
             }).Min();
+            // Sem apoio de um lado além do que está na própria linha do nó, não há vão nessa direção: pilar na borda sem par do outro lado
+            // da placa dava meio vão.
+            static double? Side(double? one, double? other) => Math.Max(one ?? 0, other ?? 0) > Tolerance ? new[] { one, other }.Average() : null;
             var gaps = new[]
             {
-                (Ray(true, 1) ?? new[] { ne?.X, se?.X }.Average()) + (Ray(true, -1) ?? new[] { -nw?.X, -sw?.X }.Average()),
-                (Ray(false, 1) ?? new[] { ne?.Y, nw?.Y }.Average()) + (Ray(false, -1) ?? new[] { -se?.Y, -sw?.Y }.Average()),
-            }.Where(g => g > 0.01).ToList();
+                (Ray(true, 1) ?? Side(ne?.X, se?.X)) + (Ray(true, -1) ?? Side(-nw?.X, -sw?.X)),
+                (Ray(false, 1) ?? Side(ne?.Y, nw?.Y)) + (Ray(false, -1) ?? Side(-se?.Y, -sw?.Y)),
+            }.Where(g => g > SameRow).ToList();
             // Sobre o apoio, ou a menos de meio metro dele, não há balanço a limitar.
             var reach = new[] { Ray(true, 1), Ray(true, -1), Ray(false, 1), Ray(false, -1) }.Append(near.Count > 0 ? Math.Sqrt(near[0].X * near[0].X + near[0].Y * near[0].Y) : null).Min();
             var overhang = 2 * (reach ?? 0);
@@ -305,7 +326,7 @@ public static partial class SlabChecks
         // Nós da laje em cada viga, pela posição nela: a flecha da viga é lida neles, e o que ela tem fora da laje não conta.
         var beams = LevelBeams(document, plate).Select(m =>
         {
-            var (a, ab) = (Plan(m.Start), Plan(m.End) - Plan(m.Start));
+            var (a, ab) = PlanAxis(m);
             return (A: a, Ab: ab, Nodes: nodes.Where(n => OnBeam(m, n)).Select(n => (Node: n, T: Vector3.Dot(Plan(n) - a, ab) / Vector3.Dot(ab, ab))).OrderBy(x => x.T).ToList());
         }).Where(b => b.Nodes.Count > 1).ToList();
         var on = beams.SelectMany(b => b.Nodes).Select(x => x.Node.Id).ToHashSet();
@@ -372,9 +393,19 @@ public static partial class SlabChecks
             && Math.Abs(m.Start.X - m.End.X) + Math.Abs(m.Start.Y - m.End.Y) > 1e-6).ToList();
     }
 
+    // Eixo da viga em planta, de nó a nó: a linha é a da viga (com o trecho rígido), onde a laje se liga a ela.
+    private static (Vector3 A, Vector3 Ab) PlanAxis(Member m)
+    {
+        var (a, b) = (new Vector3(m.StartPoint.X, m.StartPoint.Y, 0), new Vector3(m.EndPoint.X, m.EndPoint.Y, 0));
+        var dir = (b - a).Normalized();
+        Vector3 Foot(Node n) => a + dir * Vector3.Dot(new Vector3(n.X, n.Y, 0) - a, dir);
+        return (Foot(m.Start), Foot(m.End) - Foot(m.Start));
+    }
+
     private static bool OnBeam(Member m, Node n)
     {
-        var (ab, an) = (new Vector3(m.End.X - m.Start.X, m.End.Y - m.Start.Y, 0), new Vector3(n.X - m.Start.X, n.Y - m.Start.Y, 0));
+        var (a, ab) = PlanAxis(m);
+        var an = new Vector3(n.X, n.Y, 0) - a;
         var t = Math.Clamp(Vector3.Dot(an, ab) / Vector3.Dot(ab, ab), 0, 1);
         return (an - ab * t).Length < 0.025; // a viga um pouco torta em planta entra na malha por trecho rígido
     }

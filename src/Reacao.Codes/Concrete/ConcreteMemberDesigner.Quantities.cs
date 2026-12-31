@@ -272,7 +272,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             if (TopAnchor(model, m, b, h, cover, stirrup, bars, asCalc, new ConcreteDesignParameters(fckTop)) is var (t, lbNec, lbHook))
             {
-                yield return new DetailingCheck("ANCORAGEM_TOPO_PILAR", "Ancoragem das barras no topo do último lance (sobem pela viga e dobram para dentro)",
+                yield return new DetailingCheck("ANCORAGEM_TOPO_PILAR", "Ancoragem das barras no topo do último lance (sobem pela viga ou pelo pilar ao lado dela e dobram para dentro)",
                     "9.4.2.1 e 9.4.2.5", lbNec, t.Far ? t.Leg : Math.Max(t.Straight + t.Leg, t.Straight * lbNec / lbHook), "m",
                     t.Far ? t.Leg >= lbNec - 1e-9 : t.Straight >= lbHook - 1e-9 || t.Straight + t.Leg >= lbNec - 1e-9);
                 if (t.Bend > BeamDetailing.MandrelDiameter(bars.Diameter) + 1e-9)
@@ -406,11 +406,13 @@ public sealed partial class ConcreteMemberDesigner
     // topo do eixo do pilar à linha da perna de cima; Straight: da face de baixo da viga mais funda ao início da dobra da de baixo.
     // Shift: deslocamento em planta que leva uma barra do pilar para dentro da largura de alguma viga do topo (zero se
     // já está dentro); o pilar mais largo que a viga desvia as barras de fora a 1:6 antes da face de baixo dela.
-    // Far: alguma barra de canto fica longe demais da viga para desviar (MaxColumnBarOffset) e para sem entrar nela.
+    // Far: alguma barra de canto fica longe demais da viga para desviar (MaxColumnBarOffset) e para embaixo dela, sem ancorar.
+    // FarRise: até onde sobe a barra longe da viga, do topo do eixo do pilar à perna, quando o pilar segue ao lado da viga: ela
+    // fica reta no concreto dele, e o Straight é o menor dos dois.
     // Bend: pino da dobra, o do gancho quando o trecho reto já ancora como gancho e o de 18.2.2 quando a perna entra na conta.
     // LegAlong: direção da perna de cima que não sai da faixa da viga em que a barra está (para dentro; se sair, ao longo da viga).
     internal readonly record struct ColumnTop(double Rise, double Straight, double Leg, double Lower, Func<Vector3, Vector3> Shift, bool Far,
-        Func<Vector3, Vector3, double, Vector3> LegAlong, double Bend);
+        Func<Vector3, Vector3, double, Vector3> LegAlong, double Bend, double? FarRise);
 
     // shortcut: estribo da viga de 5 mm e uma camada de barras de cima de até 25 mm acima da perna (mais 35 mm onde vigas se cruzam); vigas com o z local vertical.
     private static (ColumnTop Top, double Needed, double Hooked)? TopAnchor(StructuralModel model, Member m, double b, double h, double cover, double stirrup, AdoptedBars bars, double asCalc, ConcreteDesignParameters concrete)
@@ -466,7 +468,7 @@ public sealed partial class ConcreteMemberDesigner
             ? new[] { (r.YMin + inset, r.ZMin + inset), (r.YMin + inset, r.ZMax - inset), (r.YMax - inset, r.ZMin + inset), (r.YMax - inset, r.ZMax - inset) }
                 .Select(q => at + ey * q.Item1 + ez * q.Item2).ToList()
             : [];
-        var far = corners.Any(q => Shift(q).Length > MaxColumnBarOffset);
+        var outside = corners.Any(q => Shift(q).Length > MaxColumnBarOffset);
         // Perna ao longo da viga corre paralela às barras de cima dela: todas descem mais 25 mm para a folga de 18.3.2.2
         // (a perna para dentro só cruza essas barras).
         if (corners.Any(q => new Vector3(at.X - q.X, at.Y - q.Y, 0) is var v && v.Length > 1e-9
@@ -474,9 +476,13 @@ public sealed partial class ConcreteMemberDesigner
             tip -= 0.025;
         // Pela perna de baixo: as de lados opostos ficam um φ abaixo (ColumnRebars). Com o pino maior de 18.2.2 o trecho reto encurta, mas o
         // arco, que não entra na conta, cresce mais: vale o trecho com o pino do gancho.
-        var straight = tip - phi - (BeamDetailing.MandrelDiameter(phi) + phi) / 2 - lower;
+        double Straight(double z) => z - phi - (BeamDetailing.MandrelDiameter(phi) + phi) / 2 - lower;
+        // O pilar tem a seção inteira até o topo do eixo dele: ao lado da viga a barra sobe no concreto do próprio pilar.
+        var beside = Math.Min(tip, topZ - cover - phi / 2);
+        var far = outside && Straight(beside) <= 0;
+        var straight = outside && !far ? Straight(beside) : Straight(tip);
         var pin = far || straight < lbHook - 1e-9 ? BeamDetailing.FrameBend(phi, asCalc / bars.Area) : BeamDetailing.MandrelDiameter(phi);
-        return (new(tip - topZ, straight, Math.Clamp(lbNec - straight, 8 * phi, Math.Max(core - (pin + phi) / 2, 8 * phi)), lower - topZ, Shift, far, LegAlong, pin), lbNec, lbHook);
+        return (new(tip - topZ, straight, Math.Clamp(lbNec - straight, 8 * phi, Math.Max(core - (pin + phi) / 2, 8 * phi)), lower - topZ, Shift, far, LegAlong, pin, outside && !far ? beside - topZ : null), lbNec, lbHook);
     }
 
     // Faixa de cada viga em planta: eixo e meia largura menos o cobrimento e o estribo dela (5 mm) e meia barra. Span: do nó para o vão.

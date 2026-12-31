@@ -12,7 +12,7 @@ public sealed record MemberPiece(int MemberId, double Start, double End);
 /// Modelo de análise (ADR 0050): cópia do modelo em que as entidades de projeto viram entrada do solver. O modelo do
 /// usuário não muda. Em ordem:
 /// <list type="number">
-/// <item>o apoio da sapata isolada fora do centro do pilar passa para o centro da sapata (<c>CenterFootings</c>);</item>
+/// <item>o apoio da sapata isolada fora do centro do pilar passa para o centro da sapata (<c>MoveNodes</c>);</item>
 /// <item>as cargas dos panos viram cargas distribuídas nas barras (<see cref="PanelLoadDistribution"/>);</item>
 /// <item>a disposição da seção com "considerar no cálculo" vira trecho rígido, somado ao da barra;</item>
 /// <item>cada placa é malhada (<see cref="PanelMesher.Polygon"/>), as cargas da placa viram pressões nas cascas e as
@@ -96,7 +96,7 @@ public sealed class AnalysisModel
         DeckLoadWidth? deckLoadWidth = null)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var copy = ModelFile.FromJson(CenterFootings(model, tolerance), out _);
+        var copy = ModelFile.FromJson(MoveNodes(model, tolerance), out _);
         // o arquivo ainda não grava a redução da NBR 6120; o resto fica da cópia (casos da modal/flambagem apontam para ela)
         copy.Analysis = copy.Analysis with { LoadReduction = model.Analysis.LoadReduction };
         copy.Connections = model.Connections; // imutáveis: as mesmas, para a tela saber se a ligação mudou depois do cálculo
@@ -154,18 +154,22 @@ public sealed class AnalysisModel
     }
 
     /// <summary>
-    /// O arquivo do modelo com o apoio de cada sapata isolada deslocada no centro dela, onde está a reação do solo: o nó, com o
+    /// O arquivo do modelo com os nós que o cálculo muda de lugar: o do pilar fora do eixo da viga vai para o eixo
+    /// (<see cref="ColumnsToBeamAxis"/>), e o apoio de cada sapata isolada deslocada fica no centro dela, onde está a reação do solo: o nó, com o
     /// mesmo número, vai para o centro, e as barras chegam nele por um trecho rígido, no lugar de antes. Com o apoio rotulado, o
     /// momento N·e volta todo para o pilar; engastado, fica no solo. As reações e os deslocamentos do nó são os do centro.
     /// </summary>
-    private static string CenterFootings(StructuralModel model, double tolerance)
+    private static string MoveNodes(StructuralModel model, double tolerance)
     {
         var json = ModelFile.ToJson(model);
         var moves = model.Foundations.Where(IsOffCenter).Where(f => model.Supports.Any(s => s.Node.Id == f.Columns[0].Node))
             .GroupBy(f => f.Columns[0].Node).ToDictionary(g => g.Key, g => (X: g.First().OffsetX, Y: g.First().OffsetY));
+        var centred = moves.Count > 0;
+        foreach (var (id, move) in ColumnsToBeamAxis(model, tolerance).Where(x => !moves.ContainsKey(x.Node)))
+            moves[id] = (move.X, move.Y);
         if (moves.Count == 0)
             return json;
-        foreach (var id in moves.Keys)
+        foreach (var id in moves.Keys.Where(id => model.Supports.Any(s => s.Node.Id == id)))
         {
             // shortcut: casca, sólido e laje não têm trecho rígido; ligar por corpo rígido quando um projeto pedir.
             var n = model.GetNode(id);
@@ -203,27 +207,84 @@ public sealed class AnalysisModel
         }
 
         // Na cópia o nó já está no centro: montar o modelo de análise dela de novo não desloca outra vez.
-        foreach (var f in root["foundations"]!.AsArray().Where(f => f!["kind"]!.ToString() == nameof(FoundationKind.Footing)))
+        foreach (var f in (centred ? root["foundations"]!.AsArray() : []).Where(f => f!["kind"]!.ToString() == nameof(FoundationKind.Footing)))
         {
             (f!["offsetX"], f["offsetY"]) = (0.0, 0.0);
         }
 
         return root.ToJsonString();
+    }
 
-        static bool OnOutline(Plate plate, Vector3 p, Vector3 normal)
+    /// <summary>
+    /// Nós de pilar dentro da laje e fora do eixo da viga que chega neles por trecho rígido, com o pilar ainda na largura dela: o
+    /// passo do nó até o eixo (no cruzamento de duas vigas, até o encontro dos eixos). A laje presa ao nó do pilar e, a centímetros
+    /// dali, à viga, formava um binário que não existe na obra. O pilar fica no lugar: quem recebe o trecho rígido é ele.
+    /// </summary>
+    public static IEnumerable<(int Node, Vector3 Move)> ColumnsToBeamAxis(StructuralModel model, double tolerance = 1e-6)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        static bool Touches(Plate p, Vector3 at) => PlaneGeometry.Normal(p.Outline) is var normal
+            && Math.Abs(Vector3.Dot(at - p.Outline[0], normal)) <= PanelLoadDistribution.PlaneTolerance && OnOutline(p, at, normal);
+        var plates = model.Plates.Where(p => p.Outline.Count >= 3).ToLookup(p => p.Kind == PlateKind.Wall);
+        var slabs = plates[false].Where(p => Math.Abs(PlaneGeometry.Normal(p.Outline).Z) > 1 - 1e-9).ToList();
+        if (slabs.Count == 0)
+            yield break;
+        // Nó com outra ligação própria fica onde está.
+        var held = model.Supports.Select(s => s.Node).Concat(model.Shells.SelectMany(s => s.Nodes)).Concat(model.Solids.SelectMany(s => s.Nodes))
+            .Concat(model.RigidBodies.SelectMany(b => b.Nodes)).Concat(model.EqualConstraints.SelectMany(b => b.Nodes)).Select(n => n.Id).ToHashSet();
+        foreach (var ends in model.Members.SelectMany(m => new[] { (Node: m.Start, Member: m, Offset: m.OffsetAtStart), (Node: m.End, Member: m, Offset: m.OffsetAtEnd) }).GroupBy(x => x.Node.Id))
         {
-            var u = (plate.Outline[1] - plate.Outline[0]).Normalized();
-            var v = Vector3.Cross(normal, u);
-            (double, double) To2D(Vector3 q) => (Vector3.Dot(q - plate.Outline[0], u), Vector3.Dot(q - plate.Outline[0], v));
-            var polygon = plate.Outline.Select(To2D).ToArray();
-            // Na borda ou no canto o teste de dentro é incerto: vale também a distância a cada lado.
-            return PanelLoadDistribution.Inside(polygon, To2D(p)) || Enumerable.Range(0, plate.Outline.Count).Any(i =>
+            var n = ends.First().Node;
+            if (held.Contains(n.Id) || ends.All(x => x.Offset.Length <= tolerance) || !ends.Any(x => Math.Abs(x.Member.End.Z - x.Member.Start.Z) > 0.9 * x.Member.Length))
+                continue;
+            var at = new Vector3(n.X, n.Y, n.Z);
+            var on = slabs.Where(p => Touches(p, at)).ToList();
+            if (on.Count == 0 || plates[true].Any(w => Touches(w, at)))
+                continue;
+            // De cada viga, a normal ao eixo no plano da laje e a distância do nó até ele; a mais larga manda.
+            var beams = ends.Where(x => Carries(x.Member) && x.Member.Section.Bounds is not null
+                && Math.Abs(x.Member.EndPoint.Z - x.Member.StartPoint.Z) <= PanelLoadDistribution.PlaneTolerance).Select(x =>
             {
-                var (a, b) = (plate.Outline[i], plate.Outline[(i + 1) % plate.Outline.Count]);
-                var t = Math.Clamp(Vector3.Dot(p - a, b - a) / Vector3.Dot(b - a, b - a), 0, 1);
-                return (p - (a + (b - a) * t)).Length <= PanelLoadDistribution.PlaneTolerance;
-            });
+                var axis = (x.Member.EndPoint - x.Member.StartPoint).Normalized();
+                var side = new Vector3(-axis.Y, axis.X, 0);
+                return (Side: side, Off: Vector3.Dot(x.Offset, side), Half: HalfWidth(x.Member, side));
+            }).Where(b => Math.Abs(b.Off) <= b.Half + EdgeSnap).OrderByDescending(b => b.Half).ToList();
+            if (beams.Count == 0)
+                continue;
+            var first = beams[0];
+            var move = first.Side * first.Off;
+            foreach (var (side, off, _) in beams.Where(b => Math.Abs(Vector3.Cross(first.Side, b.Side).Z) > 0.5).Take(1))
+            {
+                var sine = Vector3.Cross(first.Side, side).Z;
+                move = new Vector3((first.Off * side.Y - off * first.Side.Y) / sine, (off * first.Side.X - first.Off * side.X) / sine, 0);
+            }
+
+            // Fora da laje (borda na linha dos pilares, viga por fora dela), o nó segue segurando a borda.
+            if (move.Length > tolerance && on.All(p => OnOutline(p, at + move, PlaneGeometry.Normal(p.Outline))))
+                yield return (n.Id, move);
         }
+    }
+
+    private static double HalfWidth(Member m, Vector3 side)
+    {
+        var axes = m.LocalAxes();
+        double Across(int i) => Math.Abs(axes[i, 0] * side.X + axes[i, 1] * side.Y + axes[i, 2] * side.Z);
+        return m.Section.Bounds is { } box ? (Across(1) * (box.YMax - box.YMin) + Across(2) * (box.ZMax - box.ZMin)) / 2 : 0;
+    }
+
+    private static bool OnOutline(Plate plate, Vector3 p, Vector3 normal)
+    {
+        var u = (plate.Outline[1] - plate.Outline[0]).Normalized();
+        var v = Vector3.Cross(normal, u);
+        (double, double) To2D(Vector3 q) => (Vector3.Dot(q - plate.Outline[0], u), Vector3.Dot(q - plate.Outline[0], v));
+        var polygon = plate.Outline.Select(To2D).ToArray();
+        // Na borda ou no canto o teste de dentro é incerto: vale também a distância a cada lado.
+        return PanelLoadDistribution.Inside(polygon, To2D(p)) || Enumerable.Range(0, plate.Outline.Count).Any(i =>
+        {
+            var (a, b) = (plate.Outline[i], plate.Outline[(i + 1) % plate.Outline.Count]);
+            var t = Math.Clamp(Vector3.Dot(p - a, b - a) / Vector3.Dot(b - a, b - a), 0, 1);
+            return (p - (a + (b - a) * t)).Length <= PanelLoadDistribution.PlaneTolerance;
+        });
     }
 
     /// <summary>
@@ -1677,15 +1738,12 @@ public sealed class AnalysisModel
         if (mine.Contains(m.Start)) stations.Add(0);
         if (mine.Contains(m.End)) stations.Add(length);
         bool Loose(double x) => stations.Where(s => s >= x).DefaultIfEmpty(length).Min() - stations.Where(s => s <= x).DefaultIfEmpty(0).Max() > 1.05 * size;
-        var near = nodes.Except(cuts.Select(c => c.Node)).Select(n => (Node: n, At: new Vector3(n.X, n.Y, n.Z) - a)).Select(x => (x.Node, x.At, X: Vector3.Dot(x.At, dir)))
+        var near = nodes.Except([m.Start, m.End, .. cuts.Select(c => c.Node)]).Select(n => (Node: n, At: new Vector3(n.X, n.Y, n.Z) - a)).Select(x => (x.Node, x.At, X: Vector3.Dot(x.At, dir)))
             .Where(x => x.X > EdgeSnap && x.X < length - EdgeSnap).Select(x => (x.Node, x.X, Arm: dir * x.X - x.At)).Where(x => x.Arm.Length <= size / 2 && Loose(x.X))
             .OrderBy(x => x.Arm.Length).ThenBy(x => x.X).ToList();
         if (near.Count == 0)
             yield break;
-        var axes = m.LocalAxes();
-        var side = Vector3.Cross(normal, dir);
-        double Across(int i) => Math.Abs(axes[i, 0] * side.X + axes[i, 1] * side.Y + axes[i, 2] * side.Z);
-        var half = EdgeSnap + (m.Section.Bounds is { } box ? (Across(1) * (box.YMax - box.YMin) + Across(2) * (box.ZMax - box.ZMin)) / 2 : 0);
+        var half = EdgeSnap + HalfWidth(m, Vector3.Cross(normal, dir));
         // Um nó por fila; os da mesma linha da malha, quase paralela à viga, entram todos (malha refinada junto ao pilar).
         var taken = stations.Select(s => (X: s, Arm: Vector3.Zero)).ToList();
         foreach (var (node, x, arm) in near)
