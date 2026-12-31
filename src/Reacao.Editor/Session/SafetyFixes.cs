@@ -262,6 +262,10 @@ public static class SafetyFixes
         new(1693, 62, ColumnsHeldByBeams, "pilares de concreto que acabam em viga alinhada com o topo deles ou que nascem em viga: verifique de novo e refaça as barras e as folhas (as barras de cima acabavam retas, sem conferir a ancoragem, e as esperas do pé não eram verificadas nem saíam no desenho e na lista, NBR 6118:2023, 9.4.2.1 e 9.4.2.5)"),
         new(1693, 62, m => m.Foundations.Where(f => f is { Kind: FoundationKind.EdgeFooting, LeverBeam: not null, SoilFriction: not null }).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "sapatas de divisa com viga alavanca e atrito da base gravado: verifique de novo o deslizamento (o empuxo que a viga, engastada no pilar, faz na base não entrava)"),
         new(1693, 62, m => m.LoadCases.Any(c => c.Nature == LoadNature.Wind) ? m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)) : [], "pilares de concreto em projeto com vento: verifique de novo (o deslocamento horizontal pelo vento não era verificado nem avisado: H/1700 no total e Hi/850 entre pavimentos, NBR 6118:2023, Tabela 13.3)"),
+        new(1699, 62, SlabsOverManySpans, "lajes sobre pilares com mais de um vão na mesma placa: verifique de novo a flecha (o limite ℓ/250 usava o lado da placa inteira, e não o vão entre os pilares: 112 mm no lugar de 28 mm numa placa de 4 vãos de 7 m, NBR 6118:2023, 13.3)"),
+        new(1699, 62, SolidRegions, "lajes nervuradas com região maciça sobre o pilar: verifique de novo a flexão, a punção e as fissuras dela (com mais armadura do que cabe em φ20 a cada 8 cm, a região saía como atendida e a punção contava a armadura pedida, e não a que cabe; a fissura em cima da região não era verificada)"),
+        new(1699, 62, CatalogForms, "lajes nervuradas com cubeta do catálogo: verifique de novo o cortante, o incêndio e as barras das nervuras (valia a largura média da nervura, e não a menor, NBR 6118:2023, 19.4.1: até 42 % a mais de resistência ao cortante)"),
+        new(1699, 62, BeamsOffTheMesh, "lajes com a borda a milímetros do eixo da viga ou com viga torta em planta: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava solta da viga, sem aviso: a viga saía com até metade do momento)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -407,6 +411,41 @@ public static class SafetyFixes
     {
         var (z0, levels) = Reacao.Codes.Stability.StoreyLevels.Of(m);
         return levels.Count == 0 ? [] : m.Supports.Where(s => s.Node.Z > z0 + 1e-3 && s.Node.Z < levels[0] - 1e-3).Select(s => new EntityRef(EntityKind.Node, s.Node.Id));
+    }
+
+    // Lajes de concreto com mais pilares por baixo do que os quatro cantos de um vão.
+    private static IEnumerable<EntityRef> SlabsOverManySpans(StructuralModel m)
+    {
+        var tops = m.Members.Where(Upright).Select(x => x.Start.Z > x.End.Z ? x.Start : x.End).Distinct().ToList();
+        return m.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material) && tops.Count(n => Math.Abs(n.Z - p.Outline[0].Z) < 0.01
+                && n.X > p.Outline.Min(v => v.X) - 0.01 && n.X < p.Outline.Max(v => v.X) + 0.01 && n.Y > p.Outline.Min(v => v.Y) - 0.01 && n.Y < p.Outline.Max(v => v.Y) + 0.01) > 4)
+            .Select(p => new EntityRef(EntityKind.Plate, p.Id));
+    }
+
+    private static IEnumerable<EntityRef> SolidRegions(StructuralModel m) => m.Plates
+        .Where(p => p.System is { Type: SlabType.Ribbed } && p.Regions?.Any(r => r.Kind == SlabRegionKind.Solid) == true).Select(p => new EntityRef(EntityKind.Plate, p.Id));
+
+    // A largura gravada é a média da fôrma, e a menor dela é outra.
+    private static IEnumerable<EntityRef> CatalogForms(StructuralModel m) => m.Plates
+        .Where(p => p.System is { } s && Reacao.Codes.Concrete.Slabs.SlabTypeDesign.MinimumWidth(s) < s.RibWidth - 1e-6).Select(p => new EntityRef(EntityKind.Plate, p.Id));
+
+    // Vigas no plano da laje tortas em relação às bordas dela ou paralelas a uma borda que não cai no eixo, a até 30 cm.
+    private static IEnumerable<EntityRef> BeamsOffTheMesh(StructuralModel m)
+    {
+        static double Cross(Vector3 a, Vector3 b) => a.X * b.Y - a.Y * b.X;
+        var slabs = m.Plates.Where(p => p.Kind == PlateKind.Slab).ToList();
+        return m.Members.Where(x => x.Behavior == MemberBehavior.Frame && !Upright(x)).Where(x => slabs.Any(p =>
+        {
+            var (a, d) = (x.StartPoint, (x.EndPoint - x.StartPoint).Normalized());
+            if (Math.Abs(a.Z - p.Outline[0].Z) > 1e-3 || Math.Abs(x.EndPoint.Z - p.Outline[0].Z) > 1e-3
+                || Math.Max(a.X, x.EndPoint.X) < p.Outline.Min(v => v.X) - 0.3 || Math.Min(a.X, x.EndPoint.X) > p.Outline.Max(v => v.X) + 0.3
+                || Math.Max(a.Y, x.EndPoint.Y) < p.Outline.Min(v => v.Y) - 0.3 || Math.Min(a.Y, x.EndPoint.Y) > p.Outline.Max(v => v.Y) + 0.3)
+                return false;
+            var sides = p.Outline.Select((v, i) => (A: v, D: (p.Outline[(i + 1) % p.Outline.Count] - v).Normalized())).ToList();
+            var parallel = sides.Where(s => Math.Abs(Cross(s.D, d)) < 1e-6).ToList();
+            return parallel.Count == 0 && !sides.Any(s => Math.Abs(Vector3.Dot(s.D, d)) < 1e-6)
+                || parallel.Any(s => Math.Abs(Cross(s.D, a - s.A)) is > 1e-6 and < 0.3);
+        })).Select(x => new EntityRef(EntityKind.Member, x.Id));
     }
 
     // Pilares de concreto com uma ponta só na viga: sem outro pilar, apoio nem fundação no nó.

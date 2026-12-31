@@ -111,6 +111,7 @@ public sealed class AnalysisModel
         var orphans = DistributePanels(copy, panelResolution, tolerance, lost);
         StairReactions(copy, lost);
         ApplyPlacements(copy, notes);
+        SharedWeight(copy, notes);
         var plateShells = new Dictionary<int, IReadOnlyList<int>>();
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
         var plateSolid = new Dictionary<int, IReadOnlyList<int>>();
@@ -125,7 +126,7 @@ public sealed class AnalysisModel
                 SpreadDeckPointLoads(copy, plateRibs, deckLoadWidth, tolerance, notes);
             }
 
-            SplitMembers(copy, pieces, tolerance, notes, joints, true);
+            SplitMembers(copy, pieces, tolerance, notes, joints, true, Surfaces(copy, plateShells), plateRibs.Values.SelectMany(x => x).ToHashSet());
             HingeSlabs(copy, plateShells, plateRibs, notes);
         }
         else if (joints.Count > 0)
@@ -434,6 +435,132 @@ public sealed class AnalysisModel
     }
 
     /// <summary>
+    /// Concreto que a laje e a viga moldadas no local têm em comum: o peso próprio de cada uma sai das medidas inteiras dela, e a
+    /// laje vai até o eixo da viga. A parte dentro da viga sai do peso como carga para cima na própria viga, nos casos com peso próprio.
+    /// shortcut: vigas que se cruzam e viga dentro do pilar seguem contando o trecho comum duas vezes, a favor da segurança.
+    /// </summary>
+    private static void SharedWeight(StructuralModel model, List<string> notes)
+    {
+        var cases = model.LoadCases.Where(c => c.IncludeSelfWeight).ToList();
+        var slabs = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.Material.Kind == MaterialKind.CastInPlaceConcrete && p.Outline.Count >= 3)
+            .Select(p => (Plate: p, Normal: PlaneGeometry.Normal(p.Outline))).ToList();
+        if (cases.Count == 0 || slabs.Count == 0)
+            return;
+        var total = 0.0;
+        const int strips = 8;
+        foreach (var m in model.Members.Where(m => m.Material.Kind == MaterialKind.CastInPlaceConcrete && Carries(m) && m.IsPrismatic && m.Section.Bounds is not null).ToList())
+        {
+            var (a, b, box, axes) = (m.StartPoint, m.EndPoint, m.Section.Bounds!, m.LocalAxes());
+            var (dir, length) = ((b - a).Normalized(), (b - a).Length);
+            // Laje no plano da viga ou cortada por ela em altura, com a viga deitada nesse plano.
+            var near = slabs.Where(x => Math.Abs(Vector3.Dot(dir, x.Normal)) < 1e-3 && Math.Abs(Vector3.Dot(a - x.Plate.Outline[0], x.Normal)) < box.ZMax - box.ZMin + box.YMax - box.YMin).ToList();
+            if (near.Count == 0 || length < 1e-3)
+                continue;
+            var steps = Math.Max(1, (int)Math.Ceiling(length / 0.25));
+            var weights = Enumerable.Range(0, steps).Select(k => Enumerable.Range(0, strips).Sum(j => near.Max(x =>
+            {
+                var side = Vector3.Cross(x.Normal, dir);
+                double Along(int i, Vector3 v) => Math.Abs(axes[i, 0] * v.X + axes[i, 1] * v.Y + axes[i, 2] * v.Z);
+                var depth = Along(1, x.Normal) * (box.YMax - box.YMin) + Along(2, x.Normal) * (box.ZMax - box.ZMin);
+                // Largura média, para a seção T ou L não descontar a mesa como se fosse alma.
+                var width = Math.Min(m.Section.Area / depth, Along(1, side) * (box.YMax - box.YMin) + Along(2, side) * (box.ZMax - box.ZMin));
+                var off = Vector3.Dot(a - x.Plate.Outline[0], x.Normal);
+                var q = a + dir * (length * (k + 0.5) / steps) + side * (width * ((j + 0.5) / strips - 0.5)) - x.Normal * off;
+                if (!InsidePlate(x.Plate, q, 0))
+                    return 0;
+                var (concrete, height) = CastThickness(x.Plate, q);
+                var shared = Math.Min(height / 2, off + depth / 2) - Math.Max(-height / 2, off - depth / 2);
+                return shared <= 0 ? 0 : x.Plate.Material.UnitWeight * width / strips * concrete * Math.Min(1, shared / height);
+            }))).ToList();
+            for (var k = 0; k < steps;)
+            {
+                var end = k + 1;
+                while (end < steps && Math.Abs(weights[end] - weights[k]) < 1e-9)
+                    end++;
+                if (weights[k] > 0)
+                {
+                    var (from, to) = (m.Length * k / steps, m.Length * end / steps);
+                    total += weights[k] * (to - from);
+                    foreach (var c in cases)
+                        c.Add(new MemberDistributedLoad(m, LoadDirection.GlobalZ, c.SelfWeightFactor * weights[k], c.SelfWeightFactor * weights[k], from, to));
+                }
+
+                k = end;
+            }
+        }
+
+        if (total > 0)
+            notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"Peso próprio: {total:N1} kN de concreto comum a lajes e vigas contam uma vez só (descontados nas vigas)."));
+    }
+
+    // Espessura de concreto por área, a do peso da casca, e altura da laje no ponto. A nervurada em barras só desconta a capa: não se
+    // sabe se alguma nervura entra na viga.
+    private static (double Concrete, double Height) CastThickness(Plate plate, Vector3 p)
+    {
+        var region = (plate.Regions ?? []).FirstOrDefault(r => r.Kind != SlabRegionKind.Recess && r.Thickness is not null && InsidePlate(plate with { Outline = r.Outline, Openings = null }, p, 0));
+        return region?.Thickness is { } solid ? (solid, solid) : plate.System switch
+        {
+            null or { Type: SlabType.Solid or SlabType.PostTensioned } => (plate.Thickness, plate.Thickness),
+            { Type: SlabType.Ribbed, TwoWay: true, TotalHeight: { } h } => (SlabThickness(plate, []).Membrane, h),
+            { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist, Topping: { } hf, TotalHeight: { } h } => (hf, h),
+            _ => (0, plate.Thickness),
+        };
+    }
+
+    /// <summary>Distância até a qual a borda da laje passa para o eixo da viga paralela a ela (a mesma das conferências de apoio).</summary>
+    private const double EdgeSnap = 0.01;
+
+    /// <summary>
+    /// Borda da laje a até 1 cm do eixo de uma viga paralela a ela: passa para o eixo, na largura toda, e o retângulo segue
+    /// retângulo. Laje vinda de outro programa fica a milímetros do eixo e, sem nó sobre ele, a borda ficava solta da viga sem aviso.
+    /// </summary>
+    private static Plate SnapEdges(StructuralModel model, Plate plate, double tolerance)
+    {
+        var o = plate.Outline;
+        if (plate.Kind == PlateKind.Wall || o.Count < 3)
+            return plate;
+        var normal = PlaneGeometry.Normal(o);
+        var beams = model.Members.Where(m => Carries(m)).Select(m => (A: m.StartPoint, B: m.EndPoint))
+            .Where(b => Math.Abs(Vector3.Dot(b.A - o[0], normal)) <= tolerance && Math.Abs(Vector3.Dot(b.B - o[0], normal)) <= tolerance).ToList();
+        var shift = new double[o.Count];
+        for (var i = 0; i < o.Count; i++)
+        {
+            var side = o[(i + 1) % o.Count] - o[i];
+            var (length, dir) = (side.Length, side.Normalized());
+            var across = Vector3.Cross(normal, dir);
+            (double Overlap, double Off) best = (0, 0);
+            foreach (var (a, b) in beams)
+            {
+                var (off, end) = (Vector3.Dot(a - o[i], across), Vector3.Dot(b - o[i], across));
+                var (t0, t1) = (Vector3.Dot(a - o[i], dir), Vector3.Dot(b - o[i], dir));
+                var overlap = Math.Min(length, Math.Max(t0, t1)) - Math.Max(0, Math.Min(t0, t1));
+                if (Math.Abs(off) <= EdgeSnap && Math.Abs(end - off) <= tolerance && overlap > EdgeSnap && overlap > best.Overlap)
+                    best = (overlap, off);
+            }
+
+            shift[i] = Math.Abs(best.Off) > tolerance ? best.Off : 0;
+        }
+
+        if (shift.All(x => x == 0))
+            return plate;
+        // Cada canto fica no encontro das duas bordas deslocadas; bordas em linha andam juntas ou o canto fica como está.
+        var outline = o.Select((p, i) =>
+        {
+            var before = (i + o.Count - 1) % o.Count;
+            var (u, v) = ((p - o[before]).Normalized(), (o[(i + 1) % o.Count] - p).Normalized());
+            var sine = Vector3.Dot(Vector3.Cross(u, v), normal);
+            var (d0, d1) = (shift[before], shift[i]);
+            return Math.Abs(sine) > 0.05 ? p + v * (d0 / sine) - u * (d1 / sine)
+                : Math.Abs(d0 - d1) <= tolerance ? p + Vector3.Cross(normal, u) * d0 : p;
+        }).ToList();
+        return plate with { Outline = outline };
+    }
+
+    /// <summary>Barra que pode apoiar a laje no plano dela: de pórtico, sem ser tirante, escora ou contraventamento.</summary>
+    private static bool Carries(Member m) => m.Behavior == MemberBehavior.Frame && m.AxialLimit == AxialLimit.None && m.Design?.Role != MemberRole.Brace;
+
+    /// <summary>
     /// Canto da placa a menos de 1 mm de um nó do modelo, no plano da placa, passa para o nó. Contorno vindo de IFC ou
     /// DXF costuma ficar a décimos de milímetro dos nós das vigas; sem isso, a malha cria um nó ao lado do da viga, a
     /// viga é dividida nele e o trecho de 0,05 mm dá mecanismo falso pela diferença de rigidez.
@@ -484,7 +611,7 @@ public sealed class AnalysisModel
             // Canto repetido no contorno: o lado de comprimento nulo não tem direção para a malha.
             var corners = drawn.Outline.Where((p, i) => (p - drawn.Outline[(i + 1) % drawn.Outline.Count]).Length > tolerance).ToList();
             var plate = corners.Count == drawn.Outline.Count ? drawn : drawn with { Outline = corners };
-            plate = SnapCorners(model, plate, tolerance);
+            plate = SnapCorners(model, SnapEdges(model, plate, tolerance), tolerance);
             var ribs = Ribs(model, plate, tolerance, notes);
             if (ribs is not null)
             {
@@ -1526,6 +1653,50 @@ public sealed class AnalysisModel
         return In(plate.Outline) && !(plate.Openings ?? Array.Empty<IReadOnlyList<Vector3>>()).Any(In);
     }
 
+    private sealed record Surface(Plate Plate, Vector3 Normal, IReadOnlyList<Node> Nodes);
+
+    private static List<Surface> Surfaces(StructuralModel model, Dictionary<int, IReadOnlyList<int>> plateShells) =>
+        [.. model.Plates.Where(p => p.Kind != PlateKind.Wall && plateShells.GetValueOrDefault(p.Id) is { Count: > 0 })
+            .Select(p => new Surface(p, PlaneGeometry.Normal(p.Outline), [.. plateShells[p.Id].SelectMany(id => model.GetShell(id).Nodes).Distinct()]))];
+
+    /// <summary>
+    /// Viga no plano da laje fora das linhas da malha (torta em planta, ou com a borda da laje na face dela): os nós da malha mais
+    /// perto do eixo, um por fila, entram na barra com trecho rígido do nó ao eixo. Só nos trechos sem nó sobre o eixo por mais de um
+    /// lado da malha. Sem isso a viga passava solta por baixo da laje.
+    /// </summary>
+    private static IEnumerable<(double T, Node Node, Vector3? Offset)> Links(Member m, Surface surface, IReadOnlyList<(double T, Node Node, Vector3? Offset)> cuts)
+    {
+        var (plate, normal, nodes) = surface;
+        var (a, b, size) = (m.StartPoint, m.EndPoint, plate.MeshSize);
+        var length = (b - a).Length;
+        if (length <= size || new[] { a, b }.Any(p => Math.Abs(Vector3.Dot(p - plate.Outline[0], normal)) > PanelLoadDistribution.PlaneTolerance))
+            yield break;
+        var dir = (b - a).Normalized();
+        var mine = nodes.ToHashSet();
+        var stations = cuts.Where(c => mine.Contains(c.Node)).Select(c => c.T * length).ToList();
+        if (mine.Contains(m.Start)) stations.Add(0);
+        if (mine.Contains(m.End)) stations.Add(length);
+        bool Loose(double x) => stations.Where(s => s >= x).DefaultIfEmpty(length).Min() - stations.Where(s => s <= x).DefaultIfEmpty(0).Max() > 1.05 * size;
+        var near = nodes.Except(cuts.Select(c => c.Node)).Select(n => (Node: n, At: new Vector3(n.X, n.Y, n.Z) - a)).Select(x => (x.Node, x.At, X: Vector3.Dot(x.At, dir)))
+            .Where(x => x.X > EdgeSnap && x.X < length - EdgeSnap).Select(x => (x.Node, x.X, Arm: dir * x.X - x.At)).Where(x => x.Arm.Length <= size / 2 && Loose(x.X))
+            .OrderBy(x => x.Arm.Length).ThenBy(x => x.X).ToList();
+        if (near.Count == 0)
+            yield break;
+        var axes = m.LocalAxes();
+        var side = Vector3.Cross(normal, dir);
+        double Across(int i) => Math.Abs(axes[i, 0] * side.X + axes[i, 1] * side.Y + axes[i, 2] * side.Z);
+        var half = EdgeSnap + (m.Section.Bounds is { } box ? (Across(1) * (box.YMax - box.YMin) + Across(2) * (box.ZMax - box.ZMin)) / 2 : 0);
+        // Um nó por fila; os da mesma linha da malha, quase paralela à viga, entram todos (malha refinada junto ao pilar).
+        var taken = stations.Select(s => (X: s, Arm: Vector3.Zero)).ToList();
+        foreach (var (node, x, arm) in near)
+        {
+            if (taken.Any(s => Math.Abs(s.X - x) < 0.4 * size && (arm - s.Arm).Length > 0.5 * Math.Abs(s.X - x)) || arm.Length > half && !InsidePlate(plate, a + dir * x, 0))
+                continue;
+            taken.Add((x, arm));
+            yield return (x / length, node, arm);
+        }
+    }
+
     /// <summary>
     /// Divide as barras de pórtico nos nós que caem sobre o eixo (nós da malha das placas), como
     /// <see cref="PanelMesher.SplitMembersAtNodes"/>, mas repartindo as cargas das barras entre os trechos.
@@ -1533,8 +1704,28 @@ public sealed class AnalysisModel
     /// <param name="joints">Nós viga–pilar com dimensão: trecho rígido e mola na ponta da viga (<see cref="BeamColumnJoints"/>).</param>
     /// <param name="atNodes">Divide nos nós do modelo que caem sobre a barra; falso = só no fim do trecho rígido.</param>
     private static void SplitMembers(StructuralModel model, Dictionary<int, IReadOnlyList<MemberPiece>> result, double tolerance, List<string> notes,
-        IReadOnlyList<BeamColumnEnd> joints, bool atNodes)
+        IReadOnlyList<BeamColumnEnd> joints, bool atNodes, IReadOnlyList<Surface>? surfaces = null, IReadOnlySet<int>? ribs = null)
     {
+        var (linked, reach) = (new List<int>(), 0.0);
+        var constrained = model.RigidBodies.SelectMany(b => b.Nodes).Concat(model.EqualConstraints.SelectMany(e => e.Nodes)).Concat(model.Diaphragms.SelectMany(d => d.Nodes))
+            .Concat(model.Supports.Select(x => x.Node)).Select(n => n.Id).ToHashSet();
+        var masters = new HashSet<int>();
+        // Dois nós da mesma barra a menos de 2 mm: um segue o outro. O trecho entre eles daria rigidez 10⁹ vezes a dos vizinhos.
+        bool Tie(Node one, Node other)
+        {
+            foreach (var (master, slave) in new[] { (one, other), (other, one) })
+                if (!constrained.Contains(slave.Id) && !masters.Contains(slave.Id) && (!constrained.Contains(master.Id) || model.Supports.Any(x => x.Node.Id == master.Id) && !Bound(master)))
+                {
+                    model.AddRigidBody($"nós a menos de 2 mm, {master.Id} e {slave.Id}", master, slave);
+                    constrained.Add(slave.Id);
+                    masters.Add(master.Id);
+                    return true;
+                }
+
+            return false;
+        }
+
+        bool Bound(Node n) => model.RigidBodies.Any(b => b.Nodes.Skip(1).Contains(n)) || model.EqualConstraints.Any(e => e.Nodes.Contains(n)) || model.Diaphragms.Any(d => d.Nodes.Contains(n));
         var jointOf = joints.ToDictionary(j => (j.MemberId, j.AtStart));
         var nodes = model.Nodes.ToList(); // sem os nós dos trechos rígidos, que são de uma barra só
         var nextNode = nodes.Count == 0 ? 1 : nodes.Max(n => n.Id) + 1;
@@ -1583,6 +1774,13 @@ public sealed class AnalysisModel
                 }
             }
 
+            if (surfaces is not null && Carries(m) && ribs?.Contains(m.Id) != true && surfaces.SelectMany(x => Links(m, x, cuts)).ToList() is { Count: > 0 } links)
+            {
+                linked.Add(m.Id);
+                reach = Math.Max(reach, links.Max(c => c.Offset!.Value.Length));
+                cuts.AddRange(links);
+            }
+
             var (joint0, joint1) = (jointOf.GetValueOrDefault((m.Id, true)), jointOf.GetValueOrDefault((m.Id, false)));
             var rigid0 = model.Analysis.RigidJoints ? (joint0?.RigidLength ?? 0) / length : 0;
             var rigid1 = 1 - (model.Analysis.RigidJoints ? (joint1?.RigidLength ?? 0) / length : 0);
@@ -1617,9 +1815,20 @@ public sealed class AnalysisModel
             cuts.Sort((x, y) => x.T.CompareTo(y.T));
             // Viga paralela à linha dos nós (trechos rígidos iguais): o nó da malha na linha dos nós e o da borda sob o eixo
             // físico caem no mesmo ponto da barra e dariam trecho de comprimento nulo. Fica o do eixo físico.
-            cuts = cuts.Where(c => c.Offset is not null || !cuts.Any(o => o.Offset is not null && Math.Abs(o.T - c.T) * length <= near)).ToList();
+            cuts = cuts.Where(c => c.Offset is not null || !cuts.Any(o => o.Offset == Vector3.Zero && Math.Abs(o.T - c.T) * length <= near)).ToList();
             var stations = new List<(double T, Node Node, Vector3? Offset)> { (0.0, m.Start, null) };
-            stations.AddRange(cuts);
+            foreach (var cut in cuts)
+            {
+                bool Close(double t) => Math.Abs(cut.T - t) * length <= ShortPiece;
+                var last = stations[^1];
+                if ((Close(last.T) && Tie(last.Node, cut.Node)) || (Close(1) && Tie(m.End, cut.Node)))
+                    continue;
+                // Nó ligado por trecho rígido na mesma posição de outro que não pode segui-lo: fica fora, para não dar trecho nulo.
+                if (cut.Offset is { Length: > 0 } && (Close(last.T) || Close(1)))
+                    continue;
+                stations.Add(cut);
+            }
+
             stations.Add((1.0, m.End, null));
             Vector3 Offset(int i) => stations[i].Offset ?? m.OffsetAtStart * (1 - stations[i].T) + m.OffsetAtEnd * stations[i].T;
             var parts = new List<(Member Piece, double T0, double T1)>();
@@ -1674,7 +1883,14 @@ public sealed class AnalysisModel
             Replace(model, m, parts);
             result[m.Id] = parts.Select(p => new MemberPiece(p.Piece.Id, p.T0, p.T1)).ToList();
         }
+
+        if (linked.Count > 0)
+            notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"Vigas fora das linhas da malha da laje, ligadas aos nós mais próximos por trechos rígidos de até {reach * 100:0.#} cm: {string.Join(", ", linked)}."));
     }
+
+    /// <summary>Comprimento até o qual um trecho de barra entre dois nós vira ligação rígida, m.</summary>
+    private const double ShortPiece = 0.002;
 
     /// <summary>
     /// Divide cada barra em <paramref name="divisions"/> partes iguais e junta os trechos aos da divisão pelas placas:

@@ -4,7 +4,12 @@ namespace Reacao.Codes.Concrete;
 /// Esforços de serviço num trecho da laje: área (m²) e momentos por metro (kN·m/m) nas direções das barras. Na nervura, o
 /// comprimento no lugar da área e o momento da nervura em <paramref name="Mx"/>.
 /// </summary>
-public readonly record struct SlabPatch(double Area, double Mx, double My = 0, double Mxy = 0);
+public readonly record struct SlabPatch(double Area, double Mx, double My = 0, double Mxy = 0)
+{
+    /// <summary>Rigidez própria do trecho, no lugar da comum da laje: a região maciça da nervurada tem outra seção. Com ela, a
+    /// área vem multiplicada pela razão entre a inércia por metro da seção comum e a do trecho, que é o peso dele na energia.</summary>
+    public Func<double, bool, double>? Stiffness { get; init; }
+}
 
 /// <summary>
 /// Efeito da fissuração na flecha da laje, trecho a trecho. Cada trecho tem a rigidez equivalente de Branson do momento dele
@@ -27,7 +32,8 @@ public static class SlabCracking
         var (elastic, cracked, worst) = (0.0, 0.0, 1.0);
         foreach (var p in patches)
         {
-            var (rx, ry) = (p.Mx == 0 ? 1 : stiffness(p.Mx, true), p.My == 0 ? 1 : stiffness(p.My, false));
+            var own = p.Stiffness ?? stiffness;
+            var (rx, ry) = (p.Mx == 0 ? 1 : own(p.Mx, true), p.My == 0 ? 1 : own(p.My, false));
             if (!(rx > 0 && ry > 0))
                 throw new ArgumentException("A rigidez equivalente do trecho deve ser maior que zero.");
             var mean = Math.Sqrt(rx * ry);

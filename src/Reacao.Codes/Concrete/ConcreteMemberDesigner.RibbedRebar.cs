@@ -15,7 +15,7 @@ public sealed partial class ConcreteMemberDesigner
     /// as que cabem lado a lado em <paramref name="room"/> com o espaço livre de 18.3.2.2; <c>Fits</c> falso quando nenhuma cabe.
     /// </summary>
     /// <param name="area">Área pedida por nervura, m².</param>
-    /// <param name="room">Largura da nervura menos os dois cobrimentos, m.</param>
+    /// <param name="room">Menor largura da nervura menos os dois cobrimentos, m.</param>
     /// <param name="aggregate">Diâmetro máximo do agregado, m.</param>
     public static (double Phi, int N, bool Fits) RibBars(double area, double room, double aggregate)
     {
@@ -27,7 +27,7 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary><see cref="RibBars(double, double, double)"/> com a nervura, o cobrimento e o agregado da laje.</summary>
     public static (double Phi, int N, bool Fits) RibBars(StructuralModel model, Plate plate, double area) => ConcreteCriteria.ForSlab(model, plate) is var criteria
-        ? RibBars(area, (plate.System?.RibWidth ?? 0) - 2 * criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab), criteria.Aggregate) : default;
+        ? RibBars(area, (plate.System is { } system ? SlabTypeDesign.MinimumWidth(system) ?? 0 : 0) - 2 * criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab), criteria.Aggregate) : default;
 
     /// <summary>
     /// Flexão da mesa entre as nervuras, exigida com entre-eixo acima de 65 cm (13.2.4.2 b e c); nulo até ali. Faixa de 1 m
@@ -126,7 +126,7 @@ public sealed partial class ConcreteMemberDesigner
             var count = (int)Math.Floor((a1 - a0) / s + 1e-9);
             if (count < 1) return;
             var first = a0 + (a1 - a0 - (count - 1) * s) / 2;
-            var offset = n == 1 ? 0 : bw / 2 - cover - phi / 2;
+            var offset = n == 1 ? 0 : SlabTypeDesign.MinimumWidth(system)!.Value / 2 - cover - phi / 2;
             foreach (var side in n == 1 ? [0.0] : new[] { -1.0, 1.0 })
                 list.Add(Bar(mark, phi, alongX, from - SlabDetailing.SupportExtension, to + SlabDetailing.SupportExtension, first + side * offset, z, count, s));
         }
@@ -206,8 +206,14 @@ public sealed partial class ConcreteMemberDesigner
         return covered >= length - 0.02 ? half : 0;
     }
 
-    private static SlabLayer SolidLayer(double perMeter, double h) =>
-        SlabDetailing.Choose(perMeter, h, main: true, [.. SlabDetailing.Standard, 0.020], SolidSpacing) ?? new SlabLayer(0.020, SolidSpacing.Min);
+    /// <summary>Barras da região maciça de altura <paramref name="h"/> (m) para <paramref name="perMeter"/> (m²/m); φ20 c/8 quando nenhuma bitola cobre.</summary>
+    public static SlabLayer SolidLayer(double perMeter, double h) =>
+        SolidBars(perMeter, h) ?? new SlabLayer(0.020, SolidSpacing.Min);
+
+    private static SlabLayer? SolidBars(double perMeter, double h) => SlabDetailing.Choose(perMeter, h, main: true, [.. SlabDetailing.Standard, 0.020], SolidSpacing);
+
+    /// <summary>Alguma bitola da região maciça de altura <paramref name="h"/> (m) cobre <paramref name="perMeter"/> (m²/m) no menor espaçamento.</summary>
+    public static bool SolidBarsFit(double perMeter, double h) => SolidBars(perMeter, h) is not null;
 
     // Sobre o pilar as barras vão até 8 cm (os outros painéis param em 10): mais barras finas ancoram onde uma grossa não cabe.
     private static readonly SpacingRule SolidSpacing = new(Min: 0.08);
@@ -215,7 +221,7 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>
     /// Armadura de cima da região maciça com gancho na borda (9.4.2.5): ℓb,nec = 0,7·ℓb·As,calc/As,ef cabe em <paramref name="room"/>
     /// (da ponta da barra à face de dentro do pilar de borda), aumentando As,ef; <c>Fits</c> falso quando nem o mínimo
-    /// máx(0,3·ℓb; 10φ; 10 cm) cabe.
+    /// máx(0,3·ℓb; 10φ; 10 cm) cabe ou nenhuma bitola, no menor espaçamento, cobre a área.
     /// </summary>
     /// <param name="required">As,calc na face do pilar de borda, m²/m.</param>
     /// <param name="h">Altura da região, m.</param>
@@ -235,6 +241,6 @@ public sealed partial class ConcreteMemberDesigner
                 return last;
         }
 
-        return last;
+        return last with { Fits = false };
     }
 }

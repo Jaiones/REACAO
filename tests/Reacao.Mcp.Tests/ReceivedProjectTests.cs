@@ -382,7 +382,8 @@ public sealed class ReceivedProjectTests
         try
         {
             var bars = d.Members.Values.Sum(m => m.Material.UnitWeight * m.Section.Area * m.Length);
-            var slabs = 0.12 * 25 * 18 * 10 * 5;
+            // A laje dentro das vigas conta uma vez só: 56 m de borda em meia largura e 38 m por dentro na largura toda.
+            var slabs = 0.12 * 25 * (18 * 10 - 56 * 0.10 - 38 * 0.20) * 5;
             Assert.Equal(bars + slabs + 1.5 * 18 * 10 * 5, ReadTools.Results(path, "G").SomaReacoes![2], 1e-4 * (bars + slabs));
             Assert.Equal(2 * 18 * 10 * 5, ReadTools.Results(path, "Q").SomaReacoes![2], 1e-3);
 

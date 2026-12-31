@@ -1,4 +1,5 @@
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Slabs;
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Concrete.Fire;
 using Reacao.Core.Model;
@@ -71,7 +72,7 @@ public static partial class SlabChecks
 
         if (system is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist })
         {
-            if (ribbed is not { Error: null, D: > 0 } || system is not { RibWidth: { } bw, TotalHeight: { } total, Topping: { } hf })
+            if (ribbed is not { Error: null, D: > 0 } || SlabTypeDesign.MinimumWidth(system) is not { } bw || system is not { TotalHeight: { } total, Topping: { } hf })
                 return Fail(ribbed?.Error ?? "Incêndio não verificado: nervurada sem os dados da nervura.");
             var rib = !system.TwoWay || !supported ? FireRib.OneWay : continuous ? FireRib.TwoWayContinuous : FireRib.TwoWay;
             var (width, ribC1, topping) = FireDesign.Rib(minutes, rib, bw);
