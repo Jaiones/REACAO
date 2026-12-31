@@ -51,8 +51,12 @@ public sealed record FootingCheckRow(string Item, string Combination, string Uti
 /// Armadura adotada numa posição da fundação (formato 24, FoundationBars): φ e espaçamento em mm na tela; a área adotada
 /// é comparada com a necessária da última verificação.
 /// </summary>
-public sealed partial class FootingBarRow(string position, string diameter, string count, string spacing) : ObservableObject
+public sealed partial class FootingBarRow(string position, string diameter, string count, string spacing, string length = "") : ObservableObject
 {
+    /// <summary>Da divisa à ponta, em cm, só nas barras curtas da viga alavanca.</summary>
+    [ObservableProperty] private string _length = length;
+
+
     [ObservableProperty] private string _position = position;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Adopted), nameof(Ok))] private string _diameter = diameter;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Adopted), nameof(Ok))] private string _count = count;
@@ -249,10 +253,20 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         var required = Bars.Where(IsBeam).ToDictionary(r => r.Position, r => r.Required);
+        if (required.Remove(LeverPositions.TopShort, out var part) && part is not null)
+            required[LeverPositions.Top] = required.GetValueOrDefault(LeverPositions.Top) + part;
         foreach (var row in Bars.Where(IsBeam).ToList())
             Bars.Remove(row);
         foreach (var b in bars)
-            Bars.Add(new FootingBarRow(b.Position, Num(b.Diameter * 1000), b.Count.ToString(CultureInfo.InvariantCulture), b.Spacing is { } sp ? Num(sp * 1000) : "") { Required = required.GetValueOrDefault(b.Position) });
+            Bars.Add(new FootingBarRow(b.Position, Num(b.Diameter * 1000), b.Count.ToString(CultureInfo.InvariantCulture), b.Spacing is { } sp ? Num(sp * 1000) : "", b.Length is { } cut ? Num(cut * 100) : "") { Required = required.GetValueOrDefault(b.Position) });
+        ShareTop();
+    }
+
+    // A As de cima é a soma das inteiras com as curtas: as curtas cobrem a parte delas e as inteiras, o resto.
+    private void ShareTop()
+    {
+        if (Bars.FirstOrDefault(r => r.Position == LeverPositions.Top) is { Required: { } total } whole && Bars.FirstOrDefault(r => r.Position == LeverPositions.TopShort) is { Area: { } area } cut)
+            (cut.Required, whole.Required) = (Math.Min(total, area), Math.Max(total - area, 0));
     }
 
     private static bool IsCapExtra(string position) => position is CapBars.TopA or CapBars.TopB or CapBars.Suspension;
@@ -334,6 +348,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             row.Required = required.TryGetValue(row.Position, out var r) ? r : null;
         foreach (var (position, r) in required.Where(x => Bars.All(b => b.Position != x.Key)))
             Bars.Add(new FootingBarRow(position, "", "", "") { Required = r });
+        ShareTop();
     }
 
     internal static double? ParseNumber(string s) => Parse(s);
@@ -474,7 +489,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         Bars.Clear();
         foreach (var b in f.Bars ?? [])
-            Bars.Add(new FootingBarRow(b.Position, Num(b.Diameter * 1000), b.Count.ToString(CultureInfo.InvariantCulture), b.Spacing is { } sp ? Num(sp * 1000) : ""));
+            Bars.Add(new FootingBarRow(b.Position, Num(b.Diameter * 1000), b.Count.ToString(CultureInfo.InvariantCulture), b.Spacing is { } sp ? Num(sp * 1000) : "", b.Length is { } cut ? Num(cut * 100) : ""));
 
         var other = f.Kind == FoundationKind.CombinedFooting ? f.Columns[1].Node : f.LeverNode;
         Node2 = other?.ToString(CultureInfo.InvariantCulture) ?? "";
@@ -558,7 +573,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 return null;
             }
 
-            bars.Add(new FoundationBars(row.Position, d / 1000, n, Parse(row.Spacing) is { } sp ? sp / 1000 : null));
+            bars.Add(new FoundationBars(row.Position, d / 1000, n, Parse(row.Spacing) is { } sp ? sp / 1000 : null) { Length = Parse(row.Length) is { } cut ? cut / 100 : null });
         }
 
         return bars;

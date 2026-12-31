@@ -1725,9 +1725,18 @@ public sealed partial class ConcreteMemberDesigner
                     var radial = new Vector3(foot.X - top.X, foot.Y - top.Y, 0);
                     var (alongA, alongB) = (Vector3.Dot(radial, ua), Vector3.Dot(radial, ub));
                     var outward = Math.Abs(alongA) + 1e-9 >= Math.Abs(alongB) ? (alongA < 0 ? ua * -1 : ua) : (alongB < 0 ? ub * -1 : ub);
+                    var leg = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi;
+                    // Pilar na divisa ou junto à borda: a perna que sairia do cobrimento vai para o outro eixo e, no canto, para dentro.
+                    var other = Math.Abs(Vector3.Dot(outward, ua)) > 0.5 ? (alongB < 0 ? ub * -1 : ub) : (alongA < 0 ? ua * -1 : ua);
+                    outward = new[] { outward, other, outward * -1, other * -1 }.FirstOrDefault(Fits, outward);
+                    bool Fits(Vector3 way)
+                    {
+                        var tip = new Vector3(foot.X - center.X, foot.Y - center.Y, 0) + way * (leg - phi);
+                        return Math.Abs(Vector3.Dot(tip, ua)) <= f.A / 2 - c + 1e-9 && Math.Abs(Vector3.Dot(tip, ub)) <= f.B / 2 - c + 1e-9;
+                    }
+
                     var (x, y) = (foot.X - outward.X * phi, foot.Y - outward.Y * phi);
                     var bottom = new Vector3(x, y, center.Z + mesh + phi / 2);
-                    var leg = BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi;
                     list.Add(new RebarPlacement($"F{f.Id}.E", RebarKind.Longitudinal, phi,
                         [bottom + outward * leg, bottom, new Vector3(x, y, top.Z + lap)], 0, 0, BeamDetailing.MandrelDiameter(phi)));
                 }

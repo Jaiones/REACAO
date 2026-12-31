@@ -4,7 +4,7 @@ using Reacao.Core.Model;
 
 namespace Reacao.Codes.Tests;
 
-/// <summary>Formato 59 (ADR 0281): seção da viga alavanca da sapata de divisa.</summary>
+/// <summary>Formatos 59 (ADR 0281), seção da viga alavanca da sapata de divisa, e 63 (ADR 0287), as barras de cima curtas dela.</summary>
 public class Format59Tests
 {
     [Fact]
@@ -21,7 +21,7 @@ public class Format59Tests
         old["format"] = 58;
         Assert.Null(Assert.Single(ModelFile.FromJson(old.ToJsonString()).Foundations).LeverBeam);
 
-        m.Foundations = [f with { LeverBeam = new(0.35, 0.8), Bars = [new(LeverPositions.Top, 0.02, 4), new(LeverPositions.EdgeStirrups, 0.008, 2, 0.1)] }];
+        m.Foundations = [f with { LeverBeam = new(0.35, 0.8), Bars = [new(LeverPositions.Top, 0.02, 4), new(LeverPositions.TopShort, 0.02, 3) { Length = 1.85 }, new(LeverPositions.EdgeStirrups, 0.008, 2, 0.1)] }];
         var read = Assert.Single(ModelFile.FromJson(ModelFile.ToJson(m)).Foundations);
         Assert.Equal(new LeverSection(0.35, 0.8), read.LeverBeam);
         Assert.Equal(m.Foundations[0].Bars!, read.Bars!);
