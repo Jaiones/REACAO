@@ -82,4 +82,14 @@ public sealed class FlatSlabServiceTests
         Assert.InRange(small.StiffnessFactor, 1.2, 1.7);
         Assert.InRange(large.StiffnessFactor / small.StiffnessFactor, 0.8, 1.2);
     }
+
+    [Fact]
+    public void Rib_shear_at_the_solid_region_is_the_one_of_a_rib_and_not_the_peak_of_the_mesh()
+    {
+        double V(double mesh) => Slab(2, 8, 0.35, 4, Ribbed(2, 8, 1.2), mesh) is var (model, set) && SlabChecks.Ribbed(model, set).Single() is { Error: null } r
+            ? r.Vd : throw new InvalidOperationException();
+        var (coarse, fine) = (V(0.5), V(0.25));
+        // O pico da casca no canto da região maciça crescia com a malha: 28 % aqui, de 0,50 para 0,25 m.
+        Assert.InRange(fine / coarse, 0.9, 1.2);
+    }
 }
