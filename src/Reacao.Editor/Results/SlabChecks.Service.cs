@@ -375,7 +375,8 @@ public static partial class SlabChecks
             // Nervuras numa direção (grelha): o vão é o comprimento ao longo delas, não o menor lado.
             var span = gridNodes.Count > 0 ? plate.Outline.Max(p => Vector3.Dot(p, ribs)) - plate.Outline.Min(p => Vector3.Dot(p, ribs)) : MinimumSpan(plate);
             // Nós da casca (a capa, na grelha; a casca equivalente, na bidirecional) e as pontas das nervuras.
-            var nodes = shells.SelectMany(x => x.Nodes).Select(n => n.Id).Concat(gridNodes).Distinct().Select(id => set.Plumb.GetNode(id)).ToList();
+            // Na vigota biapoiada, sem os nós da capa entre as vigotas, que só 1/1000 da flexão segura.
+            var nodes = shells.SelectMany(x => x.Nodes).Select(n => n.Id).Concat(gridNodes).Except(LooseToppingNodes.Of(set.Plumb)).Select(id => set.Plumb.GetNode(id)).ToList();
             // Trechos da nervura: entre estações na grelha (comprimento, momento médio); na casca equivalente, cada casca nas
             // duas direções. No negativo a mesa é a tracionada, com a armadura sobre o apoio.
             IEnumerable<SlabPatch> Patches(string combination, Reacao.Solver.IResultState state) => gridNodes.Count > 0
