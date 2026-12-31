@@ -1,3 +1,5 @@
+using Reacao.Catalogs.Materials;
+
 namespace Reacao.Codes.Concrete.Beams;
 
 /// <summary>Abertura característica de fissuras, em m: wk é a menor das duas expressões de 17.3.3.2.</summary>
@@ -24,13 +26,14 @@ public static class BeamCracking
     /// <param name="diameter">φi da barra, m.</param>
     /// <param name="steelStress">σsi no estádio II, kN/m² (ver <see cref="SteelStress"/>).</param>
     /// <param name="rhoR">ρri = As,i/Acri, com Acri o retângulo até 7,5·φi do eixo da barra (Figura 17.4).</param>
+    /// <param name="eta1">η1 da Tabela 8.2; sem ele, o do aço da bitola (φ 5 = CA-60 = 1,00).</param>
     public static CrackWidth Width(double diameter, double steelStress, double rhoR, ConcreteDesignParameters concrete,
-        double eta1 = 2.25)
+        double? eta1 = null)
     {
-        if (!(diameter > 0 && rhoR > 0 && eta1 > 0))
+        if (!(diameter > 0 && rhoR > 0 && !(eta1 <= 0)))
             throw new ArgumentException("Exige φ, ρr e η1 maiores que zero.");
         var s = Math.Max(steelStress, 0);
-        var k = diameter / (12.5 * eta1) * s / Es;
+        var k = diameter / (12.5 * (eta1 ?? Eta1(ReinforcingSteels.Of(diameter).Fyk))) * s / Es;
         var w1 = k * 3 * s / concrete.Fctm;
         var w2 = k * (4 / rhoR + 45);
         return new CrackWidth(Math.Min(w1, w2), w1, w2);

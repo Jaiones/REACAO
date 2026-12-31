@@ -103,16 +103,21 @@ public sealed class ConcreteChartsTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void Beam_drawing_range_holds_the_bars_that_enter_the_support()
+    public void Beam_drawing_shows_the_whole_beam_from_any_span()
     {
-        // Viga 98 do João (14 × 35, 1,30 m): as barras passam do nó para dentro do pilar ou do vão vizinho e saíam do quadro.
+        // Viga 98 do João (14 × 35, 1,30 m) com o balanço vizinho: as barras passam do nó e saíam do quadro ou cortadas nele.
         var vm = Open(Frame(), 1);
-        var steel = vm.Steel!;
-        Assert.True(steel.Bars.Min(b => b.Start) < 0);
-        var (from, to) = ConcreteElevationView.Range(1.30, steel.Bars, steel);
-        Assert.True(from <= steel.Bars.Min(b => b.Start));
-        Assert.True(to >= Math.Min(1.30 * 1.25, steel.Bars.Max(b => b.End)) - 1e-9);
+        var run = vm.BeamRun!;
+        Assert.Equal([1, 2], run.Spans.Select(s => s.Member));
+        var (from, to) = ConcreteElevationView.Range(run);
+        Assert.True(from < 0 && from <= run.Bars.Min(b => b.Bar.Start));
+        Assert.True(to >= 2.30 - 1e-9 && to >= run.Bars.Max(b => b.Bar.End));
+        Assert.All(vm.Bars, b => Assert.Contains(run.Bars, r => r.Bar.Mark == b.Mark)); // a tabela e o desenho com os mesmos números
         Shot(vm, "viga-130");
+
+        vm = Open(Frame(), 2);
+        Assert.Equal(run.Bars.Select(ConcreteElevationView.Callout), vm.BeamRun!.Bars.Select(ConcreteElevationView.Callout));
+        Assert.Equal(run.Stirrups.Select(ConcreteElevationView.Callout), vm.BeamRun.Stirrups.Select(ConcreteElevationView.Callout));
     }
 
     [AvaloniaFact]

@@ -32,7 +32,7 @@ public static class Laps
     /// (9.5.2.2.2).
     /// </summary>
     public static double Tension(double diameter, ConcreteDesignParameters concrete, double percentSpliced, double asRequired,
-        double asProvided, double clearDistance = 0, double fyk = 500_000, bool goodBond = true)
+        double asProvided, double clearDistance = 0, double? fyk = null, bool goodBond = true)
     {
         var a = Alpha0t(percentSpliced);
         var lb = Anchorage.Basic(diameter, concrete, fyk, goodBond);
@@ -43,7 +43,7 @@ public static class Laps
 
     /// <summary>ℓ0c = ℓb,nec ≥ máx(0,6·ℓb; 15φ; 200 mm) (9.5.2.3).</summary>
     public static double Compression(double diameter, ConcreteDesignParameters concrete, double asRequired, double asProvided,
-        double fyk = 500_000, bool goodBond = true)
+        double? fyk = null, bool goodBond = true)
     {
         var lb = Anchorage.Basic(diameter, concrete, fyk, goodBond);
         var lbNec = Anchorage.Necessary(diameter, concrete, asRequired, asProvided, AnchorageEnd.Straight, fyk, goodBond);

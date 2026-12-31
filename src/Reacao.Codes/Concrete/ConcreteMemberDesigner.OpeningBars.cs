@@ -46,7 +46,7 @@ public sealed partial class ConcreteMemberDesigner
                 var edge = cover + t + phi / 2;
                 var count = Math.Max(2, (int)Math.Ceiling(c.FaceAt(edge) / (Math.PI * phi * phi / 4) - 1e-9));
                 if (count > BarChoice.PerLayer(b - 2 * (cover + t), phi, criteria.Aggregate) || c.Height < layers + edge + phi / 2 + Math.Max(Math.Max(0.02, phi), 0.5 * criteria.Aggregate) - 1e-9
-                    || Anchorage.Basic(phi, concrete, 500_000, goodBond: !top || h - c.Height + edge <= 0.30) > reach + 1e-9)
+                    || Anchorage.Basic(phi, concrete, goodBond: !top || h - c.Height + edge <= 0.30) > reach + 1e-9)
                     continue;
                 var d = c.Height - edge;
                 var legs = legsMost.FirstOrDefault(n => BeamDetailing.LegSpacing(b, cover, new(t, 1, n)) <= BeamDetailing.MaxLegSpacing(d, c.Strut, 1) + 1e-9
@@ -169,7 +169,7 @@ public sealed partial class ConcreteMemberDesigner
                 var edge = c + t + phi / 2;
                 var z = top ? over + edge : under - edge;
                 // Além da abertura, a altura do banzo mais ℓb, até o cobrimento do nó.
-                var run = chord.Height + Anchorage.Basic(phi, concrete, 500_000, goodBond: z <= (h < 0.60 ? 0.30 : h - 0.30));
+                var run = chord.Height + Anchorage.Basic(phi, concrete, goodBond: z <= (h < 0.60 ? 0.30 : h - 0.30));
                 var (x0, x1) = (Math.Max(from - run, c), Math.Min(to + run, m.Length - c));
                 for (var i = 0; i < chord.Inner.Count; i++)
                 {
@@ -197,7 +197,7 @@ public sealed partial class ConcreteMemberDesigner
                 continue;
             // Inclinadas a 45° nos quatro cantos, cruzando a fissura que sai deles: ℓb para cada lado, seguindo retas onde a camada da viga
             // as encontra. Cada diagonal da abertura num plano, para as dos cantos vizinhos passarem encostadas.
-            var (d, lb) = (p.Corner, Anchorage.Basic(p.Corner, concrete, 500_000, goodBond: false));
+            var (d, lb) = (p.Corner, Anchorage.Basic(p.Corner, concrete, goodBond: false));
             var plane = c + t + Math.Max(p.Upper.Inner.Diameter, p.Lower.Inner.Diameter) + d / 2;
             foreach (var (side, up) in new[] { (-1, 1), (1, 1), (-1, -1), (1, -1) })
             {

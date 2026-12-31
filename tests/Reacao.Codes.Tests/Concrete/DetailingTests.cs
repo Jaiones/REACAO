@@ -1,3 +1,4 @@
+using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Detailing;
 
@@ -22,6 +23,20 @@ public class DetailingTests
         Assert.Equal(0.92 * Anchorage.Fbd(0.020, C25), Anchorage.Fbd(0.040, C25), 9);
         // CA-60: η1 = 1,00 (Tabela 8.2, 2023) → ℓb maior.
         Assert.True(Anchorage.Basic(0.008, C25, 600_000) > Anchorage.Basic(0.008, C25));
+    }
+
+    [Fact]
+    public void FiveMillimetreBarUsesCa60Bond()
+    {
+        // φ 5 é CA-60: η1 = 1,00 (NBR 6118:2023, Tabela 8.2) e fyd = 600/1,15 = 521,7 MPa. fbd = fctd = 1,2825 MPa (9.3.2.1);
+        // ℓb = (5/4)·521,7/1,2825 = 508,5 mm (9.4.2.4); traspasse com 100 % das barras, 2·ℓb = 1017 mm (9.5.2.2).
+        Assert.Equal(1282.5, Anchorage.Fbd(0.005, C25), 1);
+        Assert.Equal(0.5085, Anchorage.Basic(0.005, C25), 4);
+        Assert.Equal(1.017, Laps.Tension(0.005, C25, 100, 1, 1), 3);
+        // Fissuração (17.3.3.2): φ/(12,5·η1), 2,25 vezes a da mesma barra em CA-50.
+        Assert.Equal(2.25 * BeamCracking.Width(0.005, 250_000, 0.01, C25, 2.25).Wk, BeamCracking.Width(0.005, 250_000, 0.01, C25).Wk, 12);
+        // φ 6,3 segue CA-50.
+        Assert.Equal(Anchorage.Basic(0.0063, C25, 500_000), Anchorage.Basic(0.0063, C25), 12);
     }
 
     [Fact]

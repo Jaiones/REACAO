@@ -211,7 +211,14 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _stockLength = "";
     [ObservableProperty] private string _barLengthStep = "";
     [ObservableProperty] private string _twoLegWidth = "";
+    [ObservableProperty] private string _equalBars = "";
+
     [ObservableProperty] private string _splitNegatives = "";
+    [ObservableProperty] private string _groupAreaRatio = "";
+    [ObservableProperty] private string _sameDiameter = "";
+    [ObservableProperty] private string _compressionDiameter = "";
+    [ObservableProperty] private string _stirrupMinBand = "";
+    [ObservableProperty] private string _stirrupHeightRatio = "";
     [ObservableProperty] private bool _fullBottomBars;
     [ObservableProperty] private bool _beamFewestBars;
     [ObservableProperty] private bool _stirrupSingleBand;
@@ -348,6 +355,11 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         MaxLayers = ByRole(ConcreteCriteriaKeys.MaxLayers, columns: false) ?? "";
         StockLength = ByRole(ConcreteCriteriaKeys.StockLength, columns: false) ?? "";
         (BarLengthStep, SplitNegatives) = (Cm(ConcreteCriteriaKeys.BarLengthStep, false), Cm(ConcreteCriteriaKeys.SplitNegatives, false));
+        EqualBars = Cm(ConcreteCriteriaKeys.EqualBars, false);
+        GroupAreaRatio = ByRole(ConcreteCriteriaKeys.GroupAreaRatio, columns: false) ?? "";
+        SameDiameter = Cm(ConcreteCriteriaKeys.SameDiameter, false); // fração em %: o mesmo × 100 do metro em cm
+        CompressionDiameter = Mm(ByRole(ConcreteCriteriaKeys.CompressionDiameter, columns: false));
+        (StirrupMinBand, StirrupHeightRatio) = (Cm(ConcreteCriteriaKeys.StirrupMinBand, false), ByRole(ConcreteCriteriaKeys.StirrupHeightRatio, columns: false) ?? "");
         ColumnLeastSteel = ByRole(ConcreteCriteriaKeys.ColumnLeastSteel, columns: true) == "true";
         VibratorGap = Cm(ConcreteCriteriaKeys.VibratorGap, false);
         CrackLimit = V(ConcreteCriteriaKeys.CrackLimit) ?? "";
@@ -430,7 +442,13 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         beams[ConcreteCriteriaKeys.MaxLayers] = Text(Read(MaxLayers));
         beams[ConcreteCriteriaKeys.StockLength] = Text(Read(StockLength));
         beams[ConcreteCriteriaKeys.BarLengthStep] = Text(Read(BarLengthStep, 0.01));
+        beams[ConcreteCriteriaKeys.EqualBars] = Text(Read(EqualBars, 0.01));
         beams[ConcreteCriteriaKeys.SplitNegatives] = Text(Read(SplitNegatives, 0.01));
+        beams[ConcreteCriteriaKeys.GroupAreaRatio] = Text(Read(GroupAreaRatio));
+        beams[ConcreteCriteriaKeys.SameDiameter] = Text(Read(SameDiameter, 0.01));
+        beams[ConcreteCriteriaKeys.CompressionDiameter] = Text(Read(CompressionDiameter, 0.001));
+        beams[ConcreteCriteriaKeys.StirrupMinBand] = Text(Read(StirrupMinBand, 0.01));
+        beams[ConcreteCriteriaKeys.StirrupHeightRatio] = Text(Read(StirrupHeightRatio));
         beams[ConcreteCriteriaKeys.BeamFewestBars] = BeamFewestBars ? "true" : null;
         beams[ConcreteCriteriaKeys.FullBottomBars] = FullBottomBars ? "true" : null;
         beams[ConcreteCriteriaKeys.StrutAngle] = Text(Read(StrutAngle));
@@ -611,11 +629,12 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private bool _isBeam;
     [ObservableProperty] private ConcreteBeamDetail? _detail;
 
-    /// <summary>Faixas de estribo pelo cortante (estribo automático); nulo com o estribo editado, que vale na viga toda.</summary>
-    [ObservableProperty] private IReadOnlyList<(double From, double To, double Spacing)>? _stirrupBands;
+    /// <summary>A viga inteira de que a peça escolhida é um vão, com as barras que vão para o Revit.</summary>
+    [ObservableProperty] private BeamRun? _beamRun;
 
-    /// <summary>Camadas de cada posição (1 junto à face), das barras que vão ao Revit.</summary>
-    [ObservableProperty] private IReadOnlyDictionary<string, IReadOnlyList<int>>? _barLayers;
+    /// <summary>Barras cortadas no meio do vão e na face do apoio com mais aço em cima.</summary>
+    [ObservableProperty] private IReadOnlyList<BeamCutBar>? _middleCut;
+    [ObservableProperty] private IReadOnlyList<BeamCutBar>? _supportCut;
 
     /// <summary>Pilar: seção e barras para o desenho (as barras do detalhamento).</summary>
     [ObservableProperty] private (double B, double H, double Cover, int Count, double Diameter, bool Circle, IReadOnlyList<(double Y, double Z)> Positions)? _columnSection;
@@ -773,6 +792,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         Bars.Clear();
         Summary.Clear();
         Detail = null;
+        (BeamRun, MiddleCut, SupportCut) = (null, null, null);
         ColumnSection = null;
         ForcesText = StirrupText = TotalText = "";
         IsBeam = SelectedMember is { IsColumn: false };
@@ -809,12 +829,11 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         }
 
         var member = model.GetMember(item.Id);
-        StirrupBands = saved?.Stirrups is null && System.Text.RegularExpressions.Regex.Match(member.Material.Name, @"^C(\d{2})\b") is { Success: true } fck
-            ? ConcreteMemberDesigner.StirrupBands(detail, member.Length, new ConcreteDesignParameters(double.Parse(fck.Groups[1].Value, CultureInfo.InvariantCulture)))
-            : null;
-        BarLayers = ConcreteMemberDesigner.BeamRebars(model, item.Id, forces)?.Bars.Where(b => b.Layer > 0).GroupBy(b => b.Mark)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(b => b.Layer).Distinct().Order()]);
+        BeamRun = ConcreteMemberDesigner.RunOf(model, item.Id, forces);
+        MiddleCut = ConcreteMemberDesigner.CutBars(model, item.Id, member.Length / 2, forces);
         ShowSteel(model, item.Id, detail, forces, saved);
+        SupportCut = new[] { Steel?.Start.Inner ?? 0, member.Length - (Steel?.End.Inner ?? 0) }.Select(x => ConcreteMemberDesigner.CutBars(model, item.Id, x, forces))
+            .MaxBy(cut => cut.Where(k => k.Z > detail.Height / 2).Sum(k => k.Diameter * k.Diameter));
         Detail = detail;
         string Num(double v, string f = "0.##") => v.ToString(f, _l.Culture);
         BottomCount = detail.Bottom.Count.ToString(CultureInfo.InvariantCulture);
@@ -841,7 +860,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
                 $"{Num(spacing.Min(i => i.Clear) * 1000, "0.#")} mm", false));
 
         // As barras no lugar que vão para o Revit: na viga contínua elas seguem pelo apoio, e as do vão isolado parariam nele.
-        foreach (var b in Steel?.Bars ?? detail.Result.Bars)
+        foreach (var b in BeamRun?.BarsIn(item.Id) ?? detail.Result.Bars)
         {
             var hooks = (b.HookStart, b.HookEnd) switch
             {
@@ -858,7 +877,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         var rebars = ConcreteMemberDesigner.BeamRebars(model, item.Id, forces);
         IReadOnlyList<BarMark> marks = rebars is not null ? ConcreteMemberDesigner.ScheduleOf(rebars) : [];
         var laps = rebars?.Bars.Where(b => b.Lap).Sum(b => b.Count) ?? 0;
-        StirrupText = _l.Format("concreteModule.stirrups", $"N{detail.Result.Bars.Count + 1}", detail.Result.StirrupCount, detail.Stirrups.ToString(),
+        StirrupText = _l.Format("concreteModule.stirrups", BeamRun?.Stirrups.FirstOrDefault(s => s.Member == item.Id)?.Sets[0].Mark ?? "", detail.Result.StirrupCount, detail.Stirrups.ToString(),
             Num(detail.Result.StirrupLength)) + (laps > 0 ? _l.Format("concreteModule.stirrups.lap", laps) : "");
         foreach (var s in BarSchedule.Summary(marks))
             Summary.Add(SummaryRow.Of(s, _l.Culture));

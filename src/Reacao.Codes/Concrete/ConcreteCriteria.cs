@@ -78,8 +78,26 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Múltiplo do comprimento das barras das vigas, m; 0 = medida exata (<see cref="ConcreteCriteriaKeys.BarLengthStep"/>).</summary>
     public double BarLengthStep { get; init; }
 
-    /// <summary>Folga a partir da qual o negativo do vão vira uma barra por apoio, m; nulo = corrida (<see cref="ConcreteCriteriaKeys.SplitNegatives"/>).</summary>
-    public double? SplitNegatives { get; init; }
+    /// <summary>Diferença de comprimento até a qual as barras das vigas saem iguais, m; 0 = cada uma na sua medida (<see cref="ConcreteCriteriaKeys.EqualBars"/>).</summary>
+    public double EqualBars { get; init; } = 0.40;
+
+    /// <summary>Folga a partir da qual o negativo do vão vira uma barra por apoio, m (<see cref="ConcreteCriteriaKeys.SplitNegatives"/>).</summary>
+    public double SplitNegatives { get; init; } = 4.5;
+
+    /// <summary>Relação de áreas abaixo da qual os pares de cima de vãos vizinhos se unem na bitola maior (<see cref="ConcreteCriteriaKeys.GroupAreaRatio"/>).</summary>
+    public double GroupAreaRatio { get; init; } = 3;
+
+    /// <summary>Aço a mais aceito para o vão sair com a bitola do vizinho, fração (<see cref="ConcreteCriteriaKeys.SameDiameter"/>).</summary>
+    public double SameDiameter { get; init; } = 0.10;
+
+    /// <summary>Menor φ da face com armadura de compressão, m (<see cref="ConcreteCriteriaKeys.CompressionDiameter"/>); 0 = qualquer.</summary>
+    public double CompressionDiameter { get; init; }
+
+    /// <summary>Menor comprimento de cada faixa de estribos, m (<see cref="ConcreteCriteriaKeys.StirrupMinBand"/>).</summary>
+    public double StirrupMinBand { get; init; }
+
+    /// <summary>Espaçamento de estribo, em fração de h, abaixo do qual o φ sobe (<see cref="ConcreteCriteriaKeys.StirrupHeightRatio"/>); 0 = o menor φ.</summary>
+    public double StirrupHeightRatio { get; init; }
 
     /// <summary>Barras de baixo da viga sem corte (<see cref="ConcreteCriteriaKeys.FullBottomBars"/>).</summary>
     public bool FullBottomBars { get; init; }
@@ -372,7 +390,13 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             FootingMinHeight = Within(ConcreteCriteriaKeys.FootingMinHeight, 0.2, 2, 0),
             FootingSideStep = Within(ConcreteCriteriaKeys.FootingSideStep, 0, 0.5, 0),
             BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
-            SplitNegatives = options.ContainsKey(ConcreteCriteriaKeys.SplitNegatives) ? Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, 0) : null,
+            EqualBars = Within(ConcreteCriteriaKeys.EqualBars, 0, 1, c.EqualBars),
+            SplitNegatives = Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, c.SplitNegatives),
+            GroupAreaRatio = Within(ConcreteCriteriaKeys.GroupAreaRatio, 1, 6, c.GroupAreaRatio),
+            SameDiameter = Within(ConcreteCriteriaKeys.SameDiameter, 0, 0.5, c.SameDiameter),
+            CompressionDiameter = Within(ConcreteCriteriaKeys.CompressionDiameter, 0.008, 0.025, 0),
+            StirrupMinBand = Within(ConcreteCriteriaKeys.StirrupMinBand, 0, 5, 0),
+            StirrupHeightRatio = Within(ConcreteCriteriaKeys.StirrupHeightRatio, 0.1, 0.6, 0),
             StirrupSingleBand = options.TryGetValue(ConcreteCriteriaKeys.StirrupSingleBand, out var one) && one == "true",
             SkinHeight = Within(ConcreteCriteriaKeys.SkinHeight, 0.3, 0.6, c.SkinHeight),
             SkinDiameter = Within(ConcreteCriteriaKeys.SkinDiameter, 0.005, 0.0125, c.SkinDiameter),

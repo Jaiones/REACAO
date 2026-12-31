@@ -70,7 +70,7 @@ public sealed class ConcreteModuleTests : IDisposable
         var saved = ReinforcementEdits.Of(_s.Vm.Session.Document, 1);
         Assert.Equal(new BarSet(2, 0.008), saved!.Bottom);
         Assert.Null(saved.Stirrups);                 // estribo não editado segue automático, com as faixas do cortante
-        Assert.NotNull(vm.StirrupBands);
+        Assert.NotEmpty(vm.BeamRun!.Stirrups);
         vm.StirrupSpacing = "7";
         vm.ApplyBarsCommand.Execute(null);
         Assert.Equal(0.07, ReinforcementEdits.Of(_s.Vm.Session.Document, 1)!.Stirrups!.Spacing, 9);
@@ -270,7 +270,8 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.PileCapUplift = "0.3";
         (vm.PileCapSideDiameter, vm.PileCapSideSpacing, vm.PileCapTopDiameter, vm.PileCapTopRatio) = ("10", "15", "12.5", "0.25");
         (vm.StirrupSingleBand, vm.HangerDiameter, vm.SkinHeight, vm.SkinDiameter) = (true, "10", "45", "6.3");
-        (vm.BarLengthStep, vm.SplitNegatives, vm.FullBottomBars) = ("5", "150", true);
+        (vm.BarLengthStep, vm.SplitNegatives, vm.FullBottomBars, vm.EqualBars, vm.GroupAreaRatio) = ("5", "150", true, "43", "2");
+        (vm.SameDiameter, vm.CompressionDiameter, vm.StirrupMinBand, vm.StirrupHeightRatio) = ("15", "10", "80", "0.3");
         (vm.FixedCreep, vm.Camber, vm.SlabCamber, vm.StrutAngle, vm.Redistribution) = ("1.6", true, true, "35", "0.85");
         (vm.StirrupStep, vm.StirrupMin, vm.StirrupMax) = ("2.5", "10", "25");
         (vm.ColumnStirrupStep, vm.ColumnStirrupMax, vm.SlabStep, vm.SlabMin, vm.SlabMax) = ("5", "15", "2.5", "12.5", "20");
@@ -295,7 +296,9 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal((90, 90, 90), (beam.FireMinutes, column.FireMinutes, ConcreteCriteria.ForSlabs(model).FireMinutes));
         Assert.Equal(8, ConcreteCriteria.ForSlabs(model).FloorFrequency);
         Assert.Equal((11, 12), (beam.StockLength, column.StockLength));
-        Assert.Equal((0.05, 1.5, true), (beam.BarLengthStep, beam.SplitNegatives, beam.FullBottomBars));
+        Assert.Equal((0.05, 1.5, true, 0.43, 2), (beam.BarLengthStep, beam.SplitNegatives, beam.FullBottomBars, beam.EqualBars, beam.GroupAreaRatio));
+        Assert.Equal((0.15, 0.010, 0.8, 0.3), (beam.SameDiameter, beam.CompressionDiameter, beam.StirrupMinBand, beam.StirrupHeightRatio));
+        Assert.Equal((0.10, 0, 0, 0), (column.SameDiameter, column.CompressionDiameter, column.StirrupMinBand, column.StirrupHeightRatio));
         Assert.Equal((0.40, null), (beam.StirrupTwoLegWidth, column.StirrupTwoLegWidth));
         Assert.Equal((false, true), (beam.ColumnLeastSteel, column.ColumnLeastSteel));
         Assert.Equal((0.06, 0, 0.0002, 0.0002, 0.0002), (beam.VibratorGap, column.VibratorGap, beam.CrackWidthLimit, column.CrackWidthLimit, ConcreteCriteria.ForSlabs(model).CrackWidthLimit));
@@ -308,7 +311,7 @@ public sealed class ConcreteModuleTests : IDisposable
         Assert.Equal((true, false), (beam.BeamFewestBars, column.BeamFewestBars));
         Assert.Equal((true, 0.010, 0.45, 0.0063), (beam.StirrupSingleBand, beam.HangerDiameter, beam.SkinHeight, beam.SkinDiameter));
         Assert.Equal((false, null, 0.60, 0.008), (column.StirrupSingleBand, column.HangerDiameter, column.SkinHeight, column.SkinDiameter));
-        Assert.Equal((0, null, false), (column.BarLengthStep, column.SplitNegatives, column.FullBottomBars));
+        Assert.Equal((0, 4.5, false, 0.40, 3), (column.BarLengthStep, column.SplitNegatives, column.FullBottomBars, column.EqualBars, column.GroupAreaRatio));
         Assert.Equal((35, null, 0.85, 1), (beam.StrutAngle, column.StrutAngle, beam.Redistribution, column.Redistribution));
         Assert.Equal([0.010, 0.0125], beam.BarDiameters);
         Assert.Equal([0.020], column.BarDiameters);

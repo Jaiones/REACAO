@@ -119,10 +119,10 @@ public sealed partial class ConcreteMemberDesigner
         return list;
     }
 
-    private static (double Stock, double Step) BarLengthsOf(StructuralModel model, Member m)
+    private static (double Stock, double Step, double Equal, double Ratio) BarLengthsOf(StructuralModel model, Member m)
     {
-        try { return ConcreteCriteria.For(model, m) is var c ? (c.StockLength, c.BarLengthStep) : default; }
-        catch (FormatException) { return (ConcreteCriteria.Default.StockLength, 0); }
+        try { return ConcreteCriteria.For(model, m) is var c ? (c.StockLength, c.BarLengthStep, c.EqualBars, c.GroupAreaRatio) : default; }
+        catch (FormatException) { return (ConcreteCriteria.Default.StockLength, 0, 0, 1); }
     }
 
     private static double AggregateOf(StructuralModel model, Member m)
@@ -420,7 +420,7 @@ public sealed partial class ConcreteMemberDesigner
         // Esperas próprias das barras de cima que ficaram sem par ou longe demais.
         if (upper is not null && Fck(m.Material) is { } fckLap)
         {
-            var lb = Math.Max(Anchorage.Basic(phiUp, new ConcreteDesignParameters(fckLap), 500_000, goodBond: true), detail.Lap);
+            var lb = Math.Max(Anchorage.Basic(phiUp, new ConcreteDesignParameters(fckLap), goodBond: true), detail.Lap);
             for (var j = 0; j < upper.Count; j++)
             {
                 var i = Array.IndexOf(match, j);
@@ -687,9 +687,28 @@ public sealed partial class ConcreteMemberDesigner
                     open = Math.Max(open, stop.To);
                 }
 
-                if (best.To - best.From >= HangerShortest)
-                    yield return new RebarPlacement($"N{detail.Result.Bars.Count + 4}", RebarKind.Longitudinal, phi, [at(best.From, y, z), at(best.To, y, z)], 0, 0, BeamDetailing.MandrelDiameter(phi));
+                if (best.To - best.From < HangerShortest)
+                    continue;
+                var (s0, s1, y1, z1) = Lapped(best, y, z) ?? (best.From, best.To, y, z);
+                yield return new RebarPlacement($"N{detail.Result.Bars.Count + 4}", RebarKind.Longitudinal, phi, [at(s0, y1, z1), at(s1, y1, z1)], 0, 0, BeamDetailing.MandrelDiameter(phi));
             }
+
+        // Onde o trecho começa ou acaba na ponta de um negativo do canto, o porta-estribo entra nele pelo traspasse mínimo de 9.5.2.2.1 (15φ e 20 cm),
+        // encostado do lado de dentro; nulo se não há ponta, se as duas não se alinham ou se ele bateria noutra barra.
+        (double From, double To, double Y, double Z)? Lapped((double From, double To) free, double y, double z)
+        {
+            var tips = bars.Where(r => Math.Sqrt((r.Y - y) * (r.Y - y) + (r.Z - z) * (r.Z - z)) < HangerReach && (Math.Abs(r.To - free.From) < 1e-6 || Math.Abs(r.From - free.To) < 1e-6)).ToList();
+            if (tips.Count == 0 || tips.Any(r => Math.Abs(r.Y - tips[0].Y) > 2e-3 || Math.Abs(r.Z - tips[0].Z) > 2e-3))
+                return null;
+            var lap = Math.Max(0.20, 15 * phi);
+            var (s0, s1) = (tips.Any(r => Math.Abs(r.To - free.From) < 1e-6) ? free.From - lap : free.From, tips.Any(r => Math.Abs(r.From - free.To) < 1e-6) ? free.To + lap : free.To);
+            var (y1, z1) = (tips[0].Y + (y < detail.Width / 2 ? 1 : -1) * (tips.Max(r => r.Phi) + phi) / 2, tips[0].Z);
+            // Longe do vértice, ele deixaria o canto do estribo vazio.
+            if (Math.Sqrt((y1 - y) * (y1 - y) + (z1 - z) * (z1 - z)) > 0.025)
+                return null;
+            return bars.Except(tips).Any(r => r.To > s0 && r.From < s1 && Math.Sqrt((r.Y - y1) * (r.Y - y1) + (r.Z - z1) * (r.Z - z1)) is var d
+                && d - (r.Phi + phi) / 2 < ClearNeed(phi, r.Phi, vertical: Math.Abs(r.Z - z1) > 0.7 * d, detail.Aggregate)) ? null : (s0, s1, y1, z1);
+        }
     }
 
     // Do lugar do porta-estribo ao eixo da barra mais próxima: até aqui ela ainda serve ao canto.
@@ -803,7 +822,7 @@ public sealed partial class ConcreteMemberDesigner
         double Hook(double phi) => Bend(phi) / 2 + 8 * phi; // do vértice à ponta (9.4.2.3)
         var concrete = new ConcreteDesignParameters(Fck(m.Material) ?? 25);
         // Aderência de 9.3.1 por altura; na emenda e na vizinha vale a pior, para as barras iguais saírem com o mesmo comprimento.
-        double LbAt(double phi, double z) => Anchorage.Basic(phi, concrete, 500_000, goodBond: z <= (h < 0.60 ? 0.30 : h - 0.30));
+        double LbAt(double phi, double z) => Anchorage.Basic(phi, concrete, goodBond: z <= (h < 0.60 ? 0.30 : h - 0.30));
         double Lb(double phi) => LbAt(phi, z1);
 
         // Pontas da corrida em apoio de extremidade: a barra dobra em gancho reto, com a parte de Asl do vão dela a ancorar a partir da
@@ -1174,11 +1193,27 @@ public sealed partial class ConcreteMemberDesigner
                     [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
                     BeamDetailing.StirrupMandrel(t), n, s, ex) { Lap = true });
 
-        // Uma marca, um tipo e uma bitola: a barra que virou uma só com a do vão vizinho pode ter ficado mais grossa que as outras da posição, e os
+        // Uma marca, um tipo, uma bitola e um comprimento: a barra que segue pelo vão vizinho sai maior que as outras da posição; a barra que virou uma só com a do vão vizinho pode ter ficado mais grossa que as outras da posição, e os
         // grampos e os estribos de dentro saem com o mesmo número. Quem sobra ganha o número seguinte ao dos porta-estribos.
-        var apart = list.Select(x => (x.Mark, x.Kind, x.Diameter)).Distinct().GroupBy(x => x.Mark).SelectMany(g => g.OrderBy(x => x.Diameter).Skip(1))
-            .Select((x, i) => (Key: x, Mark: $"N{detail.Result.Bars.Count + 5 + i}")).ToDictionary(x => x.Key, x => x.Mark);
-        List<RebarPlacement> marked = [.. list.Select(x => apart.TryGetValue((x.Mark, x.Kind, x.Diameter), out var own) ? x with { Mark = own } : x)];
+        // Até 2 cm de diferença ainda é a mesma peça. As laterais emendadas ficam com a marca delas.
+        var main = detail.Result.Bars.Select(x => x.Mark).ToHashSet();
+        bool Same(RebarPlacement x, RebarPlacement o) => x.Kind == o.Kind && x.Diameter == o.Diameter
+            && (!main.Contains(x.Mark) || Math.Abs(BarLength(x) - BarLength(o)) <= 0.02 && Math.Abs(Straight(x) - Straight(o)) <= 0.02);
+        static double Straight(RebarPlacement x) => x.Points.Zip(x.Points.Skip(1), (p, q) => (q - p).Length).DefaultIfEmpty(0).Max();
+        var apart = new Dictionary<RebarPlacement, string>(ReferenceEqualityComparer.Instance);
+        var extra = 0;
+        foreach (var position in list.GroupBy(x => x.Mark))
+        {
+            var pieces = new List<(RebarPlacement Bar, string Mark)>();
+            foreach (var x in position.OrderBy(x => x.Diameter))
+            {
+                if (pieces.FirstOrDefault(o => Same(o.Bar, x)).Mark is not { } own)
+                    pieces.Add((x, own = pieces.Count == 0 ? x.Mark : $"N{detail.Result.Bars.Count + 5 + extra++}"));
+                apart[x] = own;
+            }
+        }
+
+        List<RebarPlacement> marked = [.. list.Select(x => x with { Mark = apart[x] })];
         if (detail.Openings.Count > 0 && Fck(m.Material) is { } fckHere)
             marked.AddRange(OpeningRebars(m, detail, new ConcreteDesignParameters(fckHere), At, ex, marked.Max(x => int.Parse(x.Mark[1..], System.Globalization.CultureInfo.InvariantCulture)) + 1).ToList());
         return new MemberRebars(memberId, c, marked);
@@ -1333,7 +1368,10 @@ public sealed partial class ConcreteMemberDesigner
         // contagem dele; o passo do meio com a contagem da ponta punha o último estribo além do nó.
         if (left <= start + 1e-9 && right >= stop - 1e-9)
             return whole;
-        if (Math.Min(right, stop) - Math.Max(left, start) < mid)
+        // Faixa curta demais para montar: a do apoio cresce até o mínimo do critério, e a do meio que fica menor que ele some.
+        if (left > start + 1e-9) left = Math.Max(left, start + detail.MinBand);
+        if (stop - right > 1e-9) right = Math.Min(right, stop - detail.MinBand);
+        if (Math.Min(right, stop) - Math.Max(left, start) < Math.Max(mid, detail.MinBand))
             return whole;
         var bands = new List<(double, double, double)>();
         if (left > start + 1e-9) bands.Add((start, left, end));

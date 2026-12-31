@@ -257,6 +257,7 @@ public static class SafetyFixes
             "sapatas piramidais: refaça as barras e as folhas de fundação (o gancho da malha parava na altura da borda com menos de 8φ retos, NBR 6118:2023, 9.4.2.3; agora sai semicircular)"),
         new(1676, 62, BeamsEndingAtColumns, "vigas de concreto que acabam em pilar com barras de cima em duas camadas: verifique de novo e refaça as barras e as folhas (as camadas dobram no mesmo plano, e a NBR 6118:2023, 18.2.2, multiplica o pino pelo número delas)"),
         new(1676, 62, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column).Select(x => new EntityRef(EntityKind.Member, x.Id)), "pilares de concreto com emenda ou esperas da fundação: refaça as barras e as folhas de pilar e de fundação (faltava o estribo a até 4φ além da ponta de baixo das barras emendadas, NBR 6118:2023, 9.5.2.4.2)"),
+        new(1684, 62, m => Plates(m, IsConcrete), "lajes e paredes de concreto com barras de 5 mm: verifique de novo e refaça as barras e as folhas (o fio de 5 mm é CA-60, com a aderência η1 = 1,00 da NBR 6118:2023, Tabela 8.2, e era contado com a do CA-50, 2,25: a ancoragem e o traspasse saíam com 37 % do comprimento e a abertura de fissuras com 44 % do valor)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).

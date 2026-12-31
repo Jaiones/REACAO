@@ -136,6 +136,46 @@ public sealed class BarPreferenceTests
     }
 
     [Fact]
+    public void Stirrup_zones_have_the_shortest_length_asked_for()
+    {
+        // Faixas de estribo da viga de 6 m: nas pontas pelo menos 1,20 m; com 2,50 m pedidos, o meio teria menos que isso e some.
+        var (plain, forces) = Beam();
+        var concrete = new ConcreteDesignParameters(30);
+        IReadOnlyList<(double From, double To, double Spacing)> Bands(string? least) =>
+            ConcreteMemberDesigner.StirrupBands(ConcreteMemberDesigner.DetailBeam(least is null ? plain : Beam((ConcreteCriteriaKeys.StirrupMinBand, least)).Item1, 1, forces)!, 6, concrete);
+        Assert.Contains(Bands(null), b => b.To - b.From < 1.2 - 1e-9);
+        Assert.Equal(3, Bands("1.2").Count);
+        Assert.All(Bands("1.2"), b => Assert.True(b.To - b.From >= 1.2 - 1e-9));
+        Assert.Single(Bands("2.5"));
+    }
+
+    [Fact]
+    public void Stirrup_takes_the_next_diameter_to_reach_the_fraction_of_the_height()
+    {
+        // Mesma cortante: com 0,3·h = 15 cm pedidos, o φ sobe até o espaçamento chegar lá, com a área por metro que a conta pede (17.4.2.2).
+        var forces = new Forces([new(0, 0, 0, 200, 0, 0, 0), new(3, 0, 0, 0, 0, 100, 0), new(6, 0, 0, -200, 0, 0, 0)]);
+        AdoptedStirrups Of(params (string, string)[] options) => ConcreteMemberDesigner.DetailBeam(Beam(options).Item1, 1, forces)!.Stirrups;
+        var (plain, asked) = (Of(), Of((ConcreteCriteriaKeys.StirrupHeightRatio, "0.3")));
+        Assert.True(plain.Spacing < 0.14, plain.ToString());
+        Assert.True(asked.Spacing >= 0.14 - 1e-9 && asked.Diameter > plain.Diameter && asked.Legs == plain.Legs, asked.ToString());
+    }
+
+    [Fact]
+    public void Compression_steel_starts_at_the_diameter_asked_for()
+    {
+        // Balanço 14 × 50 com momento que pede armadura de compressão embaixo (17.2.2): as de baixo começam na bitola do critério.
+        var forces = new Forces([new(0, 0, 0, 60, 0, -150, 0), new(3, 0, 0, 20, 0, -37, 0), new(6, 0, 0, 0, 0, 0, 0)]);
+        ConcreteBeamDetail Of(params (string, string)[] options) => ConcreteMemberDesigner.DetailBeam(Beam(0.14, options).Item1, 1, forces)!;
+        var (plain, asked) = (Of(), Of((ConcreteCriteriaKeys.CompressionDiameter, "0.016")));
+        Assert.True(plain.Bottom.Diameter < 0.016, plain.Bottom.ToString());
+        Assert.True(asked.Bottom.Diameter >= 0.016 - 1e-9 && asked.Bottom.Area >= plain.Bottom.Area * 0.8, asked.Bottom.ToString());
+        // Sem compressão a pedir, nada muda.
+        var light = new Forces([new(0, 0, 0, 30, 0, 0, 0), new(3, 0, 0, 0, 0, 40, 0), new(6, 0, 0, -30, 0, 0, 0)]);
+        Assert.Equal(ConcreteMemberDesigner.DetailBeam(Beam(0.14).Item1, 1, light)!.Bottom,
+            ConcreteMemberDesigner.DetailBeam(Beam(0.14, (ConcreteCriteriaKeys.CompressionDiameter, "0.016")).Item1, 1, light)!.Bottom);
+    }
+
+    [Fact]
     public void Top_bars_leave_the_gap_for_the_vibrator()
     {
         // 30 cm, cobrimento 3 e estribo φ5: livre 23 cm. φ16 com vão de 1,2·19 = 2,28 cm: 6 por camada (6·1,6 + 5·2,28 = 21,0). Com 6 cm
@@ -446,6 +486,8 @@ public sealed class BarPreferenceTests
     [InlineData(ConcreteCriteriaKeys.StockLength, "4")]
     [InlineData(ConcreteCriteriaKeys.BarLengthStep, "0.6")]
     [InlineData(ConcreteCriteriaKeys.SplitNegatives, "0.05")]
+    [InlineData(ConcreteCriteriaKeys.GroupAreaRatio, "0.5")]
+    [InlineData(ConcreteCriteriaKeys.EqualBars, "1.5")]
     [InlineData(ConcreteCriteriaKeys.SlabNegativeReach, "0.05")]
     [InlineData(ConcreteCriteriaKeys.SlabEdgeReach, "0.6")]
     [InlineData(ConcreteCriteriaKeys.StrutAngle, "25")]

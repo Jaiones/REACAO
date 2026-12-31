@@ -30,11 +30,29 @@ public static class ConcreteCriteriaKeys
     /// <summary>Múltiplo do comprimento das barras das vigas em m, até 0,5: a ponta livre se estende até ele; ausente = medida exata.</summary>
     public const string BarLengthStep = "concrete.beam.barLengthStep";
 
+    /// <summary>Barras das vigas cujos comprimentos diferem até isto, em m, saem iguais, na medida da maior, de 0 a 1; ausente = 0,40.</summary>
+    public const string EqualBars = "concrete.beam.equalBars";
+
     /// <summary>
-    /// Menor folga em m entre as pontas dos negativos dos dois apoios de um vão para a barra virar uma por apoio, de 0,1
-    /// a 10; ausente = a barra necessária nos dois apoios corre o vão.
+    /// Folga em m entre as pontas dos negativos dos dois apoios de um vão até a qual uma barra só corre o vão, de 0,1 a 10; dela em
+    /// diante sai uma por apoio. Ausente = 4,50.
     /// </summary>
     public const string SplitNegatives = "concrete.beam.splitNegatives";
+
+    /// <summary>
+    /// Relação entre as áreas de duas bitolas até a qual os pares de cima de vãos vizinhos viram um só, na bitola maior, de 1 a 6; ausente = 3
+    /// (φ 8 com φ 12,5: 2,4). 1 = só bitolas iguais.
+    /// </summary>
+    public const string GroupAreaRatio = "concrete.beam.groupAreaRatio";
+
+    /// <summary>
+    /// Aço a mais, em fração, que a viga contínua aceita para um vão sair com a mesma bitola do vizinho, face a face, de 0 a 0,5; 0 = cada vão com a
+    /// bitola de menor área. Ausente = 0,10.
+    /// </summary>
+    public const string SameDiameter = "concrete.beam.sameDiameter";
+
+    /// <summary>Menor φ da face em que a viga pede armadura de compressão, em m, de 0,008 a 0,025; ausente = qualquer uma da biblioteca.</summary>
+    public const string CompressionDiameter = "concrete.beam.compressionDiameter";
 
     /// <summary>"true" = todas as barras de baixo da viga vão de apoio a apoio, sem corte pelo diagrama (18.3.2.3).</summary>
     public const string FullBottomBars = "concrete.beam.fullBottomBars";
@@ -86,6 +104,15 @@ public static class ConcreteCriteriaKeys
 
     /// <summary>"true" = estribos da viga com um espaçamento só no vão, o das pontas; ausente = mais afastados no meio, onde o cortante deixa.</summary>
     public const string StirrupSingleBand = "concrete.stirrup.singleBand";
+
+    /// <summary>Menor comprimento da faixa de estribos junto ao apoio e do meio do vão em m, de 0 a 5; ausente = só onde o cortante pede.</summary>
+    public const string StirrupMinBand = "concrete.stirrup.minBand";
+
+    /// <summary>
+    /// Espaçamento dos estribos da viga, em fração de h, abaixo do qual o φ do estribo sobe, de 0,1 a 0,6; ausente = o menor φ que respeita
+    /// <see cref="StirrupMinSpacing"/>.
+    /// </summary>
+    public const string StirrupHeightRatio = "concrete.stirrup.heightRatio";
 
     /// <summary>Altura da viga a partir da qual entra a armadura de pele, em m, de 0,3 a 0,6; ausente = acima de 0,6 (NBR 6118:2023, 17.3.5.2.3).</summary>
     public const string SkinHeight = "concrete.beam.skinHeight";
