@@ -335,6 +335,10 @@ public static partial class FoundationDesigner
                         edgeChecks.Add(deflection);
                     if (pending is not null)
                         edgeNotes.Add(pending);
+                    // Escolha do João (30/12/2026), como Bastos, Sapatas de fundação, UNESP, 2023, item 1.10.4 e exemplo 8.
+                    edgeNotes.Add(new(CriteriaIssueKind.Note, "RIGIDEZ_VIGA_ALAVANCA",
+                        $"Na direção da viga alavanca a altura da sapata não é comparada com (a − ap)/3 = {(100 * (length - side) / 3).ToString("0", pt)} cm (h = {(100 * f.H).ToString("0", pt)} cm): "
+                        + "quem leva a flexão nessa direção é a viga alavanca, verificada na força cortante e na flexão. A rigidez é exigida na direção transversal a ela.", Norm with { Item = "22.6.1" }));
                 }
                 else if (levers.Count > 0)
                     edgeNotes.Add(new(CriteriaIssueKind.Note, "VIGA_ALAVANCA",
@@ -342,9 +346,31 @@ public static partial class FoundationDesigner
                         + $"e {levers.Max(l => l.SpanShear).ToString("0.0", pt)} kN da sapata ao pilar interno; a fundação está sem a seção dela: informe a largura e a altura e grave.", Norm with { Item = "22.6" }));
             }
 
+            // Empuxo do pórtico da viga alavanca com o pilar, que a análise não tem porque a viga não está nela.
+            (double Moment, double Thrust) Frame(FoundationLoad l) => f.LeverBeam is { } s && column.Lift is { } lift
+                ? AssociatedFootings.LeverFrame(l.N, e, span, Reacao.Catalogs.Materials.Concrete.FromFck(fck).SecantModulus * s.Width * Math.Pow(s.Height, 3) / 12,
+                    lift.Modulus * (column.Round ? Math.PI * Math.Pow(side, 4) / 64 : across * Math.Pow(side, 3) / 12), lift.Length) : default;
+            var pushes = edgeUltimate.Where(l => l.N > 0).Select(l => (l.Combination, Frame: Frame(l))).ToList();
+            if (pushes.Count > 0 && pushes.MaxBy(p => p.Frame.Thrust) is { Frame.Thrust: > 0.05 } push)
+                edgeNotes.Add(new(CriteriaIssueKind.Note, "EMPUXO_VIGA_ALAVANCA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                    $"A viga alavanca não está no pórtico da análise. Engastado nela, o pilar de divisa seguraria parte do giro: até {push.Frame.Moment:0.0} kN·m no pé do pilar e {push.Frame.Thrust:0.0} kN de empuxo na base ({push.Combination}), com as seções brutas. "
+                    + $"O empuxo {(f.SoilFriction is null ? "entra no deslizamento quando houver o atrito base–solo" : "já está somado no deslizamento")}; o momento não está na armadura do pilar."),
+                    Norm with { Item = "14.6.7 e 22.6" }));
+
             // Na base entra a menor reação do solo, com o momento do pilar tirando compressão; toda a horizontal fica nesta
-            // sapata, sem a parte que a viga alavanca levaria à do pilar interno.
-            if (f.SoilFriction is { } friction && Sliding([.. loads.Select(l => l with { N = e < span ? (l.N * span - Math.Abs(Moments(l).Along)) / (span - e) : 0 })], weight, friction, "menor reação do solo sem o peso, (N1d·ℓ − |M|)/(ℓ − e)") is { } edgeSliding)
+            // sapata, sem a parte que a viga alavanca levaria à do pilar interno. O empuxo do pórtico soma no sentido da força da análise.
+            FoundationLoad OnSoil(FoundationLoad l)
+            {
+                var thrust = Frame(l).Thrust;
+                return l with
+                {
+                    N = e < span ? (l.N * span - Math.Abs(Moments(l).Along)) / (span - e) : 0,
+                    Ha = alongA ? Math.Abs(l.Ha) + thrust : l.Ha,
+                    Hb = alongA ? l.Hb : Math.Abs(l.Hb) + thrust,
+                };
+            }
+
+            if (f.SoilFriction is { } friction && Sliding([.. loads.Select(OnSoil)], weight, friction, "menor reação do solo sem o peso, (N1d·ℓ − |M|)/(ℓ − e)", l => Frame(loads.First(x => x.Ultimate && x.Combination == l.Combination)).Thrust) is { } edgeSliding)
                 edgeChecks.Add(edgeSliding);
             return new(node, null, edgeChecks, [.. edgeNotes, .. Across()]);
         }

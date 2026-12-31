@@ -491,6 +491,9 @@ public sealed class ResultDesignForces : IDesignForces
     (double X, double Y, double Z)? IDesignForces.NodeDisplacement(int nodeId, string combination) =>
         NodeDisplacement(nodeId, combination) is { } u ? (u.X, u.Y, u.Z) : null;
 
+    (double X, double Y, double Z)? IDesignForces.CaseNodeDisplacement(int nodeId, string loadCase) =>
+        _cases.TryGetValue(loadCase, out var state) && NodeDisplacement(state, nodeId) is { } u ? (u.X, u.Y, u.Z) : null;
+
     private static Vec3? NodeDisplacement(ResultState result, int nodeId)
     {
         try

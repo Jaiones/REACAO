@@ -230,6 +230,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _vibratorGap = "";
     [ObservableProperty] private string _crackLimit = "";
     [ObservableProperty] private bool _columnLongFaces;
+    [ObservableProperty] private bool _columnReducedLap;
     [ObservableProperty] private string _footingMinSide = "";
     [ObservableProperty] private string _footingMinHeight = "";
     [ObservableProperty] private string _footingSideStep = "";
@@ -365,6 +366,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         CrackLimit = V(ConcreteCriteriaKeys.CrackLimit) ?? "";
         ColumnMinBars = ByRole(ConcreteCriteriaKeys.ColumnMinBars, columns: true) ?? "";
         ColumnLongFaces = ByRole(ConcreteCriteriaKeys.ColumnLongFaces, columns: true) == "true";
+        ColumnReducedLap = ByRole(ConcreteCriteriaKeys.ColumnReducedLap, columns: true) == "true";
         BeamFewestBars = ByRole(ConcreteCriteriaKeys.BeamFewestBars, columns: false) == "true";
         FullBottomBars = ByRole(ConcreteCriteriaKeys.FullBottomBars, columns: false) == "true";
         (SlabNegativeReach, SlabEdgeReach) = (V(ConcreteCriteriaKeys.SlabNegativeReach) ?? "", V(ConcreteCriteriaKeys.SlabEdgeReach) ?? "");
@@ -458,6 +460,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         columns[ConcreteCriteriaKeys.ColumnLeastSteel] = ColumnLeastSteel ? "true" : null;
         columns[ConcreteCriteriaKeys.ColumnMinBars] = Text(Read(ColumnMinBars));
         columns[ConcreteCriteriaKeys.ColumnLongFaces] = ColumnLongFaces ? "true" : null;
+        columns[ConcreteCriteriaKeys.ColumnReducedLap] = ColumnReducedLap ? "true" : null;
         static string List(IEnumerable<LibraryRow> rows) => string.Join(";", rows.Select(r => (r.Diameter * 1000).ToString("0.#", CultureInfo.InvariantCulture)));
         return new(new Dictionary<string, string?>
         {

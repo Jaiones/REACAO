@@ -176,9 +176,13 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 162. #1676: Pilares de concreto com emenda ou esperas da fundação: refaça as barras e as folhas de pilar e de fundação (faltava o estribo a até 4φ além da ponta de baixo das barras emendadas, NBR 6118:2023, 9.5.2.4.2).
 163. #1684: Lajes e paredes de concreto com barras de 5 mm: verifique de novo e refaça as barras e as folhas (o fio de 5 mm é CA-60, com a aderência η1 = 1,00 da NBR 6118:2023, Tabela 8.2, e era contado com a do CA-50, 2,25: a ancoragem e o traspasse saíam com 37 % do comprimento e a abertura de fissuras com 44 % do valor).
 164. #1692: Vigas de concreto que se apoiam em outras vigas fora dos pilares: verifique de novo (onde a viga de apoio é mais baixa ou acaba no nó, a ancoragem das barras de baixo saía atendida sem ter sido calculada, NBR 6118:2023, 18.3.2.4.1; agora fica pendente ou é conferida).
+165. #1693: Pilares de concreto que acabam em viga alinhada com o topo deles ou que nascem em viga: verifique de novo e refaça as barras e as folhas (as barras de cima acabavam retas, sem conferir a ancoragem, e as esperas do pé não eram verificadas nem saíam no desenho e na lista, NBR 6118:2023, 9.4.2.1 e 9.4.2.5).
+166. #1693: Sapatas de divisa com viga alavanca e atrito da base gravado: verifique de novo o deslizamento (o empuxo que a viga, engastada no pilar, faz na base não entrava).
+167. #1693: Pilares de concreto em projeto com vento: verifique de novo (o deslocamento horizontal pelo vento não era verificado nem avisado: H/1700 no total e Hi/850 entre pavimentos, NBR 6118:2023, Tabela 13.3).
 
 ### Aço e estabilidade (v0.4)
 
+- Pilares de aço: a laje lançada como placa também conta como pavimento no limite do topo (H/400 e h/500 em vez de H/300). Antes só o pano de carga e a malha contavam. (#1693)
 - Verificação por barra na tela, pela NBR 8800:2024 e NBR 14762: I/H em pé e deitado, tubos, U laminado e enrijecido, cantoneira, T, área líquida pelos furos das ligações; Cb pelo diagrama, flechas, ficha de verificação por barra e trilha de cálculo em folha.
 - Correções achadas ao comparar um galpão treliçado com um memorial externo: esbeltez da barra tracionada por eixo e com os travamentos, C_b da terça em peça, L_b informado no perfil deitado, dois U formando I ou caixão verificados, torção até 10% da resistência desprezada, treliça da cobertura lida como um pavimento só e barra só tração que não vira mais mecanismo no P-Delta.
 - Memorial igual à tela, achado ao levar um galpão do modelo ao PDF: a base de pilar aparece com o aproveitamento que governa (antes a pressão no concreto ficava fora do quadro, e uma base reprovada podia sair com 0,52), e a conclusão não diz mais "há itens que não atendem" por causa de um B2 que não se aplica no cálculo em 2ª ordem. Gere de novo os memoriais com base de pilar de perfil I.
@@ -342,6 +346,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Pilares, emenda: as barras dos lances e as esperas da fundação emendam com o comprimento de ancoragem inteiro (φ 10 em C30: 33 cm, antes 20). "Reduzir a emenda pela sobra de aço", na janela Concreto, volta ao comprimento menor de 9.5.2.3. As barras e as folhas de pilar de projetos existentes mudam: refaça-as. Sapata de divisa: o memorial explica por que a altura não é comparada com (a − ap)/3 na direção da viga alavanca. (#1693)
+- Memorial: tabela com todas as vigas e todos os pilares, com Md, As calculada, As adotada, barras e situação. (#1693)
 - Pilar circular com a cortante e a torção verificadas e levadas ao estribo (`CORTANTE` e `TORCAO`); antes saíam só como pendência. A NBR não dá bw e d da seção circular: valem D e 0,8·D do ACI 318.
 - Memorial com a carga vertical de cada pavimento, permanente e de uso, em kN e por m² de laje: a laje esquecida ou a carga lançada em dobro salta à vista (Kimura, 2007, cap. 5).
 - Aviso quando o prédio calculado em 1ª ordem é pouco rígido ao giro em planta, que o γz e o B2 não mostram, com o aumento do giro no memorial (Wight e MacGregor, 6ª ed., 12-9). Prédio com as paredes ou o núcleo perto do centro é o caso comum.

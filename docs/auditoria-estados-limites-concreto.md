@@ -56,10 +56,10 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Força cortante | 17.4 | verificado no retangular, com os estribos no detalhamento **(corrigido)**; no circular, pela resultante, com bw = D e d = 0,8·D |
 | Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |
 | Armadura transversal na emenda | 9.5.2.4 | estribos a mais nos terços extremos da emenda do pé do pilar e das emendas da viga, somados no detalhamento |
-| Pilar sobre viga | — | pendência `PILAR_SOBRE_VIGA` |
+| Pilar sobre viga | 9.4.2.1 e 9.4.2.5 | verificado (`ANCORAGEM_PILAR_NA_VIGA`), com as esperas no desenho e na lista de ferros |
 | Concreto do nó e da fundação mais fraco que o do pilar | 21.2.1 e 17.2.2 | `CONCRETO_DA_PONTA`: seção do pilar com o fck equivalente do piso ou do contato (PR 1652) |
 | Nó viga–pilar | 21.4 e 22.3.2 | `NO_PORTICO` (biela no nó), estribos do canto de cobertura que fecha (`ESTRIBOS_NO_CANTO`) e pendência `NO_ABRINDO` no que abre |
-| Fissuração e flecha | 17.3 | não se aplica: peça comprimida; o deslocamento horizontal da estrutura é conferido no resultado do Motor |
+| Fissuração e flecha | 17.3 | fissuração não se aplica: peça comprimida; deslocamento horizontal pelo vento verificado (`DESLOCAMENTO_TOPO` e `DESLOCAMENTO_PAVIMENTO`, Tabela 13.3) |
 | Fogo | NBR 15200:2024, 8.2, 8.3.2 e Anexo E | verificado com o TRRF no critério (`INCENDIO`); fora do método, pendência `INCENDIO_NAO_VERIFICADO` |
 
 ## Parede do modelo
@@ -114,7 +114,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Estado-limite | Item | Situação |
 |---|---|---|
 | Tensão no solo e área comprimida | NBR 6122 7.6.2 | verificado (`SOLO`, `AREA_COMPRIMIDA`) |
-| Tombamento e deslizamento | NBR 6122 | verificado (`TOMBAMENTO`; `DESLIZAMENTO` na isolada, na de divisa e na associada, com o μ na fundação) |
+| Tombamento e deslizamento | NBR 6122 | verificado (`TOMBAMENTO`; `DESLIZAMENTO` na isolada, na de divisa e na associada, com o μ na fundação; na de divisa, com o empuxo da viga alavanca) |
 | Bielas e tirantes (rígida) | 22.6.2.2, 22.6.3 | verificado (`BIELA_PILAR`, `BIELA_TRACAO`) |
 | Sapata flexível | 22.6.2.3 | isolada, de altura constante e pilar comprimido: verificada como laje, com a nota `SAPATA_FLEXIVEL`; piramidal, com pilar tracionado, de divisa ou associada: erro, não é dimensionada |
 | Malha gravada | 22.6.4.1.1 | verificado (`ARMADURA_ADOTADA`) |

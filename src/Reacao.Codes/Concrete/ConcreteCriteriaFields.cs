@@ -141,6 +141,9 @@ public static class ConcreteCriteriaKeys
     /// <summary>"true": as barras de fora dos cantos vão só nas duas faces maiores do pilar retangular; ausente = divididas pelos lados.</summary>
     public const string ColumnLongFaces = "concrete.column.longFaces";
 
+    /// <summary>"true": a emenda comprimida do pilar diminui com a sobra de aço (NBR 6118:2023, 9.5.2.3); ausente = inteira, com ℓb.</summary>
+    public const string ColumnReducedLap = "concrete.column.reducedLap";
+
     /// <summary>Maior espaçamento dos estribos em m; ausente = o da norma (18.3.3.2 e 18.4.3).</summary>
     public const string StirrupMaxSpacing = "concrete.stirrup.maxSpacing";
 

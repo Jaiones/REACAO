@@ -22,6 +22,10 @@ public sealed record FoundationColumn(int Node, double Ap, double Bp)
     /// <summary>Pilar circular de diâmetro ap = bp. Não vai para o arquivo: a verificação lê da seção do pilar.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Round { get; init; }
+
+    /// <summary>Módulo do concreto (kN/m²) e comprimento (m) do lance que nasce na fundação; nulo fora do pilar de concreto. Também não vai para o arquivo.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public (double Modulus, double Length)? Lift { get; init; }
 }
 
 /// <summary>Estaca do bloco: posição em planta (m) nos eixos a e b do bloco, a partir do centro.</summary>

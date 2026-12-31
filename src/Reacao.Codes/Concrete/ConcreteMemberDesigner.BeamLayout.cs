@@ -130,7 +130,7 @@ public sealed partial class ConcreteMemberDesigner
         var segments = members.SelectMany(m => new[] { m.Start, m.End }).DistinctBy(n => n.Id)
             .SelectMany(n => model.Members.Where(o => (o.Start == n || o.End == n) && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column))
             .DistinctBy(o => o.Id)
-            .SelectMany(o => ColumnRebars(model, o.Id, forces)?.Bars.Where(r => r.Kind == RebarKind.Longitudinal) ?? [])
+            .SelectMany(o => ColumnCage(model, o.Id, forces)?.Bars.Where(r => r.Kind == RebarKind.Longitudinal) ?? [])
             .SelectMany(r => r.Points.Select(InRun).ToList() is var p ? p.Zip(p.Skip(1), (a, b) => (A: a, B: b, Phi: r.Diameter)) : []).ToList();
         var columns = segments.Where(c => Math.Abs(c.B.Z - c.A.Z) > 0.9 * (c.B - c.A).Length).Select(c => c.A.Z <= c.B.Z ? (Low: c.A, High: c.B, c.Phi) : (Low: c.B, High: c.A, c.Phi)).ToList();
         var pillars = columns.ToList();

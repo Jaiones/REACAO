@@ -214,7 +214,7 @@ public sealed partial class ConcreteMemberDesigner
             var above = Above(model, m);
             var up = above is null ? null : ColumnFrame(model, above.Id, forces);
             var lap = above is null || Fck(m.Material) is not { } fck ? 0
-                : up is null ? Laps.Compression(bars.Diameter, new ConcreteDesignParameters(fck), double.IsFinite(required) ? required : bars.Area, bars.Area)
+                : up is null ? Laps.Compression(bars.Diameter, new ConcreteDesignParameters(fck), criteria.ColumnReducedLap && double.IsFinite(required) ? required : bars.Area, bars.Area)
                 : UpperLap(model, up, forces, bars.Diameter, double.IsFinite(required) ? required / bars.Area : 1,
                     circle || up.Detail.Circle ? bars.Area : StarterArea(bars.Diameter, up.Detail));
             var positions = ColumnBarPositions(model, m, circle, b, h, cover, stirrups.Diameter, bars.Diameter, bars.Count, criteria.ColumnLongFaces);
@@ -278,6 +278,21 @@ public sealed partial class ConcreteMemberDesigner
                 if (t.Bend > BeamDetailing.MandrelDiameter(bars.Diameter) + 1e-9)
                     yield return new DetailingCheck("DOBRA_NO_PORTICO", "Diâmetro do pino da barra que dobra tracionada no topo do último lance", "18.2.2", t.Bend, t.Bend, "m", true);
             }
+        }
+
+        // Pilar que nasce em viga: as esperas ancoram retas nela, da face de cima às barras de baixo; o gancho do pé é de montagem (9.4.2.1).
+        if (StartersOnBeam(model, m, cover, bars.Diameter) is { } rest && Fck(rest.Beam.Material) is { } fckBeam)
+        {
+            var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(fckBeam), asCalc, bars.Area);
+            var (offS, offE) = AxisOffsets(m);
+            var origin = m.Start.Z <= m.End.Z ? m.StartPoint + offS : m.EndPoint + offE;
+            var axes = m.LocalAxes();
+            var far = !circle && ColumnDetailing.Positions(b, h, cover, stirrup, bars.Diameter, 4).Any(p => rest.Far(origin
+                + new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]) * (p.Y - b / 2) + new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]) * (p.Z - h / 2)));
+            yield return new DetailingCheck("ANCORAGEM_PILAR_NA_VIGA", far
+                    ? "Esperas do pilar na viga em que ele nasce: há barra fora da largura da viga, que não ancora nela"
+                    : "Altura da viga em que o pilar nasce para ancorar as esperas (barras retas, da face de cima às barras de baixo)",
+                "9.4.2.1 e 9.4.2.5", need, far ? 0 : rest.Room, "m", !far && rest.Room >= need - 1e-9);
         }
 
         // Primeiro lance: a fundação precisa de altura para ancorar as esperas (22.6.4.1.2 e 22.7.4.1.4). Barra comprimida
@@ -422,24 +437,11 @@ public sealed partial class ConcreteMemberDesigner
         if (beams.Any(o => Inner(o) && RunNodes(model, o) is var nodes && model.Members.Any(k => (nodes.Contains(k.Start) || nodes.Contains(k.End))
                 && IsConcrete(k.Material) && model.EffectiveDesign(k).Role == MemberRole.Beam && !Inner(k))))
             tip -= 0.035;
-        if (tip - topZ <= 1e-3)
+        if (tip - lower <= 1e-3)
             return null;
         var core = Math.Min(b, h) - 2 * (cover + stirrup) - phi;
-        // Faixa de cada viga em planta: eixo e meia largura menos o cobrimento e o estribo dela (5 mm) e meia barra.
-        var strips = beams.Select(o =>
-        {
-            var (s, e) = AxisOffsets(o);
-            var (a, z) = (o.StartPoint + s, o.EndPoint + e);
-            var dir = new Vector3(z.X - a.X, z.Y - a.Y, 0).Normalized();
-            // Do nó para o vão: a perna ao longo da viga vai para dentro dela.
-            var span = o.Start == top ? dir : dir * -1;
-            return (Origin: a, Normal: new Vector3(-dir.Y, dir.X, 0), Span: span, Half: Math.Min(-o.Section.Bounds!.YMin, o.Section.Bounds.YMax) - cover - 0.005 - phi / 2);
-        }).Where(x => x.Half > 0).ToList();
-        Vector3 Shift(Vector3 q) => strips.Count == 0 ? Vector3.Zero : strips.Select(x =>
-        {
-            var d = Vector3.Dot(new Vector3(q.X - x.Origin.X, q.Y - x.Origin.Y, 0), x.Normal);
-            return Math.Abs(d) <= x.Half + 1e-6 ? Vector3.Zero : x.Normal * (-(Math.Abs(d) - x.Half) * Math.Sign(d));
-        }).MinBy(v => v.Length);
+        var strips = BarStrips(beams, top, cover, phi);
+        Vector3 Shift(Vector3 q) => IntoStrips(strips, q);
         Vector3 LegAlong(Vector3 q, Vector3 inward, double length)
         {
             foreach (var x in strips)
@@ -477,6 +479,70 @@ public sealed partial class ConcreteMemberDesigner
         return (new(tip - topZ, straight, Math.Clamp(lbNec - straight, 8 * phi, Math.Max(core - (pin + phi) / 2, 8 * phi)), lower - topZ, Shift, far, LegAlong, pin), lbNec, lbHook);
     }
 
+    // Faixa de cada viga em planta: eixo e meia largura menos o cobrimento e o estribo dela (5 mm) e meia barra. Span: do nó para o vão.
+    private static List<(Vector3 Origin, Vector3 Normal, Vector3 Span, double Half)> BarStrips(IEnumerable<Member> beams, Node node, double cover, double phi) => beams.Select(o =>
+    {
+        var (s, e) = AxisOffsets(o);
+        var (a, z) = (o.StartPoint + s, o.EndPoint + e);
+        var dir = new Vector3(z.X - a.X, z.Y - a.Y, 0).Normalized();
+        return (Origin: a, Normal: new Vector3(-dir.Y, dir.X, 0), Span: o.Start == node ? dir : dir * -1, Half: Math.Min(-o.Section.Bounds!.YMin, o.Section.Bounds.YMax) - cover - 0.005 - phi / 2);
+    }).Where(x => x.Half > 0).ToList();
+
+    // Deslocamento em planta que leva a barra em q para dentro da faixa mais perto; zero se já está numa.
+    private static Vector3 IntoStrips(List<(Vector3 Origin, Vector3 Normal, Vector3 Span, double Half)> strips, Vector3 q) => strips.Count == 0 ? Vector3.Zero : strips.Select(x =>
+    {
+        var d = Vector3.Dot(new Vector3(q.X - x.Origin.X, q.Y - x.Origin.Y, 0), x.Normal);
+        return Math.Abs(d) <= x.Half + 1e-6 ? Vector3.Zero : x.Normal * (-(Math.Abs(d) - x.Half) * Math.Sign(d));
+    }).MinBy(v => v.Length);
+
+    // Vigas de concreto em que o pilar nasce, sem apoio, fundação nem pilar embaixo; vazia nos outros casos.
+    private static List<Member> CarryingBeams(StructuralModel model, Member m)
+    {
+        var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
+        if (model.Supports.Any(s => s.Node.Id == foot.Id) || model.Foundations.Any(f => f.Columns.Any(c => c.Node == foot.Id)))
+            return [];
+        var here = model.Members.Where(o => o.Id != m.Id && (o.Start.Id == foot.Id || o.End.Id == foot.Id)).ToList();
+        return here.Any(o => IsRole(model, o, MemberRole.Column) && Math.Min(o.Start.Z, o.End.Z) < foot.Z - 1e-3) ? []
+            : [.. here.Where(o => IsRole(model, o, MemberRole.Beam) && o.Section.Bounds is not null)];
+    }
+
+    /// <summary>
+    /// Esperas do pilar que nasce em viga: Upper é a face de cima da viga mais funda; Rest, o nível em que elas pousam (sobre as barras de
+    /// baixo dela); Place leva a barra do pilar, em planta, ao lugar da espera e dá o sentido do gancho, ao longo da viga; Far, a que
+    /// fica fora da largura da viga por mais de <see cref="MaxColumnBarOffset"/>.
+    /// shortcut: estribo da viga de 5 mm e uma camada de barras de baixo de até 25 mm; vigas com o z local vertical.
+    /// </summary>
+    private sealed record BeamStarters(Member Beam, double Upper, double Rest, Func<Vector3, (Vector3 At, Vector3 Leg)> Place, Func<Vector3, bool> Far)
+    {
+        public double Room => Upper - Rest;
+    }
+
+    private static BeamStarters? StartersOnBeam(StructuralModel model, Member m, double cover, double phi)
+    {
+        var beams = CarryingBeams(model, m);
+        if (beams.Count == 0)
+            return null;
+        var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
+        double AxisZ(Member o) => (o.Start == foot ? o.StartPoint + AxisOffsets(o).Start : o.EndPoint + AxisOffsets(o).End).Z;
+        var deep = beams.MinBy(o => (AxisZ(o) + o.Section.Bounds!.ZMin, o.Id))!;
+        var (upper, lower) = (AxisZ(deep) + deep.Section.Bounds!.ZMax, AxisZ(deep) + deep.Section.Bounds.ZMin);
+        // Só as vigas que descem até lá recebem a espera inteira.
+        var strips = BarStrips(beams.Where(o => AxisZ(o) + o.Section.Bounds!.ZMin <= lower + 0.01), foot, cover, phi);
+        var axis = new Vector3(foot.X, foot.Y, 0);
+        (Vector3, Vector3) Place(Vector3 bar)
+        {
+            // Um φ para dentro, encostada na barra do pilar, que nasce na posição de projeto; na faixa da viga, com o gancho para o vão do lado dela.
+            var radial = Flat(bar - axis);
+            var at = Flat(bar) - (radial.Length > 1e-9 ? radial.Normalized() * phi : Vector3.Zero);
+            at += IntoStrips(strips, at);
+            var leg = strips.Where(x => Math.Abs(Vector3.Dot(at - Flat(x.Origin), x.Normal)) <= x.Half + 1e-5).Select(x => x.Span)
+                .OrderByDescending(s => Math.Round(Vector3.Dot(s, radial), 6)).FirstOrDefault(new Vector3(1, 0, 0));
+            return (at, leg);
+        }
+
+        return new(deep, upper, lower + cover + 0.005 + 0.025, Place, bar => strips.Count == 0 || IntoStrips(strips, bar).Length > MaxColumnBarOffset);
+    }
+
     // Área das esperas do pilar retangular, uma por barra do lance de cima. A barra de baixo mais fina serve de espera enquanto
     // cobre a As que o lance de cima pede no pé; quando não cobre, a espera sai com a bitola de cima (OwnStarters).
     private static double StarterArea(double diameter, ConcreteColumnDetail up) =>
@@ -487,7 +553,7 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Traspasse das esperas no pé do lance <paramref name="up"/>, pela maior das duas bitolas e o concreto dele: o comprimido
-    /// (9.5.2.3) com a maior relação As,calc/As,ef dos dois lances e, se alguma combinação última traciona barras ali, o
+    /// (9.5.2.3) inteiro, ou com a maior relação As,calc/As,ef dos dois lances se o critério do lance deixa reduzir, e, se alguma combinação última traciona barras ali, o
     /// tracionado (9.5.2.2) com 100 % das barras na mesma seção (α0t = 2) e a tensão que elas têm.
     /// </summary>
     private static double UpperLap(StructuralModel model, ColumnGeometry up, IDesignForces forces, double diameter, double ratio, double starters)
@@ -496,7 +562,7 @@ public sealed partial class ConcreteMemberDesigner
         var concrete = new ConcreteDesignParameters(Fck(up.Member.Material)!.Value);
         var phi = Math.Max(diameter, d.Bars.Diameter);
         var least = Math.Min(starters, d.Bars.Area);
-        var used = Math.Min(1, Math.Max(ratio, double.IsFinite(d.RequiredArea) ? d.RequiredArea / least : 1));
+        var used = !ConcreteCriteria.For(model, up.Member).ColumnReducedLap ? 1 : Math.Min(1, Math.Max(ratio, double.IsFinite(d.RequiredArea) ? d.RequiredArea / least : 1));
         var compression = Laps.Compression(phi, concrete, used, 1);
         var tension = Math.Min(1, FootTension(up, forces, concrete) * d.Bars.Area / least);
         return tension > 0 ? Math.Max(compression, Laps.Tension(phi, concrete, 100, tension, 1)) : compression;
