@@ -388,6 +388,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Flecha das lajes com a fissuração trecho a trecho, nas duas direções e nas duas faces (numa laje publicada, 6,2 cm contra 5,0 medidos na obra; antes, 10,4). Nas configurações: limite de flecha total e depois da parede das lajes, idade média da carga na flecha de vigas e lajes, e a opção de voltar à seção mais fissurada na laje inteira.
 - Fator da rigidez à torção das lajes, de 0 a 1, em Configurações do concreto > Análise (formato 55; padrão 1, sem mudança nos projetos antigos).
 - Concreto (fck) de vigas, pilares e lajes e cobrimento de vigas e pilares por pavimento, em Configurações do concreto > Pavimentos.
+- Flecha das vigas de concreto com as barras adotadas: a rigidez fissurada usa o aço do detalhamento, a fluência desconta o aço comprimido, e no balanço o giro do apoio leva a rigidez do vão vizinho. A flecha total sai menor, sobretudo em balanços.
 - Contraflecha de vigas e lajes descontada da flecha total, até ℓ/350, e fator da fluência (αf) digitado, em Configurações do concreto > Flecha e vibração.
 - Fatores da não linearidade física aproximada (15.7.3) editáveis para vigas, pilares e lajes, em Configurações do concreto > Análise. O memorial diz os usados e avisa quando passam do que a norma aceita.
 - Laje apoiada nas vigas sem continuidade, para todas em Configurações do concreto > Análise ou por laje nas propriedades (formato 56; padrão contínua, sem mudança nos projetos antigos).
