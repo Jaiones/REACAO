@@ -75,8 +75,9 @@ public sealed record Hairpin(bool AtStart, int Count, double Diameter, double Re
 /// <summary>Pilar (ou viga que apoia) no apoio extremo da viga, medido do nó ao longo do eixo dela: até a face de fora e até a de dentro (m); <paramref name="Beam"/> se é viga.
 /// <paramref name="PastTop"/> e <paramref name="PastBottom"/>: quanto as barras de cima e de baixo podem seguir retas depois do nó, dentro
 /// da viga alinhada de outra seção (0 = não há, ou elas não cabem na gaiola dela). <paramref name="Beside"/>: concreto do apoio além da
-/// lateral da viga, do lado menor, que se soma ao cobrimento do gancho (9.4.2.5).</summary>
-public readonly record struct EndSupport(double Outer, double Inner, bool Beam = false, double PastTop = 0, double PastBottom = 0, double Beside = double.PositiveInfinity)
+/// lateral da viga, do lado menor, que se soma ao cobrimento do gancho (9.4.2.5). <paramref name="Unknown"/>: a viga descarrega neste nó
+/// em outra peça de concreto, mas as barras de baixo não têm onde ancorar nela (largura zero): a ancoragem fica pendente.</summary>
+public readonly record struct EndSupport(double Outer, double Inner, bool Beam = false, double PastTop = 0, double PastBottom = 0, double Beside = double.PositiveInfinity, bool Unknown = false)
 {
     /// <summary>Largura do apoio na direção da viga.</summary>
     public double Width => Outer + Inner;
@@ -274,8 +275,8 @@ public static class BeamDetailing
         for (var i = 0; i < bars.Count; i++)
             bars[i] = bars[i] with { Mark = $"N{i + 1}" };
 
-        // Cada pilar de ponta com a cortante do seu lado, e vale o pior; sem pilar em nenhuma, o apoio não tem largura no modelo
-        // e fica a maior das duas, sem comparação.
+        // Cada pilar de ponta com a cortante do seu lado, e vale o pior. A ponta sem largura não tem o que comparar: onde a viga segue ou está
+        // livre, nada a dizer; onde ela descarrega em outra peça, sai reprovada sem o comprimento disponível, e não como atendida.
         var hairpins = new List<Hairpin>();
         var atSupport = toSupports * bottom.Area / bottom.Count;
         var anchored = ends.Select((e, i) =>
@@ -293,8 +294,11 @@ public static class BeamDetailing
             return (Need: room * Tie(e) / pin.Held, Room: room);
         }).ToList();
         var (anchorage, straight) = anchored.Where(a => !double.IsNaN(a.Room)).OrderByDescending(a => a.Need - a.Room).DefaultIfEmpty(anchored.MaxBy(a => a.Need)).First();
-        checks.Add(new("ANCORAGEM_APOIO", $"Ancoragem das barras inferiores a partir da face do apoio extremo (com gancho{(hairpins.Count > 0 ? " e grampos" : "")})", "18.3.2.4.1",
-            anchorage, straight, "m", double.IsNaN(straight) || straight >= anchorage - 1e-9));
+        if (!double.IsNaN(straight))
+            checks.Add(new("ANCORAGEM_APOIO", $"Ancoragem das barras inferiores a partir da face do apoio extremo (com gancho{(hairpins.Count > 0 ? " e grampos" : "")})", "18.3.2.4.1",
+                anchorage, straight, "m", straight >= anchorage - 1e-9));
+        if (ends.Zip(anchored).Where(p => p.First.Support.Unknown).Select(p => p.Second.Need).DefaultIfEmpty(0).Max() is > 0 and var pending)
+            checks.Add(new("ANCORAGEM_APOIO", "Ancoragem das barras inferiores no apoio em que elas não entram", "18.3.2.4.1", pending, double.NaN, "m", false));
 
         // Estribos: Asw/s, diâmetro de 5 mm a bw/10 e espaçamento máximo (18.3.3.2).
         // Com torção, o ramo externo leva a parte dele da cortante e o A90 inteiro (17.7.2.3): na soma dos ramos, um A90 por ramo.

@@ -162,10 +162,20 @@ public sealed partial class ConcreteMemberDesigner
             var at = r.Checks.FirstOrDefault(c => c.Id == "CORTANTE") ?? r.Checks[0];
             return r with
             {
+                Notes = [.. r.Notes, .. new[] { m.Start, m.End }.Where(n => d.Result.Checks.Any(c => !c.Ok && double.IsNaN(c.Provided)) && EndSupportOf(model, m, n, forces).Unknown).Select(n =>
+                {
+                    var on = Carrier(model, m, n, forces)!;
+                    var why = WebOf(on) is var (_, height) && height < d.Height - 1e-3 && !IsRole(model, on, MemberRole.Column)
+                        ? $"tem {height * 100:0} cm de altura, contra {d.Height * 100:0} cm desta, e as barras de baixo passam sob ela. Aumente a altura da peça {on.Id}, diminua a desta viga ou ponha um pilar no nó"
+                        : "não segue dos dois lados do nó ou não cobre a altura desta, e as barras de baixo não têm concreto dela para o gancho. Confira a seção e a posição das duas ou ponha um pilar no nó";
+                    return new CriteriaIssue(CriteriaIssueKind.Error, "ANCORAGEM_APOIO_PENDENTE", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                        $"Ancoragem das barras de baixo não verificada no nó {n.Id}: a peça {on.Id}, que apoia esta viga, {why}. Pedidos {d.Result.Checks.First(c => double.IsNaN(c.Provided)).Required * 100:0.0} cm."), Norm with { Item = "18.3.2.4.1" });
+                }), .. new[] { m.Start, m.End }.Where(n => ContinuesAt(model, m, n) is null && EndSupportOf(model, m, n, forces) is { Width: <= 0, Unknown: false } && (model.GetSupport(n.Id) is not null || WallBelow(model, n)) && EndShear(m, n, forces) > 0)
+                    .Select(n => new CriteriaIssue(CriteriaIssueKind.Note, "ANCORAGEM_APOIO_SEM_LARGURA", $"A ancoragem das barras de baixo no nó {n.Id} não foi conferida: a largura do apoio não está no modelo. Confira à mão ou lance o pilar.", Norm with { Item = "18.3.2.4.1" }))],
                 Checks = [.. r.Checks, .. d.Result.Checks.Where(c => !c.Ok && c.Id == "RAMOS_ESTRIBO")
                     .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Provided / c.Required,
                         Step(c.Id, c.Title, "st ≤ st,máx", c.Provided / c.Required, Sym("st", c.Provided, "m", "entre ramos vizinhos"), Sym("st,máx", c.Required, "m", "18.3.3.2")))
-                        { Forces = at.Forces }), .. d.Result.Checks.Where(c => !c.Ok && c.Id.StartsWith("ANCORAGEM_APOIO", StringComparison.Ordinal))
+                        { Forces = at.Forces }), .. d.Result.Checks.Where(c => !c.Ok && !double.IsNaN(c.Provided) && c.Id.StartsWith("ANCORAGEM_APOIO", StringComparison.Ordinal))
                     .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Required / Math.Max(c.Provided, 1e-3),
                         Step(c.Id, c.Title, "ℓb,nec ≤ ℓb,disp", c.Required / Math.Max(c.Provided, 1e-3), Sym("ℓb,nec", c.Required, "m", "pedido"), Sym("ℓb,disp", c.Provided, "m", "que cabe no pilar")))
                         { Forces = at.Forces }),

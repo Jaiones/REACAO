@@ -421,7 +421,24 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>Apoio extremo da viga para ancorar as barras: o pilar ou, sem pilar no nó, a viga que a recebe.</summary>
     internal static EndSupport EndSupportOf(StructuralModel model, Member m, Node node, IDesignForces forces) =>
         (ColumnSupport(model, m, node, forces) is { Width: > 0 } column ? column : BeamSupport(model, m, node, forces)) is { Width: > 0 } at
-            ? at with { PastTop = Past(model, m, node, bottom: false), PastBottom = Past(model, m, node, bottom: true) } : default;
+            ? at with { PastTop = Past(model, m, node, bottom: false), PastBottom = Past(model, m, node, bottom: true) } : new EndSupport(0, 0, Unknown: Carrier(model, m, node, forces) is not null);
+
+    /// <summary>Peça de concreto em que a viga descarrega no nó: o pilar que a segura ou a viga que a cruza; nulo onde ela segue, está livre ou é ela que recebe a carga.</summary>
+    private static Member? Carrier(StructuralModel model, Member m, Node node, IDesignForces forces)
+    {
+        if (ContinuesAt(model, m, node) is not null || m.Section.Bounds is null || EndShear(m, node, forces) <= 0)
+            return null;
+        var dir = (m.EndPoint - m.StartPoint).Normalized();
+        var others = model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material)).ToList();
+        return others.FirstOrDefault(o => IsRole(model, o, MemberRole.Column) && Holds(model, o, node))
+            ?? (model.GetSupport(node.Id) is not null ? null : others.Where(o => !IsRole(model, o, MemberRole.Column) && WebOf(o) is not null && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), dir)) < 0.5)
+                .MinBy(o => WebOf(o)!.Value.H));
+    }
+
+    // A maior cortante da ponta diz o sentido da carga: num apoio o momento cresce para dentro do vão (V > 0 no início, V < 0 no fim).
+    private static double EndShear(Member m, Node node, IDesignForces forces) =>
+        forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(m.Id, c.Name)).Where(s => s.Count > 0)
+            .Select(s => node == m.Start ? s.MinBy(f => f.X)!.Vz : -s.MaxBy(f => f.X)!.Vz).DefaultIfEmpty(0).MaxBy(Math.Abs);
 
     // Quanto as barras de uma face podem seguir depois do nó pela viga alinhada de outra largura: o comprimento dela menos um
     // cobrimento, se o retângulo interno do estribo desta, no nível da face, cabe dentro do daquela (3 mm, a folga
@@ -443,7 +460,7 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     /// <summary>
-    /// Viga de concreto que segue pelos dois lados do nó e recebe a carga desta (apoio indireto): do eixo dela às faces, a de fora
+    /// Viga de concreto que segue pelos dois lados do nó, ou acaba nele em balanço, e recebe a carga desta (apoio indireto): do eixo dela às faces, a de fora
     /// recuada do estribo e da barra dela, como em <see cref="ColumnSupport"/>. Zero se há pilar no nó, se é esta que recebe a carga
     /// (ponta de balanço que leva outra viga) ou se a outra não cobre a altura desta.
     /// shortcut: a armadura automática de quem apoia entra como φ 12,5 e o estribo do critério, porque pedir o detalhamento dela
@@ -459,13 +476,10 @@ public sealed partial class ConcreteMemberDesigner
         var half = (own.ZMax - own.ZMin) / 2;
         var carriers = model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material) && WebOf(o) is not null
             && Math.Abs(Vector3.Dot((o.EndPoint - o.StartPoint).Normalized(), into)) < 0.5 && Math.Abs(o.EndPoint.Z - o.StartPoint.Z) < 0.1 * o.Length
-            && ContinuesAt(model, o, node, anyWidth: true) is not null).ToList();
+            && (ContinuesAt(model, o, node, anyWidth: true) is not null || EndShear(o, node, forces) < 0)).ToList();
         if (carriers.Count == 0 || carriers.Any(o => Math.Abs(Offset(o).Z - Offset(m).Z) + half > (o.Section.Bounds!.ZMax - o.Section.Bounds.ZMin) / 2 + 0.01))
             return default;
-        // A maior cortante da ponta diz o sentido da carga: num apoio o momento cresce para dentro do vão (V > 0 no início, V < 0 no fim).
-        var v = forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(m.Id, c.Name)).Where(s => s.Count > 0)
-            .Select(s => node == m.Start ? s.MinBy(f => f.X)!.Vz : -s.MaxBy(f => f.X)!.Vz).DefaultIfEmpty(0).MaxBy(Math.Abs);
-        if (v <= 0)
+        if (EndShear(m, node, forces) <= 0)
             return default;
         var sides = carriers.Select(o =>
         {
@@ -474,7 +488,8 @@ public sealed partial class ConcreteMemberDesigner
             var (width, shift) = (WebOf(o)!.Value.B / 2, Vector3.Dot(Offset(o), into));
             return new EndSupport(Math.Max(width - shift - phi - (saved?.Stirrups?.Diameter ?? ConcreteCriteria.For(model, o).StirrupDiameter), 0), Math.Max(width + shift, 0));
         }).ToList();
-        return new EndSupport(sides.Min(x => x.Outer), sides.Min(x => x.Inner), Beam: true);
+        // No canto em que as duas acabam não há concreto ao lado do gancho (9.4.2.5).
+        return new EndSupport(sides.Min(x => x.Outer), sides.Min(x => x.Inner), Beam: true, Beside: carriers.All(o => ContinuesAt(model, o, node, anyWidth: true) is null) ? 0 : double.PositiveInfinity);
     }
 
     /// <summary>
