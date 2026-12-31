@@ -157,8 +157,6 @@ public sealed class FoundationsWindowStateTests : IDisposable
         }
 
         Assert.Equal(0, int.Parse(f.Bars.Single(b => b.Position == "suspensão").Count, CultureInfo.InvariantCulture) % 3);
-        foreach (var row in f.Bars.Where(b => b.Position == "tirante").ToList())
-            f.Bars.Remove(row);
         f.CheckCommand.Execute(null);
         Assert.Equal(3, f.Checks.Count(c => c.Item is "Barras de cima em a" or "Barras de cima em b" or "Estribos de suspensão"));
         Assert.All(f.Checks.Where(c => c.Item is "Barras de cima em a" or "Barras de cima em b" or "Estribos de suspensão"), c => Assert.True(c.Ok, c.Item));

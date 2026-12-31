@@ -107,5 +107,33 @@ public static class CapBars
     /// <summary>Estribos verticais fechados entre as estacas; a quantidade é a do bloco todo.</summary>
     public const string Suspension = "suspensão";
 
+    /// <summary>Tirantes nos lados do polígono de três estacas ou mais; a quantidade é a do bloco todo, dividida pelos lados.</summary>
+    public const string Sides = "lado";
+
+    /// <summary>Folga livre entre barras paralelas (NBR 6118:2023, 18.3.2.2), m.</summary>
+    internal static double Gap(double phi, double aggregate) => Math.Max(Math.Max(0.02, phi), 1.2 * aggregate);
+
+    /// <summary>Barras que cabem numa camada da faixa.</summary>
+    internal static int Fit(double width, double phi, double aggregate) => Math.Max(1, (int)Math.Floor((width + Gap(phi, aggregate)) / (phi + Gap(phi, aggregate)) + 1e-9));
+
+    /// <summary>Lados vizinhos se cruzam sobre a estaca, um por cima do outro: dois níveis com lados pares, três com ímpares.</summary>
+    internal static int SideLevels(int sides) => sides % 2 == 0 ? 2 : 3;
+
+    internal static int SideLevel(int side, int sides) => sides % 2 == 1 && side == sides - 1 ? 2 : side % 2;
+
+    /// <summary>Altura das barras de um lado: φ, ou 2φ mais a folga quando não cabem numa camada da faixa de 1,2 vez a estaca.</summary>
+    internal static double SideStack(FoundationBars bar, int sides, double pile, double aggregate) =>
+        Math.Ceiling((double)bar.Count / sides) > Fit(1.2 * pile, bar.Diameter, aggregate) ? 2 * bar.Diameter + Gap(bar.Diameter, aggregate) : bar.Diameter;
+
+    /// <summary>
+    /// Quanto a As de cada lado cresce porque o lado de cima fica mais alto que a armadura a 1 cm do cobrimento da altura útil do bloco (T = H/d).
+    /// </summary>
+    public static double SideFactor(FoundationBars bar, int sides, double height, double cover, double pile, double wrap, double aggregate)
+    {
+        var d = height - cover - 0.01;
+        var real = height - cover - wrap - (SideLevels(sides) - 0.5) * SideStack(bar, sides, pile, aggregate);
+        return real > 0 ? Math.Max(1, d / real) : double.PositiveInfinity;
+    }
+
     public static bool Is(FoundationBars bar, string position) => bar.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase);
 }

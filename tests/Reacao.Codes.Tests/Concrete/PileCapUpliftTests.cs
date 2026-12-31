@@ -138,6 +138,53 @@ public class PileCapUpliftTests
         Assert.Contains(Ring(ring).Notes, n => n.Id == "MALHA_NAO_VERIFICADA");
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void TiesOnTheSidesOfThePolygonAreCheckedAndPlaced(int n)
+    {
+        // Blévot e Frémy (1967), equilíbrio dos nós: T = (Nd/n)·(r − c)/(2·d·sen(π/n)) em cada lado, com c do pilar 40 × 40. Aqui
+        // d = 0,8 − 0,05 − 0,01 = 0,74, e os lados se cruzam em 3 níveis (n ímpar) ou 2 (par) de φ16: o de cima tem
+        // d = 0,75 − (níveis − 0,5)·0,016.
+        const double phi = 0.016, spacing = 1.4;
+        var (radius, area, levels) = (spacing / (2 * Math.Sin(Math.PI / n)), Math.PI * phi * phi / 4, n % 2 == 0 ? 2 : 3);
+        var size = 2 * radius + 0.8;
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.4, 0.4)], size, size, 0.8, 0.05, 30_000)
+        {
+            PileDiameter = 0.4, PileCapacity = 900, FillHeight = 0, Bars = [new(CapBars.Sides, phi, 5 * n)],
+            Piles = [.. Enumerable.Range(0, n).Select(i => new FoundationPile(radius * Math.Cos(i * 2 * Math.PI / n), radius * Math.Sin(i * 2 * Math.PI / n)))],
+        };
+        IReadOnlyList<FoundationLoad> loads = [new("ELS", false, 500 * n), new("ELU", true, 700 * n)];
+        MemberCheckResult Check(Foundation x) => FoundationDesigner.Check(x, _ => loads, _ => (0, 0));
+        var result = Check(f);
+        var need = Value(result, "BIELA_PILAR", "As") * 0.74 / (0.75 - (levels - 0.5) * phi);
+        Assert.Equal(need / (5 * area * 1e4), Assert.Single(result.Checks, k => k.Id == "ARMADURA_ADOTADA").Utilization, 6);
+        Assert.DoesNotContain(result.Notes, x => x.Id == "MALHA_NAO_VERIFICADA");
+        Assert.Contains(Check(f with { Bars = [new(CapBars.Sides, 0.008, n)] }).Checks, k => k.Id == "ARMADURA_ADOTADA" && k.Utilization > 1);
+        // Malha gravada (22.7.4.1.2): 20 % de n·As/2 em cada direção.
+        Assert.Equal(0.1 * n * need / (8 * Math.PI * 0.16), Check(f with { Bars = [.. f.Bars!, new("a", 0.008, 8)] }).Checks.Last(k => k.Id == "ARMADURA_ADOTADA").Utilization, 6);
+
+        var bars = Rebars(f);
+        var ties = bars.Where(b => b.Mark == "F1.1").ToList();
+        Assert.Equal((n, 5 * n), (ties.Count, ties.Sum(b => b.Count)));
+        Assert.Equal(levels, ties.Select(b => Math.Round(b.Points.Min(p => p.Z), 4)).Distinct().Count());
+        // Vizinhos nunca no mesmo nível; cada barra passa das duas estacas e fica dentro do bloco menos o cobrimento.
+        for (var k = 0; k < n; k++)
+            Assert.NotEqual(ties[k].Points.Min(p => p.Z), ties[(k + 1) % n].Points.Min(p => p.Z), 4);
+        foreach (var tie in ties)
+            for (var i = 0; i < tie.Count; i++)
+            {
+                var points = tie.Points.Select(p => p + tie.Direction * (i * tie.Spacing)).ToList();
+                Assert.All(points, p => Assert.True(Math.Max(Math.Abs(p.X), Math.Abs(p.Y)) <= size / 2 - 0.05 + 1e-9 && p.Z <= -0.05 && p.Z >= -0.75));
+                Assert.True((points[^1] - points[0]).Length > spacing + 0.4);
+            }
+
+        // A malha automática cobre os 20 % em cada direção.
+        foreach (var mark in new[] { "F1.Ma", "F1.Mb" })
+            Assert.True(bars.Where(b => b.Mark == mark).Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4) >= 0.2 * 5 * n * area / 2);
+    }
+
     // A sapata puxada também mostra As,sup na trilha: com a malha gravada, ela não pode reprovar por falta das barras do bloco.
     [Fact]
     public void PulledFootingWithSavedMeshIsNotAskedForTheCapBars()

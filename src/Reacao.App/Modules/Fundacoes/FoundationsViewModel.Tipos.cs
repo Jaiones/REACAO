@@ -186,11 +186,7 @@ public sealed partial class FoundationsViewModel
                 Grow(() => H, v => H = v, 12);
             Verify(resize: true, draw: false); // a As necessária das medidas que ficaram, não da última tentativa
             SuggestBars();
-            if (TiesOutOfGrid)
-                Error = ""; // o aviso dos tirantes em volta vai nas notas
             Verify(resize: false);
-            if (TiesOutOfGrid)
-                Notes.Insert(0, _l["foundations.bars.ring"]);
         }
 
         if (IsCombined && _document.Foundations.FirstOrDefault(f => f.Id != SelectedSaved?.Value.Id && f.Columns.Any(c => c.Node.ToString(CultureInfo.InvariantCulture) == Node2)) is { } left)
@@ -342,6 +338,7 @@ public sealed partial class FoundationsViewModel
         {
             CapBars.TopA or CapBars.TopB or CombinedPositions.Top => _l["foundations.bars.top"],
             CombinedPositions.Stirrups => _l["foundations.bars.ties"],
+            CapBars.Sides => _l["foundations.bars.ring"],
             CapBars.Suspension => _l["foundations.bars.hangers"],
             var position => _l.Format("foundations.bars.bottom", position),
         } : "",

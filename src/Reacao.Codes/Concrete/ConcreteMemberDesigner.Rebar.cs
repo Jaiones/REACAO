@@ -1441,7 +1441,9 @@ public sealed partial class ConcreteMemberDesigner
     /// pilar. "a" corre na direção a, "b" na direção b por cima da "a", "tirante" como "a". Todas de face a face menos
     /// os cobrimentos, com gancho de 90° para cima nas duas pontas (22.6.4.1.1 e 22.7.4.1.1; perna de D/2 + φ/2 + 8φ,
     /// 9.4.2.3, limitada à altura útil). No bloco com estacas, as barras ficam nas faixas sobre as estacas, de largura
-    /// 1,2 vez o diâmetro (22.7.2.1-a): "a" nas filas de estacas em a, "b" nas filas em b, divididas por igual.
+    /// 1,2 vez o diâmetro (22.7.2.1-a): "a" nas filas de estacas em a, "b" nas filas em b, divididas por igual. Com "lado"
+    /// (três estacas ou mais em volta), os tirantes seguem os lados, um lado por cima do vizinho, e "a" e "b" viram a malha
+    /// de distribuição por cima deles, na largura toda.
     /// O que não cabe na faixa com a folga livre do 18.3.2.2 (agregado do critério de concreto) vai para uma segunda camada
     /// (<see cref="RebarPlacement.Layer"/> 1 e 2, mesma marca), e as camadas de cima sobem junto.
     /// Com <paramref name="forces"/>, entram as esperas do pilar de concreto que nasce em cada nó (22.6.4.1.2 e
@@ -1492,19 +1494,29 @@ public sealed partial class ConcreteMemberDesigner
         // Estaca a estaca em volta do bloco, sem a do centro: cada par é um lado.
         var around = piles.Count < 3 || inLine != ' ' ? [] : piles.Select(p => (p.X, p.Y, T: Math.Atan2(p.Y - piles.Average(q => q.Y), p.X - piles.Average(q => q.X)),
             R: Math.Abs(p.X - piles.Average(q => q.X)) + Math.Abs(p.Y - piles.Average(q => q.Y)))).Where(p => p.R > 1e-3).OrderBy(p => p.T).ToList();
+        var sideTies = around.Count >= 3 ? bars.FirstOrDefault(x => Is(x, CapBars.Sides)) : null;
         // Faixas (centro em "across", largura): uma fila por posição das estacas na direção transversal.
-        List<(double Center, double Width)> Rows(bool alongA) => piles.Count > 0
+        List<(double Center, double Width)> Rows(bool alongA) => piles.Count > 0 && sideTies is null
             ? piles.Select(p => alongA ? p.Y : p.X).Select(v => Math.Round(v, 3)).Distinct().Order()
                 .Select(v => (Center: v, Width: 1.2 * (f.PileDiameter ?? 0.3))).ToList()
             : [(Center: 0.0, Width: (alongA ? f.B : f.A) - 2 * (c + (ties?.Diameter ?? 0)))];
         var criteria = ConcreteCriteria.ForSlabs(model);
         var (aggregate, sideLoop) = (criteria.Aggregate, criteria.PileCap.SideDiameter);
-        double Gap(double phi) => Math.Max(Math.Max(0.02, phi), 1.2 * aggregate);
-        int Fit(double width, double phi) => Math.Max(1, (int)Math.Floor((width + Gap(phi)) / (phi + Gap(phi)) + 1e-9));
+        double Gap(double phi) => CapBars.Gap(phi, aggregate);
+        int Fit(double width, double phi) => CapBars.Fit(width, phi, aggregate);
+        var phiSide = sideTies?.Diameter ?? 0;
+        var sideRise = sideTies is null ? 0 : CapBars.SideLevels(around.Count) * CapBars.SideStack(sideTies, around.Count, f.PileDiameter ?? 0.3, aggregate);
         double TieArea(bool alongA) => bars.Where(x => alongA ? Is(x, "a") || Is(x, "tirante") : Is(x, "b")).Sum(x => x.Count * Math.PI * x.Diameter * x.Diameter / 4);
         // Trechos da largura sem tirante, onde entra a malha de distribuição (22.7.4.1.2).
         List<(double From, double To)> Between(bool alongA)
         {
+            if (sideTies is not null)
+            {
+                // Tirantes nos lados: a malha vai na largura toda, a não ser na direção em que ela está gravada.
+                var end = (alongA ? f.B : f.A) / 2 - c - wrap - 1.5 * phiSide;
+                return TieArea(alongA) > 0 || end <= 0 ? [] : [(-end, end)];
+            }
+
             if (piles.Count < 2 || TieArea(alongA) <= 0)
                 return [];
             var phi = alongA ? phiA : phiB;
@@ -1523,11 +1535,11 @@ public sealed partial class ConcreteMemberDesigner
 
         var (betweenA, betweenB) = (Between(true), Between(false));
         // Faixa na largura toda: os 20 % entram nela.
-        if (piles.Count >= 2)
+        if (piles.Count >= 2 && sideTies is null)
             bars = [.. bars.Select(x => ((Is(x, "a") || Is(x, "tirante")) && betweenA.Count == 0) || (Is(x, "b") && betweenB.Count == 0)
                 ? x with { Count = x.Count + (int)Math.Ceiling(0.2 * x.Count - 1e-9) } : x)];
         // Elevação das camadas de cima quando o tirante em a (ou em b) tem segunda camada.
-        double Lift(bool alongA) => piles.Count > 0 && bars.Where(x => alongA ? Is(x, "a") || Is(x, "tirante") : Is(x, "b"))
+        double Lift(bool alongA) => piles.Count > 0 && sideTies is null && bars.Where(x => alongA ? Is(x, "a") || Is(x, "tirante") : Is(x, "b"))
             .Any(x => Math.Ceiling((double)x.Count / Rows(alongA).Count) > Fit(Rows(alongA)[0].Width, x.Diameter))
             ? (alongA ? phiA : phiB) + Gap(alongA ? phiA : phiB) : 0;
         var (liftA, liftB) = (Lift(true), Lift(false));
@@ -1545,7 +1557,7 @@ public sealed partial class ConcreteMemberDesigner
             var phi = bar.Diameter;
             var inset = top && inLine != ' ' ? wrap + sideLoop : 0;
             var z = top ? f.H - c - wrap - (inLine != ' ' ? sideLoop : 0) - (alongA ? 0 : phiTopA) - phi / 2
-                : c + wrap + (alongA ? 0 : phiA + liftA) + phi / 2;
+                : c + wrap + sideRise + (alongA ? 0 : phiA + liftA) + phi / 2;
             // Na piramidal o gancho fica na borda, onde a altura é h0: sem lugar para os 8φ do ângulo reto, sai semicircular.
             var room = top ? z - c - wrap : (f.IsSloped ? f.EdgeHeight!.Value : f.H) - c - wrap - (ties is null ? 0 : phiTop) - z;
             var half = length / 2 - c - inset - phi / 2;
@@ -1571,17 +1583,59 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
+        if (sideTies is not null)
+        {
+            // shortcut: os ganchos de um lado podem encostar nas barras do vizinho, junto à borda; afastar quando a conferência de choques cobrir as fundações.
+            var mark = $"F{f.Id}.{bars.ToList().IndexOf(sideTies) + 1}";
+            var stack = sideRise / CapBars.SideLevels(around.Count);
+            var width = 1.2 * (f.PileDiameter ?? 0.3);
+            foreach (var (p, k) in around.Select((p, k) => (p, k)))
+            {
+                var total = sideTies.Count / around.Count + (k < sideTies.Count % around.Count ? 1 : 0);
+                var q = around[(k + 1) % around.Count];
+                var side = Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y));
+                var (dx, dy) = ((q.X - p.X) / side, (q.Y - p.Y) / side);
+                var (dir, across) = (ua * dx + ub * dy, ub * dx - ua * dy);
+                // Da estaca até a face do bloco menos o cobrimento, no sentido s, para a barra a t do eixo do lado.
+                double Reach(double x, double y, double t, int s)
+                {
+                    var (px, py, vx, vy) = (x - dy * t, y + dx * t, s * dx, s * dy);
+                    double Axis(double at, double v, double limit) => Math.Abs(v) < 1e-9 ? double.PositiveInfinity : (limit - Math.Sign(v) * at) / Math.Abs(v);
+                    return Math.Max(0, Math.Min(Axis(px, vx, f.A / 2 - c - phiSide / 2), Axis(py, vy, f.B / 2 - c - phiSide / 2)));
+                }
+
+                var lower = Math.Min(total, Fit(width, phiSide));
+                foreach (var (n, layer) in new[] { (lower, 1), (total - lower, 2) }.Where(x => x.Item1 > 0))
+                {
+                    var free = n > 1 ? width - phiSide : 0;
+                    var (from, to) = (Math.Min(Reach(p.X, p.Y, -free / 2, -1), Reach(p.X, p.Y, free / 2, -1)), side + Math.Min(Reach(q.X, q.Y, -free / 2, 1), Reach(q.X, q.Y, free / 2, 1)));
+                    var z = c + wrap + CapBars.SideLevel(k, around.Count) * stack + phiSide / 2 + (layer - 1) * (phiSide + Gap(phiSide));
+                    var start = center + ua * p.X + ub * p.Y + across * (-free / 2) + up * z;
+                    var room = f.H - c - wrap - z;
+                    list.Add(new RebarPlacement(mark, RebarKind.Longitudinal, phiSide,
+                        [.. HookPoints(start - dir * from, dir, across, up, phiSide, room).Reverse(), start - dir * from, start + dir * to, .. HookPoints(start + dir * to, dir * -1, across, up, phiSide, room)],
+                        0, 0, BeamDetailing.MandrelDiameter(phiSide), n, n > 1 ? free / (n - 1) : 0, across) { Layer = layer });
+                }
+            }
+        }
+
+        var meshA = 0.0;
         foreach (var (alongA, between) in new[] { (true, betweenA), (false, betweenB) }.Where(x => x.Item2.Count > 0))
         {
             var (dir, across, length, tie) = alongA ? (ua, ub, f.A, phiA) : (ub, ua, f.B, phiB);
+            var tieArea = TieArea(alongA);
+            // Lados do polígono: n·As/2 é o que eles somam em cada direção (Σcos² = n/2), como as duas filas de quatro estacas.
+            if (sideTies is not null)
+                (tie, tieArea) = (phiSide, sideTies.Count * Math.PI * phiSide * phiSide / 8);
             int Count((double From, double To) x, double s) => (int)Math.Ceiling((x.To - x.From) / s - 1e-9) + 1;
             // A mais fina, até a do tirante, com o maior passo de 20 a 10 cm que dá os 20 %.
             // shortcut: se nem a do tirante c/10 basta, fica ela no menor passo com folga livre; trocar se um bloco pedir mais.
             var choice = (from p in criteria.SlabBarDiameters.Where(p => p < tie).Append(tie)
                           from s in new[] { 0.20, 0.175, 0.15, 0.125, 0.10 }
-                          where between.Sum(y => Count(y, s)) * Math.PI * p * p / 4 >= 0.2 * TieArea(alongA) - 1e-9
+                          where between.Sum(y => Count(y, s)) * Math.PI * p * p / 4 >= 0.2 * tieArea - 1e-9
                           select (Phi: p, Step: s)).DefaultIfEmpty((Phi: tie, Step: tie + Gap(tie))).First();
-            var (phi, z) = (choice.Phi, c + wrap + (alongA ? 0 : phiA + liftA) + choice.Phi / 2);
+            var (phi, z) = (choice.Phi, c + wrap + sideRise + (alongA ? 0 : (sideTies is not null && phiA <= 0 ? meshA : phiA) + liftA) + choice.Phi / 2);
+            if (alongA) meshA = phi;
             var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi, f.H - c - wrap - z);
             var half = length / 2 - c - (inLine != ' ' ? wrap + sideLoop : 0) - phi / 2;
             foreach (var part in between)
@@ -1638,7 +1692,7 @@ public sealed partial class ConcreteMemberDesigner
             var pile = f.PileDiameter ?? 0.3;
             var perSide = (int)Math.Ceiling((double)hangers.Count / around.Count);
             var mark = $"F{f.Id}.{bars.ToList().IndexOf(hangers) + 1}";
-            var w = 0.6 * pile + Math.Max(phiA, phiB) / 2 + phiV / 2;
+            var w = 0.6 * pile + Math.Max(phiSide, Math.Max(phiA, phiB)) / 2 + phiV / 2;
             foreach (var (p, k) in around.Select((p, k) => (p, k)))
             {
                 var q = around[(k + 1) % around.Count];
@@ -1700,7 +1754,7 @@ public sealed partial class ConcreteMemberDesigner
 
         if (forces is not null)
         {
-            var mesh = c + wrap + phiA + liftA + phiB + liftB;
+            var mesh = c + wrap + sideRise + (sideTies is not null ? 2 * Math.Max(meshA, Math.Max(phiA, phiB)) : phiA + phiB) + liftA + liftB;
             foreach (var column in f.Columns)
             {
                 var top = model.GetNode(column.Node);
