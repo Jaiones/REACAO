@@ -159,6 +159,8 @@ public sealed class ConcreteModuleTests : IDisposable
             m.AddMember(new Member(id, m.GetNode(a), m.GetNode(b), new RectangleSection(0.25, 0.25).ToCoreSection(), c30)
                 { Design = new MemberDesign { Role = MemberRole.Column } });
         m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, true, true]));
+        foreach (var n in new[] { 2, 3 }) // pavimentos contraventados: sem eles o pilar é um balanço de 6 m
+            m.AddSupport(new Support(m.GetNode(n), [true, true, false, false, false, false]));
         var q = new LoadCase("Q");
         q.Add(new NodalLoad(m.GetNode(3), Fz: -100));
         m.AddLoadCase(q);

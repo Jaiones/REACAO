@@ -33,6 +33,7 @@ public sealed class ConcreteChartsTests : IDisposable
             m.AddSupport(new Support(m.GetNode(i + 11), [true, true, true, true, true, true]));
             m.AddMember(new Member(i + 11, m.GetNode(i + 11), m.GetNode(i + 1), new RectangleSection(0.20, 0.20).ToCoreSection(), c25)
                 { Design = new MemberDesign { Role = MemberRole.Column } });
+            m.AddSupport(new Support(m.GetNode(i + 1), [false, true, false, false, false, false])); // travado fora do plano do pórtico
             m.AddMember(new Member(i + 1, m.GetNode(i + 1), m.GetNode(i + 2), new RectangleSection(0.14, 0.35).ToCoreSection(), c25)
                 { Design = new MemberDesign { Role = MemberRole.Beam } });
         }

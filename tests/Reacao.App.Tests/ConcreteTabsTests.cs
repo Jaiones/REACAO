@@ -82,7 +82,7 @@ public sealed class ConcreteTabsTests : IDisposable
         var column = Assert.Single(vm.ColumnRows);
         Assert.StartsWith("4 φ ", column.Adopted);
         Assert.Equal(2, column.Member);
-        Assert.Equal("42 / 42", column.Lambda);
+        Assert.Equal("83 / 83", column.Lambda); // topo livre: ℓe = 2 · 3 m (NBR 6118:2023, 15.6), i = 0,25/√12
         Assert.Equal("100", column.Nd);
         Assert.NotEqual("", column.As);
 
