@@ -84,7 +84,7 @@
   "foundations.bars.length": "Up to (cm)",
   "foundations.bars.required": "Req. As (cm²)",
   "foundations.bars.adopted": "Prov. As (cm²)",
-  "foundations.bars.hint": "Position \"a\": bars along a, spread over b; \"b\" the other way; \"tirante\" for pile cap ties. With a pile in tension the cap needs \"superior a\" and \"superior b\" (top bars); with widely spaced piles, the hanger stirrups too (total of closed stirrups). Required As comes from the last check; red means provided is below required. Saved to the file with Save. The combined footing also needs \"superior\" (top bars) and \"estribo\" (stirrups). In the strap beam and the combined footing, stirrups count legs and skin counts bars per face; stirrup As is in cm²/m. \"Up to\" is only for \"viga superior curta\" (short top bars): the distance from the boundary to the bar end.",
+  "foundations.bars.hint": "Position \"a\": bars along a, spread over b; \"b\" the other way; \"tirante\" for pile cap ties; with 3 piles, or 5 and more in a polygon, \"lado\" (total of all sides). With a pile in tension the cap needs \"superior a\" and \"superior b\" (top bars); with widely spaced piles, the hanger stirrups too (total of closed stirrups). Required As comes from the last check; red means provided is below required. Saved to the file with Save. The combined footing also needs \"superior\" (top bars) and \"estribo\" (stirrups). In the strap beam and the combined footing, stirrups count legs and skin counts bars per face; stirrup As is in cm²/m. \"Up to\" is only for \"viga superior curta\" (short top bars): the distance from the boundary to the bar end.",
   "foundations.error.bars": "Type a valid φ, bar count and spacing in position {0}.",
   "foundations.fillHeight": "Fill over the foundation (m)",
   "foundations.note.fill": "Fill height over the foundation not given: soil and uplift were checked with the concrete weight only. Fill in \"Fill over the foundation (m)\" in the Type and sizes tab (0 if there is no fill) and check again.",
@@ -155,6 +155,7 @@
   "foundations.detail.none": "The drawing shows after checking the foundation with a support node picked.",
   "foundations.detail.plan": "Plan (cm)",
   "foundations.detail.cut": "Section along a (cm)",
+  "foundations.detail.cutB": "Section along b (cm)",
   "foundations.bars.bottom": "bottom bars, position {0}",
   "foundations.bars.side": "horizontal stirrups",
   "foundations.bars.top": "top bars",
@@ -165,5 +166,5 @@
   "foundations.bars.starters": "column starters",
   "foundations.bars.starterTies": "starter ties",
   "foundations.card.otherLeft": "Node {0} already has foundation {1}: once the combined footing is saved, pick {1} in the list and delete it.",
-  "foundations.bars.ring": "Cap on 3 piles, or on 5 or more in a polygon: the ties follow the polygon sides, and saved bars only run along a and b. The As of each tie is in the table; the layout is up to the detailer."
+  "foundations.bars.ring": "ties along the cap sides"
 }

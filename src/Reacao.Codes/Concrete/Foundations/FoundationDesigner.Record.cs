@@ -68,7 +68,7 @@ public static partial class FoundationDesigner
             result = result with { Notes = [.. result.Notes, wind] };
         if (f.Columns.Count > 0)
             result = WithPedestal(f, result, pedestal, [.. centered(f.Columns[0].Node).Select(l => l with { Ma = l.Ma + oa * l.N, Mb = l.Mb + ob * l.N })]);
-        return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, OnBase(f, loadsAt)) : result);
+        return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, OnBase(f, loadsAt)) : result, criteria ?? ConcreteCriteria.Default);
     }
 
     /// <summary>N, Ha e Hb na base: na associada, a soma dos dois pilares na mesma combinação; nas outras, os do pilar.</summary>
@@ -119,9 +119,9 @@ public static partial class FoundationDesigner
     /// "atende". Sapata: "a" e "b" contra As,a e As,b. Bloco em arranjo qualquer: "a" (ou "tirante") e "b" contra as trações
     /// totais As,x e As,y. Bloco de Blévot (polígono regular): a As de cada tirante contra a malha de cada fila de estacas,
     /// só com as estacas em grade (2 em linha, 4 em quadrado); nos outros, com barras gravadas, a fundação fica "não
-    /// verificada" (os tirantes não seguem a e b).
+    /// verificada" (os tirantes não seguem a e b), a não ser com os tirantes na posição "lado", conferidos lado a lado.
     /// </summary>
-    private static MemberCheckResult WithBars(Foundation f, MemberCheckResult result)
+    private static MemberCheckResult WithBars(Foundation f, MemberCheckResult result, ConcreteCriteria criteria)
     {
         if (f.Bars is not { Count: > 0 } bars || result.Checks.Count == 0)
             return result;
@@ -133,6 +133,31 @@ public static partial class FoundationDesigner
             .Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4);
         double Symbol(MemberCheck c, string name) =>
             (c.Trail.Symbols.FirstOrDefault(s => s.Name == name)?.Value is { } v && double.IsFinite(v) ? v : 0) / 1e4;
+        if (f.Kind == FoundationKind.PileCap && bars.FirstOrDefault(b => CapBars.Is(b, CapBars.Sides)) is { } side)
+        {
+            var sides = f.Piles?.Count ?? 0;
+            if (sides < 3 || result.Checks.FirstOrDefault(c => c.Id == "BIELA_PILAR" && c.Trail.Symbols.Any(s => s.Name == "As")) is not { } ring)
+                return result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Error, "MALHA_NAO_VERIFICADA",
+                    "Barras na posição \"lado\" pedem três estacas ou mais em polígono regular: as gravadas não foram conferidas contra os tirantes.", Norm with { Item = "22.7.4" })] };
+            var wrap = bars.FirstOrDefault(b => CapBars.Is(b, CapBars.Suspension))?.Diameter ?? 0;
+            var factor = CapBars.SideFactor(side, sides, f.H, f.Cover, f.PileDiameter ?? 0.3, wrap, criteria.Aggregate);
+            var needed = Symbol(ring, "As") * factor;
+            var adopted = side.Count / sides * Math.PI * side.Diameter * side.Diameter / 4;
+            var checks = new List<MemberCheck> { Saved("Tirantes gravados nos lados do bloco", "22.7.4.1.1", needed, adopted, "tirante de cada lado, na altura útil do lado que fica por cima", "barras gravadas em cada lado") };
+            // Σcos² = n/2: em cada direção os n tirantes somam n·As/2, e a malha leva 20 %.
+            foreach (var position in new[] { "a", "b" })
+                if (Have(position) is > 0 and var mesh)
+                    checks.Add(Saved($"Malha de distribuição em {position}", "22.7.4.1.2", 0.2 * needed * sides / 2, mesh, "20 % dos tirantes na direção", "barras gravadas na direção"));
+            return result with { Checks = [.. result.Checks, .. checks] };
+
+            MemberCheck Saved(string title, string item, double need, double have, string needText, string haveText)
+            {
+                var u = have > 0 ? need / have : double.PositiveInfinity;
+                return new("ARMADURA_ADOTADA", title, Norm with { Item = item }, ring.Combination, 0, u, Step("ARMADURA_ADOTADA", title, "As,nec ≤ As,adot", u,
+                    Sym("As,nec", need * 1e4, "cm²", needText), Sym("As,adot", have * 1e4, "cm²", haveText)));
+            }
+        }
+
         (double NeedA, double NeedB, MemberCheck Tie)? need = null;
         if (result.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(s => s.Name == "As,a")) is { } footing)
             need = (Symbol(footing, "As,a"), Symbol(footing, "As,b"), footing);
@@ -145,7 +170,7 @@ public static partial class FoundationDesigner
             if (rowsA * rowsB != piles.Count || piles.Count > 4)
                 // Só as de cima e a suspensão gravadas: os tirantes ficam como no bloco sem barras, com a As na trilha.
                 return bars.All(b => CapBars.Is(b, CapBars.TopA) || CapBars.Is(b, CapBars.TopB) || CapBars.Is(b, CapBars.Suspension)) ? result : result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Error, "MALHA_NAO_VERIFICADA",
-                    "Bloco com barras gravadas e tirantes fora das direções a e b: a malha gravada não foi conferida contra os tirantes.", Norm with { Item = "22.7.4" })] };
+                    "Bloco com barras gravadas e tirantes fora das direções a e b: a malha gravada não foi conferida contra os tirantes. Grave os tirantes na posição \"lado\".", Norm with { Item = "22.7.4" })] };
             var tie = Symbol(blevot, "As");
             // Em linha só há tirante na direção da linha.
             need = (rowsB > 1 ? tie * rowsA : 0, rowsA > 1 ? tie * rowsB : 0, blevot);

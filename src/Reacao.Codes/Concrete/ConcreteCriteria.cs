@@ -51,6 +51,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Múltiplo dos lados da sapata isolada, m (<see cref="ConcreteCriteriaKeys.FootingSideStep"/>); 0 = sem múltiplo.</summary>
     public double FootingSideStep { get; init; }
 
+    /// <summary>Diferença de medida em que as sapatas isoladas são igualadas, m (<see cref="ConcreteCriteriaKeys.FootingEqualSizes"/>); 0 = não iguala.</summary>
+    public double FootingEqualSizes { get; init; }
+
+    /// <summary>Bitolas das fundações, m, em ordem crescente (<see cref="ConcreteCriteriaKeys.FootingBarDiameters"/>).</summary>
+    public IReadOnlyList<double> FootingBarDiameters { get; init; } = Detailing.BarChoice.Standard;
+
     /// <summary>TRRF em minutos (<see cref="ConcreteCriteriaKeys.FireMinutes"/>); nulo = incêndio não verificado.</summary>
     public int? FireMinutes { get; init; }
 
@@ -296,6 +302,8 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
         }
         if (options.TryGetValue(ConcreteCriteriaKeys.SlabBarDiameters, out var slabList))
             c = c with { SlabBarDiameters = Diameters(ConcreteCriteriaKeys.SlabBarDiameters, slabList) };
+        if (options.TryGetValue(ConcreteCriteriaKeys.FootingBarDiameters, out var footingList))
+            c = c with { FootingBarDiameters = Diameters(ConcreteCriteriaKeys.FootingBarDiameters, footingList) };
         if (options.TryGetValue(ConcreteCriteriaKeys.SlabCover, out var sc))
         {
             var cover = Number(ConcreteCriteriaKeys.SlabCover, sc);
@@ -392,6 +400,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             FootingMinSide = Within(ConcreteCriteriaKeys.FootingMinSide, 0.6, 3, 0),
             FootingMinHeight = Within(ConcreteCriteriaKeys.FootingMinHeight, 0.2, 2, 0),
             FootingSideStep = Within(ConcreteCriteriaKeys.FootingSideStep, 0, 0.5, 0),
+            FootingEqualSizes = Within(ConcreteCriteriaKeys.FootingEqualSizes, 0, 0.5, 0),
             BarLengthStep = Within(ConcreteCriteriaKeys.BarLengthStep, 0, 0.5, 0),
             EqualBars = Within(ConcreteCriteriaKeys.EqualBars, 0, 1, c.EqualBars),
             SplitNegatives = Within(ConcreteCriteriaKeys.SplitNegatives, 0.1, 10, c.SplitNegatives),

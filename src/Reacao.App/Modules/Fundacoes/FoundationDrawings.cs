@@ -74,8 +74,8 @@ public sealed class FoundationPicture : Control
 }
 
 /// <summary>
-/// Detalhamento da fundação: planta com a malha e corte pela direção a com todas as barras (de <see cref="FoundationDetail"/>),
-/// cotas em cm e o número da posição de cada barra da planta.
+/// Detalhamento da fundação: planta com a malha e a viga alavanca, cortes pelas direções a e b com todas as barras (de <see cref="FoundationDetail"/>),
+/// cotas em cm e a chamada de cada posição (quantidade, bitola, espaçamento e comprimento).
 /// </summary>
 public sealed class FoundationDetailView : Control
 {
@@ -90,18 +90,37 @@ public sealed class FoundationDetailView : Control
         if (Detail is not { } d)
             return;
         var f = d.Foundation;
-        const double pad = 34, gap = 30, stub = 0.5;
-        // O corte mostra a fundação, o pilarete, meio metro de pilar e a cabeça das estacas; planta e corte na mesma escala.
+        const double pad = 34, stub = 0.5, line = 13;
+        // Os cortes mostram a fundação, o pilarete, meio metro de pilar e a cabeça das estacas, na mesma escala da planta.
         var pile = f.PileDiameter is > 0 && f.Piles is { Count: > 0 } ? 0.4 : 0;
         var above = d.Pedestal + stub;
         var tall = f.H + above + pile;
-        // Lado a lado ou uma sobre a outra: o arranjo em que o desenho fica maior.
-        // A elevação da viga alavanca ou da associada leva a faixa de baixo.
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        // Ponto do modelo nos eixos da fundação: a, b e altura a partir da base.
+        (double A, double B, double Z) Local(Vector3 p)
+        {
+            var (dx, dy) = (p.X - d.Base.X, p.Y - d.Base.Y);
+            return (dx * cos + dy * sin, -dx * sin + dy * cos, p.Z - d.Base.Z);
+        }
+
+        var slabBars = d.Bars.Where(r => !ConcreteMemberDesigner.IsLeverMark(r.Mark)).ToList();
+        // Na planta entram as barras deitadas de fundo e de topo. As de cima da associada ficam só na elevação: na planta cairiam sobre a malha.
+        var flat = slabBars.Where(r => r.Kind == RebarKind.Longitudinal && Math.Abs(r.Direction.Z) < 0.5 && r.Direction.Length > 0.5
+            && !(d.Lever is { Combined: true } && Local(r.Points[1]).Z > f.H / 2)).ToList();
+        bool AlongA(RebarPlacement r) => Local(r.Points[0]) is var s && Local(r.Points[^1]) is var e && Math.Abs(e.A - s.A) >= Math.Abs(e.B - s.B);
+        var across = flat.Where(r => !AlongA(r)).Select(r => r.Mark).Distinct().Count() * line;
+        var under = flat.Where(AlongA).Select(r => r.Mark).Distinct().Count() * line;
+        // As chamadas das barras que a planta não mostra ficam à direita do corte a.
+        var called = slabBars.Where(r => flat.All(x => x.Mark != r.Mark) && !(d.Lever?.Bars.Any(b => b.Mark == r.Mark) == true) && !(d.Lever?.Stirrups.Any(h => h.Mark == r.Mark) == true)).GroupBy(r => r.Mark).Select(g => g.First()).ToList();
+        FormattedText Formatted(string t, IBrush brush, double size) => new(t, Localizer.Instance.Culture, FlowDirection.LeftToRight, Typeface.Default, size, brush);
+        var side = called.Count == 0 ? 0 : called.Max(r => Formatted(d.Label(r.Mark), Brushes.Gray, 9.5).Width) + 22;
+        // Em fila ou a planta em cima dos cortes: o arranjo em que o desenho fica maior. A elevação da viga alavanca ou da associada leva a faixa de baixo.
         var room = Bounds.Height * (d.Lever is null ? 1 : 0.62);
-        var beside = Math.Min((Bounds.Width - 4 * pad - gap) / (2 * f.A), (room - 2 * pad - 20) / Math.Max(f.B, tall));
-        var stacked = Math.Min((Bounds.Width - 3 * pad) / f.A, (room - 4 * pad - gap) / (f.B + tall));
-        var wide = beside >= stacked;
-        var scale = Math.Max(beside, stacked);
+        var (rowWidth, columnWidth) = (5.5 * pad + across + side, 3.5 * pad + side);
+        var row = Math.Min((Bounds.Width - rowWidth) / (2 * f.A + f.B), (room - 2 * pad - 14 - under) / Math.Max(f.B, tall));
+        var stacked = Math.Min(Math.Min((Bounds.Width - columnWidth) / (f.A + f.B), (Bounds.Width - 3 * pad - across) / f.A), (room - 4.5 * pad - under) / (f.B + tall));
+        var wide = row >= stacked;
+        var scale = Math.Max(row, stacked);
         if (!(scale > 0))
             return;
 
@@ -113,7 +132,7 @@ public sealed class FoundationDetailView : Control
         var columnFill = new SolidColorBrush(Color.FromArgb(120, 130, 140, 155));
         void Text(string s, double x, double y, IBrush brush, double size = 11, bool vertical = false)
         {
-            var t = new FormattedText(s, Localizer.Instance.Culture, FlowDirection.LeftToRight, Typeface.Default, size, brush);
+            var t = Formatted(s, brush, size);
             using (vertical ? context.PushTransform(Matrix.CreateRotation(-Math.PI / 2) * Matrix.CreateTranslation(x, y)) : context.PushTransform(Matrix.CreateTranslation(x, y)))
                 context.DrawText(t, new Point(-t.Width / 2, -t.Height / 2));
         }
@@ -135,18 +154,9 @@ public sealed class FoundationDetailView : Control
             Text(Cm(m), x - 9, (y0 + y1) / 2, text, vertical: true);
         }
 
-        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
-        // Ponto do modelo nos eixos da fundação: a, b e altura a partir da base.
-        (double A, double B, double Z) Local(Vector3 p)
-        {
-            var (dx, dy) = (p.X - d.Base.X, p.Y - d.Base.Y);
-            return (dx * cos + dy * sin, -dx * sin + dy * cos, p.Z - d.Base.Z);
-        }
-
-        var slabBars = d.Bars.Where(r => !ConcreteMemberDesigner.IsLeverMark(r.Mark)).ToList();
-
         // Planta.
-        var pc = wide ? new Point(2 * pad + f.A * scale / 2, pad + Math.Max(f.B, tall) * scale / 2) : new Point(Bounds.Width / 2 + pad / 2, pad + f.B * scale / 2);
+        var left = Math.Max((Bounds.Width - (wide ? rowWidth + (2 * f.A + f.B) * scale : columnWidth + (f.A + f.B) * scale)) / 2, 0) + 1.5 * pad;
+        var pc = wide ? new Point(left + f.A * scale / 2, pad + Math.Max(f.B, tall) * scale / 2) : new Point(Bounds.Width / 2, pad + f.B * scale / 2);
         Point P(double a, double b) => new(pc.X + a * scale, pc.Y - b * scale);
         Rect Plan(double a, double b, double la, double lb) => new(P(a - la / 2, b + lb / 2), P(a + la / 2, b - lb / 2));
         var planRect = Plan(0, 0, f.A, f.B);
@@ -163,27 +173,50 @@ public sealed class FoundationDetailView : Control
         foreach (var p in pile > 0 ? f.Piles! : [])
             context.DrawEllipse(null, new Pen(text, 1, DashStyle.Dash), P(p.X, p.Y), f.PileDiameter!.Value / 2 * scale, f.PileDiameter.Value / 2 * scale);
 
-        // Na planta entram as barras deitadas de fundo e de topo; a do meio de cada posição vai mais grossa, com o número.
-        // As de cima da associada ficam só na elevação: na planta cairiam sobre a malha.
+        // A viga alavanca sai da divisa e segue além da sapata até a linha de corte.
+        if (d.Lever is { Combined: false } lever)
+        {
+            var (ca, cb) = (d.Columns[0].A, d.Columns[0].B);
+            var alongA = Math.Abs(ca) >= Math.Abs(cb);
+            var way = (alongA ? ca : cb) > 0 ? -1 : 1;
+            var (from, to) = (-way * (alongA ? f.A : f.B) / 2, way * ((alongA ? f.A : f.B) / 2 + 12 / scale));
+            Point L(double x, double t) => alongA ? P(x, cb + t) : P(ca + t, x);
+            var dashed = new Pen(outline.Brush, 1, new DashStyle([5, 3], 0));
+            foreach (var t in new[] { -lever.Width / 2, lever.Width / 2 })
+                context.DrawLine(dashed, L(from, t), L(to, t));
+            context.DrawLine(thin, L(to, -lever.Width / 2 - 4 / scale), L(to, lever.Width / 2 + 4 / scale));
+        }
+
+        // A barra do meio de cada posição vai mais grossa, com a chamada fora da planta: as de a embaixo, as de b à direita.
         var bar = new Pen(steel, 0.8);
         var barMain = new Pen(steel, 2);
         var labelled = new HashSet<string>();
-        foreach (var r in slabBars.Where(r => r.Kind == RebarKind.Longitudinal && Math.Abs(r.Direction.Z) < 0.5 && r.Direction.Length > 0.5
-            && !(d.Lever is { Combined: true } && Local(r.Points[1]).Z > f.H / 2)))
+        var (callsA, callsB) = (0, 0);
+        foreach (var r in flat)
         {
             for (var k = 0; k < r.Count; k++)
             {
-                var line = r.Points.Select(p => Local(p + r.Direction * (k * r.Spacing))).ToList();
-                var (s, e) = (P(line[0].A, line[0].B), P(line[^1].A, line[^1].B));
+                var points = r.Points.Select(p => Local(p + r.Direction * (k * r.Spacing))).ToList();
+                var (s, e) = (P(points[0].A, points[0].B), P(points[^1].A, points[^1].B));
                 var main = k == r.Count / 2 && labelled.Add(r.Mark);
                 context.DrawLine(main ? barMain : bar, s, e);
                 if (!main)
                     continue;
-                // O número fica a um quarto da barra, para não cair no pilar.
-                var at = s + (e - s) * 0.25;
-                context.DrawEllipse(Brush("R.Bg1", Colors.Black), new Pen(steel, 1), at, 9, 9);
-                Text($"N{d.Marks[r.Mark]}", at.X, at.Y, steel, 9);
+                // O número fica fora do pilar, num ponto da barra diferente a cada posição.
+                var places = new[] { 0.65, 0.78, 0.4, 0.9 }.Select(u => s + (e - s) * u)
+                    .Where(p => d.Columns.All(c => !Plan(c.A, c.B, c.Ap, c.Bp).Inflate(9).Contains(p))).DefaultIfEmpty(s + (e - s) * 0.25).ToList();
+                Tag(r.Mark, places[(AlongA(r) ? callsA : callsB) % places.Count]);
+                if (AlongA(r))
+                    Text(d.Label(r.Mark), pc.X, planRect.Bottom + 34 + line * callsA++, steel, 9.5);
+                else
+                    Text(d.Label(r.Mark), planRect.Right + 20 + line * callsB++, pc.Y, steel, 9.5, vertical: true);
             }
+        }
+
+        void Tag(string mark, Point at)
+        {
+            context.DrawEllipse(Brush("R.Bg1", Colors.Black), new Pen(steel, 1), at, 9, 9);
+            Text($"N{d.Marks[mark]}", at.X, at.Y, steel, 9);
         }
 
         foreach (var c in d.Columns)
@@ -191,55 +224,83 @@ public sealed class FoundationDetailView : Control
         DimH(planRect.Left, planRect.Right, planRect.Bottom + 12, f.A);
         DimV(planRect.Left - 12, planRect.Bottom, planRect.Top, f.B);
 
-        // Corte pela direção a.
-        var ground = wide ? new Point(pc.X + f.A * scale + gap + pad, pad + (f.H + above) * scale) : new Point(pc.X, planRect.Bottom + gap + pad + (f.H + above) * scale);
-        Point S(double a, double z) => new(ground.X + a * scale, ground.Y - z * scale);
-        void Shape(IBrush brush, params (double A, double Z)[] points) => context.DrawGeometry(brush, outline, new PolylineGeometry(points.Select(p => S(p.A, p.Z)), true));
-        foreach (var x in pile > 0 ? f.Piles!.Select(p => Math.Round(p.X, 3)).Distinct() : [])
-            Shape(fill, (x - f.PileDiameter!.Value / 2, 0), (x + f.PileDiameter.Value / 2, 0), (x + f.PileDiameter.Value / 2, -pile), (x - f.PileDiameter.Value / 2, -pile));
-        if (f.IsSloped)
-        {
-            var (h0, half) = (f.EdgeHeight!.Value, d.Columns[0].Ap / 2 + (f.TopMargin ?? 0.025));
-            Shape(fill, (-f.A / 2, 0), (f.A / 2, 0), (f.A / 2, h0), (d.Columns[0].A + half, f.H), (d.Columns[0].A - half, f.H), (-f.A / 2, h0));
-        }
-        else
-            Shape(fill, (-f.A / 2, 0), (f.A / 2, 0), (f.A / 2, f.H), (-f.A / 2, f.H));
-        foreach (var c in d.Columns)
-            Shape(columnFill, (c.A - c.Ap / 2, f.H), (c.A + c.Ap / 2, f.H), (c.A + c.Ap / 2, f.H + above), (c.A - c.Ap / 2, f.H + above));
-
+        // Cortes pelas direções a e b; o de b vai à direita, depois das chamadas.
         var cut = new Pen(steel, 1.5) { LineJoin = PenLineJoin.Round };
-        using (context.PushClip(new Rect(0, ground.Y - (f.H + above) * scale, Bounds.Width, (f.H + above + pile) * scale)))
+        var floor = wide ? pad + (f.H + above) * scale : planRect.Bottom + under + 2.4 * pad + (f.H + above) * scale;
+        var first = (wide ? planRect.Right + across + 1.5 * pad : left) + f.A * scale / 2;
+        Cut(first, f.A, p => p.A, p => p.B, c => (c.A, c.Ap), p => p.X, "foundations.detail.cut");
+        Cut(first + f.A * scale / 2 + side + 1.5 * pad + f.B * scale / 2, f.B, p => p.B, p => p.A, c => (c.B, c.Bp), p => p.Y, "foundations.detail.cutB");
+
+        // Uma chamada por linha ao lado do pilar do corte a, com o traço até a barra.
+        var edge = first + f.A * scale / 2 + 14;
+        foreach (var (r, i) in called.Select((r, i) => (r, i)))
         {
-            foreach (var r in slabBars)
+            var points = r.Points.Select(Local).ToList();
+            var (y, right) = (floor - (f.H + above) * scale + 8 + line * i, points.MaxBy(p => (Math.Round(p.A, 3), p.Z)));
+            var bottom = points.Min(p => p.Z);
+            var top = points.Max(p => p.Z) + Math.Max(r.Direction.Z, 0) * (r.Count - 1) * r.Spacing;
+            var aim = new Point(first + right.A * scale, Math.Clamp(y, floor - Math.Min(top, f.H + above) * scale, floor - bottom * scale));
+            if (r.Kind != RebarKind.Stirrup && points.Where(p => p.Z > bottom + 0.1).ToList() is { Count: > 0 } standing)
+                aim = new Point(first + standing.Max(p => p.A) * scale, aim.Y);
+            context.DrawLine(thin, aim, new Point(edge - 3, y));
+            var t = Formatted(d.Label(r.Mark), steel, 9.5);
+            context.DrawText(t, new Point(edge, y - t.Height / 2));
+        }
+
+        Text(Localizer.Instance["foundations.detail.plan"], pc.X, planRect.Top - 14, text, 12);
+
+        void Cut(double center, double width, Func<(double A, double B, double Z), double> on, Func<(double A, double B, double Z), double> into,
+            Func<(double A, double B, double Ap, double Bp), (double At, double Side)> column, Func<FoundationPile, double> pileAt, string title)
+        {
+            Point S(double x, double z) => new(center + x * scale, floor - z * scale);
+            void Shape(IBrush brush, params (double X, double Z)[] points) => context.DrawGeometry(brush, outline, new PolylineGeometry(points.Select(p => S(p.X, p.Z)), true));
+            foreach (var x in pile > 0 ? f.Piles!.Select(p => Math.Round(pileAt(p), 3)).Distinct() : [])
+                Shape(fill, (x - f.PileDiameter!.Value / 2, 0), (x + f.PileDiameter.Value / 2, 0), (x + f.PileDiameter.Value / 2, -pile), (x - f.PileDiameter.Value / 2, -pile));
+            if (f.IsSloped)
             {
-                for (var k = 0; k < r.Count; k++)
+                var (h0, (at, size)) = (f.EdgeHeight!.Value, column(d.Columns[0]));
+                var half = size / 2 + (f.TopMargin ?? 0.025);
+                Shape(fill, (-width / 2, 0), (width / 2, 0), (width / 2, h0), (at + half, f.H), (at - half, f.H), (-width / 2, h0));
+            }
+            else
+                Shape(fill, (-width / 2, 0), (width / 2, 0), (width / 2, f.H), (-width / 2, f.H));
+            foreach (var (at, size) in d.Columns.Select(column))
+                Shape(columnFill, (at - size / 2, f.H), (at + size / 2, f.H), (at + size / 2, f.H + above), (at - size / 2, f.H + above));
+
+            using (context.PushClip(new Rect(0, floor - (f.H + above) * scale, Bounds.Width, (f.H + above + pile) * scale)))
+            {
+                foreach (var r in slabBars)
                 {
-                    var line = r.Points.Select(p => Local(p + r.Direction * (k * r.Spacing))).ToList();
-                    if (r.Radius > 0)
+                    for (var k = 0; k < r.Count; k++)
                     {
-                        context.DrawLine(cut, S(line[0].A - r.Radius, line[0].Z), S(line[0].A + r.Radius, line[0].Z));
-                        continue;
-                    }
+                        var points = r.Points.Select(p => Local(p + r.Direction * (k * r.Spacing))).ToList();
+                        if (r.Radius > 0)
+                        {
+                            context.DrawLine(cut, S(on(points[0]) - r.Radius, points[0].Z), S(on(points[0]) + r.Radius, points[0].Z));
+                            continue;
+                        }
 
-                    // Barra que atravessa o corte (direção b): um ponto, no trecho reto dela.
-                    if (r.Kind == RebarKind.Longitudinal && line.Max(p => p.A) - line.Min(p => p.A) < 1e-3 && line.Max(p => p.B) - line.Min(p => p.B) > line.Max(p => p.Z) - line.Min(p => p.Z))
-                    {
-                        context.DrawEllipse(steel, null, S(line[1].A, line[1].Z), Math.Max(2.2, r.Diameter / 2 * scale), Math.Max(2.2, r.Diameter / 2 * scale));
-                        continue;
-                    }
+                        // Barra que atravessa o corte: um ponto, no trecho reto dela.
+                        if (r.Kind == RebarKind.Longitudinal && points.Max(on) - points.Min(on) < 1e-3 && points.Max(into) - points.Min(into) > points.Max(p => p.Z) - points.Min(p => p.Z))
+                        {
+                            context.DrawEllipse(steel, null, S(on(points[1]), points[1].Z), Math.Max(2.2, r.Diameter / 2 * scale), Math.Max(2.2, r.Diameter / 2 * scale));
+                            continue;
+                        }
 
-                    var closed = r.Kind == RebarKind.Stirrup;
-                    context.DrawGeometry(null, cut, new PolylineGeometry(line.Select(p => S(p.A, p.Z)).Concat(closed ? [S(line[0].A, line[0].Z)] : []), false));
+                        var closed = r.Kind == RebarKind.Stirrup;
+                        context.DrawGeometry(null, cut, new PolylineGeometry(points.Select(p => S(on(p), p.Z)).Concat(closed ? [S(on(points[0]), points[0].Z)] : []), false));
+                    }
                 }
             }
+
+            DimH(S(-width / 2, 0).X, S(width / 2, 0).X, S(0, -pile).Y + 12, width);
+            var h = f.IsSloped ? f.EdgeHeight!.Value : f.H;
+            DimV(S(-width / 2, 0).X - 12, S(0, 0).Y, S(0, h).Y, h);
+            if (f.IsSloped)
+                DimV(S(width / 2, 0).X + 20, S(0, 0).Y, S(0, f.H).Y, f.H);
+            Text(Localizer.Instance[title], center, S(0, f.H + above).Y - 14, text, 12);
         }
 
-        DimH(S(-f.A / 2, 0).X, S(f.A / 2, 0).X, S(0, -pile).Y + 12, f.A);
-        DimV(S(-f.A / 2, 0).X - 12, S(0, 0).Y, S(0, f.IsSloped ? f.EdgeHeight!.Value : f.H).Y, f.IsSloped ? f.EdgeHeight!.Value : f.H);
-        if (f.IsSloped)
-            DimV(S(f.A / 2, 0).X + 20, S(0, 0).Y, S(0, f.H).Y, f.H);
-        Text(Localizer.Instance["foundations.detail.plan"], pc.X, planRect.Top - 14, text, 12);
-        Text(Localizer.Instance["foundations.detail.cut"], ground.X, S(0, f.H + above).Y - 14, text, 12);
         if (d.Lever is { } beam)
             DrawLever(beam);
 
@@ -247,7 +308,7 @@ public sealed class FoundationDetailView : Control
         void DrawLever(LeverDrawing v)
         {
             var tall = Math.Max(v.Top, v.FootingHeight) + stub / 2;
-            var strip = Bounds.Height - room - 58;
+            var strip = Bounds.Height - room - 70 - line;
             var s = Math.Min((Bounds.Width - 5 * pad) / (v.Length + 2 * v.Width), strip / tall);
             if (!(s > 0))
                 return;
@@ -262,12 +323,14 @@ public sealed class FoundationDetailView : Control
                 context.DrawLine(bar, E(h.X, h.Bottom), E(h.X, h.Top));
             foreach (var (_, points) in v.Bars)
                 context.DrawGeometry(null, barMain, new PolylineGeometry(points.Select(p => E(p.X, p.Z)), false));
-            foreach (var (mark, at) in v.Bars.GroupBy(b => b.Mark).Select((g, i) => (g.Key, E(v.Combined ? v.Length * (0.35 + 0.15 * i) : v.Footing + (v.Near - v.Footing) * (0.25 + 0.2 * i), g.First().Points.Count > 2 ? g.First().Points[1].Z : g.First().Points[0].Z)))
-                .Concat(v.Stirrups.GroupBy(h => h.Mark).Select(g => (g.Key, E(g.ElementAt(g.Count() / 2).X, (g.First().Bottom + g.First().Top) / 2)))))
-            {
-                context.DrawEllipse(Brush("R.Bg1", Colors.Black), new Pen(steel, 1), at, 9, 9);
-                Text($"N{d.Marks[mark]}", at.X, at.Y, steel, 9);
-            }
+            var marks = v.Bars.GroupBy(b => b.Mark).Select((g, i) => (g.Key, E(Math.Min(v.Combined ? v.Length * (0.35 + 0.15 * i) : v.Footing + (v.Near - v.Footing) * (0.25 + 0.2 * i), 0.9 * g.First().Points.Max(p => p.X)), g.First().Points.Count > 2 ? g.First().Points[1].Z : g.First().Points[0].Z)))
+                .Concat(v.Stirrups.GroupBy(h => h.Mark).Select(g => (g.Key, E(g.ElementAt(g.Count() / 2).X, (g.First().Bottom + g.First().Top) / 2)))).ToList();
+            foreach (var (mark, at) in marks)
+                Tag(mark, at);
+            // As chamadas em colunas, embaixo da elevação.
+            var step = (Bounds.Width - 2 * pad) / 3;
+            foreach (var (mark, k) in marks.Select((m, k) => (m.Key, k)))
+                context.DrawText(Formatted(d.Label(mark), steel, 9.5), new Point(1.5 * pad + k % 3 * step, y0 + 30 + k / 3 * line));
 
             DimH(E(0, 0).X, E(v.Footing, 0).X, y0 + 12, v.Footing);
             if (!v.Combined)

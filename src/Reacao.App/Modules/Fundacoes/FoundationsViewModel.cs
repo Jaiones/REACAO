@@ -183,7 +183,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     public ObservableCollection<FootingBarRow> Bars { get; } = [];
 
     [RelayCommand]
-    private void AddBar() => Bars.Add(new FootingBarRow(IsPileCap ? "tirante" : "a", "12,5", "2", ""));
+    private void AddBar() => Bars.Add(new FootingBarRow(IsPileCap ? TiesOutOfGrid ? CapBars.Sides : "tirante" : "a", "12,5", "2", ""));
 
     [RelayCommand]
     private void RemoveBar(FootingBarRow? row)
@@ -207,21 +207,25 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         SuggestCapExtras(v[2], v[3]);
-        if (TiesOutOfGrid)
-        {
-            Error = _l["foundations.bars.ring"];
-            return;
-        }
-
+        var office = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria);
         foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && !IsCapExtra(r.Position) && !IsBeam(r)))
         {
-            var rows = FourPiles ? 2 : 1; // filas de estacas: a área e as barras de cada uma na faixa da estaca
+            var ring = row.Position == CapBars.Sides;
+            var rows = FourPiles ? 2 : ring ? int.Parse(Piles, CultureInfo.InvariantCulture) : 1; // filas ou lados: a área e as barras de cada um na faixa da estaca
             var width = FourPiles ? Math.Max(v[3], 0.2) : row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
             try
             {
                 var mesh = !FourPiles && row.Position is ("a" or "b");
-                var bars = mesh ? FoundationDesigner.MeshBars(row.Required!.Value / 1e4, width - 2 * v[2]) : null;
-                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate);
+                var bars = mesh ? FoundationDesigner.MeshBars(row.Required!.Value / 1e4, width - 2 * v[2], office.FootingBarDiameters) : null;
+                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, office.Aggregate, office.FootingBarDiameters);
+                // Os lados se cruzam um por cima do outro: o de cima tem menos altura útil e pede mais aço.
+                if (ring && Parse(H) is { } h)
+                {
+                    var wrap = Bars.FirstOrDefault(r => r.Position == CapBars.Suspension) is { Required: > 0 } hanger ? (Parse(hanger.Diameter) ?? 0) / 1000 : 0;
+                    var factor = CapBars.SideFactor(new(CapBars.Sides, bars.Diameter, bars.Count * rows), rows, h, v[2], v[3], wrap, office.Aggregate);
+                    bars = BarChoice.ForArea(row.Required!.Value / 1e4 / rows * factor, width, v[2], stirrup: 0, office.Aggregate, office.FootingBarDiameters);
+                }
+
                 row.Diameter = Num(bars.Diameter * 1000);
                 row.Count = (bars.Count * rows).ToString(CultureInfo.InvariantCulture);
                 row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
@@ -242,10 +246,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
     {
         if (!IsPair || _checked is not { } last || (IsEdge && last.Record.LeverBeam is null))
             return;
-        var aggregate = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria).Aggregate;
+        var office = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria);
         // A altura útil da associada conta com as malhas que acabaram de ser sugeridas.
-        var bars = IsEdge ? FoundationDesigner.LeverBars(last.Record, last.Result, aggregate)
-            : FoundationDesigner.CombinedBars(last.Record with { Bars = [.. Bars.Where(r => !IsBeam(r)).Select(r => new FoundationBars(r.Position, (Parse(r.Diameter) ?? 10) / 1000, 1))] }, last.Result, aggregate);
+        var bars = IsEdge ? FoundationDesigner.LeverBars(last.Record, last.Result, office.Aggregate, office.FootingBarDiameters)
+            : FoundationDesigner.CombinedBars(last.Record with { Bars = [.. Bars.Where(r => !IsBeam(r)).Select(r => new FoundationBars(r.Position, (Parse(r.Diameter) ?? 10) / 1000, 1))] }, last.Result, office.Aggregate, office.FootingBarDiameters);
         if (bars.Count == 0)
         {
             Error = _l[IsEdge ? "foundations.lever.noBars" : "foundations.combined.noBars"];
@@ -309,7 +313,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
     private bool FourPiles => IsPileCap && Piles.Trim() == "4";
 
-    /// <summary>Três estacas, ou cinco e mais em polígono: os tirantes seguem os lados, e as barras gravadas só vão em a e b.</summary>
+    /// <summary>Três estacas, ou cinco e mais em polígono: os tirantes seguem os lados, na posição "lado".</summary>
     private bool TiesOutOfGrid => IsPileCap && int.TryParse(Piles.Trim(), out var n) && (n == 3 || n > 4);
 
     /// <summary>As necessária por posição, a maior dos símbolos As das trilhas (cm²): "a", "b", "tirante" e as de <see cref="CapBars"/>.</summary>
@@ -343,6 +347,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
             required[Bars.Any(b => b.Position == "tirante") ? "tirante" : "a"] = 2 * tie;
             required["b"] = 2 * tie;
         }
+
+        // Em polígono: a As é de cada lado, e a quantidade gravada, a do bloco todo.
+        if (TiesOutOfGrid && required.Remove("tirante", out var side))
+            required[CapBars.Sides] = int.Parse(Piles, CultureInfo.InvariantCulture) * side;
 
         foreach (var row in Bars)
             row.Required = required.TryGetValue(row.Position, out var r) ? r : null;

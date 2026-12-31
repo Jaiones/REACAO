@@ -175,7 +175,7 @@
         <ScrollViewer>
           <StackPanel Spacing="8" Margin="4,12,0,8">
             <TextBlock Text="{l:Tr foundations.detail.none}" Classes="text2" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !HasDetail}" />
-            <m:FoundationDetailView x:Name="DetailDrawing" Detail="{Binding Detail}" Height="420" IsVisible="{Binding HasDetail}" />
+            <m:FoundationDetailView x:Name="DetailDrawing" Detail="{Binding Detail}" Height="560" IsVisible="{Binding HasDetail}" />
             <ItemsControl ItemsSource="{Binding Detail.Schedule}" IsVisible="{Binding HasDetail}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="x:String">

@@ -38,6 +38,11 @@ public sealed record FoundationDetail(Foundation Foundation, IReadOnlyList<Rebar
 {
     /// <summary>Viga alavanca da sapata de divisa; nula sem a seção gravada.</summary>
     public LeverDrawing? Lever { get; init; }
+
+    /// <summary>Chamada de cada posição no desenho: número, quantidade, bitola, espaçamento e comprimento.</summary>
+    public IReadOnlyDictionary<string, string> Labels { get; init; } = new Dictionary<string, string>();
+
+    public string Label(string mark) => Labels.GetValueOrDefault(mark, $"N{Marks[mark]}");
 }
 
 /// <summary>Troca do tipo por imagens, resumo e detalhamento da fundação escolhida.</summary>
@@ -181,11 +186,7 @@ public sealed partial class FoundationsViewModel
                 Grow(() => H, v => H = v, 12);
             Verify(resize: true, draw: false); // a As necessária das medidas que ficaram, não da última tentativa
             SuggestBars();
-            if (TiesOutOfGrid)
-                Error = ""; // o aviso dos tirantes em volta vai nas notas
             Verify(resize: false);
-            if (TiesOutOfGrid)
-                Notes.Insert(0, _l["foundations.bars.ring"]);
         }
 
         if (IsCombined && _document.Foundations.FirstOrDefault(f => f.Id != SelectedSaved?.Value.Id && f.Columns.Any(c => c.Node.ToString(CultureInfo.InvariantCulture) == Node2)) is { } left)
@@ -313,12 +314,14 @@ public sealed partial class FoundationsViewModel
             return (dx * cos + dy * sin, -dx * sin + dy * cos, c.Ap, c.Bp);
         }).ToList();
         var marks = rebars.Bars.Select(b => b.Mark).Distinct().Select((m, i) => (m, i)).ToDictionary(x => x.m, x => x.i + 1);
-        var spacing = rebars.Bars.Where(b => b.Count > 1 && (f.Kind != FoundationKind.PileCap || b.Kind == RebarKind.Stirrup)).GroupBy(b => b.Mark).ToDictionary(g => g.Key, g => g.First().Spacing);
-        var schedule = ConcreteMemberDesigner.ScheduleOf(rebars).Select(m => string.Format(_l.Culture, "N{0}   {1} φ {2:0.#}{3}   C = {4:0} cm",
+        var spacing = rebars.Bars.Where(b => b.Count > 1 && (f.Kind != FoundationKind.PileCap || b.Kind == RebarKind.Stirrup) && (b.Kind == RebarKind.Stirrup || !ConcreteMemberDesigner.IsLeverMark(b.Mark))).GroupBy(b => b.Mark).ToDictionary(g => g.Key, g => g.First().Spacing);
+        var lines = ConcreteMemberDesigner.ScheduleOf(rebars).Select(m => (m.Mark, Text: string.Format(_l.Culture, "N{0}   {1} φ {2:0.#}{3}   C = {4:0} cm",
             marks[m.Mark], m.Quantity, m.Diameter * 1000,
-            spacing.TryGetValue(m.Mark, out var s) ? string.Format(_l.Culture, " c/ {0:0.#}", s * 100) : "", m.Length * 100) + "   " + Purpose(m.Mark)).ToList();
+            spacing.TryGetValue(m.Mark, out var s) ? string.Format(_l.Culture, " c/ {0:0.#}", s * 100) : "", m.Length * 100))).ToList();
+        var schedule = lines.Select(x => x.Text + "   " + Purpose(x.Mark)).ToList();
         return new FoundationDetail(f, rebars.Bars, columns, center, pedestal, marks, schedule)
         {
+            Labels = lines.GroupBy(x => x.Mark).ToDictionary(g => g.Key, g => string.Join("; ", g.Select((x, i) => i == 0 ? x.Text.Replace("   ", " ") : x.Text[(x.Text.IndexOf("   ", StringComparison.Ordinal) + 3)..].Replace("   ", " ")))),
             Lever = ConcreteMemberDesigner.DrawLever(model, f, rebars.Bars, center.Z) ?? ConcreteMemberDesigner.DrawCombined(model, f, rebars.Bars, center.Z),
         };
     }
@@ -335,6 +338,7 @@ public sealed partial class FoundationsViewModel
         {
             CapBars.TopA or CapBars.TopB or CombinedPositions.Top => _l["foundations.bars.top"],
             CombinedPositions.Stirrups => _l["foundations.bars.ties"],
+            CapBars.Sides => _l["foundations.bars.ring"],
             CapBars.Suspension => _l["foundations.bars.hangers"],
             var position => _l.Format("foundations.bars.bottom", position),
         } : "",

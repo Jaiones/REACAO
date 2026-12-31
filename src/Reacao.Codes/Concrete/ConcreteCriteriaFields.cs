@@ -252,6 +252,12 @@ public static class ConcreteCriteriaKeys
     /// <summary>Múltiplo dos lados da sapata isolada no dimensionamento em m, até 0,5; ausente = passos de 5 cm a partir do pilar.</summary>
     public const string FootingSideStep = "concrete.footing.sideStep";
 
+    /// <summary>Diferença de medida em m, até 0,5, em que "Otimizar as sapatas" iguala as isoladas pela maior; ausente = não iguala.</summary>
+    public const string FootingEqualSizes = "concrete.footing.equalSizes";
+
+    /// <summary>Bitolas das fundações, no formato de <see cref="BarDiameters"/>; ausente = a série de φ8 a φ25.</summary>
+    public const string FootingBarDiameters = "concrete.footing.barDiameters";
+
     /// <summary>
     /// Tempo requerido de resistência ao fogo (TRRF), em minutos: 30, 60, 90, 120 ou 180. Vigas, pilares e lajes são verificados
     /// pela NBR 15200; ausente = sem verificação de incêndio.

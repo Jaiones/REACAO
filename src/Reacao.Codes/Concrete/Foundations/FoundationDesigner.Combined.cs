@@ -12,7 +12,7 @@ public static partial class FoundationDesigner
     /// Malha de base ou de topo da sapata: a menor área que cobre a necessária com as barras entre 10 cm (prática, para concretar) e
     /// 20 cm (NBR 6118:2023, 20.1, como nas lajes). Nula quando nenhuma bitola serve.
     /// </summary>
-    public static ChosenBars? MeshBars(double area, double free) => BarChoice.Standard
+    public static ChosenBars? MeshBars(double area, double free, IReadOnlyList<double>? diameters = null) => (diameters ?? BarChoice.Standard)
         .Select(phi => new ChosenBars(Math.Max((int)Math.Ceiling(area / Area(phi) - 1e-9), (int)Math.Ceiling(free / 0.20 - 1e-9) + 1), phi, 1))
         .Where(c => free / (c.Count - 1) >= 0.10 - 1e-9)
         .OrderBy(c => c.Area).FirstOrDefault();
@@ -21,7 +21,7 @@ public static partial class FoundationDesigner
     /// Barras de cima e estribos da sapata associada (<see cref="CombinedPositions"/>) para os esforços de VIGA_ASSOCIADA em
     /// <paramref name="check"/>, com a altura útil das próprias barras. Vazia quando não cabem: a sapata pede mais altura ou largura.
     /// </summary>
-    public static IReadOnlyList<FoundationBars> CombinedBars(Foundation f, MemberCheckResult check, double aggregate = 0.019)
+    public static IReadOnlyList<FoundationBars> CombinedBars(Foundation f, MemberCheckResult check, double aggregate = 0.019, IReadOnlyList<double>? diameters = null)
     {
         ArgumentNullException.ThrowIfNull(f);
         ArgumentNullException.ThrowIfNull(check);
@@ -39,7 +39,7 @@ public static partial class FoundationDesigner
                 var shear = BeamShear.ModelI(width, d, vd, concrete);
                 var hoops = Of("Asw/s") > 0 || width < 5 * d ? Hoops(width, f.Cover, d, shear.AswPerS, vd, shear.VRd2, 16) : null;
                 var free = width - 2 * (f.Cover + (hoops?.Diameter ?? 0));
-                if (MeshBars(RectangularBeamFlexure.Design(width, f.H, d, f.Cover + 0.01, md, concrete).As, free) is not { } top || (hoops is null && Of("Asw/s") > 0))
+                if (MeshBars(RectangularBeamFlexure.Design(width, f.H, d, f.Cover + 0.01, md, concrete).As, free, diameters) is not { } top || (hoops is null && Of("Asw/s") > 0))
                     return [];
                 List<FoundationBars> next = [new(CombinedPositions.Top, top.Diameter, top.Count, Math.Floor(free / (top.Count - 1) * 1000) / 1000)];
                 if (hoops is not null)

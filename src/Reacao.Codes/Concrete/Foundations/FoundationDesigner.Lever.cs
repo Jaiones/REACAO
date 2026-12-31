@@ -17,7 +17,7 @@ public static partial class FoundationDesigner
     /// Barras da viga alavanca para os esforços da verificação VIGA_ALAVANCA_SECAO de <paramref name="check"/>: superior, inferior
     /// mínima, de pele acima de 60 cm e estribos na sapata e no vão. Vazia sem seção gravada, sem a verificação ou com a seção pequena demais.
     /// </summary>
-    public static IReadOnlyList<FoundationBars> LeverBars(Foundation f, MemberCheckResult check, double aggregate = 0.019)
+    public static IReadOnlyList<FoundationBars> LeverBars(Foundation f, MemberCheckResult check, double aggregate = 0.019, IReadOnlyList<double>? diameters = null)
     {
         ArgumentNullException.ThrowIfNull(f);
         ArgumentNullException.ThrowIfNull(check);
@@ -26,20 +26,22 @@ public static partial class FoundationDesigner
         double Of(string name) => governing.Trail.Symbols.First(x => x.Name == name).Value;
         var load = new LeverLoad("", Of("Vd,sapata"), Of("Vd,vão"), Of("Md"), Of("x"), Of("xi"));
         // Estribo mais grosso que o suposto encurta a altura útil: refaz com ele.
-        var bars = LeverBars(f, s, load, LeverStirrup, aggregate);
+        var bars = LeverBars(f, s, load, LeverStirrup, aggregate, diameters);
         var thickest = bars.Where(b => b.Spacing is not null).Select(b => b.Diameter).DefaultIfEmpty(0).Max();
-        return thickest > LeverStirrup + 1e-9 ? LeverBars(f, s, load, 0.0125, aggregate) : bars;
+        return thickest > LeverStirrup + 1e-9 ? LeverBars(f, s, load, 0.0125, aggregate, diameters) : bars;
     }
 
-    private static IReadOnlyList<FoundationBars> LeverBars(Foundation f, LeverSection s, LeverLoad load, double stirrup, double aggregate)
+    private static IReadOnlyList<FoundationBars> LeverBars(Foundation f, LeverSection s, LeverLoad load, double stirrup, double aggregate, IReadOnlyList<double>? diameters)
     {
         var concrete = new ConcreteDesignParameters(f.Fck / 1000);
         try
         {
             // Para cada bitola, a menor quantidade que cobre a área com a altura útil das camadas dela (até três) e ancora na ponta da
             // divisa, onde mais barras dividem a força, já cortada onde sobra. Até 5 % acima da mais leve, fica a de menos barras.
+            // Lista do escritório sem bitola de viga (φ10 a φ25): vale a série.
+            var sizes = (diameters ?? []).Where(p => p is >= 0.010 and <= 0.025).ToList();
             var options = new List<(AdoptedBars Top, IReadOnlyList<FoundationBars> Bars, double Steel)>();
-            foreach (var phi in BarChoice.Standard.Where(p => p is >= 0.010 and <= 0.025))
+            foreach (var phi in sizes.Count > 0 ? sizes : [.. BarChoice.Standard.Where(p => p is >= 0.010 and <= 0.025)])
             {
                 for (var n = 2; n <= 3 * BeamDetailing.PerLayer(phi, s.Width, f.Cover, stirrup, aggregate); n++)
                 {
@@ -57,7 +59,7 @@ public static partial class FoundationDesigner
             var lightest = options.Min(o => o.Steel);
             var (top, laid, _) = options.Where(o => o.Steel <= 1.05 * lightest).MinBy(o => o.Top.Count);
             var final = LeverNeed(s, f.Cover, top, stirrup, load, concrete, aggregate);
-            var bottom = BarChoice.ForArea(final.Bottom, s.Width, f.Cover, stirrup, aggregate);
+            var bottom = BarChoice.ForArea(final.Bottom, s.Width, f.Cover, stirrup, aggregate, diameters);
             var list = new List<FoundationBars>([.. laid, new(LeverPositions.Bottom, bottom.Diameter, bottom.Count)]);
             if (final.Skin > 0)
             {

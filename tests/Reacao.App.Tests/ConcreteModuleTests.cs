@@ -200,7 +200,7 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.PDelta = true;
         vm.PhysicalNonlinearity = true;
         (vm.RigidJoints, vm.FlexibleWideColumns, vm.ConstructionSequence, vm.WindSoil, vm.PileStrut) = (true, true, true, "15", true);
-        (vm.FootingMinSide, vm.FootingMinHeight, vm.FootingSideStep) = ("80", "40", "10");
+        (vm.FootingMinSide, vm.FootingMinHeight, vm.FootingSideStep, vm.FootingEqualSizes) = ("80", "40", "10", "15");
         vm.ApplySettingsCommand.Execute(null);
 
         var doc = _s.Vm.Session.Document;
@@ -210,7 +210,7 @@ public sealed class ConcreteModuleTests : IDisposable
         // P-Delta e 15.7.3 sobrevivem à recarga da tela entre as edições; viga com EI × 0,4.
         Assert.True(doc.Analysis.PDelta.Enabled);
         Assert.True(doc.Analysis is { RigidJoints: true, FlexibleWideColumns: true, ConstructionSequence: true });
-        Assert.True(Reacao.Editor.Results.FoundationChecks.Criteria(doc.DesignCriteria) is { WindSoilIncrease: 0.15, PileStrutSpread: true, FootingMinSide: 0.8, FootingMinHeight: 0.4, FootingSideStep: 0.1 });
+        Assert.True(Reacao.Editor.Results.FoundationChecks.Criteria(doc.DesignCriteria) is { WindSoilIncrease: 0.15, PileStrutSpread: true, FootingMinSide: 0.8, FootingMinHeight: 0.4, FootingSideStep: 0.1, FootingEqualSizes: 0.15 });
         Assert.Equal(StiffnessModifiers.Bending(0.4), doc.Members[1].Modifiers);
         Assert.Equal(0.3, doc.Plates[1].StiffnessFactor);
         Assert.True(vm.PhysicalNonlinearity);
@@ -279,12 +279,13 @@ public sealed class ConcreteModuleTests : IDisposable
         vm.ReducedTorsion = true;
         Assert.All(vm.LibraryRows, r => Assert.Equal(r.Diameter == 0.005 ? "CA-60" : "CA-50", r.Steel));
         foreach (var row in vm.LibraryRows)
-            (row.Beam, row.Column, row.Slab) = (row.Diameter is 0.010 or 0.0125, row.Diameter is 0.020, row.Diameter is 0.008);
+            (row.Beam, row.Column, row.Slab, row.Footing) = (row.Diameter is 0.010 or 0.0125, row.Diameter is 0.020, row.Diameter is 0.008, row.Diameter is 0.010 or 0.016);
         vm.ApplySettingsCommand.Execute(null);
 
         var model = ModelBridge.ToModel(_s.Vm.Session.Document);
         var (beam, column) = (ConcreteCriteria.For(model, model.GetMember(1)), ConcreteCriteria.For(model, model.GetMember(2)));
         Assert.Equal((0.030, 0.005), (beam.Cover, beam.StirrupDiameter));
+        Assert.Equal([0.010, 0.016], Reacao.Editor.Results.FoundationChecks.Criteria(model.DesignCriteria).FootingBarDiameters);
         Assert.Equal((0.040, 0.0063), (column.Cover, column.StirrupDiameter));
         Assert.Equal((new SpacingRule(0.025, 0.10, 0.25), 2, 0.025), (beam.StirrupSpacing, beam.MaxLayers, beam.MaxSteelRatio));
         Assert.Equal((new SpacingRule(0.05, 0.05, 0.15), null, 0.03), (column.StirrupSpacing, column.MaxLayers, column.MaxSteelRatio));

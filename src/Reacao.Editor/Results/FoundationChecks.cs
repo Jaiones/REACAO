@@ -104,8 +104,47 @@ public static class FoundationChecks
         var forces = new ResultDesignForces(set);
         var (criteria, seismic) = (Criteria(model.DesignCriteria), HasSeismic(model));
         // shortcut: a sapata fora do centro do pilar fica como está; mudar a base muda N·e, e o cálculo teria de ser refeito a cada medida.
-        return model.Foundations.Where(f => f.SoilPressure is not null && (f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting || f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f)))
+        var proposed = model.Foundations.Where(f => f.SoilPressure is not null && (f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting || f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f)))
             .OrderBy(f => f.Id).Select(f => One(WithColumns(f, model.Members))).OfType<FootingResize>().ToList();
+        return criteria.FootingEqualSizes > 0 ? Equal(proposed) : proposed;
+
+        // Da maior para a menor, cada isolada toma as medidas da primeira que a cobre com diferença até a tolerância e em que ela atende; as duas seguem em
+        // quem já tinha essas medidas gravadas, sem proposta. A de divisa e a associada dependem do vizinho e ficam fora.
+        List<FootingResize> Equal(List<FootingResize> list)
+        {
+            var (result, leaders) = (list.ToDictionary(r => r.Before.Id), new List<Foundation>());
+            foreach (var f in model.Foundations.Where(f => f.SoilPressure is not null && f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f))
+                .Select(f => (Before: f, Target: result.GetValueOrDefault(f.Id)?.After ?? WithColumns(f, model.Members)))
+                .OrderByDescending(x => FoundationDesigner.Volume(x.Target)).ThenBy(x => x.Before.Id))
+            {
+                var leader = leaders.FirstOrDefault(l => l.IsSloped == f.Target.IsSloped && Near(l.A, f.Target.A) && Near(l.B, f.Target.B) && Near(l.H, f.Target.H) && Taken(f.Before, f.Target, l));
+                if (leader is null)
+                    leaders.Add(f.Target);
+            }
+
+            return [.. result.Values.OrderBy(r => r.Before.Id)];
+
+            bool Near(double large, double small) => large - small is var d && d >= -1e-9 && d <= criteria.FootingEqualSizes + 1e-9;
+            bool Same(Foundation a, Foundation b) => (a.A, a.B, a.H, a.EdgeHeight, a.TopMargin) == (b.A, b.B, b.H, b.EdgeHeight, b.TopMargin);
+            bool Taken(Foundation before, Foundation target, Foundation leader)
+            {
+                if (Same(target, leader))
+                    return true;
+                var f = WithColumns(before, model.Members);
+                var (loads, starters) = (Loads(model, f, set, forces), ConcreteMemberDesigner.StarterHeight(model, f, forces));
+                if (Same(f, leader) && f.H >= f.Cover + starters - 1e-9 && FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)).Status is not (CheckStatus.Fails or CheckStatus.NotChecked))
+                {
+                    result.Remove(f.Id);
+                    return true;
+                }
+
+                var tried = FoundationDesigner.Resize(FoundationDesigner.SizedAs(target, leader), loads, XY(model), pedestal: f.Pedestal(model), criteria: criteria, seismic: seismic, starters: starters);
+                if (!tried.Ok || !Same(tried.After, leader))
+                    return false;
+                result[f.Id] = tried with { Before = result.GetValueOrDefault(f.Id)?.Before ?? f };
+                return true;
+            }
+        }
 
         FootingResize? One(Foundation f)
         {

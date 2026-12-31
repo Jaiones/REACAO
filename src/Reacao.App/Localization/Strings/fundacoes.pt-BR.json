@@ -84,7 +84,7 @@
   "foundations.bars.length": "Até (cm)",
   "foundations.bars.required": "As nec. (cm²)",
   "foundations.bars.adopted": "As adot. (cm²)",
-  "foundations.bars.hint": "Posição \"a\": barras na direção de a, distribuídas em b; \"b\" o contrário; \"tirante\" no bloco. Com estaca tracionada, o bloco pede \"superior a\" e \"superior b\"; com estacas afastadas, \"suspensão\" (total de estribos fechados). A As necessária vem da última verificação; em vermelho, adotada menor que a necessária. Vai para o arquivo com Gravar. A associada pede também \"superior\" (barras de cima) e \"estribo\". Na viga alavanca e na associada, a quantidade dos estribos é a de ramos e a da pele, a de barras por face; nos estribos a As é em cm²/m. \"Até\" é só da \"viga superior curta\": a distância da divisa à ponta da barra.",
+  "foundations.bars.hint": "Posição \"a\": barras na direção de a, distribuídas em b; \"b\" o contrário; \"tirante\" no bloco; com 3 estacas, ou 5 e mais em polígono, \"lado\" (total dos lados). Com estaca tracionada, o bloco pede \"superior a\" e \"superior b\"; com estacas afastadas, \"suspensão\" (total de estribos fechados). A As necessária vem da última verificação; em vermelho, adotada menor que a necessária. Vai para o arquivo com Gravar. A associada pede também \"superior\" (barras de cima) e \"estribo\". Na viga alavanca e na associada, a quantidade dos estribos é a de ramos e a da pele, a de barras por face; nos estribos a As é em cm²/m. \"Até\" é só da \"viga superior curta\": a distância da divisa à ponta da barra.",
   "foundations.error.bars": "Digite φ, número de barras e espaçamento válidos na posição {0}.",
   "foundations.fillHeight": "Aterro sobre a fundação (m)",
   "foundations.note.fill": "Altura do aterro sobre a fundação não informada: o solo e o arrancamento foram verificados só com o peso do concreto. Preencha \"Aterro sobre a fundação (m)\" na aba Tipo e medidas (0 se não houver aterro) e verifique de novo.",
@@ -155,6 +155,7 @@
   "foundations.detail.none": "O desenho aparece depois de verificar a fundação com um nó de apoio escolhido.",
   "foundations.detail.plan": "Planta (cm)",
   "foundations.detail.cut": "Corte na direção a (cm)",
+  "foundations.detail.cutB": "Corte na direção b (cm)",
   "foundations.bars.bottom": "armadura de baixo, posição {0}",
   "foundations.bars.side": "estribos horizontais",
   "foundations.bars.top": "barras de cima",
@@ -165,5 +166,5 @@
   "foundations.bars.starters": "esperas do pilar",
   "foundations.bars.starterTies": "estribos das esperas",
   "foundations.card.otherLeft": "O nó {0} já tem a fundação {1}: com a associada gravada, escolha a {1} na lista e apague.",
-  "foundations.bars.ring": "Bloco com 3 estacas, ou com 5 ou mais em polígono: os tirantes seguem os lados do polígono, e as barras gravadas só vão em a e b. A As de cada tirante está na tabela; a disposição fica com quem detalha."
+  "foundations.bars.ring": "tirantes nos lados do bloco"
 }

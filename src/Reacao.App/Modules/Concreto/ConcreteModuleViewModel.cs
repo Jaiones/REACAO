@@ -40,7 +40,7 @@ public sealed record QuantityRow(int Id, string Kind, string Volume, string Form
 public sealed record RateRow(string Text, bool Unusual);
 
 /// <summary>Bitola da biblioteca: diâmetro, área e massa linear, marcada nos tipos de peça que podem usá-la.</summary>
-public sealed partial class LibraryRow(double diameter, bool beam, bool column, bool slab) : ObservableObject
+public sealed partial class LibraryRow(double diameter, bool beam, bool column, bool slab, bool footing) : ObservableObject
 {
     public double Diameter { get; } = diameter;
 
@@ -59,6 +59,11 @@ public sealed partial class LibraryRow(double diameter, bool beam, bool column, 
     public bool ColumnAllowed => Diameter >= 0.010;
 
     public bool SlabAllowed => Diameter <= 0.020;
+
+    /// <summary>Fundações, de φ8 a φ25.</summary>
+    public bool FootingAllowed => Diameter is >= 0.008 and <= 0.025;
+
+    [ObservableProperty] private bool _footing = footing;
 
     [ObservableProperty] private bool _beam = beam;
     [ObservableProperty] private bool _column = column;
@@ -234,6 +239,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
     [ObservableProperty] private string _footingMinSide = "";
     [ObservableProperty] private string _footingMinHeight = "";
     [ObservableProperty] private string _footingSideStep = "";
+    [ObservableProperty] private string _footingEqualSizes = "";
     [ObservableProperty] private string _slabNegativeReach = "";
     [ObservableProperty] private string _slabEdgeReach = "";
     [ObservableProperty] private bool _slabBottomHooks;
@@ -322,7 +328,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         string Cm(string key, bool? columns = null) => Mm(columns is { } c ? ByRole(key, c) : V(key)) is { Length: > 0 } mm
             ? (double.Parse(mm, CultureInfo.CurrentCulture) / 10).ToString("0.##", CultureInfo.CurrentCulture) : "";
         (StirrupStep, ColumnStirrupStep, SlabStep) = (Cm(ConcreteCriteriaKeys.StirrupSpacingStep, false), Cm(ConcreteCriteriaKeys.StirrupSpacingStep, true), Cm(ConcreteCriteriaKeys.SlabSpacingStep));
-        (FootingMinSide, FootingMinHeight, FootingSideStep) = (Cm(ConcreteCriteriaKeys.FootingMinSide), Cm(ConcreteCriteriaKeys.FootingMinHeight), Cm(ConcreteCriteriaKeys.FootingSideStep));
+        (FootingMinSide, FootingMinHeight, FootingSideStep, FootingEqualSizes) = (Cm(ConcreteCriteriaKeys.FootingMinSide), Cm(ConcreteCriteriaKeys.FootingMinHeight), Cm(ConcreteCriteriaKeys.FootingSideStep), Cm(ConcreteCriteriaKeys.FootingEqualSizes));
         SkinHeight = Cm(ConcreteCriteriaKeys.SkinHeight, false);
         (SkinDiameter, HangerDiameter) = (Mm(ByRole(ConcreteCriteriaKeys.SkinDiameter, columns: false)), Mm(ByRole(ConcreteCriteriaKeys.HangerDiameter, columns: false)));
         StirrupSingleBand = ByRole(ConcreteCriteriaKeys.StirrupSingleBand, columns: false) == "true";
@@ -377,11 +383,12 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
                 .Select(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var mm) ? mm / 1000 : 0)];
         var (beamBars, columnBars, slabBars) = (Bars(ByRole(ConcreteCriteriaKeys.BarDiameters, columns: false), BarChoice.Standard),
             Bars(ByRole(ConcreteCriteriaKeys.BarDiameters, columns: true), BarChoice.Standard), Bars(V(ConcreteCriteriaKeys.SlabBarDiameters), SlabDetailing.Standard));
+        var footingBars = Bars(V(ConcreteCriteriaKeys.FootingBarDiameters), BarChoice.Standard);
         LibraryRows.Clear();
         foreach (var d in Library)
         {
             bool In(IReadOnlyList<double> bars) => bars.Any(b => Math.Abs(b - d) < 1e-6);
-            LibraryRows.Add(new LibraryRow(d, In(beamBars) && d >= 0.008, In(columnBars) && d >= 0.010, In(slabBars) && d <= 0.020));
+            LibraryRows.Add(new LibraryRow(d, In(beamBars) && d >= 0.008, In(columnBars) && d >= 0.010, In(slabBars) && d <= 0.020, In(footingBars) && d is >= 0.008 and <= 0.025));
         }
 
         LevelRows.Clear();
@@ -471,6 +478,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.Aggregate] = Text(Read(Aggregate, 0.001)),
             [ConcreteCriteriaKeys.SlabCover] = Text(Read(SlabCover, 0.001)) ?? "0",
             [ConcreteCriteriaKeys.SlabBarDiameters] = List(LibraryRows.Where(r => r.Slab)),
+            [ConcreteCriteriaKeys.FootingBarDiameters] = LibraryRows.All(r => r.Footing == r.FootingAllowed) ? null : List(LibraryRows.Where(r => r.Footing)),
             [ConcreteCriteriaKeys.LongTermLoadingMonths] = Text(Read(LongTermAge)),
             [ConcreteCriteriaKeys.SlabDeflection] = Text(Read(SlabDeflection)),
             [ConcreteCriteriaKeys.SlabWallDeflection] = Text(Read(SlabWallDeflection)),
@@ -496,6 +504,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             [ConcreteCriteriaKeys.FootingMinSide] = Text(Read(FootingMinSide, 0.01)),
             [ConcreteCriteriaKeys.FootingMinHeight] = Text(Read(FootingMinHeight, 0.01)),
             [ConcreteCriteriaKeys.FootingSideStep] = Text(Read(FootingSideStep, 0.01)),
+            [ConcreteCriteriaKeys.FootingEqualSizes] = Text(Read(FootingEqualSizes, 0.01)),
             [ConcreteCriteriaKeys.FloorFrequency] = Text(Read(FloorFrequency)),
             [ConcreteCriteriaKeys.SlabCrackingMoment] = Text(Read(SlabCrackingMoment)),
             [ConcreteCriteriaKeys.SlabCamber] = SlabCamber ? "true" : null,
@@ -549,7 +558,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
                 var all = values.Common.Concat(role).ToDictionary();
                 if (all.Values.Any(v => v == "NaN"))
                     throw new FormatException(_l["concreteModule.error.number"]);
-                if (all[ConcreteCriteriaKeys.BarDiameters] is "" || all[ConcreteCriteriaKeys.SlabBarDiameters] is "")
+                if (all[ConcreteCriteriaKeys.BarDiameters] is "" || all[ConcreteCriteriaKeys.SlabBarDiameters] is "" || all[ConcreteCriteriaKeys.FootingBarDiameters] is "")
                     throw new FormatException(_l["concreteModule.error.bars"]);
                 ConcreteCriteria.FromOptions(all.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value!));
             }
