@@ -50,6 +50,47 @@ public sealed class WallDeflectionTests
         Assert.Equal((Of("δ") - Of("δ0,pp")) / 0.010, check.Utilization, 9); // 6 m/500 = 12 mm: valem os 10 mm
     }
 
+    [Theory]
+    [InlineData(false, 6, 24, 500)] // biapoiada: θ = q·ℓ³/(24·EI)
+    [InlineData(true, 1.5, 6, 500)] // balanço engastado: θ = q·ℓ³/(6·EI)
+    [InlineData(false, 6, 24, 250)] // divisória leve: a tabela não limita a rotação
+    public void Rotation_under_a_masonry_wall_is_checked_against_the_table(bool cantilever, double length, double k, double ratio)
+    {
+        // NBR 6118:2023, Tabela 13.3 (0,0017 rad depois da parede de alvenaria); rotações de Gere e Goodno, Mecânica dos Materiais, 7. ed.,
+        // 2010, tabelas G-1 (caso 1) e G-2 (caso 1). A fissurada leva a rigidez da flecha, e sai a do peso próprio, sem fissura.
+        const double wall = 8;
+        var m = new StructuralModel();
+        var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var (a, b) = (m.AddNode(1, 0, 0, 0), m.AddNode(2, length, 0, 0));
+        m.AddSupport(new Support(a, cantilever ? [true, true, true, true, true, true] : [true, true, true, true, false, false]));
+        if (!cantilever)
+            m.AddSupport(new Support(b, [false, true, true, false, false, false]));
+        var beam = new Member(1, a, b, new RectangleSection(0.15, 0.50).ToCoreSection(), c30)
+            { Design = new MemberDesign { Role = MemberRole.Beam, Deflection = new DeflectionLimits { Active = new DeflectionLimit(ratio) } } };
+        m.AddMember(beam);
+        var weight = new LoadCase("PP", true);
+        var masonry = new LoadCase("Parede").Add(new MemberUniformLoad(beam, LoadDirection.GlobalZ, -wall));
+        m.AddLoadCase(weight);
+        m.AddLoadCase(masonry);
+        m.AddCombination(new LoadCombination("ELU", [(weight, 1.4), (masonry, 1.4)]) { Kind = CombinationKind.UltimateNormal });
+        m.AddCombination(new LoadCombination("QP", [(weight, 1.0), (masonry, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var doc = ModelBridge.FromModel(m);
+        var checks = Assert.Single(new ConcreteMemberDesigner().Check(ModelBridge.ToModel(doc),
+            new ResultDesignForces(AnalysisRunner.Run(doc, 1, TestContext.Current.CancellationToken)), cancellationToken: TestContext.Current.CancellationToken)).Checks;
+        if (ratio <= 250)
+        {
+            Assert.DoesNotContain(checks, c => c.Id == "ROTACAO_PAREDE");
+            return;
+        }
+
+        var check = checks.Single(c => c.Id == "ROTACAO_PAREDE");
+        double Of(string name) => check.Trail.Symbols.Single(s => s.Name == name).Value;
+        var (g, cube) = (c30.UnitWeight * 0.15 * 0.50, Math.Pow(length, 3) / k);
+        var expected = (g + wall) * cube / Of("(EI)eq") * (1 + Of("αf")) - g * cube / (c30.ElasticModulus * 0.15 * Math.Pow(0.5, 3) / 12);
+        Assert.InRange(Of("θ"), 0.98 * expected, 1.02 * expected);
+        Assert.Equal(Of("θ") / 0.0017, check.Utilization, 9);
+    }
+
     [Fact]
     public void Steel_beam_with_the_active_limit_gets_a_pending_note_instead_of_silence()
     {

@@ -58,12 +58,12 @@ public sealed class IndirectSupportTests
         });
 
         // Estribos gravados em V1, φ8 c/10 com 2 ramos (10,05 cm²/m): a sobra sobre os da cortante e da torção numa faixa de
-        // 0,15 + 0,40 = 0,55 m leva a suspensão.
+        // 0,15 + 0,40 = 0,55 m, limitada aos 0,50 m da altura de V1, leva a suspensão.
         model.Reinforcements = [new MemberReinforcement(1) { Stirrups = new StirrupSet(0.008, 0.10) }];
         var withStirrups = new ConcreteMemberDesigner().Check(model, new ResultDesignForces(set), cancellationToken: TestContext.Current.CancellationToken).Single(r => r.MemberId == 1);
         var susp = Assert.Single(withStirrups.Checks, c => c.Id == "ARMADURA_SUSPENSAO");
         var need = (Value(withStirrups.Checks.Single(c => c.Id == "CORTANTE"), "Asw,calc/s") + 2 * Value(withStirrups.Checks.Single(c => c.Id == "TORCAO"), "A90/s")) / 1e4;
-        Assert.Equal(rd * 0.8 / (500_000 / 1.15) / ((2 * Math.PI * 0.008 * 0.008 / 4 / 0.10 - need) * 0.55), susp.Utilization, 6);
+        Assert.Equal(rd * 0.8 / (500_000 / 1.15) / ((2 * Math.PI * 0.008 * 0.008 / 4 / 0.10 - need) * 0.50), susp.Utilization, 6);
         Assert.True(susp.Utilization < 1);
 
         // Pilar sobre a viga de 60 cm (C30, cobrimento de 3 cm): ℓb = φ/4·fyd/fbd = 33,4φ; 57 cm de altura útil
@@ -113,6 +113,30 @@ public sealed class IndirectSupportTests
         Assert.Equal(1, forces.DeflectionSpanFactor(4)); // a borda é que se apoia nas pontas
         // Com uma escora na ponta, ela deixa de ser balanço.
         Assert.Equal(1, Balcony(propped: true).Forces.DeflectionSpanFactor(1));
+    }
+
+    [Theory]
+    [InlineData(0.50, 0.50, 86.3, 3.96)]
+    [InlineData(0.50, 0.60, 86.8, 2.77)]
+    public void Hanger_steel_per_metre_matches_the_published_cases(double h1, double h2, double vd, double published)
+    {
+        // Pereira, Araújo e Nóbrega, Rev. de Engenharia Civil IMED, v. 7, n. 1, 2020, tabelas 1 a 3 (p. 199 e 200), casos 1 e 4, coluna
+        // Leonhardt: vigas de 15 cm, Vd de 8,63 e 8,68 tf, faixa de h2/2 de cada lado do eixo da apoiada. A taxa cresce com Rd.
+        var m = new StructuralModel();
+        var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        foreach (var (id, x, y) in new[] { (1, 0.0, 0.0), (2, 2, 0), (3, 4, 0), (4, 2, 4) }) m.AddNode(id, x, y, 3);
+        foreach (var id in new[] { 1, 3, 4 }) m.AddSupport(new Support(m.GetNode(id), [true, true, true, true, true, true]));
+        var g = new LoadCase("G");
+        foreach (var (id, a, b, h) in new[] { (1, 1, 2, h2), (2, 2, 3, h2), (3, 2, 4, h1) })
+            m.AddMember(new Member(id, m.GetNode(a), m.GetNode(b), new RectangleSection(0.15, h).ToCoreSection(), c30) { Design = new() { Role = MemberRole.Beam } });
+        g.Add(new MemberUniformLoad(m.GetMember(3), LoadDirection.GlobalZ, -20));
+        m.AddLoadCase(g);
+        m.AddCombination(new LoadCombination("ELU", [(g, 1.4)]) { Kind = CombinationKind.UltimateNormal });
+        var doc = ModelBridge.FromModel(m);
+        var forces = new ResultDesignForces(AnalysisRunner.Run(doc, 1, TestContext.Current.CancellationToken));
+        var hangers = Hangers(new ConcreteMemberDesigner().Check(ModelBridge.ToModel(doc), forces, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal([1, 2], hangers.Select(x => x.Member));
+        Assert.All(hangers, x => Assert.Equal(published, Value(x.Check, "As,susp") / Value(x.Check, "Rd") * vd / Value(x.Check, "faixa"), published * 0.01));
     }
 
     [Fact]

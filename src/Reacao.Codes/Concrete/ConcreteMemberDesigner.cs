@@ -437,15 +437,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var (m1, m2, m0) = (service[0].My, service[^1].My, service.Max(s => s.My));
         var (middle, left, right, a1, a2, ei) = own.Equivalent([.. service.Select(s => s.My)]);
         var factor = ecs * middle.Ic / ei;
+        var points = service.Select(s => (X: own.Along(s.Member, s.X), s.My)).ToList();
+        // ∫M·braço dx no vão, com M e o braço lineares entre duas seções.
+        static double Virtual(List<(double X, double My)> along, Func<double, double> arm) => along.Zip(along.Skip(1)).Sum(p => (p.Second.X - p.First.X) / 6
+            * (p.First.My * arm(p.First.X) + p.Second.My * arm(p.Second.X) + (p.First.My + p.Second.My) * (arm(p.First.X) + arm(p.Second.X))));
         var (whole, turn, support) = (Math.Abs(elastic), 0.0, (Member: 0, Factor: 1.0, Creep: criteria.Creep));
         if (overhang)
         {
             var atStart = Math.Abs(m1) >= Math.Abs(m2);
             // Flexão só do balanço (trabalhos virtuais): ∫M·(braço até a ponta livre)/(Ecs·Ic).
-            var points = service.Select(s => (X: own.Along(s.Member, s.X), s.My)).ToList();
-            double Arm((double X, double My) q) => q.My * (atStart ? L - q.X : q.X);
-            var flexure = Math.Abs(points.Zip(points.Skip(1)).Sum(p => (p.Second.X - p.First.X) / 6
-                * (Arm(p.First) + Arm(p.Second) + 4 * Arm(((p.First.X + p.Second.X) / 2, (p.First.My + p.Second.My) / 2))))) / (ecs * middle.Ic);
+            var flexure = Math.Abs(Virtual(points, x => atStart ? L - x : x)) / (ecs * middle.Ic);
             // Giro que alivia a ponta não é separado: vale a conta de antes, tudo com a rigidez do balanço.
             if (Math.Abs(reduced) - flexure / bending is > 1e-9 and var rotation)
             {
@@ -515,13 +516,19 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         // Depois da parede (Tabela 13.3, efeitos em elementos não estruturais): da flecha final sai só o que com certeza veio
         // antes, a imediata do caso que tem apenas o peso próprio, com a rigidez do momento dele (a maior, desconta menos).
-        // shortcut: sem a idade da parede no critério, toda a fluência conta depois dela; e a rotação de 0,0017 rad não é verificada.
+        // shortcut: sem a idade da parede no critério, toda a fluência conta depois dela.
         // Só com a relativa no critério, vale também a absoluta da tabela: 10 mm sob alvenaria, 25 mm sob divisória leve (ℓ/250).
         var active = model.EffectiveDesign(m).Deflection?.Active ?? model.DeflectionGroupOf(m.Id)?.Limits.Active;
+        // Parede de alvenaria, a única linha da tabela com rotação: ℓ/500 ou 10 mm.
+        var masonry = active is { Ratio: > 250 } or { Ratio: null, Absolute: <= 0.010 };
         if (active is { Absolute: null, Ratio: { } n })
             active = active with { Absolute = n > 250 ? 0.010 : 0.025 };
         if (active?.Allowed(spanL) is not { } after)
             return checks;
+        // Rotação nas pontas do vão, da corda à tangente; no balanço, a da ponta livre: a flexão dele mais o giro do apoio (δg/ℓ).
+        double[] Slopes(List<(double X, double My)> along) => overhang ? [Virtual(along, _ => 1)] : [Virtual(along, x => 1 - x / L), Virtual(along, x => x / L)];
+        var hog = overhang ? Math.Sign(Virtual(points, _ => 1)) : 0;
+        var slopes = Slopes(points).Select(t => t / ei * (1 + own.Creep) + hog * turn / L * support.Factor * (1 + support.Creep)).ToArray();
         var before = 0.0;
         foreach (var (weight, f) in combination.Terms.Where(t => t.Case is { IncludeSelfWeight: true, HasAppliedLoads: false } && t.Factor > 0))
         {
@@ -532,6 +539,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 // Giro do apoio sem fissuração (kv = 1): desconta menos, a favor da segurança.
                 var stiff = own.Equivalent([.. weigh.Select(o => f * o)]);
                 before += f * w.Z * bending * ((whole - turn) * ecs * stiff.Span.Ic / stiff.EI + turn) / whole;
+                var early = Slopes([.. points.Zip(weigh, (p, o) => (p.X, f * o))]);
+                for (var i = 0; i < slopes.Length; i++)
+                    slopes[i] -= early[i] / stiff.EI;
             }
         }
 
@@ -541,6 +551,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("δ", total, "m", "flecha total com fissuração e fluência"),
                 Sym("δ0,pp", before, "m", before > 0 ? "flecha imediata só do peso próprio, anterior à parede" : "nada descontado: sem caso de carga só com o peso próprio nesta combinação"),
                 Sym("δp", late, "m", "flecha depois da parede (com toda a fluência)"), Sym("δp,lim", after, "m", "limite do critério, com o absoluto da Tabela 13.3 quando só há o relativo"))));
+        if (masonry)
+        {
+            const double limit = 0.0017;
+            var tilt = slopes.Max(Math.Abs);
+            checks.Add(new MemberCheck("ROTACAO_PAREDE", "Rotação depois da parede", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, 0, tilt / limit,
+                Step("ROTACAO_PAREDE", "Rotação da viga sob a parede de alvenaria", overhang ? "θ = [∫M/(EI)eq dx + δg·kv/ℓ]·(1 + αf) − θ0,pp ≤ 0,0017 rad" : "θ = ∫M·(1 − x/ℓ)/(EI)eq dx·(1 + αf) − θ0,pp ≤ 0,0017 rad", tilt / limit,
+                    Sym("θ", tilt, "rad", overhang ? "rotação da ponta do balanço depois da parede" : "maior rotação nas pontas do vão, medida da reta entre os apoios, depois da parede"),
+                    Sym("(EI)eq", ei, "kN·m²", "rigidez da flecha"), Sym("αf", own.Creep, "", "fator da fluência"), Sym("θlim", limit, "rad", "limite sob parede de alvenaria"))));
+        }
+
         return checks;
     }
 
@@ -1226,7 +1246,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// reação de cálculo Rd da viga apoiada sobe pela de apoio em estribos de
     /// suspensão: As,susp = Rd·(h1/h2)/fyd com h1 ≤ h2 (faces de cima no mesmo nível) e Rd/fyd com h1 &gt; h2 (Leonhardt e
     /// Mönnig, Construções de Concreto, v. 3, Interciência, 1978; Celestino e Horowitz, Rev. IBRACON Estrut. Mater.,
-    /// v. 16, n. 1, 2023, eq. 3 e 4), numa faixa de bw da apoiada mais h1/2 de cada lado.
+    /// v. 16, n. 1, 2023, eq. 3 e 4), numa faixa de bw da apoiada mais h1/2 de cada lado, até a altura h2 da viga de apoio (h2/2 de cada
+    /// lado do eixo, Leonhardt e Mönnig).
     /// </summary>
     private static IEnumerable<HungBeam> HungBeams(StructuralModel model, Member m, double h2, IDesignForces forces)
     {
@@ -1255,7 +1276,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     continue;
                 var h1 = kb.ZMax - kb.ZMin;
                 var factor = h1 <= h2 ? h1 / h2 : 1;
-                var reach = (kb.YMax - kb.YMin + h1) / 2;
+                var reach = Math.Min(kb.YMax - kb.YMin + h1, h2) / 2;
                 // Na ponta de m só há viga de um lado do nó.
                 yield return new HungBeam(n, k, line, rd, combo, h1 > h2, rd * factor / (500_000 / 1.15), reach * (inLine.Count > 0 ? 2 : 1), reach, inLine.All(o => o.Id > m.Id));
             }
@@ -1281,7 +1302,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Step("ARMADURA_SUSPENSAO", "Estribos da viga contra cortante, torção e suspensão", "As,susp ≤ (Asw/s,adot − Asw/s,nec)·faixa", u,
                         Sym("Rd", x.Rd, "kN", $"reação da barra {x.Beam.Id}"), Sym("As,susp", x.Area * 1e4, "cm²", "estribos de suspensão"),
                         Sym("Asw/s,adot", have * 1e4, "cm²/m", "estribos da viga"),
-                        Sym("Asw/s", need * 1e4, "cm²/m", "estribos da cortante e da torção"), Sym("faixa", x.Zone, "m", "bw da apoiada mais h1/2 de cada lado"))));
+                        Sym("Asw/s", need * 1e4, "cm²/m", "estribos da cortante e da torção"), Sym("faixa", x.Zone, "m", "bw da apoiada mais h1/2 de cada lado, até a altura da viga"))));
                 continue;
             }
 
