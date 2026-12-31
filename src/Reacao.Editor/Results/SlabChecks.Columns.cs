@@ -113,6 +113,31 @@ public static partial class SlabChecks
         return Math.Max(0, Math.Min(high, reach) - Math.Max(low, -reach));
     }
 
+    // Cascas na largura de uma nervura (o entre-eixo) em volta do centro de cada casca, na linha perpendicular a ela, com pesos de
+    // soma 1: X para as nervuras ao longo de ax e Y para as outras. Na borda ou junto ao maciço vale só a parte que existe.
+    private static Dictionary<int, (List<RowPart> X, List<RowPart> Y)> RibStrips(IReadOnlyList<ShellElement> shells, Vector3 ax, Vector3 ay, double spacing)
+    {
+        var parts = shells.Select(s => s.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).Select(p => (X: Vector3.Dot(p, ax), Y: Vector3.Dot(p, ay))).ToList())
+            .Zip(shells, (points, s) => (s.Id, Points: points, X: points.Average(p => p.X), Y: points.Average(p => p.Y))).ToList();
+        // Quadros do tamanho da maior casca mais meio entre-eixo: a faixa de uma casca só alcança os quadros vizinhos.
+        var cell = spacing / 2 + parts.Select(p => Math.Max(p.Points.Max(q => q.X) - p.Points.Min(q => q.X), p.Points.Max(q => q.Y) - p.Points.Min(q => q.Y))).DefaultIfEmpty().Max();
+        (int, int) Cell(double x, double y) => ((int)Math.Floor(x / cell), (int)Math.Floor(y / cell));
+        var cells = parts.ToLookup(p => Cell(p.X, p.Y));
+        return parts.AsParallel().ToDictionary(p => p.Id, p =>
+        {
+            var (i, j) = Cell(p.X, p.Y);
+            var near = (from a in Enumerable.Range(i - 1, 3) from b in Enumerable.Range(j - 1, 3) from o in cells[(a, b)] select o).ToList();
+            List<RowPart> Strip(Func<(double X, double Y), (double, double)> turn)
+            {
+                var row = near.Select(o => new RowPart(o.Id, Chord([.. o.Points.Select(turn)], 5e-4, spacing / 2))).Where(o => o.Width > 1e-6).ToList();
+                var total = row.Sum(o => o.Width);
+                return [.. row.Select(o => o with { Width = o.Width / total })];
+            }
+
+            return (Strip(q => (q.X - p.X, q.Y - p.Y)), Strip(q => (q.Y - p.Y, q.X - p.X)));
+        });
+    }
+
     // Maior média entre as filas; own quando a laje não passa da face em nenhum lado.
     private static double RowAverage(IReadOnlyList<List<RowPart>> rows, Func<int, double> value, double own) =>
         rows.Count == 0 ? own : rows.Max(r => r.Sum(p => p.Width * value(p.Shell)));

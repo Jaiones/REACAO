@@ -655,17 +655,19 @@ public static partial class SlabChecks
             // Cortante pelo equilíbrio dos momentos, como na maciça (a do elemento erra o dobro ou mais junto aos apoios), fora
             // das cascas que caem dentro da viga de apoio.
             var byId = shells.ToDictionary(x => x.Id);
-            foreach (var ((combination, shId), (qx, qy)) in EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all,
-                         Punched(shells.Where(x => solid.Contains(x.Id)), columns, ribs, across, d - Bar / 2)))
-            {
-                if (inside.ContainsKey(shId))
-                    continue;
-                var r = Along(all[(combination, shId)] with { Qx = qx, Qy = qy }, byId[shId], ribs);
+            var shears = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all,
+                    Punched(shells.Where(x => solid.Contains(x.Id)), columns, ribs, across, d - Bar / 2))
+                .Where(x => !inside.ContainsKey(x.Key.Shell))
+                .ToDictionary(x => x.Key, x => Along(all[x.Key] with { Qx = x.Value.Qx, Qy = x.Value.Qy }, byId[x.Key.Shell], ribs));
+            // A nervura leva a cortante do entre-eixo dela: o pico da casca no canto da região maciça ou no canto de dentro da
+            // laje crescia sem parar com a malha (de 149 para 206 kN, de 0,50 para 0,25 m).
+            var strips = RibStrips([.. shells.Where(x => !solid.Contains(x.Id) && !inside.ContainsKey(x.Id))], ribs, across, s);
+            foreach (var ((combination, shId), r) in shears)
                 if (solid.Contains(shId))
                     solidV = Math.Max(solidV, Math.Max(Math.Abs(r.Qx), Math.Abs(r.Qy)));
                 else
-                    (v, vy) = (Math.Max(v, Math.Abs(r.Qx) * s), Math.Max(vy, Math.Abs(r.Qy) * s));
-            }
+                    (v, vy) = (Math.Max(v, Math.Abs(strips[shId].X.Sum(p => p.Width * shears[(combination, p.Shell)].Qx)) * s),
+                        Math.Max(vy, Math.Abs(strips[shId].Y.Sum(p => p.Width * shears[(combination, p.Shell)].Qy)) * s));
 
             // Na região maciça, a casca com o centro dentro da viga de apoio vale na face dela, pelo equilíbrio com a cortante
             // da própria casca: dentro do apoio o momento sobe até o pico do nó do pilar.

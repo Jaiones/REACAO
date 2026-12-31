@@ -350,6 +350,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Nervurada em duas direções: a cortante da nervura passa a ser a média das cascas na largura do entre-eixo, e não o pico de uma casca só. No contorno da região maciça, a malha de 0,25 m dava 38 % a mais que a de 0,50 m; agora dá 13 %. Laje que reprovava só por esse pico pode passar.
 - O concreto que a laje e a viga moldadas no local têm em comum conta uma vez só no peso próprio, em todos os projetos; o cálculo diz quantos kN são. As cargas dos prédios de concreto caem: os projetos já calculados mudam ao recalcular, e as reações, as fundações e as armaduras com eles.
 - Pilares, emenda: as barras dos lances e as esperas da fundação emendam com o comprimento de ancoragem inteiro (φ 10 em C30: 33 cm, antes 20). "Reduzir a emenda pela sobra de aço", na janela Concreto, volta ao comprimento menor de 9.5.2.3. As barras e as folhas de pilar de projetos existentes mudam: refaça-as. Sapata de divisa: o memorial explica por que a altura não é comparada com (a − ap)/3 na direção da viga alavanca. (#1693)
 - Memorial: tabela com todas as vigas e todos os pilares, com Md, As calculada, As adotada, barras e situação. (#1693)
