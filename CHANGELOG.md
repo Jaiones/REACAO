@@ -417,6 +417,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Configurações do concreto em janela própria, fora da janela onde se editam vigas, pilares e lajes: análise, dimensionamento e detalhamento por tipo de peça, com a explicação e o item da norma ao lado de cada campo. Entraram nela o nó de viga e pilar, o efeito construtivo, o aumento da tensão do solo com vento e a biela do bloco sobre estacas.
 - Menor lado, menor altura e múltiplo dos lados das sapatas isoladas em Configurações do concreto > Fundações, usados ao gerar e ao ajustar sapatas.
 - Bitola do porta-estribo, bitola e altura mínima da armadura de pele e um só espaçamento de estribos no vão, em Configurações do concreto > Vigas.
+- Viga com as barras cortadas de duas em duas: a que sobrava sozinha no vão, cada uma com um comprimento, sai no mesmo corte da vizinha enquanto a mais curta cresce até três vezes o valor de "Igualar barras com diferença de até"; e, das barras que vão ao apoio, vai a última também quando ela sobraria sozinha.
 - Vigas de concreto com menos barras, em vez da menor área de aço, em Configurações do concreto > Vigas.
 - Viga automática com menos barras e mais grossas quando custam até 5 % a mais de aço (4 φ 10 no lugar de 6 φ 8), e com a bitola mais fina só onde a grossa não ancora no apoio extremo.
 - Rotação da viga sob parede de alvenaria (0,0017 rad, NBR 6118, Tabela 13.3), junto da flecha depois da parede, onde o critério traz esse limite.

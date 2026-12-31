@@ -87,7 +87,8 @@ public class BeamDetailingTests
         // pede 30/43,48 = 0,69 cm² (18.3.2.4-b) e nada falta; com 60 kN, 1,38 cm², as quatro barras vão ao apoio (1,78 cm²), sem
         // grampo, como no detalhamento usual (Carvalho e Figueiredo Filho, Cálculo e detalhamento de estruturas usuais de concreto
         // armado, p. 237); com 110 kN, 2,53 cm², nem as quatro bastam: dois grampos por apoio; com 330 kN (a_ℓ = 0,66·d), 5,01 cm²,
-        // três não chegam (0,89 + 3,93 com φ 12,5), e mais uma barra vai ao apoio com eles; com 600 kN, nada resolve.
+        // três não chegam (0,89 + 3,93 com φ 12,5), e as outras duas vão ao apoio com eles (só uma deixaria outra
+        // sozinha para cortar, fora do canto do estribo); com 600 kN, nada resolve.
         BeamDetailingResult Run(double v) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope().Select(p => p with { MPositive = p.MPositive * 0.4, V = v }).ToList(),
             new AdoptedBars(4, 0.008), null, new(0.005, 0.10), new ConcreteDesignParameters(30), new EndSupport(0.10, 0.10), new EndSupport(0.10, 0.10));
         (int Bars, int Pins, bool Ok) At(double v) => Run(v) is var r ? (r.Bars.Where(x => x.Bottom && x.HookStart).Sum(x => x.Quantity), r.Hairpins.Where(p => p.AtStart).Sum(p => p.Count),
@@ -95,7 +96,7 @@ public class BeamDetailingTests
         Assert.Equal((2, 0, true), At(30));
         Assert.Equal((4, 0, true), At(60));
         Assert.Equal((2, 2, true), At(110));
-        Assert.Equal((3, 3, true), At(330));
+        Assert.Equal((4, 3, true), At(330));
         Assert.False(At(600).Ok);
     }
 
@@ -1069,9 +1070,11 @@ public class ConcreteBeamDetailTests
         Assert.True(each.Count >= 4);
         Assert.True(within == 0 ? equal.Count == each.Count : equal.Count < each.Count);
         Assert.Equal(8, equal.Sum(b => b.Quantity));
-        // Nenhuma encurta, e nenhuma cresce mais que o limite.
+        // Sobra no máximo uma barra sozinha: as cortadas saem de duas em duas.
+        Assert.True(within == 0 || equal.Count(b => b.Quantity == 1) <= 1);
+        // Nenhuma encurta, e nenhuma cresce mais que o limite, ou três vezes ele no par das que sobravam sozinhas.
         var pairs = each.SelectMany(b => Enumerable.Repeat(b, b.Quantity)).Zip(equal.SelectMany(b => Enumerable.Repeat(b, b.Quantity)));
-        Assert.All(pairs, p => Assert.True(p.Second.Start <= p.First.Start + 1e-9 && p.Second.End >= p.First.End - 1e-9 && Cut(p.Second) - Cut(p.First) <= within + 1e-9));
+        Assert.All(pairs, p => Assert.True(p.Second.Start <= p.First.Start + 1e-9 && p.Second.End >= p.First.End - 1e-9 && Cut(p.Second) - Cut(p.First) <= (p.Second.Quantity == 2 ? 3 : 1) * within + 1e-9));
     }
 
     [Fact]
