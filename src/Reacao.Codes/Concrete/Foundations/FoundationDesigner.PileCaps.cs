@@ -137,6 +137,74 @@ public static partial class FoundationDesigner
             ? result with { Notes = [.. result.Notes.Where(n => n.Id != "SAPATA_FACE_SUPERIOR")] } : result;
     }
 
+    /// <summary>
+    /// Ancoragem do tirante do bloco (22.7.4.1.1) a partir da face de dentro da estaca, com o gancho da ponta (α = 0,7, 9.4.2.5: a faixa fica longe da
+    /// face lateral) e a compressão da estaca sobre as barras, que a norma deixa contar: 1 − 0,04·p ≥ 0,7, p em MPa (EN 1992-1-1, 8.4.4, α5).
+    /// shortcut: p é o da reação média da combinação da biela; com momento, a estaca menos carregada aperta menos as barras, mas o tirante já
+    /// foi calculado com a mais carregada. Reação por estaca, se algum bloco com momento grande ficar no limite.
+    /// </summary>
+    private static MemberCheck TieAnchorage(Foundation f, MemberCheck tie, double diameter, double ratio, double room, string where)
+    {
+        var (pressure, alpha) = TieHook(f, tie);
+        var need = TieLength(f, diameter, ratio, alpha);
+        var u = room > 0 ? need / room : double.PositiveInfinity;
+        return new("ANCORAGEM_TIRANTE", $"Ancoragem dos tirantes do bloco {where}", Norm with { Item = "22.7.4.1.1 e 9.4.2.5" }, tie.Combination, 0, u,
+            Step("ANCORAGEM_TIRANTE", "Da face de dentro da estaca à ponta da barra", "ℓb,nec ≤ ℓb,disp", u,
+                Sym("φ", diameter * 1000, "mm", "maior bitola da posição"), Sym("As,nec/As,adot", Math.Min(ratio, 1), "", "tração do tirante sobre a das barras gravadas"),
+                Sym("p", pressure, "MPa", "compressão da estaca sobre as barras, Nd/(n·Aest)"), Sym("α", alpha, "", "gancho (0,7) e compressão transversal (1 − 0,04·p ≥ 0,7)"),
+                Sym("ℓb,nec", need, "m", "comprimento necessário, com o mínimo de 9.4.2.5"), Sym("ℓb,disp", room, "m", "da face de dentro da estaca à face do bloco, menos o cobrimento")));
+    }
+
+    private static (double Pressure, double Alpha) TieHook(Foundation f, MemberCheck tie)
+    {
+        var pressure = tie.Trail.Symbols.First(s => s.Name == "Nd").Value / f.Piles!.Count / (Math.PI * Math.Pow(f.PileDiameter ?? 0.3, 2) / 4) / 1000;
+        return (pressure, 0.7 * Math.Clamp(1 - 0.04 * pressure, 0.7, 1));
+    }
+
+    private static double TieLength(Foundation f, double diameter, double ratio, double alpha) =>
+        Detailing.Anchorage.Necessary(diameter, new ConcreteDesignParameters(f.Fck / 1000), Math.Min(ratio, 1), 1, Detailing.AnchorageEnd.Hook, hookAlpha: alpha);
+
+    /// <summary>
+    /// Maior As,nec/As,adot com que a bitola ancora na estaca, na posição de tirante do bloco (ANCORAGEM_TIRANTE): 1 quando ancora com a tração
+    /// toda, 0 quando nem o mínimo de 9.4.2.5 cabe.
+    /// </summary>
+    public static double TieShare(Foundation f, MemberCheckResult result, string position, double diameter)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(result);
+        if (f.Kind != FoundationKind.PileCap || f.Piles is not { Count: > 1 } || result.Checks.FirstOrDefault(c => c.Id == "BIELA_PILAR") is not { } tie)
+            return 1;
+        var room = position == CapBars.Sides ? SideRoom(f) : RowRoom(f, position != "b");
+        var alpha = TieHook(f, tie).Alpha;
+        return TieLength(f, diameter, 0, alpha) > room ? 0 : Math.Min(1, room / TieLength(f, diameter, 1, alpha));
+    }
+
+    // Espaço de ancoragem dos tirantes em a (ou em b), da estaca mais perto da face do bloco.
+    private static double RowRoom(Foundation f, bool alongA) =>
+        (alongA ? f.A : f.B) / 2 - f.Cover - f.Piles!.Max(p => Math.Abs(alongA ? p.X : p.Y)) + (f.PileDiameter ?? 0.3) / 2;
+
+    // O mesmo ao longo dos lados do polígono, com o recuo de até 8 cm que o desenho dá às pontas, sem parar antes da estaca.
+    private static double SideRoom(Foundation f)
+    {
+        var (piles, half) = (f.Piles!, (f.PileDiameter ?? 0.3) / 2);
+        var (cx, cy) = (piles.Average(p => p.X), piles.Average(p => p.Y));
+        var around = piles.OrderBy(p => Math.Atan2(p.Y - cy, p.X - cx)).ToList();
+        double Reach(FoundationPile p, double dx, double dy)
+        {
+            double Axis(double at, double v, double limit) => Math.Abs(v) < 1e-9 ? double.PositiveInfinity : (limit - Math.Sign(v) * at) / Math.Abs(v);
+            return Math.Min(Axis(p.X, dx, f.A / 2 - f.Cover), Axis(p.Y, dy, f.B / 2 - f.Cover));
+        }
+
+        return half + around.Select((p, k) =>
+        {
+            var q = around[(k + 1) % around.Count];
+            var side = Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y));
+            var (dx, dy) = ((q.X - p.X) / side, (q.Y - p.Y) / side);
+            var reach = Math.Min(Reach(p, -dx, -dy), Reach(q, dx, dy));
+            return Math.Max(reach - 0.08, Math.Min(reach, half));
+        }).Min();
+    }
+
     /// <summary>Barras gravadas de cima ("superior a", "superior b") e de "suspensão" contra o que o bloco pede; sem a posição
     /// gravada, reprova, porque o desenho e a lista sairiam sem ela.</summary>
     private static IEnumerable<MemberCheck> ExtraCapBars(IReadOnlyList<FoundationBars> bars, MemberCheckResult result)

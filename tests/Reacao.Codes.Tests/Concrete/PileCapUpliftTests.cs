@@ -219,6 +219,37 @@ public class PileCapUpliftTests
             Assert.True(bars.Where(b => b.Mark == mark).Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4) >= 0.2 * 5 * n * area / 2);
     }
 
+    [Fact]
+    public void TiesAreAnchoredFromTheInnerFaceOfThePile()
+    {
+        // Solução fechada (NBR 6118:2023, 9.3.2.1, 9.4.2.4 e 9.4.2.5; EN 1992-1-1, Tabela 8.2): C25, φ20, fbd = 2,25·0,7·0,3·25^(2/3)/1,4 = 2,885 MPa,
+        // ℓb = 5·434,78/2,885 = 753 mm. Estaca φ30 com 560/2 = 280 kN: p = 3,961 MPa, α = 0,7·(1 − 0,04·3,961) = 0,589. Estaca a 0,45 m do
+        // centro e bloco de 1,20: da face de dentro à ponta, 0,60 − 0,05 − 0,45 + 0,15 = 0,25 m.
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.3, 0.3)], 1.2, 0.6, 0.6, 0.05, 25_000)
+        { PileDiameter = 0.3, PileCapacity = 450, FillHeight = 0, Piles = [new(-0.45, 0), new(0.45, 0)], Bars = [new("tirante", 0.020, 2)] };
+        MemberCheckResult Check(Foundation x) => FoundationDesigner.Check(x, _ => [new("ELS", false, 400), new("ELU", true, 560)], _ => (0, 0));
+        var result = Check(f);
+        var check = result.Checks.Single(c => c.Id == "ANCORAGEM_TIRANTE");
+        var fbd = 2.25 * 0.7 * 0.3 * Math.Pow(25, 2.0 / 3) / 1.4;
+        var lb = 0.005 * (500 / 1.15) / fbd;
+        var alpha = 0.7 * (1 - 0.04 * 0.28 / (Math.PI * 0.0225));
+        var ratio = result.Checks.Single(c => c.Id == "ARMADURA_ADOTADA").Utilization;
+        Assert.Equal(0.25, Value(result, "ANCORAGEM_TIRANTE", "ℓb,disp"), 9);
+        Assert.Equal(Math.Max(alpha * ratio, 0.3) * lb / 0.25, check.Utilization, 6);
+        Assert.True(check.Utilization > 1); // as barras bastam, mas não ancoram
+        Assert.True(ratio < 1);
+
+        // Com a parte da tração que a bitola ancora, a área que ela pede fecha a verificação no limite; a φ12,5 ancora com menos aço.
+        var share = FoundationDesigner.TieShare(f, result, "tirante", 0.020);
+        Assert.Equal(0.25 / (alpha * lb), share, 6);
+        Assert.True(Check(f with { Bars = [new("tirante", 0.020, (int)Math.Ceiling(2 * ratio / share))] }).Checks.Single(c => c.Id == "ANCORAGEM_TIRANTE").Ok);
+        Assert.Equal(1, FoundationDesigner.TieShare(f with { A = 1.6 }, result, "tirante", 0.0125));
+        Assert.Equal(0, FoundationDesigner.TieShare(f with { A = 1.0 }, result, "tirante", 0.025));
+        // Sapata não tem tirante sobre estaca.
+        Assert.DoesNotContain(FoundationDesigner.Check(new Foundation(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 2, 2, 0.6, 0.05, 30_000)
+            { SoilPressure = 300, FillHeight = 0, Bars = [new("a", 0.0125, 11), new("b", 0.0125, 11)] }, _ => [new("ELS", false, 500), new("ELU", true, 700)], _ => (0, 0)).Checks, c => c.Id == "ANCORAGEM_TIRANTE");
+    }
+
     // Triângulo de estacas φ30 a 90 cm com 4 φ12,5 por lado: as pontas recuam até os ganchos subirem livres entre as barras do vizinho, sem
     // sair do cobrimento nem parar antes da estaca. Com 7 φ20 por lado em estacas φ50 não há lugar, e o encontro é contado.
     [Theory]
