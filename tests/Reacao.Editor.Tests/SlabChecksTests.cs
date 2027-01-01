@@ -487,6 +487,52 @@ public sealed class SlabChecksTests
         Assert.True(row.MdBottomX < 1.4 * Q * L * L / 8); // o vão segue sem o fator
     }
 
+    [Theory]
+    [InlineData("nada", 1.35)]
+    [InlineData("viga", 1)]
+    [InlineData("parede", 1)]
+    [InlineData("guarda-corpo", 1.35)]
+    public void Balcony_that_continues_another_slab_without_a_beam_carries_gamma_n(string tip, double gammaN)
+    {
+        // Sala de 3 × 3 m sobre vigas em x = 0 e x = 3 e sacada de 1,2 m e 12 cm noutra placa, que começa 0,2 m além da viga,
+        // presa só na laje da sala. Tabela 13.2: γn = 1,35. Na raiz da placa da sacada, M = γn·1,4·q·C²/2 (estática).
+        const double L = 3, C = 1.2, B = 3, Root = L + 0.2;
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(Root, 0, 0), new(Root, B, 0), new(0, B, 0)], 0.12, C30, 0.2) { LocalAxisX = new Vector3(1, 0, 0) });
+        m.SetPlate(new Plate(2, [new(Root, 0, 0), new(Root + C, 0, 0), new(Root + C, B, 0), new(Root, B, 0)], 0.12, C30, 0.2) { LocalAxisX = new Vector3(1, 0, 0) });
+        var beam = new Section("viga", 0.12, 1e-3, 1e-3, 1e-3) { Bounds = new SectionBounds(-0.1, 0.1, -0.3, 0.3) };
+        var id = 1;
+        foreach (var x in tip == "viga" ? new[] { 0.0, L, Root + C } : [0.0, L])
+            for (var i = 0; i <= 6; i++, id++)
+            {
+                m.AddSupport(Support.Fixed(m.AddNode(id, x, i * 0.5, 0)));
+                if (i > 0)
+                    m.AddMember(new Member(id, m.GetNode(id - 1), m.GetNode(id), beam, C30));
+            }
+
+        if (tip is "parede" or "guarda-corpo")
+        {
+            var z = tip == "parede" ? -2.8 : 1.1;
+            m.SetPlate(new Plate(3, [new(Root + C, 0, z), new(Root + C, B, z), new(Root + C, B, 0), new(Root + C, 0, 0)], 0.12, C30, 0.4) { Kind = PlateKind.Wall });
+        }
+
+        Assert.Equal(gammaN > 1, SlabChecks.Overhangs(m, m.Plates.Single(p => p.Id == 2)).Count > 0);
+        Assert.Equal(gammaN > 1, SlabChecks.Overhangs(m, m.Plates.Single(p => p.Id == 1)).Count > 0); // os 0,2 m além da viga
+        Assert.Equal(gammaN > 1, Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Pr == 1746).Applies(m)); // aviso ao abrir
+        if (tip != "nada")
+            return;
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -Q));
+        q.Add(new PlatePressure(2, -Q));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.4));
+        var row = SlabChecks.Flexure(m, Run(m)).Single(r => r.Plate == 2);
+        Assert.True(row.Ok, row.Error);
+        Assert.Equal(gammaN, row.GammaN, 9);
+        var root = gammaN * 1.4 * Q * C * C / 2;
+        Assert.InRange(-row.MdTopX, 0.8 * root, 1.1 * root); // lido no centro da primeira casca, a 10 cm da raiz: (1,1/1,2)² = 0,84
+    }
+
     // Laje em balanço de C × 3 m sobre uma viga presa em nós a cada 0,5 m, com 1,4·q.
     private static (StructuralModel Model, LoadCase Load) Balcony(double c, double h)
     {
