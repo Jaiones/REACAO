@@ -39,7 +39,7 @@ public sealed partial class FoundationsViewModel
     private string? ReadPile(out PileDesign? pile)
     {
         pile = null;
-        var lines = PileSpt.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var lines = string.IsNullOrWhiteSpace(PileSpt) ? [] : PileSpt.TrimEnd().Split('\n', StringSplitOptions.TrimEntries); // linha vazia no meio mudaria a profundidade das de baixo: erro
         if (lines.Length == 0 && string.IsNullOrWhiteSpace(PileLength))
             return null;
         if (PileType is not { } type || Parse(PileLength) is not > 0 || lines.Length == 0)

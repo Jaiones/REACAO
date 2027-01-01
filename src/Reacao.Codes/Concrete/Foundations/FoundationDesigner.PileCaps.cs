@@ -78,7 +78,7 @@ public static partial class FoundationDesigner
                 Sym("fcd1", limit, "kPa", "limite da biela (22.3.2)"), Sym("Td,a", ta, "kN", "fendilhamento em a, 0,25·Nd·(1 − menor/maior) entre ap e φe"),
                 Sym("Td,b", tb, "kN", "fendilhamento em b"), Sym("As,estribos", steel * 1e4, "cm²", "estribos horizontais fechados na altura do bloco, somando os dois ramos"))),
             steel <= 0 ? null : new(CriteriaIssueKind.Note, "BLOCO_UMA_ESTACA", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
-                "Bloco de uma estaca: estribos horizontais fechados somando {0:0.00} cm² (dois ramos) na altura do bloco, contra o fendilhamento, e estribos verticais construtivos nas duas direções; o detalhamento automático não desenha essa armadura.",
+                "Bloco de uma estaca: estribos horizontais fechados somando {0:0.00} cm² (dois ramos) na altura do bloco, contra o fendilhamento, e estribos verticais construtivos nas duas direções; sugira ou digite a posição \"estribo horizontal\" no Detalhamento e grave.",
                 steel * 1e4), Norm with { Item = "22.7.3" }));
     }
 
@@ -139,12 +139,16 @@ public static partial class FoundationDesigner
             ("As,sup,a", CapBars.TopA, "ARMADURA_SUPERIOR_A", "Barras de cima em a", 1, "22.7.4.1.1"),
             ("As,sup,b", CapBars.TopB, "ARMADURA_SUPERIOR_B", "Barras de cima em b", 1, "22.7.4.1.1"),
             ("As,susp", CapBars.Suspension, "ARMADURA_SUSPENSAO", "Estribos de suspensão", 2, "22.7.4.1.3"),
+            ("As,estribos", CapBars.Hoops, "ARMADURA_FENDILHAMENTO", "Estribos horizontais do bloco", 2, "22.7.3"),
         })
         {
             if (result.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(s => s.Name == symbol && s.Value > 1e-6)) is not { } source)
                 continue;
             var need = source.Trail.Symbols.First(s => s.Name == symbol).Value / 1e4;
             var have = bars.Where(b => CapBars.Is(b, position)).Sum(b => legs * b.Count * Math.PI * b.Diameter * b.Diameter / 4);
+            // Sem os horizontais gravados, a nota BLOCO_UMA_ESTACA já deixa a pendência.
+            if (have <= 0 && position == CapBars.Hoops)
+                continue;
             var u = have > 0 ? need / have : double.PositiveInfinity;
             yield return new MemberCheck(id, title, Norm with { Item = item }, source.Combination, 0, u,
                 Step(id, $"Posição \"{position}\" gravada contra a necessária", "As,nec ≤ As,adot", u,
@@ -162,6 +166,9 @@ public static class CapBars
 
     /// <summary>Estribos verticais fechados entre as estacas; a quantidade é a do bloco todo.</summary>
     public const string Suspension = "suspensão";
+
+    /// <summary>Estribos horizontais fechados do bloco de uma estaca, contra o fendilhamento; a quantidade é a da altura do bloco.</summary>
+    public const string Hoops = "estribo horizontal";
 
     /// <summary>Tirantes nos lados do polígono de três estacas ou mais; a quantidade é a do bloco todo, dividida pelos lados.</summary>
     public const string Sides = "lado";

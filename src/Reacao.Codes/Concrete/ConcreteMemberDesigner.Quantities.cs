@@ -148,9 +148,9 @@ public sealed partial class ConcreteMemberDesigner
             return detail?.Checks.FirstOrDefault(c => c.Id == "ANCORAGEM_FUNDACAO")?.Required + MeshHeight(f) ?? 0;
         }).DefaultIfEmpty(0).Max();
 
-    // As duas malhas de baixo; sem barras gravadas, duas de φ10.
+    // As duas malhas de baixo; sem barras gravadas, duas de φ10. No bloco de uma estaca, os horizontais e os dois verticais de φ 6,3.
     private static double MeshHeight(Foundation f) =>
-        f.Bars is { Count: > 0 } laid ? laid.Where(x => !Foundations.CapBars.Is(x, Foundations.CapBars.TopA) && !Foundations.CapBars.Is(x, Foundations.CapBars.TopB) && !Foundations.CapBars.Is(x, CombinedPositions.Top) && !LeverPositions.IsLever(x)).GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter)) : 0.02;
+        f.Bars is { Count: > 0 } laid ? laid.Where(x => !Foundations.CapBars.Is(x, Foundations.CapBars.TopA) && !Foundations.CapBars.Is(x, Foundations.CapBars.TopB) && !Foundations.CapBars.Is(x, CombinedPositions.Top) && !LeverPositions.IsLever(x)).GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter) + (Foundations.CapBars.Is(g.First(), Foundations.CapBars.Hoops) ? 2 * 0.0063 : 0)) : 0.02;
 
     /// <summary>
     /// Detalha um pilar retangular ou circular (Width = Height = D, <c>Circle</c>) de concreto com as barras dadas ou, nas nulas, com as automáticas: barras iguais de

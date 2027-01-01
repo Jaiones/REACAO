@@ -50,5 +50,11 @@ public sealed class FoundationOverlapTests
         Assert.Equal(inner, all.Take(2));
         Assert.Equal([1000 - 800 * 0.85 / 4.15, 1000 + 30 * 0.85 / 4.15], all.Skip(2).Select(l => Math.Round(l.N, 9)), (a, b) => Math.Abs(a - b) < 1e-6);
         Assert.Same(edge, FoundationChecks.WithLevers(m, m.Foundations[0], 1, edge, _ => []));
+
+        // Na associada dos nós 2 e 3, o nó 3 não recebe viga: as mesmas combinações a mais, com a normal dele.
+        var pair = m.Foundations[1] with { Kind = FoundationKind.CombinedFooting, Columns = [m.Foundations[1].Columns[0], new(3, 0.3, 0.3)] };
+        IReadOnlyList<Reacao.Codes.Concrete.Foundations.FoundationLoad> At(int node) => FoundationChecks.WithLevers(m, pair, node, inner, n => n == 1 ? edge : []);
+        Assert.Equal(all, At(2));
+        Assert.Equal(all.Select(l => (l.Combination, 1000.0)), At(3).Select(l => (l.Combination, l.N)));
     }
 }

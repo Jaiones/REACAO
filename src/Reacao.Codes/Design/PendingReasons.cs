@@ -60,7 +60,7 @@ public static class PendingReasons
         ["SAPATA_FACE_SUPERIOR"] = U("Arme a face de cima da sapata com a As indicada (ou aumente a base até ela não descolar no ELU)."),
         ["VIGA_ALAVANCA_TRACAO"] = U("Ancore com gancho na divisa as barras de baixo da viga alavanca."),
         ["TIRANTE_DE_CIMA"] = U("Arme a face de cima da sapata com a As indicada, junto ao pilar tracionado."),
-        ["BLOCO_UMA_ESTACA"] = U("Detalhe no bloco os estribos horizontais fechados com a As indicada."),
+        ["BLOCO_UMA_ESTACA"] = U("Sugira ou digite a posição \"estribo horizontal\" no Detalhamento da fundação e grave."),
         ["PILAR_LANCE_MAIOR"] = D("Aumente o lance de baixo até cobrir o de cima, ou confira à mão a passagem da carga e a ancoragem das barras no nó."),
         ["ESPACAMENTO_LIVRE"] = D("Ajuste as barras do trecho (bitola, número de camadas ou posição da emenda) até a folga mínima de 18.3.2.2."),
         ["ARMADURA_SUSPENSAO"] = D("Detalhe os estribos de suspensão do apoio indireto."),

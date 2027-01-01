@@ -131,7 +131,11 @@ public static partial class FoundationDesigner
             return result;
         // Na sapata, as de cima são conferidas por WithTop.
         if (f.Kind == FoundationKind.PileCap)
-            result = result with { Checks = [.. result.Checks, .. ExtraCapBars(bars, result)] };
+            result = result with
+            {
+                Checks = [.. result.Checks, .. ExtraCapBars(bars, result)],
+                Notes = bars.Any(b => CapBars.Is(b, CapBars.Hoops) && b.Count > 0) ? [.. result.Notes.Where(n => n.Id != "BLOCO_UMA_ESTACA")] : result.Notes,
+            };
         double Have(string position) => bars.Where(b => b.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase)
             || (position == "a" && b.Position.Trim().Equals("tirante", StringComparison.OrdinalIgnoreCase)))
             .Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4);

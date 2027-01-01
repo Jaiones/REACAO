@@ -33,6 +33,21 @@ public class PileCapUpliftTests
         Assert.Equal(560 / (Math.PI * 0.04) / (0.85 * 0.9 * 25_000 / 1.4), r.Checks.Single(k => k.Id == "BLOCO_UMA_ESTACA").Utilization, 6);
         Assert.Equal(CheckStatus.Ok, r.Status);
         Assert.True(PendingChecks.IsPending(r.Notes.Single(n => n.Id == "BLOCO_UMA_ESTACA")));
+        // Gravados, 3 φ 6,3 fechados (1,87 cm², dois ramos) cobrem os 1,61 cm² e a pendência some.
+        r = FoundationDesigner.Check(f with { Bars = [new(CapBars.Hoops, 0.0063, 3)] }, _ => [new("ELS", false, 400), new("ELU", true, 560)], _ => (0, 0));
+        Assert.Equal(70 / Fyd / (6 * Math.PI * 0.63 * 0.63 / 4), r.Checks.Single(k => k.Id == "ARMADURA_FENDILHAMENTO").Utilization, 6);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "BLOCO_UMA_ESTACA");
+        // No desenho, tudo dentro do cobrimento, e os horizontais por fora dos verticais, sem encostar.
+        var drawn = Rebars(f with { Bars = [new(CapBars.Hoops, 0.008, 4)] });
+        Assert.Equal(["F1.1", "F1.U", "F1.V"], drawn.Select(b => b.Mark).Order());
+        Assert.All(drawn, b => Assert.All(new[] { 0, b.Count - 1 }.SelectMany(i => b.Points.Select(p => p + b.Direction * (i * b.Spacing))), p =>
+        {
+            Assert.InRange(Math.Max(Math.Abs(p.X), Math.Abs(p.Y)), 0, 0.3 - 0.05 - b.Diameter / 2 + 1e-9);
+            Assert.InRange(p.Z, -0.55 + 0.05 + b.Diameter / 2 - 1e-9, -0.05 - b.Diameter / 2 + 1e-9);
+        }));
+        Assert.Equal(0.25 - 0.004 - 0.004 - 0.00315, drawn.Single(b => b.Mark == "F1.V").Points.Max(p => p.Y), 9);
+        Assert.InRange(drawn.Single(b => b.Mark == "F1.V").Spacing, 0.10, 0.15);
+
         // Com momento, uma estaca não equilibra: continua sem verificação.
         r = FoundationDesigner.Check(f, _ => [new("ELS", false, 400), new("ELU", true, 560, Ma: 30)], _ => (0, 0));
         Assert.Contains(r.Notes, n => n.Id == "BIELAS_NAO_APLICAVEIS" && n.Kind == CriteriaIssueKind.Error);

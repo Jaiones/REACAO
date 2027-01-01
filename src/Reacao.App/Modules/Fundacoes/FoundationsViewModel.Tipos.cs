@@ -329,7 +329,7 @@ public sealed partial class FoundationsViewModel
     // As marcas de FoundationRebars: "F3.1" é a primeira posição gravada; as demais têm letra.
     private string Purpose(string mark) => mark[(mark.IndexOf('.') + 1)..] switch
     {
-        "L" => _l["foundations.bars.side"], "S" => _l["foundations.bars.top"], "V" => _l["foundations.bars.vertical"],
+        "L" => _l["foundations.bars.side"], "S" => _l["foundations.bars.top"], "V" or "U" => _l["foundations.bars.vertical"],
         "P" => _l["foundations.bars.pedestal"], "PE" => _l["foundations.bars.pedestalTies"], "E" => _l["foundations.bars.starters"],
         "AS" => _l["foundations.bars.leverTop"], "AC" => _l["foundations.bars.leverTopShort"], "AI" => _l["foundations.bars.leverBottom"], "AP" => _l["foundations.bars.leverSkin"],
         "AE1" => _l["foundations.bars.leverEdge"], "AE2" => _l["foundations.bars.leverSpan"],
@@ -340,6 +340,7 @@ public sealed partial class FoundationsViewModel
             CombinedPositions.Stirrups => _l["foundations.bars.ties"],
             CapBars.Sides => _l["foundations.bars.ring"],
             CapBars.Suspension => _l["foundations.bars.hangers"],
+            CapBars.Hoops => _l["foundations.bars.side"],
             var position => _l.Format("foundations.bars.bottom", position),
         } : "",
     };

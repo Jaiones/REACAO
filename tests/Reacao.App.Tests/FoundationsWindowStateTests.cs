@@ -162,6 +162,25 @@ public sealed class FoundationsWindowStateTests : IDisposable
         Assert.All(f.Checks.Where(c => c.Item is "Barras de cima em a" or "Barras de cima em b" or "Estribos de suspensão"), c => Assert.True(c.Ok, c.Item));
     }
 
+    // Bloco de uma estaca: os estribos horizontais do fendilhamento são sugeridos, conferidos, e a pendência some.
+    [Fact]
+    public void Hoops_of_a_cap_on_one_pile_are_suggested_and_checked()
+    {
+        var f = Open();
+        f.Kind = f.Kinds[1];
+        (f.Piles, f.PileDiameter, f.PileCapacity, f.H, f.A, f.B, f.Ap, f.Bp) = ("1", "0,4", "900", "0,55", "0,6", "0,6", "0,2", "0,3");
+        f.Loads.Clear();
+        f.Loads.Add(new FootingLoadRow("ELS", "400", "0", "0", false));
+        f.Loads.Add(new FootingLoadRow("ELU", "560", "0", "0", true));
+        f.CheckCommand.Execute(null);
+        Assert.Contains(f.Notes, n => n.Contains("estribo horizontal", StringComparison.Ordinal));
+        f.SuggestBarsCommand.Execute(null);
+        Assert.Equal(("6,3", "4"), (f.Bars.Single(b => b.Position == "estribo horizontal").Diameter, f.Bars.Single(b => b.Position == "estribo horizontal").Count));
+        f.CheckCommand.Execute(null);
+        Assert.True(f.Checks.Single(c => c.Item == "Estribos horizontais do bloco").Ok);
+        Assert.DoesNotContain(f.Notes, n => n.Contains("estribo horizontal", StringComparison.Ordinal));
+    }
+
     // Sapata com o pilar tracionado: o concreto simples da face de cima costuma bastar; quem põe a posição a tem sugerida como malha e conferida.
     [Fact]
     public void Top_bars_of_a_footing_in_tension_are_suggested_and_checked()

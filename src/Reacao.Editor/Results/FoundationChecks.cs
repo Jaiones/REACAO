@@ -316,7 +316,7 @@ public static class FoundationChecks
     /// <summary>
     /// Os esforços de <paramref name="f"/> e, quando as vigas alavanca de sapatas de divisa chegam no pilar dela, as mesmas combinações com o
     /// alívio (ou a carga a mais) que elas trazem: a viga não está no modelo de análise. As sem a viga continuam, porque são as que pesam mais no solo.
-    /// shortcut: a associada que recebe viga alavanca fica sem isso, porque as combinações dos dois pilares teriam de mudar juntas.
+    /// Na associada, a combinação a mais sai nos dois pilares, também no que não recebe viga, para as duas continuarem casadas pelo nome.
     /// </summary>
     /// <param name="modelAxes">Esforços de um nó nos eixos X e Y do modelo.</param>
     public static IReadOnlyList<FoundationLoad> WithLevers(StructuralModel model, Foundation f, int node, IReadOnlyList<FoundationLoad> loads, Func<int, IReadOnlyList<FoundationLoad>> modelAxes)
@@ -325,15 +325,17 @@ public static class FoundationChecks
         ArgumentNullException.ThrowIfNull(f);
         ArgumentNullException.ThrowIfNull(loads);
         ArgumentNullException.ThrowIfNull(modelAxes);
-        var edges = f.Kind == FoundationKind.CombinedFooting || f.Columns[0].Node != node ? []
-            : model.Foundations.Where(g => g.Id != f.Id && g.Kind == FoundationKind.EdgeFooting && g.LeverNode == node && g.Columns.Count > 0)
+        int[] nodes = f.Kind == FoundationKind.CombinedFooting ? [.. f.Columns.Select(c => c.Node)] : [f.Columns[0].Node];
+        var edges = !nodes.Contains(node) ? []
+            : model.Foundations.Where(g => g.Id != f.Id && g.Kind == FoundationKind.EdgeFooting && g.LeverNode is { } inner && nodes.Contains(inner) && g.Columns.Count > 0)
                 .Select(g => (Edge: g, Loads: modelAxes(g.Columns[0].Node).ToLookup(l => (l.Combination, l.Ultimate)))).ToList();
         if (edges.Count == 0)
             return loads;
         var extra = new List<FoundationLoad>();
         foreach (var l in loads)
         {
-            var (relief, push) = (0.0, 0.0);
+            // As somas da fundação dizem se a combinação existe; as deste nó, quanto a normal dele muda.
+            var (relief, push, reliefHere, pushHere) = (0.0, 0.0, 0.0, 0.0);
             foreach (var (g, at) in edges)
             {
                 if (at[(l.Combination, l.Ultimate)].FirstOrDefault() is not { } edge)
@@ -345,12 +347,14 @@ public static class FoundationChecks
                 };
                 var one = FoundationDesigner.LeverReaction(g, own, XY(model));
                 (relief, push) = (relief + one.Relief, push + one.Push);
+                if (g.LeverNode == node)
+                    (reliefHere, pushHere) = (reliefHere + one.Relief, pushHere + one.Push);
             }
 
             if (relief > 0.05)
-                extra.Add(l with { Combination = l.Combination + " (alívio da viga alavanca)", N = l.N - relief });
+                extra.Add(l with { Combination = l.Combination + " (alívio da viga alavanca)", N = l.N - reliefHere });
             if (push > 0.05)
-                extra.Add(l with { Combination = l.Combination + " (carga da viga alavanca)", N = l.N + push });
+                extra.Add(l with { Combination = l.Combination + " (carga da viga alavanca)", N = l.N + pushHere });
         }
 
         return [.. loads, .. extra];

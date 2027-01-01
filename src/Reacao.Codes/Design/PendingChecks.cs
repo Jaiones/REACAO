@@ -54,7 +54,7 @@ public static class PendingChecks
         "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, armadura que o detalhamento não desenha
         "TIRANTE_DE_CIMA", // sapata com pilar tracionado, sem as barras de cima gravadas
         "VIGA_ALAVANCA_TRACAO", // viga alavanca com tração embaixo: gancho na ponta da divisa, que o desenho não traz
-        "BLOCO_UMA_ESTACA", // estribos horizontais contra o fendilhamento, que o detalhamento não desenha
+        "BLOCO_UMA_ESTACA", // estribos horizontais contra o fendilhamento, sem a posição gravada
         "ESPACAMENTO_LIVRE", // detalhamento automático com barras abaixo da folga de 18.3.2.2 (inclusive nas emendas)
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, em viga sem detalhamento e em bloco
         "LIGACAO_MESA_ALMA", // viga T ou L (18.3.7): a armadura transversal pedida não é comparada com a da laje
