@@ -1,4 +1,4 @@
-# ADR 0289 — Formato 67: pré-laje como tipo de laje
+# ADR 0290 — Formato 67: pré-laje como tipo de laje
 
 - Situação: proposta (aguarda revisão do João)
 - Data: 2027-01-01

@@ -8,7 +8,7 @@ using Xunit;
 namespace Reacao.Codes.Tests.Concrete;
 
 /// <summary>
-/// Pré-laje treliçada com capa (formato 67, ADR 0289): maciça na direção das placas e só a capa atravessando as juntas (Elliott, Precast Concrete
+/// Pré-laje treliçada com capa (formato 67, ADR 0290): maciça na direção das placas e só a capa atravessando as juntas (Elliott, Precast Concrete
 /// Structures, 2002, 4.5). O exemplo 4.13 (p. 106 a 108) tem placa de 5 cm e capa de 11 cm, vão de 3,50 m, barras φ 16 e cobrimento de 25 mm.
 /// </summary>
 public class PrecastPlankTests

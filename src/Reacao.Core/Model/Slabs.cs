@@ -28,7 +28,7 @@ public enum SlabType
     PostTensioned,
 
     /// <summary>
-    /// Pré-laje treliçada com capa (formato 67, ADR 0289): trabalha como maciça da espessura da placa, e <see cref="SlabSystem.Topping"/>
+    /// Pré-laje treliçada com capa (formato 67, ADR 0290): trabalha como maciça da espessura da placa, e <see cref="SlabSystem.Topping"/>
     /// é o concreto de obra sobre as placas.
     /// </summary>
     PrecastPlank,
