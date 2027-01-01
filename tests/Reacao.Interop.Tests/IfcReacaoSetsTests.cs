@@ -167,9 +167,48 @@ public sealed class IfcReacaoSetsTests
 
         var export = IfcExporter.Export(model);
         Assert.DoesNotContain(export.Warnings, w => w.Contains("fora do arquivo", StringComparison.Ordinal));
-        var pressure = Assert.Single(IfcImporter.Import(export.Text).Model.LoadCases.Single().PlatePressures);
+        var own = IfcImporter.Import(export.Text).Model.LoadCases.Single();
+        Assert.Equal((1, 0), (own.PanelLoads.Count, own.PlatePressures.Count));
+        var pressure = Assert.Single(IfcImporter.Import(WithoutReacaoElements(export.Text)).Model.LoadCases.Single().PlatePressures);
         Assert.Equal((0.9, ShellLoadDirection.GlobalY), (pressure.Value, pressure.Direction));
     }
+
+    /// <summary>
+    /// Fundação e pano voltam pelo conjunto Reacao_Model; se outro programa apagar a barra que um grupo usa, o grupo fica
+    /// de fora com aviso e o resto volta.
+    /// </summary>
+    [Fact]
+    public void Foundation_panel_and_group_come_back_and_a_dangling_one_is_dropped()
+    {
+        var model = new StructuralModel();
+        Node[] n = [model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 3), model.AddNode(3, 4, 0, 3), model.AddNode(4, 4, 0, 0)];
+        var section = new Section("Pilar", 0.08, 1e-3, 1e-3, 1e-4);
+        for (var i = 0; i < 3; i++)
+            model.AddMember(new Member(i + 1, n[i], n[i + 1], section, Concrete));
+        model.AddSupport(Support.Fixed(n[0]));
+        model.AddSupport(Support.Fixed(n[3]));
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.2, 0.4)], 1.6, 1.8, 0.5, 0.05, 25e3) { SoilPressure = 200 }];
+        model.SetMemberGroup(new MemberGroup("Viga", [2]));
+        var load = new LoadCase("Sobrecarga");
+        model.AddLoadCase(load);
+
+        var export = IfcExporter.Export(model);
+        Assert.Contains(export.Warnings, w => w.StartsWith("Só o Reação lê de volta", StringComparison.Ordinal) && w.Contains("1 fundação(ões)"));
+        var back = IfcImporter.Import(export.Text);
+        Assert.Equal(200, Assert.Single(back.Model.Foundations).SoilPressure);
+        Assert.Equal([2], Assert.Single(back.Model.MemberGroups).Members);
+
+        // Grupo apontando para barra que não está no arquivo (outro programa a apagou): sai com aviso, a fundação volta.
+        var text = export.Text.Replace("\"members\":[2]", "\"members\":[9]", StringComparison.Ordinal);
+        Assert.NotEqual(export.Text, text);
+        var dangling = IfcImporter.Import(text);
+        Assert.Single(dangling.Model.Foundations);
+        Assert.Empty(dangling.Model.MemberGroups);
+        Assert.Contains(dangling.Warnings, w => w.Contains("\"memberGroups\" aponta para nó ou barra", StringComparison.Ordinal));
+    }
+
+    /// <summary>O arquivo como outro programa o vê: sem os elementos que só o Reação lê (Reacao_Model.Elements).</summary>
+    internal static string WithoutReacaoElements(string ifc) => ifc.Replace("'Elements.", "'Outro.", StringComparison.Ordinal);
 
     [Fact]
     public void Section_from_the_profile_shape()
