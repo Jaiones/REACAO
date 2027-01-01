@@ -446,6 +446,8 @@ public static class GroupOptimizer
     /// <summary>Flecha das barras do grupo multiplicada pelo fator de cada uma; o resto passa direto.</summary>
     private sealed class ScaledDeflections(IDesignForces inner, IReadOnlyDictionary<int, double> factors, IReadOnlyDictionary<int, double> lateral) : IDesignForces
     {
+        public object Analysis => inner.Analysis;
+
         public IReadOnlyList<DesignCombination> Combinations => inner.Combinations;
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => inner.Stations(memberId, combination);
@@ -539,15 +541,17 @@ public static class GroupOptimizer
     {
         // shortcut: esforços da última análise com os perfis subidos (a rigidez muda pouco); a verificação depois confere.
         // O nó que deixa de sair soldado (o gerador passa à cartela, com o banzo fino ou a diagonal larga demais) também reprova.
-        IReadOnlyList<TubeJointResult> Failing(ModelDocument d)
+        // Só os nós que atendiam, e na troca de um grupo só os que têm barra dele: refazer as ligações do galpão inteiro a cada
+        // perfil testado passava de 5 min no galpão de 10 × 20 m.
+        IReadOnlyList<TubeJointResult> Failing(ModelDocument d, IReadOnlySet<int> nodes)
         {
-            var now = TubeJoints.Check(ModelBridge.ToModel(d), forces, remedies: false);
-            return now.Where(j => passing.ContainsKey(j.Node) && j.Calculated > 1)
-                .Concat(passing.Values.Where(p => !now.Any(j => j.Node == p.Node))).ToList();
+            var now = TubeJoints.Check(ModelBridge.ToModel(d), forces, remedies: false, nodes);
+            return now.Where(j => j.Calculated > 1)
+                .Concat(passing.Values.Where(p => nodes.Contains(p.Node) && !now.Any(j => j.Node == p.Node))).ToList();
         }
         int Group(int member) => work.FindIndex(w => w.Group.Members.Contains(member));
         var raised = new HashSet<int>();
-        var failing = Failing(ApplyAll(document, work, chosen));
+        var failing = Failing(ApplyAll(document, work, chosen), passing.Keys.ToHashSet());
         // Diagonais primeiro (a parede fina delas sai do domínio de validade), depois o banzo.
         var order = failing.SelectMany(j => j.Braces).Select(Group).Concat(failing.Select(j => Group(j.Chord))).Where(i => i >= 0 && ok[i]).Distinct().ToList();
         foreach (var i in order)
@@ -556,6 +560,7 @@ public static class GroupOptimizer
             var nodes = failing.Where(j => work[i].Group.Members.Contains(j.Chord) || j.Braces.Any(work[i].Group.Members.Contains)).Select(j => j.Node).ToHashSet();
             if (nodes.Count == 0)
                 continue;
+            var touched = work[i].Group.Members.Select(id => document.Members[id]).SelectMany(m => new[] { m.Start.Id, m.End.Id }).Where(passing.ContainsKey).ToHashSet();
             var start = chosen[i];
             var applied = ApplyAll(document, work, chosen);
             var (cap, truss) = (Cap(applied, work[i].Group.Members), InTubeTruss(applied, work[i].Group.Members));
@@ -566,7 +571,7 @@ public static class GroupOptimizer
                     continue;
                 var trial = chosen.ToArray();
                 trial[i] = p;
-                var left = Failing(ApplyAll(document, work, trial));
+                var left = Failing(ApplyAll(document, work, trial), touched).Concat(failing.Where(f => !touched.Contains(f.Node))).ToList();
                 // Nem os nós do grupo, nem outro que atendia: a diagonal mais larga acertava a ponta e tirava os nós K do domínio.
                 if (left.Any(j => nodes.Contains(j.Node) || !failing.Any(f => f.Node == j.Node)) && p != work[i].Before)
                     continue;

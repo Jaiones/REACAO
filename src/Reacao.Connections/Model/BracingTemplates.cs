@@ -1932,8 +1932,9 @@ public static partial class BracingTemplates
     /// ligação é dimensionada pela tração e pela compressão das combinações últimas.
     /// </summary>
     /// <param name="firstId">Primeiro número livre; nulo = depois das ligações do modelo.</param>
+    /// <param name="gussets">Falso: sem as cartelas, para quem só quer os nós soldados (<see cref="TubeJoints.Check"/>).</param>
     public static GeneratedConnections Generate(StructuralModel model, ConnectionPreference preference, IDesignForces? forces = null, bool splices = false,
-        IReadOnlySet<int>? nodes = null, int? firstId = null)
+        IReadOnlySet<int>? nodes = null, int? firstId = null, bool gussets = true)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(preference);
@@ -2463,7 +2464,7 @@ public static partial class BracingTemplates
                 }
             }
 
-            foreach (var g in shared)
+            foreach (var g in gussets ? shared : [])
             {
                 // Perna de cantoneira (torre): chapa aparafusada na aba da perna, pela resultante das barras.
                 BoltGroup? legBolts = null;
