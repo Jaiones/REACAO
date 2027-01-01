@@ -54,6 +54,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(FoundationOp), "fundacao")]
 [JsonDerivedType(typeof(ReinforcementOp), "armadura")]
 [JsonDerivedType(typeof(TimberCriterionOp), "criterio_madeira")]
+[JsonDerivedType(typeof(ConcreteCriteriaOp), "criterio_concreto")]
 [JsonDerivedType(typeof(AddLoadCaseOp), "acrescentar_caso")]
 [JsonDerivedType(typeof(AddMemberLoadOp), "acrescentar_carga_barra")]
 [JsonDerivedType(typeof(WallLoadsOp), "cargas_parede")]
@@ -823,7 +824,7 @@ public sealed record TesouraGalpao(double Altura, string? SecaoDiagonal = null, 
 public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double AlturaPilar, double AlturaCumeeira, int Tercas,
     string SecaoPilar, string SecaoViga, string SecaoTerca, string SecaoContraventamento, string Material, string Apoio = "engaste",
     double X = 0, double Y = 0, double Z = 0, PonteRolante? Ponte = null, int Naves = 1, Mezanino? Mezanino = null,
-    TesouraGalpao? Tesoura = null) : ProposalOperation
+    TesouraGalpao? Tesoura = null, bool UmaAgua = false) : ProposalOperation
 {
     private static readonly string[] Names = ["pilar novo", "viga nova", "terça nova", "tirante novo", "viga de rolamento nova", "pilar do mezanino novo", "viga do mezanino nova"];
 
@@ -880,7 +881,7 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
         return Checked(() => GeneratorEdits.Shed(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas, s[0], s[1], s[2], s[3],
             ResolveMaterial(d, Material), SetSupportOp.Type(Apoio), naves: Naves, mezzanineWidth: Mezanino?.Largura ?? 0, mezzanineHeight: Mezanino?.Altura ?? 0,
             mezzanineBeam: Mezanino is { } m ? ResolveSection(d, m.SecaoViga) : null, mezzanineColumn: Mezanino?.SecaoPilar is { } c ? ResolveSection(d, c) : null,
-            crane: Ponte?.ToCrane(ResolveSection(d, Ponte.SecaoViga))));
+            crane: Ponte?.ToCrane(ResolveSection(d, Ponte.SecaoViga)), monoSlope: UmaAgua));
     }
 
     private Section[] Sections(ModelDocument d) =>
@@ -902,7 +903,7 @@ public sealed record ShedOp(double Vao, IReadOnlyList<double> Modulos, double Al
         {
             return GeneratorEdits.ShedLines(new Vec3(X, Y, Z), Vao, Modulos, AlturaPilar, AlturaCumeeira, Tercas,
                 naves: Naves, mezzanineWidth: Mezanino?.Largura ?? 0, mezzanineHeight: Mezanino?.Altura ?? 0,
-                craneHeight: Ponte?.Altura ?? 0, craneOffset: Ponte?.Afastamento ?? 0.5);
+                craneHeight: Ponte?.Altura ?? 0, craneOffset: Ponte?.Afastamento ?? 0.5, monoSlope: UmaAgua);
         }
         catch (ArgumentException e)
         {
@@ -1261,6 +1262,7 @@ public sealed class Proposal
         ["perfil"] = "Configuração > Biblioteca (perfis do usuário)",
         ["criterio_aco"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
         ["criterio_madeira"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
+        ["criterio_concreto"] = "Configuração > Concreto (Configurações do concreto)",
         ["viga_mista"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
         ["acrescentar_caso"] = "Cargas > Casos de carga",
         ["cor_caso"] = "Cargas > Casos de carga",

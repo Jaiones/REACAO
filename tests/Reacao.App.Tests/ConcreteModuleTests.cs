@@ -46,6 +46,39 @@ public sealed class ConcreteModuleTests : IDisposable
     }
 
     [Fact]
+    public void Choosing_a_member_with_the_window_details_it_off_screen_and_shows_it_after()
+    {
+        _s.Vm.Session.OpenJson(Model());
+        _s.Vm.RunAnalysisNow();
+        _s.Vm.OpenConcreteModule();
+        var vm = _s.Vm.ConcreteModule!;
+        var queued = new List<(Action Work, Action Then)>();
+        vm.RunInBackground = (work, then) => queued.Add((work, then));
+        var item = vm.Members.Single();
+        vm.SelectedMember = null;
+        vm.SelectedMember = item;
+
+        // A tela não espera pela conta: fica o aviso e nada da peça anterior.
+        Assert.Single(queued);
+        Assert.Equal(_s.L["concreteModule.working"], vm.WorkingText);
+        Assert.Empty(vm.Bars);
+        queued[0].Work();
+        queued[0].Then();
+        Assert.Equal("", vm.WorkingText);
+        Assert.NotEmpty(vm.Bars);
+
+        // Um clique mais novo vence o anterior, que termina sem mexer na tela.
+        vm.SelectedMember = null;
+        vm.SelectedMember = item;
+        vm.SelectedMember = null;
+        vm.SelectedMember = item;
+        queued[1].Then();
+        Assert.Equal(_s.L["concreteModule.working"], vm.WorkingText);
+        queued[2].Then();
+        Assert.NotEmpty(vm.Bars);
+    }
+
+    [Fact]
     public void Element_tab_details_beam_and_accepts_edited_bars()
     {
         _s.Vm.Session.OpenJson(Model());

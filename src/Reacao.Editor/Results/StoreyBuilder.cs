@@ -63,7 +63,11 @@ public static class StoreyBuilder
             var through = model.Members.Where(m => Math.Min(m.Start.Z, m.End.Z) < zb - Tolerance && Math.Max(m.Start.Z, m.End.Z) > zb + Tolerance).ToList();
             // Pórtico: o andar não tem diagonal (barra inclinada que nasce no pavimento de baixo); senão, contraventado.
             var braced = members.Any(m => Math.Min(m.Start.Z, m.End.Z) < zb + Tolerance && Inclined(m));
-            sections.Add(new(cutNodes, members, shells, through, !braced));
+            // No corte só conta o que toca um nó dele: pedir as forças nodais do resto obrigava a recuperar, em cada combinação
+            // P-Delta, todas as cascas e barras acima do pavimento (69 s na estabilidade de uma casa com 1 484 combinações).
+            var cut = cutNodes.Select(n => n.Id).ToHashSet();
+            sections.Add(new(cutNodes, [.. members.Where(m => cut.Contains(m.Start.Id) || cut.Contains(m.End.Id))],
+                [.. shells.Where(s => s.Nodes.Any(n => cut.Contains(n.Id)))], through, !braced));
         }
 
         return sections;
