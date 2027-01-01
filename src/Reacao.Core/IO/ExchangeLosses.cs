@@ -13,6 +13,9 @@ public enum ExchangeParts
     Plates = 8,
     LoadPanels = 16,
     Shells = 32,
+
+    /// <summary>Dados do projeto sem elemento: análise, vento, critérios, níveis e eixos (o IFC leva num conjunto próprio).</summary>
+    Settings = 64,
 }
 
 /// <summary>
@@ -54,14 +57,17 @@ public static class ExchangeLosses
         Left(m.Reinforcements.Count + m.SlabReinforcements.Count, "armadura(s) adotada(s)");
         Left(m.TimberBuiltUps.Count + m.TimberJoints.Count, "peça(s) composta(s) e ligação(ões) de madeira");
         Left(m.MemberGroups.Count + m.Pieces.Count + m.DeflectionGroups.Count + m.BracingPairs.Count, "grupo(s), peça(s) e par(es) de barras");
-        Left(m.DesignCriteria.Count, "critério(s) de projeto");
+        Part(ExchangeParts.Settings, m.DesignCriteria.Count, "critério(s) de projeto");
         Left(m.SeismicCases.Count, "caso(s) sísmico(s)");
-        Left((m.Wind is null ? 0 : 1) + m.NeighborBuildings.Count + m.WindTunnel.Count + m.LoadReductionFloors.Count,
+        Part(ExchangeParts.Settings, (m.Wind is null ? 0 : 1) + m.NeighborBuildings.Count + m.WindTunnel.Count + m.LoadReductionFloors.Count,
             "dado(s) de vento, vizinhança, túnel e redução de sobrecarga (os casos gerados vão como casos comuns)");
-        Left(m.Analysis.ConstructionSequence ? 1 : 0, "opção de efeito construtivo");
-        Left((m.Analysis.RigidJoints ? 1 : 0) + (m.Analysis.FlexibleWideColumns ? 1 : 0), "opção(ões) do nó viga–pilar");
-        Left(m.Levels.Count + m.GridAxes.Count + m.Layers.Count + m.Views.Count + m.Underlays.Count,
-            "nível(is), eixo(s), camada(s), vista(s) e desenho(s) de fundo");
+        Part(ExchangeParts.Settings, m.Analysis.ConstructionSequence ? 1 : 0, "opção de efeito construtivo");
+        Part(ExchangeParts.Settings, (m.Analysis.RigidJoints ? 1 : 0) + (m.Analysis.FlexibleWideColumns ? 1 : 0), "opção(ões) do nó viga–pilar");
+        if (carried.HasFlag(ExchangeParts.Settings))
+            Left(m.Layers.Count + m.Views.Count + m.Underlays.Count, "camada(s), vista(s) e desenho(s) de fundo");
+        else
+            Left(m.Levels.Count + m.GridAxes.Count + m.Layers.Count + m.Views.Count + m.Underlays.Count,
+                "nível(is), eixo(s), camada(s), vista(s) e desenho(s) de fundo");
         return left.Count == 0 ? null : $"Não exportados (ficam só no .reacao): {string.Join(", ", left)}.";
     }
 }

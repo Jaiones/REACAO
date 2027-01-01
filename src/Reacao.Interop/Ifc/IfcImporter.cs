@@ -237,6 +237,11 @@ public static class IfcImporter
                 Design = IfcNames.FromJson<MemberDesign>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Design)),
                 WebOpenings = IfcNames.FromJson<List<MemberWebOpening>>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.WebOpenings)) is { } holes
                     && holes.All(o => o is not null && o.Problem(double.PositiveInfinity, null) is null) ? holes : [],
+                Modifiers = IfcNames.FromJson<StiffnessModifiers>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Modifiers)) is { } k
+                    && k.Values.All(v => v > 0 && double.IsFinite(v)) ? k : null,
+                Criterion = IfcNames.FromJson<CriterionLink>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Criterion)) is { Name.Length: > 0 } link ? link : null,
+                Placement = IfcNames.FromJson<SectionPlacement>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Placement)) is { } placement
+                    && (placement.Point == InsertionPoint.Centroid || section.Bounds is not null) ? placement : null,
             });
         }
 
@@ -293,6 +298,29 @@ public static class IfcImporter
             cases[lc] = ImportCase(model, lc, nodes, members, plates, length, force, units, shared, warnings);
         }
 
+        // Descrição e o que o Reação grava do caso além das cargas (vento gerado, imperfeição, classes de γ e ψ, cor).
+        foreach (var (lc, c) in cases)
+        {
+            if (!string.IsNullOrEmpty(lc.Description))
+                c.Description = lc.Description;
+            var own = lc.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>()
+                .Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values));
+            if (IfcNames.FromJson<IfcNames.CaseData>(Text(own, IfcNames.CaseSet, IfcNames.Case)) is not { } data)
+                continue;
+            c.Occurrence = data.Occurrence;
+            c.GammaClass = data.GammaClass;
+            c.PsiClass = data.PsiClass;
+            c.Color = data.Color;
+            c.WindOrigin = data.WindOrigin;
+            if (data.ImperfectionSource is { } source && data.ImperfectionDirection is { } direction && data.ImperfectionAngle is { } angle)
+            {
+                if (cases.Values.FirstOrDefault(x => x.Name == source && !ReferenceEquals(x, c)) is { } origin)
+                    c.Imperfection = new ImperfectionLink(origin, direction, angle);
+                else
+                    warnings.Add($"Caso \"{c.Name}\": imperfeição do caso \"{source}\", que não está no arquivo; lido como caso comum.");
+            }
+        }
+
         var skipped = 0;
         foreach (var group in groups.Where(g => g.PredefinedType == IfcLoadGroupTypeEnum.LOAD_COMBINATION))
         {
@@ -332,6 +360,12 @@ public static class IfcImporter
         {
             warnings.Add($"{skipped} combinação(ões) com termo que não é caso de carga: não lida(s).");
         }
+
+        // Dados do projeto gravados pelo Reação (análise, vento, critérios, níveis, eixos, dados da obra).
+        var settings = analysis.IsDefinedBy.SelectMany(r => r.RelatingPropertyDefinition).OfType<IfcPropertySet>()
+            .Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values));
+        if (Text(settings, IfcNames.ModelSet, IfcNames.Settings) is { } json)
+            IfcModelSettings.Apply(json, model, warnings);
 
         return new IfcImportResult(model, warnings, onMembers.Count);
     }
@@ -580,7 +614,10 @@ public static class IfcImporter
             var norm = Math.Sqrt(a.Sum(v => v * v));
             if (Math.Abs(z[2, 0] * a[0] + z[2, 1] * a[1] + z[2, 2] * a[2] - norm) < 1e-9 * Math.Max(1, norm))
             {
-                return Math.Abs(roll) < 1e-15 ? 0 : roll;
+                // −π e π são o mesmo giro: o Reação grava π.
+                // O eixo vem com os dígitos do arquivo: giro a menos de 1e-7 rad de um múltiplo de 90° é o próprio.
+                var quarter = Math.Round(roll / (Math.PI / 2));
+                return Math.Abs(roll - quarter * Math.PI / 2) < 1e-7 ? (quarter == -2 ? 2 : quarter) * Math.PI / 2 : roll;
             }
         }
 
@@ -650,6 +687,8 @@ public static class IfcImporter
             {
                 Profile = IfcNames.FromJson<CatalogReference>(Text(Sets(mp.Profile), IfcNames.ProfileSet, IfcNames.Catalog)),
                 AxisOnLocalY = Enum.TryParse<SectionAxis>(Text(Sets(mp.Profile), IfcNames.ProfileSet, IfcNames.Axis), out var axis) ? axis : null,
+                Bounds = IfcNames.FromJson<SectionBounds>(Text(Sets(mp.Profile), IfcNames.ProfileSet, IfcNames.Bounds)) is { } b
+                    && b.YMin < b.YMax && b.ZMin < b.ZMax ? b : null,
             };
         }
 
@@ -738,7 +777,11 @@ public static class IfcImporter
                 TwistFactor = Factor(IfcNames.Twist),
                 Hinged = own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
                     .Any(p => p.Name == IfcNames.Hinged && p.NominalValue?.Value is true),
+                Alignment = Enum.TryParse<PlateAlignment>(Text(own, IfcNames.PlateSet, IfcNames.Alignment), out var alignment) ? alignment : PlateAlignment.Middle,
             };
+            if (own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
+                .FirstOrDefault(p => p.Name == IfcNames.MeshSize)?.NominalValue?.Value is double mesh && mesh > 0 && double.IsFinite(mesh))
+                plate = plate with { MeshSize = mesh }; // em m, como o Reação grava
             double Factor(string name) => own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
                 .FirstOrDefault(p => p.Name == name)?.NominalValue?.Value is double f && f is > 0 and <= 1 ? f : 1;
         }

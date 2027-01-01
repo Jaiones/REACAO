@@ -32,6 +32,7 @@ public static class IfcExporter
             building,
             name,
             model.Space == ModelSpace.PlaneXZ ? IfcAnalysisModelTypeEnum.IN_PLANE_LOADING_2D : IfcAnalysisModelTypeEnum.LOADING_3D);
+        _ = new IfcPropertySet(analysis, IfcNames.ModelSet, new IfcPropertySingleValue(db, IfcNames.Settings, new IfcText(IfcModelSettings.Write(model))));
 
         // Só os nós das barras: o IFC exige que o nó analítico ligue ao menos uma barra (os de cascas e sólidos não vão).
         var used = model.Members.SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
@@ -104,6 +105,12 @@ public static class IfcExporter
                 ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Design, new IfcText(IfcNames.Json(design))));
             if (m.WebOpenings.Count > 0)
                 ownMember.Add(new IfcPropertySingleValue(db, IfcNames.WebOpenings, new IfcText(IfcNames.Json(m.WebOpenings))));
+            if (m.Modifiers is { } modifiers)
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Modifiers, new IfcText(IfcNames.Json(modifiers))));
+            if (m.Criterion is { } criterion)
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Criterion, new IfcText(IfcNames.Json(criterion))));
+            if (m.Placement is { } placement)
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Placement, new IfcText(IfcNames.Json(placement))));
             if (ownMember.Count > 0)
                 _ = new IfcPropertySet(member, IfcNames.MemberSet, ownMember);
         }
@@ -127,12 +134,13 @@ public static class IfcExporter
             if (p.StiffnessFactor != 1) { lost.Add("fator de rigidez"); own.Add(new IfcPropertySingleValue(db, IfcNames.Stiffness, new IfcReal(p.StiffnessFactor))); }
             if (p.TwistFactor != 1) { lost.Add("fator de torção"); own.Add(new IfcPropertySingleValue(db, IfcNames.Twist, new IfcReal(p.TwistFactor))); }
             if (p.Hinged) { lost.Add("apoio sem continuidade"); own.Add(new IfcPropertySingleValue(db, IfcNames.Hinged, new IfcBoolean(true))); }
+            // Sem perda para os outros programas (desenho e malha), mas o Reação quer de volta.
+            if (p.Alignment != PlateAlignment.Middle) own.Add(new IfcPropertySingleValue(db, IfcNames.Alignment, new IfcLabel(p.Alignment.ToString())));
+            own.Add(new IfcPropertySingleValue(db, IfcNames.MeshSize, new IfcReal(p.MeshSize)));
+            // O Reação lê de volta pelo conjunto próprio; os outros programas veem a superfície maciça.
+            _ = new IfcPropertySet(plates[p.Id], IfcNames.PlateSet, own);
             if (lost.Count > 0)
-            {
-                // O Reação lê de volta pelo conjunto próprio; os outros programas veem a superfície maciça.
-                _ = new IfcPropertySet(plates[p.Id], IfcNames.PlateSet, own);
                 solid.Add((p.Id, string.Join(", ", lost)));
-            }
         }
 
         // Um aviso por tipo de perda: a barra de mensagens mostra só os primeiros, e um por laje esconderia os outros.
@@ -161,7 +169,7 @@ public static class IfcExporter
         }
 
         // O IFC leva o pórtico de barras com placas, apoios, cargas e combinações; o resto é avisado, para não sumir em silêncio.
-        if (ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates) is { } left)
+        if (ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates | ExchangeParts.Settings) is { } left)
         {
             warnings.Insert(0, left); // primeiro: a barra de mensagens mostra só os três primeiros avisos
         }
@@ -186,10 +194,6 @@ public static class IfcExporter
             warnings.Add($"Barra {m.Id}: base elástica não exportada.");
         }
 
-        if (m.Modifiers is not null)
-        {
-            warnings.Add($"Barra {m.Id}: modificadores de rigidez não exportados.");
-        }
     }
 
     private static IfcStructuralLoadCase ExportCase(
@@ -212,7 +216,10 @@ public static class IfcExporter
                 _ => IfcActionTypeEnum.VARIABLE_Q,
             },
             Purpose = c.Nature.ToString(),
+            Description = c.Description,
         };
+        if (IfcNames.CaseData.From(c) is { } data)
+            _ = new IfcPropertySet(lc, IfcNames.CaseSet, new IfcPropertySingleValue(db, IfcNames.Case, new IfcText(IfcNames.Json(data))));
         if (c.IncludeSelfWeight)
         {
             lc.SelfWeightCoefficients = Tuple.Create(0.0, 0.0, -c.SelfWeightFactor);
@@ -452,7 +459,7 @@ public static class IfcExporter
         properties.AddProperty(new IfcPropertySingleValue(db, "ShearAreaY", new IfcAreaMeasure(s.ShearAreaY)));
         properties.AddProperty(new IfcPropertySingleValue(db, "ShearAreaZ", new IfcAreaMeasure(s.ShearAreaZ)));
         properties.AddProperty(new IfcPropertySingleValue(db, "WarpingConstant", new IfcWarpingConstantMeasure(s.WarpingConstant)));
-        if (s.Profile is not null || s.AxisOnLocalY is not null)
+        if (s.Profile is not null || s.AxisOnLocalY is not null || s.Bounds is not null)
         {
             // Perfil de catálogo e posição (em pé ou deitado), para a verificação pela norma na volta.
             var own = new IfcProfileProperties(profile) { Name = IfcNames.ProfileSet };
@@ -460,6 +467,8 @@ public static class IfcExporter
                 own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Catalog, new IfcText(IfcNames.Json(catalog))));
             if (s.AxisOnLocalY is { } axis)
                 own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Axis, new IfcLabel(axis.ToString())));
+            if (s.Bounds is { } bounds)
+                own.AddProperty(new IfcPropertySingleValue(db, IfcNames.Bounds, new IfcText(IfcNames.Json(bounds))));
         }
 
         return profile;
@@ -530,6 +539,27 @@ internal static class IfcNames
     public const string Stiffness = "StiffnessFactor";
     public const string Twist = "TwistFactor";
     public const string Hinged = "Hinged";
+    public const string Alignment = "Alignment";
+    public const string MeshSize = "MeshSize";
+    public const string Modifiers = "Modifiers";
+    public const string Criterion = "Criterion";
+    public const string Placement = "Placement";
+    public const string Bounds = "Bounds";
+    public const string CaseSet = "Reacao_LoadCase";
+    public const string Case = "Case";
+    public const string ModelSet = "Reacao_Model";
+    public const string Settings = "Settings";
+
+    /// <summary>O que o caso tem além das cargas; a imperfeição aponta o caso de origem pelo nome.</summary>
+    internal sealed record CaseData(
+        LoadOccurrence Occurrence, string? GammaClass, string? PsiClass, string? Color, WindCaseOrigin? WindOrigin,
+        string? ImperfectionSource, LoadDirection? ImperfectionDirection, double? ImperfectionAngle)
+    {
+        public static CaseData? From(LoadCase c) =>
+            c.Occurrence == default && c.GammaClass is null && c.PsiClass is null && c.Color is null && c.WindOrigin is null && c.Imperfection is null
+                ? null
+                : new(c.Occurrence, c.GammaClass, c.PsiClass, c.Color, c.WindOrigin, c.Imperfection?.Source.Name, c.Imperfection?.Direction, c.Imperfection?.Angle);
+    }
 
     private static readonly System.Text.Json.JsonSerializerOptions Options = new()
     {
