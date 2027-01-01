@@ -59,9 +59,9 @@ internal sealed class PDeltaRecovery
         && terms.All(t => !t.Result.ShellStrain && !t.Result.Diagnostics.Any(d => d.Code == "ROTACOES_TRAVADAS"));
 
     public AnalysisResult Result(string name, PDeltaPredictor.Prediction p, CaseData data, IReadOnlyList<(AnalysisResult Result, double Factor)> terms,
-        int[] memberIds, double[] ends, double[] second)
+        int[] memberIds, double[] ends, IReadOnlyDictionary<int, (double Axial, double[] Ends)> secondOrder, double[][] caseU)
     {
-        var (u, delta) = (p.U, p.Delta);
+        var u = p.U;
         var reactions = Reactions(p, terms);
         // As cargas fictícias −K_g·u têm resultante de força nula e momento N·Δ: o momento de 2ª ordem das cargas.
         var (loads, supports) = (new ResultantAccumulator(), new ResultantAccumulator());
@@ -110,7 +110,7 @@ internal sealed class PDeltaRecovery
             new EquilibriumCheck(applied, supports.ToResultant(), forceScale, momentScale),
             notes)
         {
-            SecondOrder = PackedRows.SecondOrder(memberIds, second),
+            SecondOrder = secondOrder,
             NodeForces = new ComputedRows<double[]>(memberIds, id =>
             {
                 ((PackedRows<MemberEndForces>)endForces).TryGetSpan(id, out var f);
@@ -129,22 +129,35 @@ internal sealed class PDeltaRecovery
 
                 return (at, s.Matrices.Axes);
             }),
-            // Soma dos casos (com as cargas do elemento) mais a rigidez vezes a parte de 2ª ordem dos deslocamentos.
+            // Soma dos casos (com as cargas do elemento) mais a rigidez vezes a parte de 2ª ordem dos deslocamentos. A parte de 2ª
+            // ordem sai de u menos a soma dos casos, em vez de guardar mais um vetor do tamanho de u por combinação.
             ShellNodeForces = new ComputedRows<double[]>(_shellIds, id =>
             {
                 var s = Shells[_shell[id]];
                 var stiffness = ShellCache.Of(s.Shell).Global;
+                Span<double> delta = stackalloc double[s.Map.Length];
+                for (var i = 0; i < delta.Length; i++)
+                {
+                    delta[i] = u[s.Map[i]];
+                }
+
                 var f = new double[s.Map.Length];
+                for (var t = 0; t < terms.Count; t++)
+                {
+                    var (result, factor) = terms[t];
+                    var (part, own) = (caseU[t], result.ShellNodeForces[id]);
+                    for (var i = 0; i < delta.Length; i++)
+                    {
+                        delta[i] -= factor * part[s.Map[i]];
+                        f[i] += factor * own[i];
+                    }
+                }
+
                 for (var i = 0; i < f.Length; i++)
                 {
-                    foreach (var (result, factor) in terms)
-                    {
-                        f[i] += factor * result.ShellNodeForces[id][i];
-                    }
-
                     for (var j = 0; j < f.Length; j++)
                     {
-                        f[i] += stiffness[i, j] * delta[s.Map[j]];
+                        f[i] += stiffness[i, j] * delta[j];
                     }
                 }
 
