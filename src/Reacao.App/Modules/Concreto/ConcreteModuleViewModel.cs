@@ -912,7 +912,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         {
             if (!ConcreteMemberDesigner.IsComposite(model.GetMember(id)) || ConcreteMemberDesigner.ColumnRebars(model, id, forces) is not { } core)
             {
-                ElementMessage = _l["concreteModule.error.column"];
+                ElementMessage = WhyNotChecked(new ConcreteMemberDesigner().Check(model, forces, [id]).FirstOrDefault());
                 return;
             }
 

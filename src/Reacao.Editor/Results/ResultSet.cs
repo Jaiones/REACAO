@@ -291,7 +291,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -377,6 +377,39 @@ public static class AnalysisRunner
     /// Panos escolhidos para o vento que nenhum caso gerado carrega (telhado fora das tabelas da norma, por exemplo): o
     /// aviso do gerador só aparece na hora de gerar, e sem ele a sucção que falta passa despercebida no resultado.
     /// </summary>
+    /// <summary>
+    /// Lajes sem nenhuma carga em caso variável (LAJE_SEM_SOBRECARGA): a NBR 6120:2019 pede carga de uso em todo piso
+    /// (6.1, Tabela 10) e, na cobertura, a de manutenção (6.4). Conta a pressão e a carga em linha da laje e o pano de carga
+    /// cujo centro fica no plano e dentro da caixa da laje. Sem caso variável no modelo, não avisa (modelo de estudo).
+    /// </summary>
+    public static IReadOnlyList<int> SlabsWithoutLiveLoad(StructuralModel model)
+    {
+        var live = model.LoadCases.Where(c => c.Nature == LoadNature.Variable).ToList();
+        if (live.Count == 0) return [];
+        var loaded = live.SelectMany(c => c.PlatePressures.Select(l => l.Plate).Concat(c.PlateLineLoads.Select(l => l.Plate))).ToHashSet();
+        var panels = live.SelectMany(c => c.PanelLoads.Select(l => l.Panel)).Distinct()
+            .Select(model.FindLoadPanel).OfType<LoadPanel>().Select(p => p.Outline.Aggregate(Vector3.Zero, (a, b) => a + b) * (1.0 / p.Outline.Count)).ToList();
+        return model.Plates.Where(p => p.Kind == PlateKind.Slab && Math.Abs(PlaneGeometry.Normal(p.Outline).Z) > 0.5 && !loaded.Contains(p.Id)
+                && !panels.Any(c => OnPlate(p, c)))
+            .Select(p => p.Id).ToList();
+
+        // shortcut: caixa da laje em vez do contorno; laje em L com pano no recorte passa por carregada.
+        static bool OnPlate(Plate plate, Vector3 c)
+        {
+            var n = PlaneGeometry.Normal(plate.Outline);
+            if (Math.Abs(Vector3.Dot(c - plate.Outline[0], n)) > 0.01) return false;
+            return c.X >= plate.Outline.Min(q => q.X) - 0.01 && c.X <= plate.Outline.Max(q => q.X) + 0.01
+                && c.Y >= plate.Outline.Min(q => q.Y) - 0.01 && c.Y <= plate.Outline.Max(q => q.Y) + 0.01;
+        }
+    }
+
+    private static IEnumerable<ResultMessage> SlabsWithoutLiveLoadMessages(StructuralModel model)
+    {
+        var bare = SlabsWithoutLiveLoad(model);
+        return bare.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "LAJE_SEM_SOBRECARGA",
+            $"Laje(s) sem carga em nenhum caso variável: {string.Join(", ", bare.Take(12).Select(id => $"L{id}"))}{(bare.Count > 12 ? "…" : "")}. Contra a segurança: a NBR 6120 pede a carga de uso do piso (Tabela 10) e, na cobertura, a de manutenção (6.4). Ponha a carga num caso de natureza variável, ou confira se ela veio por outro caminho (cargas nos nós).", [])];
+    }
+
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
     {
         var bare = UnloadedWindPanels(model);
@@ -472,7 +505,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)

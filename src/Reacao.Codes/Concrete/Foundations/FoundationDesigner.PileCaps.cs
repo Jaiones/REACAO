@@ -59,6 +59,30 @@ public static partial class FoundationDesigner
     }
 
     /// <summary>
+    /// Bloco de uma estaca, com a carga centrada: a compressão passa direto do pilar à estaca e abre o concreto onde a seção muda. Em cada
+    /// direção, Td = 0,25·Nd·(1 − menor/maior) entre o lado do pilar e φe, em estribos horizontais fechados (P. S. Bastos, Blocos de
+    /// Fundação, UNESP, 2023, item 5, p. 4: T = 0,25·P·(1 − ap/φe)), e a biela vertical sobre a estaca até fcd1 (22.3.2). O contato
+    /// do pilar com o bloco (21.2.1) é CONCRETO_DA_PONTA, no pilar.
+    /// </summary>
+    private static (MemberCheck Check, CriteriaIssue? Hoops) SinglePileCap(FoundationLoad l, FoundationColumn column, double pile, double pileArea, ConcreteDesignParameters concrete)
+    {
+        double Split(double side) => 0.25 * l.N * (1 - Math.Min(side, pile) / Math.Max(side, pile));
+        var (ta, tb) = (Split(column.Ap), Split(column.Bp));
+        // Cada estribo fechado corta a seção com dois ramos nas duas direções: governa a pior.
+        var steel = StrutAndTie.TieSteel(Math.Max(ta, tb));
+        var (sigma, limit) = (l.N / pileArea, StrutAndTie.StrutStrength(StrutNode.Ccc, concrete));
+        var u = sigma / limit;
+        return (new MemberCheck("BLOCO_UMA_ESTACA", "Bloco de uma estaca: biela vertical e fendilhamento", Norm with { Item = "21.2, 22.3.2 e 22.7.3" }, l.Combination, 0, u,
+            Step("BLOCO_UMA_ESTACA", "Carga direta do pilar à estaca", "σ ≤ fcd1", u,
+                Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("φe", pile, "m", "diâmetro da estaca"), Sym("σ", sigma, "kPa", "tensão sobre a estaca"),
+                Sym("fcd1", limit, "kPa", "limite da biela (22.3.2)"), Sym("Td,a", ta, "kN", "fendilhamento em a, 0,25·Nd·(1 − menor/maior) entre ap e φe"),
+                Sym("Td,b", tb, "kN", "fendilhamento em b"), Sym("As,estribos", steel * 1e4, "cm²", "estribos horizontais fechados na altura do bloco, somando os dois ramos"))),
+            steel <= 0 ? null : new(CriteriaIssueKind.Note, "BLOCO_UMA_ESTACA", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
+                "Bloco de uma estaca: estribos horizontais fechados somando {0:0.00} cm² (dois ramos) na altura do bloco, contra o fendilhamento, e estribos verticais construtivos nas duas direções; sugira ou digite a posição \"estribo horizontal\" no Detalhamento e grave.",
+                steel * 1e4), Norm with { Item = "22.7.3" }));
+    }
+
+    /// <summary>
     /// Armadura de suspensão total, m²: com alguma estaca a mais de três alturas do bloco da vizinha (22.7.4.1.3),
     /// Nd/(1,5·n·fyd), com Nd = n·Rmáx (P. S. Bastos, Blocos de Fundação, UNESP, 2023, p. 16). Zero quando não precisa.
     /// </summary>
@@ -74,6 +98,45 @@ public static partial class FoundationDesigner
             "Estacas a {0:0.##} m entre eixos, mais que três vezes a altura do bloco: armadura de suspensão de {1:0.##} cm², em estribos verticais fechados entre as estacas, somando os dois ramos.",
             WidestGap(piles), steel * 1e4), Norm with { Item = "22.7.4.1.3" });
 
+    /// <summary>
+    /// Sapata com o pilar tracionado ou com a base descolada: as barras de cima (As,sup,a e As,sup,b) contra as posições "superior a" e "superior b" gravadas; sem elas, a
+    /// pendência TIRANTE_DE_CIMA, a não ser quando a tração cabe no concreto simples da face de cima (24.5.2, como em FLEXAO_FACE_SUPERIOR).
+    /// shortcut: na associada a posição não é desenhada, e a pendência fica.
+    /// </summary>
+    private static MemberCheckResult WithTop(Foundation f, MemberCheckResult result, bool seismic)
+    {
+        var concrete = new ConcreteDesignParameters(f.Fck / 1000);
+        var drawn = f.Kind != FoundationKind.CombinedFooting;
+        // Piramidal: o módulo com as rampas é menor que h²/6, e a armadura vai sempre.
+        var plain = drawn && !f.IsSloped && !seismic && concrete.FckMPa <= 40 ? 0.85 * 0.7 * concrete.Fctm / (1.2 * 1.4) * f.H * f.H / 6 : 0;
+        var covered = true;
+        foreach (var (symbol, position, id, width) in new[] { ("As,sup,a", CapBars.TopA, "ARMADURA_SUPERIOR_A", f.B), ("As,sup,b", CapBars.TopB, "ARMADURA_SUPERIOR_B", f.A) })
+        {
+            // Do pilar tracionado (bielas) e da base que descola (FLEXAO_FACE_SUPERIOR, com a nota dela): vale a maior.
+            double Of(MemberCheck c) => c.Trail.Symbols.FirstOrDefault(s => s.Name == symbol)?.Value is > 0 and var v ? v / 1e4 : 0;
+            if (result.Checks.Where(c => Of(c) > 0).MaxBy(Of) is not { } source)
+                continue;
+            var need = Of(source);
+            var flap = result.Checks.Any(c => c.Id == "FLEXAO_FACE_SUPERIOR" && Of(c) > 0);
+            var have = drawn ? (f.Bars ?? []).Where(b => CapBars.Is(b, position)).Sum(b => b.Count * Area(b.Diameter)) : 0;
+            if (have > 0)
+            {
+                var u = need / have;
+                result = result with { Checks = [.. result.Checks, new MemberCheck(id, $"Barras de cima em {position[^1]}", Norm with { Item = "22.6.3" }, source.Combination, 0, u,
+                    Step(id, $"Posição \"{position}\" gravada contra a armadura da face de cima", "As,nec ≤ As,adot", u,
+                        Sym("As,nec", need * 1e4, "cm²", "tirante do pilar tracionado ou flexão da aba que descola"), Sym("As,adot", have * 1e4, "cm²", "barras gravadas na posição")))] };
+            }
+            covered &= have > 0 || !flap;
+            if (have <= 0 && result.Checks.Where(c => c.Id != "FLEXAO_FACE_SUPERIOR" && Of(c) > 0).MaxBy(Of) is { } pulled && Of(pulled) * Nbr6118.Fyd(500_000) * (f.H - f.Cover - 0.01) / width > plain)
+                result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "TIRANTE_DE_CIMA", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
+                    "Pilar tracionado em {0}: a face de cima da sapata pede {1:0.00} cm² na direção {2}{3}.", pulled.Combination, Of(pulled) * 1e4, position[^1],
+                    drawn ? $"; sugira ou digite a posição \"{position}\" no Detalhamento e grave" : ", junto ao pilar tracionado, que o desenho automático não traz"), Norm with { Item = "22.6.3" })] };
+        }
+
+        return covered && drawn && result.Checks.Any(c => c.Id.StartsWith("ARMADURA_SUPERIOR", StringComparison.Ordinal))
+            ? result with { Notes = [.. result.Notes.Where(n => n.Id != "SAPATA_FACE_SUPERIOR")] } : result;
+    }
+
     /// <summary>Barras gravadas de cima ("superior a", "superior b") e de "suspensão" contra o que o bloco pede; sem a posição
     /// gravada, reprova, porque o desenho e a lista sairiam sem ela.</summary>
     private static IEnumerable<MemberCheck> ExtraCapBars(IReadOnlyList<FoundationBars> bars, MemberCheckResult result)
@@ -83,12 +146,16 @@ public static partial class FoundationDesigner
             ("As,sup,a", CapBars.TopA, "ARMADURA_SUPERIOR_A", "Barras de cima em a", 1, "22.7.4.1.1"),
             ("As,sup,b", CapBars.TopB, "ARMADURA_SUPERIOR_B", "Barras de cima em b", 1, "22.7.4.1.1"),
             ("As,susp", CapBars.Suspension, "ARMADURA_SUSPENSAO", "Estribos de suspensão", 2, "22.7.4.1.3"),
+            ("As,estribos", CapBars.Hoops, "ARMADURA_FENDILHAMENTO", "Estribos horizontais do bloco", 2, "22.7.3"),
         })
         {
             if (result.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(s => s.Name == symbol && s.Value > 1e-6)) is not { } source)
                 continue;
             var need = source.Trail.Symbols.First(s => s.Name == symbol).Value / 1e4;
             var have = bars.Where(b => CapBars.Is(b, position)).Sum(b => legs * b.Count * Math.PI * b.Diameter * b.Diameter / 4);
+            // Sem os horizontais gravados, a nota BLOCO_UMA_ESTACA já deixa a pendência.
+            if (have <= 0 && position == CapBars.Hoops)
+                continue;
             var u = have > 0 ? need / have : double.PositiveInfinity;
             yield return new MemberCheck(id, title, Norm with { Item = item }, source.Combination, 0, u,
                 Step(id, $"Posição \"{position}\" gravada contra a necessária", "As,nec ≤ As,adot", u,
@@ -106,6 +173,9 @@ public static class CapBars
 
     /// <summary>Estribos verticais fechados entre as estacas; a quantidade é a do bloco todo.</summary>
     public const string Suspension = "suspensão";
+
+    /// <summary>Estribos horizontais fechados do bloco de uma estaca, contra o fendilhamento; a quantidade é a da altura do bloco.</summary>
+    public const string Hoops = "estribo horizontal";
 
     /// <summary>Tirantes nos lados do polígono de três estacas ou mais; a quantidade é a do bloco todo, dividida pelos lados.</summary>
     public const string Sides = "lado";

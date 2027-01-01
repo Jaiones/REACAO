@@ -30,14 +30,16 @@ public sealed partial class FoundationsViewModel
         PileType = PileTypes.FirstOrDefault(c => c.Value == pile?.Type);
         PileLength = pile is null ? "" : Num(pile.Length);
         PileSpt = pile is null ? "" : string.Join("\n", pile.Spt.Select(r => $"{r.N} {SoilName(r.Soil)}"));
-        PileSoilText = "";
+        // A capacidade é da fundação de antes: o botão espera a próxima verificação.
+        (_soilCapacity, PileSoilText) = (0, "");
+        UseSoilCapacityCommand.NotifyCanExecuteChanged();
     }
 
     // Nula quando está certo (sem comprimento nem sondagem, a estaca fica só com a carga digitada); senão, a mensagem de erro.
     private string? ReadPile(out PileDesign? pile)
     {
         pile = null;
-        var lines = PileSpt.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var lines = string.IsNullOrWhiteSpace(PileSpt) ? [] : PileSpt.TrimEnd().Split('\n', StringSplitOptions.TrimEntries); // linha vazia no meio mudaria a profundidade das de baixo: erro
         if (lines.Length == 0 && string.IsNullOrWhiteSpace(PileLength))
             return null;
         if (PileType is not { } type || Parse(PileLength) is not > 0 || lines.Length == 0)

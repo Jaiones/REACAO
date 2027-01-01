@@ -157,6 +157,40 @@ public sealed class HowToPassTests
     }
 
     [Fact]
+    public void Pilar_de_secao_so_por_propriedades_vindo_do_Eberick_e_lido_pelas_medidas()
+    {
+        // Seção do Superleste (01/01/2027): "P X 25x50" sem perfil, só área e retângulo envolvente; antes, "só Ret b x h".
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico","vaos":[6],"alturas":[3],"secaoPilar":"Ret 20x20","secaoViga":"Ret 20x60","material":"C30","apoio":"engaste"},
+             {"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"}]
+            """);
+        var beam = s.Document.Members.Values.Single(m => m.Section.Name == "Ret 20x60").Id;
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{beam}}],"valor":-40},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var column = s.Document.Members.Values.First(m => m.Section.Name == "Ret 20x20");
+        Assert.NotNull(column.Section.Bounds);
+        s.History.Execute(Reacao.Editor.Editing.PropertyEdits.SetMembers([column.Id],
+            new Reacao.Editor.Editing.MemberChanges { Section = column.Section with { Name = "P 20x20", Profile = null } }));
+        var path = Save(s);
+        try
+        {
+            var r = DesignTools.HowToPass(column.Id, path: path);
+            Assert.Equal("não atende", r.Agora!.Situacao);
+            Assert.NotEmpty(r.Opcoes);
+            Assert.All(r.Opcoes, o => Assert.StartsWith("Ret ", o.Perfil));
+            Assert.Contains("lida como Ret 20x20", r.Aviso);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Viga_que_nao_passa_traz_o_porque_e_perfis_que_passam_com_o_calculo_refeito()
     {
         var s = new DocumentSession();
