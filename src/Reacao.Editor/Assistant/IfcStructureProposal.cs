@@ -80,22 +80,30 @@ public static class IfcStructureProposal
         foreach (var c in layout.Columns.Where(c => !Exists(new(c.X, c.Y, c.Bottom), new(c.X, c.Y, c.Top))))
         {
             // aço com as seções de partida (não trocadas pelo usuário): o pilar sai pelo comprimento e pela carga, não fixo
-            var section = fck is { } f ? ColumnSection(layout, c, f) : choice == IfcStructureChoice.Steel ? SteelColumn(layout, c) : choice.Column;
-            ops.Add(new AddMemberOp(c.X, c.Y, c.Bottom, c.X, c.Y, c.Top, section, choice.Material, Funcao: "pilar"));
+            var (section, roll) = fck is { } f ? ColumnSection(layout, c, f) : (choice == IfcStructureChoice.Steel ? SteelColumn(layout, c) : choice.Column, null);
+            ops.Add(new AddMemberOp(c.X, c.Y, c.Bottom, c.X, c.Y, c.Top, section, choice.Material, Funcao: "pilar", Rotacao: roll));
             items.Add((c.Storey, "pilar"));
         }
 
-        foreach (var b in layout.Beams.SelectMany(b => Split(layout, b)).Where(b => !Exists(new(b.X1, b.Y1, b.Z), new(b.X2, b.Y2, b.Z))))
+        var split = layout.Beams.SelectMany(b => Split(layout, b)).ToList();
+        var sections = split.Select(b => fck is { } fb ? BeamSection(layout, b, warnings, fb) : choice == IfcStructureChoice.Steel ? SteelBeam(layout, b) : choice.BeamOn(b.WallThickness)).ToList();
+        if (fck is not null)
+            Carriers(layout, split, sections);
+        for (var k = 0; k < split.Count; k++)
         {
-            ops.Add(new AddMemberOp(b.X1, b.Y1, b.Z, b.X2, b.Y2, b.Z, fck is not null ? BeamSection(layout, b, warnings) : choice == IfcStructureChoice.Steel ? SteelBeam(layout, b) : choice.BeamOn(b.WallThickness),
-                choice.Material, Funcao: "viga", Torcao: concrete ? CompatibilityTorsion : null, Insercao: "topo"));
+            var b = split[k];
+            if (Exists(new(b.X1, b.Y1, b.Z), new(b.X2, b.Y2, b.Z)))
+                continue;
+            ops.Add(new AddMemberOp(b.X1, b.Y1, b.Z, b.X2, b.Y2, b.Z, sections[k], choice.Material, Funcao: "viga", Torcao: concrete ? CompatibilityTorsion : null, Insercao: "topo"));
             items.Add((b.Storey, "viga"));
         }
 
         var top = layout.Slabs.Select(s => s.Z).DefaultIfEmpty(0).Max();
         foreach (var s in slabs ? layout.Slabs : [])
         {
-            var h = fck is null ? choice.SlabThickness : PreDesign.Slab(s.ShortSpan, s.LongSpan, fixedEdges: 0, roof: s.Z >= top - 1e-6);
+            // 9 cm no mínimo: com 2,5 cm de cobrimento nas duas faces e as barras das duas direções (3 φ10), a laje de 8 cm
+            // não tem altura útil na segunda camada, e a verificação dela reprova à flexão por qualquer momento (Duplex: 2 lajes)
+            var h = fck is null ? choice.SlabThickness : Math.Max(PreDesign.Slab(s.ShortSpan, s.LongSpan, fixedEdges: 0, roof: s.Z >= top - 1e-6), MinSlab);
             // a laje da arquitetura tem o topo no nível do pavimento: o contorno fica na face de cima, como a viga (só desenho)
             ops.Add(new PlateOp(s.Outline.Select(p => new[] { p.X, p.Y, s.Z }).ToList(), h, choice.SlabMaterial, Alinhamento: "topo"));
             items.Add((s.Storey, "laje"));
@@ -119,6 +127,9 @@ public static class IfcStructureProposal
 
     private const double Near = 0.05;
 
+    /// <summary>Menor laje maciça proposta (m): 2 × 2,5 cm de cobrimento (laje, CAA II, NBR 6118:2023, Tabela 7.2) + 3 φ10 + 1 cm.</summary>
+    private const double MinSlab = 0.09;
+
     private static string Ret(double b, double h) => FormattableString.Invariant($"Ret {Math.Round(b * 100):0}x{Math.Round(h * 100):0}");
 
     /// <summary>
@@ -127,7 +138,7 @@ public static class IfcStructureProposal
     /// Viga mais alta que a folga sobre a porta ou janela embaixo desce até a folga, com aviso (ou só aviso, se a folga não
     /// cabe a viga mínima).
     /// </summary>
-    private static string BeamSection(IfcStructureLayout layout, IfcProposedBeam b, ICollection<string>? warnings)
+    private static string BeamSection(IfcStructureLayout layout, IfcProposedBeam b, ICollection<string>? warnings, double fck = 25)
     {
         var mid = ((b.X1 + b.X2) / 2, (b.Y1 + b.Y2) / 2);
         var sides = layout.Slabs.Count(s => Math.Abs(s.Z - b.Z) < Near && OnOutline(s.Outline, mid));
@@ -135,6 +146,7 @@ public static class IfcStructureProposal
             && (Math.Abs(c.Top - b.Z) < Near || Math.Abs(c.Bottom - b.Z) < Near));
         var (w, h) = PreDesign.Beam(Run(layout, b), peripheral: sides <= 1, carriesBeams: !Column(b.X1, b.Y1) || !Column(b.X2, b.Y2),
             width: b.WallThickness > 0 ? b.WallThickness : null);
+        h = Math.Max(h, AnchorHeight(layout, b, fck));
         if (h > b.Clearance + 1e-9)
         {
             // Sem parede entre os vãos para um pilar (porta ao lado de janela, janela corrida), a viga fica na folga: mais
@@ -153,6 +165,70 @@ public static class IfcStructureProposal
         }
 
         return Ret(w, h);
+    }
+
+    /// <summary>
+    /// Viga que apoia outra (nó sem pilar em que uma viga chega e outra passa reta) fica pelo menos tão alta quanto a que chega,
+    /// para as barras de baixo desta passarem por dentro dela (NBR 6118:2023, 18.3.2.4; no Duplex, 4 vigas ficavam sem a
+    /// ancoragem verificada por isso), desde que caiba na folga sobre portas e janelas dela.
+    /// </summary>
+    private static void Carriers(IfcStructureLayout layout, List<IfcProposedBeam> beams, List<string> sections)
+    {
+        static (double W, double H)? Size(string s) => Regex.Match(s, @"^Ret (\d+)x(\d+)$") is { Success: true } m
+            ? (double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) / 100, double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) / 100) : null;
+        bool Same(double x1, double y1, double x2, double y2) => Math.Abs(x1 - x2) < Near && Math.Abs(y1 - y2) < Near;
+        for (var pass = 0; pass < 5; pass++)
+        {
+            var changed = false;
+            for (var k = 0; k < beams.Count; k++)
+                foreach (var (x, y) in new[] { (beams[k].X1, beams[k].Y1), (beams[k].X2, beams[k].Y2) })
+                {
+                    var z = beams[k].Z;
+                    if (layout.Columns.Any(c => Same(c.X, c.Y, x, y) && (Math.Abs(c.Top - z) < Near || Math.Abs(c.Bottom - z) < Near)) || Size(sections[k]) is not { } carried)
+                        continue;
+                    // as que passam reto pelo nó (as duas metades da viga que apoia)
+                    var through = Enumerable.Range(0, beams.Count).Where(j => j != k && Math.Abs(beams[j].Z - z) < Near
+                        && (Same(beams[j].X1, beams[j].Y1, x, y) || Same(beams[j].X2, beams[j].Y2, x, y))).ToList();
+                    (double X, double Y) Dir(int j) => Same(beams[j].X1, beams[j].Y1, x, y)
+                        ? ((beams[j].X2 - x) / beams[j].Length, (beams[j].Y2 - y) / beams[j].Length) : ((beams[j].X1 - x) / beams[j].Length, (beams[j].Y1 - y) / beams[j].Length);
+                    var pair = through.SelectMany(i => through.Where(j => j > i && Dir(i) is var a && Dir(j) is var b && a.X * b.X + a.Y * b.Y < -0.999).Select(j => new[] { i, j })).FirstOrDefault();
+                    if (pair is null || pair.Contains(k))
+                        continue;
+                    foreach (var j in pair)
+                        if (Size(sections[j]) is { } s && s.H < carried.H - 1e-9 && carried.H <= beams[j].Clearance + 1e-9)
+                        {
+                            sections[j] = Ret(s.W, carried.H);
+                            changed = true;
+                        }
+                }
+
+            if (!changed)
+                return;
+        }
+    }
+
+    /// <summary>
+    /// Altura mínima para as barras do pilar ancorarem na viga (m), com a menor barra longitudinal de pilar, φ10 (NBR 6118:2023,
+    /// 18.4.2.1), toda aproveitada: no topo do último lance, a barra sobe até as barras de cima da viga e dobra (gancho, 9.4.2.5);
+    /// no pilar que nasce na viga, a espera ancora reta da face de cima às barras de baixo. 6,5 cm de cobrimento, estribo e meia
+    /// barra de cada lado. A verificação do Duplex reprovava 10 dos 46 pilares por isso com as vigas de 25 cm da cobertura e as de
+    /// transição. Zero quando a viga não tem pilar terminando ou nascendo nela.
+    /// </summary>
+    internal static double AnchorHeight(IfcStructureLayout layout, IfcProposedBeam b, double fck)
+    {
+        bool At(IfcProposedColumn c, double x, double y) => Math.Abs(c.X - x) < Near && Math.Abs(c.Y - y) < Near;
+        var ends = new[] { (b.X1, b.Y1), (b.X2, b.Y2) };
+        var topEnd = ends.Any(e => layout.Columns.Any(c => At(c, e.Item1, e.Item2) && Math.Abs(c.Top - b.Z) < Near)
+            && !layout.Columns.Any(c => At(c, e.Item1, e.Item2) && Math.Abs(c.Bottom - b.Z) < Near));
+        var carries = ends.Any(e => layout.Columns.Any(c => At(c, e.Item1, e.Item2) && Math.Abs(c.Bottom - b.Z) < Near)
+            && !layout.Columns.Any(c => At(c, e.Item1, e.Item2) && Math.Abs(c.Top - b.Z) < Near));
+        if (!topEnd && !carries)
+            return 0;
+        var concrete = new ConcreteDesignParameters(fck);
+        var lb = carries
+            ? Reacao.Codes.Concrete.Detailing.Anchorage.Necessary(0.01, concrete, 1, 1)
+            : Reacao.Codes.Concrete.Detailing.Anchorage.Necessary(0.01, concrete, 1, 1, Reacao.Codes.Concrete.Detailing.AnchorageEnd.Hook);
+        return Math.Ceiling((lb + 0.065) / 0.05 - 1e-9) * 0.05;
     }
 
     /// <summary>
@@ -276,7 +352,35 @@ public static class IfcStructureProposal
     /// metade das vigas que chegam nele em cada direção), pelos pilares acima na mesma prumada e pela posição: canto com até
     /// duas vigas em L, extremidade com três (ou duas alinhadas) e intermediário com quatro ou mais.
     /// </summary>
-    private static string ColumnSection(IfcStructureLayout layout, IfcProposedColumn c, double fck)
+    /// <summary>
+    /// Leiaute da planta com o pilar afastado de porta e janela pela largura real: com pré-dimensionamento de concreto
+    /// (<c>Cnn</c>), propõe uma vez com a distância de partida, pré-dimensiona os pilares e propõe de novo com a meia largura
+    /// de cada um ao longo da parede (o do mesmo pavimento a menos de 1 m; pilar novo fica com a de partida).
+    /// <paramref name="propose"/> recebe a distância ao batente por pavimento e lugar (nula na primeira vez).
+    /// </summary>
+    public static IfcStructureLayout Layout(Func<Func<string, double, double, double>?, IfcStructureLayout> propose, bool preSize, string material)
+    {
+        var first = propose(null);
+        if (!preSize || Regex.Match(material, @"^C(\d+)$") is not { Success: true } mf)
+            return first;
+        var fck = double.Parse(mf.Groups[1].Value, CultureInfo.InvariantCulture);
+        var halves = first.Columns.Select(c => (c, ColumnSection(layout: first, c, fck).Section)).Select(x => (x.c, M: Regex.Match(x.Section, @"^Ret (\d+)x(\d+)$")))
+            .Where(x => x.M.Success).Select(x => (x.c.Storey, x.c.X, x.c.Y,
+                Half: Math.Max(int.Parse(x.M.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(x.M.Groups[2].Value, CultureInfo.InvariantCulture)) / 200.0)).ToList();
+        if (halves.All(h => Math.Abs(h.Half - IfcStructureLayout.DefaultJambHalf) < 0.005))
+            return first;
+        return propose((storey, x, y) => halves.Where(h => h.Storey == storey && double.Hypot(h.X - x, h.Y - y) < 1.0)
+            .OrderBy(h => double.Hypot(h.X - x, h.Y - y)).Select(h => h.Half).DefaultIfEmpty(IfcStructureLayout.DefaultJambHalf).First());
+    }
+
+    /// <summary>
+    /// Pilar de concreto pela área de influência e pela esbeltez, deitado na parede: o lado maior vai ao longo da viga mais
+    /// comprida que chega nele (menos pilar saliente na face da parede), e o lado no sentido de cada viga que termina nele
+    /// (apoio de extremidade) tem espaço para as barras de cima dela dobrarem e descerem (gancho de φ10 e 3 cm de
+    /// cobrimento, NBR 6118:2023, 9.4.2.5 e 18.3.2.4.1; no Duplex, 6 vigas reprovavam a ancoragem no pilar de 20 cm).
+    /// Devolve a seção (b no eixo y local) e o giro, em graus, quando as paredes não seguem X e Y.
+    /// </summary>
+    private static (string Section, double? Roll) ColumnSection(IfcStructureLayout layout, IfcProposedColumn c, double fck)
     {
         var (area, above, position) = Influence(layout, c);
         // esbeltez: λ = 3,46·ℓ/b até MaxColumnSlenderness, com ℓ a altura do lance
@@ -285,7 +389,42 @@ public static class IfcStructureProposal
         var (w, h) = PreDesign.Column(area, above, fck, position);
         if (Math.Min(w, h) < slender - 1e-9)
             (w, h) = PreDesign.Column(area, above, fck, position, width: slender);
-        return Ret(w, h);
+        var (across, along) = (Math.Min(w, h), Math.Max(w, h));
+
+        // vigas no topo do lance, com a direção saindo do pilar
+        var beams = layout.Beams.Where(b => Math.Abs(b.Z - c.Top) < Near && b.Length > Near).Select(b =>
+            Math.Abs(b.X1 - c.X) < Near && Math.Abs(b.Y1 - c.Y) < Near ? (B: b, Dx: (b.X2 - b.X1) / b.Length, Dy: (b.Y2 - b.Y1) / b.Length)
+            : Math.Abs(b.X2 - c.X) < Near && Math.Abs(b.Y2 - c.Y) < Near ? (B: b, Dx: (b.X1 - b.X2) / b.Length, Dy: (b.Y1 - b.Y2) / b.Length)
+            : (B: (IfcProposedBeam?)null, Dx: 0.0, Dy: 0.0)).Where(x => x.B is not null).ToList();
+        if (beams.Count == 0)
+            return (Ret(w, h), null);
+        var main = beams.MaxBy(x => x.B!.Length);
+        var theta = Math.Atan2(main.Dy, main.Dx);
+        // pilar que nasce em viga: deitado nela, para as esperas caberem na largura dela (o lado de través fica o menor)
+        var seated = false;
+        if (!layout.Columns.Any(o => Math.Abs(o.Top - c.Bottom) < Near && Math.Abs(o.X - c.X) < Near && Math.Abs(o.Y - c.Y) < Near)
+            && layout.Beams.FirstOrDefault(b => Math.Abs(b.Z - c.Bottom) < Near && OnOutline([(b.X1, b.Y1), (b.X2, b.Y2)], (c.X, c.Y))) is { } seat)
+            (theta, seated) = (Math.Atan2(seat.Y2 - seat.Y1, seat.X2 - seat.X1), true);
+        var hook = Math.Ceiling((Reacao.Codes.Concrete.Detailing.Anchorage.Necessary(0.01, new ConcreteDesignParameters(fck), 1, 1,
+            Reacao.Codes.Concrete.Detailing.AnchorageEnd.Hook) + 0.05) / 0.05 - 1e-9) * 0.05;
+        foreach (var x in beams.Where(x => !beams.Any(o => o.Dx * x.Dx + o.Dy * x.Dy < -0.999)))
+        {
+            var parallel = Math.Abs(x.Dx * Math.Cos(theta) + x.Dy * Math.Sin(theta)) > 0.707;
+            if (parallel || seated)
+                along = Math.Max(along, hook);
+            else
+                across = Math.Max(across, hook);
+        }
+
+        if (across > along)
+            (across, along, theta) = (along, across, theta + Math.PI / 2);
+        // com giro zero, b fica em Y e h em X (eixos locais do pilar)
+        var deg = ((theta * 180 / Math.PI) % 180 + 180) % 180;
+        if (deg < 1 || deg > 179)
+            return (Ret(across, along), null);
+        if (Math.Abs(deg - 90) < 1)
+            return (Ret(along, across), null);
+        return (Ret(across, along), Math.Round(deg, 2));
     }
 
     /// <summary>
