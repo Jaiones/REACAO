@@ -945,6 +945,24 @@ public class ConcreteBeamDetailTests
     }
 
     [Theory]
+    [InlineData(0, "barras de baixo no nó 1 ")]
+    [InlineData(20, "barras de baixo e de cima no nó 1 ")]
+    public void A_support_without_width_asks_for_the_bars_that_need_it(double fixedEnd, string expected)
+    {
+        // Viga de 4 m sobre apoios sem pilar no modelo; no engastado o momento negativo da ponta também precisa de ancoragem (NBR 6118:2023, 18.3.2.3).
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 4, 0, 0);
+        m.AddMember(new(1, m.GetNode(1), m.GetNode(2), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50)), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        foreach (var n in new[] { 1, 2 })
+            m.AddSupport(Reacao.Core.Model.Support.Fixed(m.GetNode(n)));
+        var forces = new SpanForces((_, x) => (40 - 20 * x, 10 * x * (4 - x) - fixedEnd), _ => 4);
+        var notes = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []).Single().Notes;
+        Assert.Contains(notes, n => n.Id == "ANCORAGEM_APOIO_SEM_LARGURA" && n.Message.Contains(expected));
+    }
+
+    [Theory]
     [InlineData(0, false)]
     [InlineData(0.05, true)] // 0,72° em 4 m
     [InlineData(0.50, false)] // 7,1°: muda de direção de propósito
