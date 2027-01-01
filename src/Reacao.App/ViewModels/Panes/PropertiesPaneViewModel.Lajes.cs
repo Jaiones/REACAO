@@ -22,6 +22,7 @@ public sealed partial class PropertiesPaneViewModel
         [SlabType.HollowCore] = "alveolar",
         [SlabType.SteelDeck] = "steel_deck",
         [SlabType.PostTensioned] = "protendida",
+        [SlabType.PrecastPlank] = "pre_laje",
     };
 
     private static IReadOnlyList<string> SlabProducts(SlabType type)
@@ -30,7 +31,7 @@ public sealed partial class PropertiesPaneViewModel
         return type switch
         {
             SlabType.Ribbed => [.. c.RibForms.Select(f => f.Designation)],
-            SlabType.Lattice => [.. c.LatticeGirders.Select(g => g.Designation)],
+            SlabType.Lattice or SlabType.PrecastPlank => [.. c.LatticeGirders.Select(g => g.Designation)],
             SlabType.PrecastJoist or SlabType.PrestressedJoist => [.. c.PrecastJoists.Select(j => j.Designation)],
             SlabType.HollowCore => [.. c.HollowCorePanels.Select(p => p.Designation)],
             SlabType.SteelDeck => [.. c.SteelDecks.Select(s => s.Designation)],
@@ -46,7 +47,7 @@ public sealed partial class PropertiesPaneViewModel
         if (type == SlabType.Ribbed && SlabCatalog.Embedded.RibForms.FirstOrDefault() is { } form)
             total = form.Heights[0].Height / 1000 + 0.05;
         var ribbed = type == SlabType.Ribbed;
-        return new SlabSystemOp(id, SlabTypeNames[type], Direcao: [1, 0, 0], AlturaTotal: total, Capa: type == SlabType.PostTensioned ? null : 0.05,
+        return new SlabSystemOp(id, SlabTypeNames[type], Direcao: [1, 0, 0], EntreEixo: type == SlabType.PrecastPlank ? 0.5 : null, AlturaTotal: total, Capa: type == SlabType.PostTensioned ? null : 0.05,
             Enchimento: ribbed ? product : null, Produto: ribbed ? null : product);
     }
 
@@ -169,6 +170,9 @@ public sealed partial class PropertiesPaneViewModel
         if (type != SlabType.PostTensioned)
             Fields.Add(new TextField(_l["plate.slabTopping"], Common(systems, s => Cm(s.Topping)) ?? "", Many,
                 Length((o, v) => o with { Capa = v }), "cm"));
+        if (type == SlabType.PrecastPlank)
+            Fields.Add(new TextField(_l["plate.slabLatticeSpacing"], Common(systems, s => Cm(s.RibSpacing)) ?? "", Many,
+                Length((o, v) => o with { EntreEixo = v }), "cm"));
         if (type == SlabType.PostTensioned)
         {
             AddTendonFields(ids, plates);

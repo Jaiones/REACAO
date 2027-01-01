@@ -199,6 +199,10 @@ namespace Reacao.Core.IO;
 /// quando é de 6 mm.
 /// </para>
 /// <para>
+/// Versão 67 (ADR 0290): pré-laje treliçada com capa (<c>slabSystem.type</c> <c>PrecastPlank</c>, com <c>direction</c>, <c>topping</c>,
+/// <c>product</c> e <c>ribSpacing</c> = distância entre treliças).
+/// </para>
+/// <para>
 /// Versão 63 (ADR 0287): barras de cima curtas da viga alavanca, na posição "viga superior curta" de <c>foundations[].bars</c>, com
 /// <c>length</c> (m, da divisa à ponta), omitido nas demais.
 /// </para>
@@ -252,7 +256,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 66;
+    public const int FormatVersion = 67;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
