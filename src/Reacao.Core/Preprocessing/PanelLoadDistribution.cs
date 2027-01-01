@@ -83,8 +83,12 @@ public static class PanelLoadDistribution
         var shares = SharesOf(panel, polygon, bars, u, v, size, resolution, band);
 
         // A parte de cada barra vale q·(área exata / total repartido): a força total é a do pano.
-        var scale = load.Bands is { } lb ? load.Value / lb.Reference : load.Value;
-        var cellForce = shares.Total == 0 ? 0 : scale * PlaneGeometry.Area(outline) / shares.Total;
+        // Com faixas, o peso de cada célula é a pressão da faixa; dividir pela soma dos pesos fecha a força do pano mesmo com a
+        // grade cortando as faixas fora dos limites (sem isso sobrava ~0,1 % entre carga e reação).
+        var weights = shares.Unassigned + shares.Bins.Sum(b => b?.Sum() ?? 0);
+        var cellForce = band is not null && Math.Abs(weights) > 1e-9 * shares.Total
+            ? load.Value * PlaneGeometry.Area(outline) / weights
+            : shares.Total == 0 ? 0 : (load.Bands is { } lb ? load.Value / lb.Reference : load.Value) * PlaneGeometry.Area(outline) / shares.Total;
         // Normal do pano: a mesma distribuição, decomposta nas três direções globais.
         var parts = load.Direction == LoadDirection.LocalZ
             ? new[] { (LoadDirection.GlobalX, normal.X), (LoadDirection.GlobalY, normal.Y), (LoadDirection.GlobalZ, normal.Z) }.Where(c => Math.Abs(c.Item2) > 1e-12).ToArray()
