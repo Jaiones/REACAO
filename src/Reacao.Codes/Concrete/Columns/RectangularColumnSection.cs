@@ -181,12 +181,32 @@ public sealed class RectangularColumnSection
         }
 
         var (lo, hi) = (-0.05, ecu - curvature * _h / 2);
-        if (hi <= lo || At(hi).N < n || At(lo).N > n) return null;
-        // 1e-11 de deformação já não muda o momento: ~32 passos em vez de 80 (a curva do método geral pede 400 destes).
-        for (var i = 0; i < 80 && hi - lo > 1e-11; i++)
+        if (hi <= lo) return null;
+        var (flo, fhi) = (At(lo).N - n, At(hi).N - n);
+        if (fhi < 0 || flo > 0) return null;
+        // N cresce com e0: falsa posição com o passo de Illinois acha o equilíbrio em ~8 contas, contra ~32 da bissecção
+        // (a rigidez secante e a curva do método geral pedem centenas destas por pilar; a janela Concreto esperava por elas).
+        var tol = 1e-12 * (fhi - flo);
+        var side = 0;
+        for (var i = 0; i < 100 && hi - lo > 1e-11; i++)
         {
-            var mid = (lo + hi) / 2;
-            if (At(mid).N < n) lo = mid; else hi = mid;
+            var x = fhi > flo ? (lo * fhi - hi * flo) / (fhi - flo) : (lo + hi) / 2;
+            if (!(x > lo && x < hi)) x = (lo + hi) / 2;
+            var at = At(x);
+            var fx = at.N - n;
+            if (Math.Abs(fx) <= tol) return at.M;
+            if (fx < 0)
+            {
+                (lo, flo) = (x, fx);
+                if (side == -1) fhi /= 2;
+                side = -1;
+            }
+            else
+            {
+                (hi, fhi) = (x, fx);
+                if (side == 1) flo /= 2;
+                side = 1;
+            }
         }
 
         return At((lo + hi) / 2).M;
@@ -255,7 +275,8 @@ public sealed class RectangularColumnSection
             if ((MomentAtCurvature(n, hi) ?? 0) < target) return null;
         }
 
-        for (var i = 0; i < 60; i++)
+        // Até 1e-9 da curvatura: a rigidez sai com 9 algarismos (antes eram 60 passos, ~18 deles sem efeito).
+        for (var i = 0; i < 60 && hi - lo > 1e-9 * hi; i++)
         {
             var mid = (lo + hi) / 2;
             if ((MomentAtCurvature(n, mid) ?? double.PositiveInfinity) < target) lo = mid; else hi = mid;
