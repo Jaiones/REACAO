@@ -186,6 +186,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 172. #1703: Pilares de concreto com o topo sem viga nem laje em alguma direção: verifique de novo e refaça as barras (a flambagem usava ℓe = ℓ, e não 2ℓ, NBR 6118:2023, 15.6: pilar de 25 × 60 com 13,90 m, λ = 385, saía como atendido, e um de 6 m pede 4 vezes o aço).
 173. #1703: Lajes nervuradas em duas direções com região maciça: verifique de novo e refaça as barras (o momento de cima da nervura era lido no centro da casca, e não na borda do maciço: 26 no lugar de 35 kN·m por nervura; e a cortante da região maciça muda com a malha: com malha grossa sai uma pendência).
 174. #1704: Lajes de concreto sobre pilar fora do eixo da viga, mas na largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa viga de fachada, 436 no lugar de 77 kN de cortante, e o momento do meio da laje até 16 % menor).
+175. #1708: Bases de aço com chumbadores: verifique de novo e, nas de 6 ou 8 chumbadores, dimensione de novo (o espaçamento e a borda mínimos do ACI 318-19, 17.9.2, não eram verificados, e em placa estreita o dimensionamento automático podia pôr chumbadores de 19 mm a 24 mm um do outro).
 
 ### Aço e estabilidade (v0.4)
 
@@ -353,6 +354,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Fundações com o peso próprio e o do aterro (formato 38), arrancamento, deslizamento pelo atrito base–solo (formato 42) e ajuste automático da sapata isolada que não atende (antes e depois, sem gravar; ainda sem botão na janela). Sapata piramidal (altura na borda e folga do topo, formato 43) gravada no arquivo e no IFC físico; a verificação e a janela ainda tratam a altura como constante.
 - Acréscimo da tensão admissível do solo e da carga admissível das estacas com o vento como ação variável principal (NBR 6122:2019, 6.3.2): campo no critério de concreto, em porcentagem até 30, desligado por padrão; vale só nessas combinações de serviço, cada combinação contra o seu limite, também no ajuste automático e no memorial, com a nota do fator de segurança global de 1,6 e, acima de 15 %, das obras listadas no item.
 - Radier estaqueado com efeito de grupo (formato 44): cada estaca carregada afunda as vizinhas, e as de canto recebem mais carga. Sem o grupo, o programa agora avisa que as molas são independentes, porque a estaca mais carregada pode sair menor do que é. Conferido com um memorial externo de 16 estacas: a mais carregada a 0,6%, as demais a até 2,5% e o mesmo recalque máximo. Ainda sem campos na tela.
+- Espaçamento (4 diâmetros) e borda (cobrimento) mínimos dos chumbadores, pelo ACI 318-19, 17.9.2, em todas as bases com a fundação no modelo. (#1708)
 
 ### Concreto (NBR 6118:2023)
 
@@ -445,6 +447,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Situação de incêndio do pilar: a resistência usa as barras gravadas ou as do detalhamento, no lugar delas. Antes usava sempre 8 barras com a área que o cálculo pedia.
 - Estribos de 4 ramos ou mais nas vigas de concreto largas, com os estribos de dentro no desenho, na lista de ferros e no Revit, e a largura até a qual bastam 2 ramos em Configurações do concreto > Vigas.
 - As barras sugeridas na folha da barra, na verificação de concreto e nas fundações seguem o agregado do critério; as duas primeiras, também o estribo, as bitolas e as camadas. Antes usavam os valores padrão.
+- Laje treliçada: linhas de escoras na concretagem, distância entre elas e carga por metro, na janela de lajes e no memorial. (#1708)
+- Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1708)
 
 ### Assistente de IA
 

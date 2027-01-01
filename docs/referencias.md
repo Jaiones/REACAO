@@ -217,6 +217,10 @@ NBR 6118, 6120, 6122, 6123, 7190, 8681, 8800, 9062, 14323, 14762, 15200 e 15421.
 
 Banco de seções da Dlubal (https://www.dlubal.com/en/cross-section-properties/): usado só para as séries de norma brasileira (CS, CVS e VS da NBR 5884, como apoio à leitura da norma; CE, CVE e VE da NBR 15279).
 
+TERMOTÉCNICA, catálogo *Laje Fácil* (TTCA-TEC003, rev. 01, 2007): vãos entre linhas de escoras das lajes treliçadas, usados para calibrar e conferir o cálculo.
+
+SARTORTI, A. L.; FONTES, A. C.; PINHEIRO, L. M. *Análise da fase de montagem de lajes treliçadas*. Revista IBRACON de Estruturas e Materiais, v. 6, n. 4, 2013, p. 623-660: sobrecarga de obra e modos de ruptura da treliça na concretagem.
+
 GERDAU, lâmina *Perfil T Gerdau* (Barras e Perfis): bitolas e propriedades do perfil T laminado.
 
 VOESTALPINE MEINCOL, *Catálogo de Tubos* (abril de 2023): tubos redondos, quadrados e retangulares.
