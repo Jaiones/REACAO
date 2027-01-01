@@ -1137,6 +1137,20 @@ public sealed class SlabChecksTests
         Assert.Equal(["NERVURADA_SEM_ELS"], row.Pending.Select(x => x.Code));
     }
 
+    // A mesma nervurada, VSd = 15 kN: 18.3.2.4 pede 1,5·15/43,48 = 0,52 cm² ancorados por nervura, de 2 φ12,5 (ℓb de uns 42 cm em C30).
+    // Com gancho, a viga de 8 cm ancora 5,5/0,7 cm dos 42 (0,46 cm²); a de 14 cm, o dobro.
+    [Theory]
+    [InlineData(0.08, true)]
+    [InlineData(0.14, false)]
+    public void Ribs_that_do_not_anchor_in_the_edge_beam_are_pending(double width, bool pending)
+    {
+        var m = RibbedOneWay();
+        var set = Run(m);
+        m.AddMember(new Member(200, m.AddNode(200, 0, 0, 0), m.AddNode(201, 0, 2, 0), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(width, 0.40)), C30) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var row = Assert.Single(SlabChecks.Ribbed(m, set));
+        Assert.Equal(pending, row.Pending.Any(x => x.Code == "NERVURA_ANCORAGEM"));
+    }
+
     [Fact]
     public void One_way_ribbed_slab_deflection_and_cracks_use_the_tee_rib()
     {

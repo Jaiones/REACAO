@@ -40,6 +40,33 @@ public class JoistRebarsTests
         Assert.All(bars.Skip(1), m => Assert.True(Math.PI * m.Diameter * m.Diameter / 4 / m.Spacing >= 0.9e-4 - 1e-9));
     }
 
+    // C25 e φ8 (ℓb = 30,2 cm): a barra leva sozinha 5,4·d/ℓ·As = 5,4·0,131/4·0,80 = 0,14 cm² de 0,50, ou 0,28·ℓb: manda o mínimo de
+    // 10 cm (9.4.2.5). Viga de 12 cm: 9,5 cm da face de dentro à de fora menos o cobrimento, gancho. De 30 cm: reta, 4 cm além do eixo.
+    [Theory]
+    [InlineData(0.12, true)]
+    [InlineData(0.30, false)]
+    public void Extra_bar_anchors_in_the_edge_beam(double width, bool hooked)
+    {
+        var m = Model();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(width, 0.40).ToCoreSection();
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 3), m.AddNode(2, 3, 0, 3), section, Reacao.Catalogs.Materials.Concrete.FromFck(25).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var r = ConcreteMemberDesigner.JoistRebars(m, 1, 0.80e-4, 0)!;
+        var extra = Assert.Single(r.Bars, b => b.Mark == "N1");
+        Assert.Equal(hooked ? -(width / 2 - r.Cover - 0.004) : -0.04, extra.Points.Min(p => p.Y), 9);
+        Assert.Equal(4.04, extra.Points.Max(p => p.Y), 9); // a outra borda não tem viga
+        Assert.Equal(hooked, extra.Points.Count > 2);
+        Assert.True(extra.Points.Max(p => p.Z) <= 3 + 0.08 - r.Cover + 1e-9);
+
+        // O que ancora: a φ8 (com gancho, trecho/0,7) mais os dois banzos φ5 da treliça, retos até a face de fora.
+        var concrete = new ConcreteDesignParameters(25);
+        var room = width - r.Cover;
+        double Share(double length, double phi) => Math.PI * phi * phi / 4 * Math.Min(1, length / Reacao.Codes.Concrete.Detailing.Anchorage.Basic(phi, concrete));
+        var (area, span) = ConcreteMemberDesigner.RibAnchored(m, m.Plates.First(), 0.80e-4)!.Value;
+        Assert.Equal(Share(hooked ? room / 0.7 : width / 2 + 0.04, 0.008) + 2 * Share(room, 0.005), area, 7);
+        Assert.Equal(4, span, 9);
+        Assert.Null(ConcreteMemberDesigner.RibAnchored(Model(), Model().Plates.First(), 0.80e-4)); // sem viga de borda
+    }
+
     // Duas biapoiadas de 4,0 m em y lado a lado na linha das vigotas (y = 4): vão de 4 m, menor lado de 3 m.
     [Theory]
     [InlineData(0.80e-4, 0.9e-4)] // 0,15 × 0,80 / 0,42 = 0,29 cm²/m: manda o mínimo de 0,9

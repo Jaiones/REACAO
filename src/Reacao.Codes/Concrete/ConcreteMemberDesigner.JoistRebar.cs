@@ -60,6 +60,20 @@ public sealed partial class ConcreteMemberDesigner
         return (double.NaN, double.NaN, alongX || system.TwoWay ? need : double.NaN, !alongX || system.TwoWay ? need : double.NaN);
     }
 
+    /// <summary>Barra adicional da vigota: o que falta de <paramref name="asPerRib"/> depois do aço da peça; nula se ela basta.</summary>
+    private static (double Phi, int N)? JoistExtra(Plate plate, double asPerRib)
+    {
+        if (asPerRib - (JoistChord(plate)?.Area ?? 0) is not (> 1e-9 and var extra))
+            return null;
+        int Count(double d) => Math.Max(1, (int)Math.Ceiling(extra / (Math.PI * d * d / 4) - 1e-9));
+        return JoistDiameters.Select(d => (Phi: d, N: Count(d))).Where(x => x.N <= 2).OrderBy(x => x.N * x.Phi * x.Phi).Append((Phi: JoistDiameters[^1], N: Count(JoistDiameters[^1]))).First();
+    }
+
+    // Parte da barra adicional a ancorar na viga de borda: ela leva sozinha a força do apoio, porque o aço da vigota pode parar na
+    // ponta da peça. FSd = 1,5·V com V = 4·M/ℓ na biapoiada (1,5·4·0,9 = 5,4) e 12·M/ℓ na engastada, como nas outras lajes.
+    private static double JoistSupportRatio(Plate plate, double asPerRib, (double Phi, int N) bars, double cover, double span) => bars.N == 0 ? 0
+        : Math.Min(1, (plate.System!.PinnedRibs ? 5.4 : 16.2) * (plate.Thickness - cover - bars.Phi / 2) / span * asPerRib / (bars.N * Math.PI * bars.Phi * bars.Phi / 4));
+
     private static bool AlongPlateX(Plate plate, SlabSystem system) =>
         Math.Abs(Vector3.Dot(Frame(plate with { LocalAxisX = system.Direction ?? plate.LocalAxisX }).Ex, plate.DesignAxes().X)) > 0.707;
 
@@ -112,18 +126,29 @@ public sealed partial class ConcreteMemberDesigner
                     0, 0, BeamDetailing.MandrelDiameter(phi), n, spacing, alongX ? ey : ex)));
         }
 
-        if (asPerRib - (JoistChord(plate)?.Area ?? 0) is > 1e-9 and var extra)
+        if (JoistExtra(plate, asPerRib) is var (phi, n))
         {
-            var (phi, n) = JoistDiameters.Select(d => (Phi: d, N: Math.Max(1, (int)Math.Ceiling(extra / (Math.PI * d * d / 4) - 1e-9))))
-                .Where(x => x.N <= 2).OrderBy(x => x.N * x.Phi * x.Phi).Append((Phi: JoistDiameters[^1], N: (int)Math.Ceiling(extra / (Math.PI * JoistDiameters[^1] * JoistDiameters[^1] / 4)))).First();
+            var lb = Fck(plate.Material) is { } strength ? new ConcreteDesignParameters(strength) : null;
             var gap = Math.Max(0.02, phi) + phi;
             void Joists(bool alongX)
             {
                 var (from, to, a0, a1) = alongX ? (rect.X0, rect.X1, rect.Y0, rect.Y1) : (rect.Y0, rect.Y1, rect.X0, rect.X1);
                 var count = (int)Math.Ceiling((a1 - a0) / s - 0.5 - 1e-6);
+                var ratio = JoistSupportRatio(plate, asPerRib, (phi, n), cover, to - from);
+                var (e0, e1) = (RibEnd(model, plateId, frame, rect, alongX, from, phi, ratio, cover, lb), RibEnd(model, plateId, frame, rect, alongX, to, phi, ratio, cover, lb));
+                var (z, first) = (-h / 2 + cover + phi / 2, list.Count);
                 for (var k = 0; k < n; k++)
-                    Add(alongX ? "N1" : "N2", phi, alongX, _ => (from - SlabDetailing.SupportExtension, to + SlabDetailing.SupportExtension),
-                        a0 + s / 2 + (k - (n - 1) / 2.0) * gap, -h / 2 + cover + phi / 2, count, s);
+                    Add(alongX ? "N1" : "N2", phi, alongX, _ => (from - e0.Beyond, to + e1.Beyond), a0 + s / 2 + (k - (n - 1) / 2.0) * gap, z, count, s);
+                // Gancho na ponta que chega à viga de borda; a cortada numa abertura fica reta.
+                var along = alongX ? ex : ey;
+                for (var i = first; i < list.Count; i++)
+                {
+                    var bar = list[i];
+                    bool At(Vector3 p, double t) => Math.Abs(Vector3.Dot(p - origin, along) - t) < 1e-6;
+                    IEnumerable<Vector3> Upturn(Vector3 end, Vector3 inward) => HookPoints(end, inward, bar.Direction, ez, phi, h / 2 - cover - phi / 2 - z);
+                    list[i] = bar with { Points = [.. e0.Hook && At(bar.Points[0], from - e0.Beyond) ? Upturn(bar.Points[0], along).Reverse() : [], .. bar.Points,
+                        .. e1.Hook && At(bar.Points[1], to + e1.Beyond) ? Upturn(bar.Points[1], along * -1) : []] };
+                }
             }
 
             Joists(true);

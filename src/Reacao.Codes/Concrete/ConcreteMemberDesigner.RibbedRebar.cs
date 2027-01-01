@@ -133,21 +133,9 @@ public sealed partial class ConcreteMemberDesigner
                 alongX ? ey : ex);
         }
 
-        // Ponta da barra de baixo na viga de borda: quanto passa do eixo e se dobra, como na maciça (SlabRebars, Support): a ancorar da
-        // face de dentro, As,calc/As,ef = 16,2·d/ℓ (18.3.2.4 e 9.4.2.5); com laje dos dois lados, 10φ (18.3.2.4.1).
         var lb = Fck(plate.Material) is { } fck ? new ConcreteDesignParameters(fck) : null;
-        (double Beyond, bool Hook) End(bool alongX, double line, double phi, double span)
-        {
-            var (a, b) = alongX ? (G(line, rect.Y0, 0), G(line, rect.Y1, 0)) : (G(rect.X0, line, 0), G(rect.X1, line, 0));
-            var usual = SlabDetailing.SupportExtension;
-            if (EdgeBeamHalf(model, a, b) is var half && half <= 0)
-                return (usual, false);
-            if (model.Plates.Any(o => o.Id != plateId && o.Kind == PlateKind.Slab && IsConcrete(o.Material) && o.Outline.All(q => Math.Abs(Vector3.Dot(q - origin, ez)) < 0.5)
-                && Overlap(frame, o, alongX, line, alongX ? rect.Y0 : rect.X0, alongX ? rect.Y1 : rect.X1) is not null))
-                return (Math.Max(usual, 10 * phi - half), false);
-            var need = lb is null ? Math.Max(10 * phi, 0.10) : Anchorage.Necessary(phi, lb, Math.Min(1, 16.2 * (h - cover - phi / 2) / span), 1);
-            return need > 2 * half - cover + 1e-9 ? (half - cover - phi / 2, true) : (Math.Max(usual, need - half), false);
-        }
+        (double Beyond, bool Hook) End(bool alongX, double line, double phi, double span) =>
+            RibEnd(model, plateId, frame, rect, alongX, line, phi, 16.2 * (h - cover - phi / 2) / span, cover, lb) is var e ? (e.Beyond, e.Hook) : default;
 
         // Barras de baixo: uma ou duas por nervura, conjunto com uma barra em cada nervura.
         var bottom = -h / 2 + cover;
@@ -221,6 +209,62 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         return new MemberRebars(plateId, cover, Distinct(list));
+    }
+
+    /// <summary>
+    /// Ponta da barra de baixo da nervura ou da vigota na borda <paramref name="line"/>: quanto passa do eixo e se dobra, como na maciça
+    /// (SlabRebars, Support). Na viga de borda ancora da face de dentro a parte <paramref name="ratio"/> da armadura (18.3.2.4 e 9.4.2.5);
+    /// com laje dos dois lados, 10φ (18.3.2.4.1). <c>Half</c>: a meia largura da viga onde a barra termina; 0 nos outros apoios.
+    /// </summary>
+    private static (double Beyond, bool Hook, double Half) RibEnd(StructuralModel model, int plateId, (Vector3 Origin, Vector3 Ex, Vector3 Ey, Vector3 Ez) frame,
+        (double X0, double X1, double Y0, double Y1) rect, bool alongX, double line, double phi, double ratio, double cover, ConcreteDesignParameters? lb)
+    {
+        var (origin, ex, ey, ez) = frame;
+        Vector3 G(double x, double y) => origin + ex * x + ey * y;
+        var (a, b) = alongX ? (G(line, rect.Y0), G(line, rect.Y1)) : (G(rect.X0, line), G(rect.X1, line));
+        var usual = SlabDetailing.SupportExtension;
+        if (EdgeBeamHalf(model, a, b) is var half && half <= 0)
+            return (usual, false, 0);
+        if (model.Plates.Any(o => o.Id != plateId && o.Kind == PlateKind.Slab && IsConcrete(o.Material) && o.Outline.All(q => Math.Abs(Vector3.Dot(q - origin, ez)) < 0.5)
+            && Overlap(frame, o, alongX, line, alongX ? rect.Y0 : rect.X0, alongX ? rect.Y1 : rect.X1) is not null))
+            return (Math.Max(usual, 10 * phi - half), false, 0);
+        var need = lb is null ? Math.Max(10 * phi, 0.10) : Anchorage.Necessary(phi, lb, Math.Min(1, ratio), 1);
+        return need > 2 * half - cover + 1e-9 ? (half - cover - phi / 2, true, half) : (Math.Max(usual, need - half), false, half);
+    }
+
+    /// <summary>
+    /// Área das barras de baixo de uma nervura ou vigota que ancora na pior viga de borda (9.4.2.5, com as barras como saem em
+    /// <see cref="PlateRebars"/>), m²; nula sem viga de borda. O aço que já vem na vigota entra reto até a face de fora da viga, com um
+    /// cobrimento: é a peça que tem de trazê-lo para fora da ponta. <c>Span</c>: o lado da laje na direção da nervura, m.
+    /// </summary>
+    /// <param name="asPerRib">Armadura de baixo por nervura, m².</param>
+    /// <param name="cross">As nervuras transversais (N2), e não as principais.</param>
+    public static (double Area, double Span)? RibAnchored(StructuralModel model, Plate plate, double asPerRib, bool cross = false)
+    {
+        if (plate.System is not { } system || Fck(plate.Material) is not { } fck || !(asPerRib > 0))
+            return null;
+        var frame = Frame(plate with { LocalAxisX = system.Direction ?? plate.LocalAxisX ?? (system.Type == SlabType.Ribbed ? plate.Outline[1] - plate.Outline[0] : null) });
+        var (rect, lb) = (Rect(frame, plate.Outline), new ConcreteDesignParameters(fck));
+        var cover = ConcreteCriteria.ForSlab(model, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        var chord = system.Type == SlabType.Ribbed ? null : JoistChord(plate);
+        var bars = system.Type == SlabType.Ribbed ? RibBars(model, plate, asPerRib) is var r ? (r.Phi, r.N) : default : JoistExtra(plate, asPerRib) ?? (0, 0);
+        var span = cross ? rect.Y1 - rect.Y0 : rect.X1 - rect.X0;
+        double? worst = null;
+        foreach (var line in cross ? new[] { rect.Y0, rect.Y1 } : [rect.X0, rect.X1])
+        {
+            var (phi, n) = bars;
+            var ratio = system.Type == SlabType.Ribbed ? 16.2 * (plate.Thickness - cover - phi / 2) / span : JoistSupportRatio(plate, asPerRib, bars, cover, span);
+            var end = RibEnd(model, plate.Id, frame, rect, !cross, line, phi > 0 ? phi : chord?.Diameter ?? 0.005, ratio, cover, lb);
+            if (end.Half <= 0)
+                continue;
+            var room = 2 * end.Half - cover;
+            var anchored = n == 0 ? 0 : n * Math.PI * phi * phi / 4 * Math.Min(1, (end.Hook ? room / 0.7 : end.Half + end.Beyond) / Anchorage.Basic(phi, lb));
+            if (chord is var (area, diameter, _))
+                anchored += area * Math.Min(1, room / Anchorage.Basic(diameter, lb));
+            worst = Math.Min(worst ?? double.PositiveInfinity, anchored);
+        }
+
+        return worst is { } least ? (least, span) : null;
     }
 
     /// <summary>
