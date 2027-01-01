@@ -1585,10 +1585,13 @@ public sealed partial class ConcreteMemberDesigner
 
         if (sideTies is not null)
         {
-            // shortcut: os ganchos de um lado podem encostar nas barras do vizinho, junto à borda; afastar quando a conferência de choques cobrir as fundações.
+            // Os lados se cruzam sobre as estacas em níveis diferentes, mas o gancho de um sobe pelos níveis dos vizinhos: cada ponta recua
+            // até 8 cm, sem deixar de passar da estaca, para a perna subir entre as barras. O que sobra sai em GANCHOS_NO_VIZINHO.
             var mark = $"F{f.Id}.{bars.ToList().IndexOf(sideTies) + 1}";
             var stack = sideRise / CapBars.SideLevels(around.Count);
-            var width = 1.2 * (f.PileDiameter ?? 0.3);
+            var pile = f.PileDiameter ?? 0.3;
+            var width = 1.2 * pile;
+            var sides = new List<(Func<double, double, double, RebarPlacement> Place, double[] Free)>();
             foreach (var (p, k) in around.Select((p, k) => (p, k)))
             {
                 var total = sideTies.Count / around.Count + (k < sideTies.Count % around.Count ? 1 : 0);
@@ -1608,15 +1611,22 @@ public sealed partial class ConcreteMemberDesigner
                 foreach (var (n, layer) in new[] { (lower, 1), (total - lower, 2) }.Where(x => x.Item1 > 0))
                 {
                     var free = n > 1 ? width - phiSide : 0;
-                    var (from, to) = (Math.Min(Reach(p.X, p.Y, -free / 2, -1), Reach(p.X, p.Y, free / 2, -1)), side + Math.Min(Reach(q.X, q.Y, -free / 2, 1), Reach(q.X, q.Y, free / 2, 1)));
+                    double Shortest(double x, double y, int s, double shift) => Math.Min(Reach(x, y, shift - free / 2, s), Reach(x, y, shift + free / 2, s));
                     var z = c + wrap + CapBars.SideLevel(k, around.Count) * stack + phiSide / 2 + (layer - 1) * (phiSide + Gap(phiSide));
                     var start = center + ua * p.X + ub * p.Y + across * (-free / 2) + up * z;
                     var room = f.H - c - wrap - z;
-                    list.Add(new RebarPlacement(mark, RebarKind.Longitudinal, phiSide,
-                        [.. HookPoints(start - dir * from, dir, across, up, phiSide, room).Reverse(), start - dir * from, start + dir * to, .. HookPoints(start + dir * to, dir * -1, across, up, phiSide, room)],
-                        0, 0, BeamDetailing.MandrelDiameter(phiSide), n, n > 1 ? free / (n - 1) : 0, across) { Layer = layer });
+                    sides.Add((((back, ahead, shift) =>
+                    {
+                        var at = start + across * shift;
+                        var (tail, head) = (at - dir * (Shortest(p.X, p.Y, -1, shift) - back), at + dir * (side + Shortest(q.X, q.Y, 1, shift) - ahead));
+                        return new RebarPlacement(mark, RebarKind.Longitudinal, phiSide,
+                            [.. HookPoints(tail, dir, across, up, phiSide, room).Reverse(), tail, head, .. HookPoints(head, dir * -1, across, up, phiSide, room)],
+                            0, 0, BeamDetailing.MandrelDiameter(phiSide), n, n > 1 ? free / (n - 1) : 0, across) { Layer = layer };
+                    }), [.. new[] { Shortest(p.X, p.Y, -1, 0), Shortest(q.X, q.Y, 1, 0) }.Select(x => Math.Clamp(x - pile / 2 - phiSide / 2, 0, 0.08))]));
                 }
             }
+
+            list.AddRange(ClearHooks(sides));
         }
 
         var meshA = 0.0;
