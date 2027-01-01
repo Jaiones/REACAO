@@ -64,13 +64,13 @@ public sealed class SlabPlanView : Control
         return FormattableString.Invariant($"{count} {b.Mark} φ{b.Diameter * 1000:0.0}{(b.Count > 1 ? FormattableString.Invariant($" c/{b.Spacing * 100:0.#}") : "")} C={Math.Round(length * 100):0}");
     }
 
-    /// <summary>Barras da laje na camada, com quantos conjuntos iguais correm lado a lado (as duas barras de uma vigota).</summary>
+    /// <summary>Barras da laje na camada (na das vigotas, as das nervuras de travamento), com quantos conjuntos iguais correm lado a lado (as duas barras de uma vigota).</summary>
     public static IReadOnlyList<(RebarPlacement Bar, int Together)> BarsOf(FloorSlab slab, SlabPlanLayer layer)
     {
         var list = new List<(RebarPlacement Bar, int Together)>();
-        foreach (var bar in layer == SlabPlanLayer.Joists ? [] : slab.Bars.Where(b => (slab.IsTopping(b) ? SlabPlanLayer.Topping : slab.IsTop(b) ? SlabPlanLayer.Top : SlabPlanLayer.Bottom) == layer))
+        foreach (var bar in slab.Bars.Where(b => (slab.IsCrossRib(b) ? SlabPlanLayer.Joists : slab.IsTopping(b) ? SlabPlanLayer.Topping : slab.IsTop(b) ? SlabPlanLayer.Top : SlabPlanLayer.Bottom) == layer))
         {
-            var twin = list.FindIndex(x => x.Bar.Mark == bar.Mark && x.Bar.Count == bar.Count && x.Bar.Count > 1 && x.Bar.Points.Count == bar.Points.Count
+            var twin = list.FindIndex(x => x.Bar.Mark == bar.Mark && x.Bar.Count == bar.Count && (bar.Count > 1 || slab.IsCrossRib(bar)) && x.Bar.Points.Count == bar.Points.Count
                 && (bar.Points[0] - x.Bar.Points[0]).Length < 0.75 * bar.Spacing && Math.Abs(bar.Spacing - x.Bar.Spacing) < 1e-6);
             if (twin >= 0)
                 list[twin] = (list[twin].Bar, list[twin].Together + 1);
@@ -220,6 +220,9 @@ public sealed class SlabPlanView : Control
         {
             var o = slab.Plate.Outline;
             var center = P((o.Min(p => p.X) + o.Max(p => p.X)) / 2, (o.Min(p => p.Y) + o.Max(p => p.Y)) / 2);
+            // Com nervura de travamento no meio do vão, o nome vai para entre duas delas.
+            if (layer == SlabPlanLayer.Joists && slab.Bars.FirstOrDefault(slab.IsCrossRib) is { } cross && cross.Count % 2 == 1)
+                center += new Vector(cross.Direction.X, -cross.Direction.Y) * (cross.Spacing / 2 * scale);
             var (width, height) = ((o.Max(p => p.X) - o.Min(p => p.X)) * scale, (o.Max(p => p.Y) - o.Min(p => p.Y)) * scale);
             var name = Text($"L{slab.Id}", 14, ink, FontWeight.SemiBold);
             var note = Text(TypeOf(slab), 11, ink);
@@ -234,9 +237,6 @@ public sealed class SlabPlanView : Control
                 Arrow(context, green, center, new Vector(d.X, -d.Y) * Math.Min(14, Math.Min(width, height) / 3));
             taken.Add(box);
         }
-
-        if (layer == SlabPlanLayer.Joists)
-            return;
 
         // Barras: todas finas no lugar; da laje escolhida primeiro, uma de cada conjunto em destaque, com a chamada e a faixa.
         var color = layer switch { SlabPlanLayer.Bottom => Color.FromRgb(230, 95, 95), SlabPlanLayer.Top => Color.FromRgb(240, 165, 60), _ => Color.FromRgb(110, 175, 225) };
@@ -280,7 +280,7 @@ public sealed class SlabPlanView : Control
         }
 
         // Laje escolhida sem barra na camada: dizer, em vez de deixar em branco.
-        if (selected is not null && BarsOf(selected, layer).Count == 0)
+        if (selected is not null && layer != SlabPlanLayer.Joists && BarsOf(selected, layer).Count == 0)
         {
             var o = selected.Plate.Outline;
             // O negativo comum sai na lista de uma das duas lajes: dizer em qual.
