@@ -471,10 +471,10 @@ public static partial class SlabChecks
     /// <summary>Lajes nervuradas, treliçadas e de vigota de concreto armado (as protendidas e alveolares vão pela tabela do fabricante).</summary>
     public static IReadOnlyList<RibbedSlabRow> Ribbed(StructuralModel document, ResultSet set)
     {
-        var (rows, ribs, ribModel, forces) = RibbedStrength(document, set);
+        var (rows, ribs, ribModel) = RibbedStrength(document, set);
         if (rows.Count == 0)
             return [];
-        var beams = BeamCorrections(document, set, forces!);
+        var beams = BeamCorrections(document, set);
         return rows.Select(x =>
         {
             var (p, row, topping) = x;
@@ -486,13 +486,16 @@ public static partial class SlabChecks
     }
 
     // Estados-limites últimos das nervuradas, sem os de serviço.
-    private static (IReadOnlyList<(Plate Plate, RibbedSlabRow Row, double Topping)> Rows, IReadOnlyDictionary<int, IReadOnlyList<int>>? Ribs, StructuralModel? RibModel, ResultDesignForces? Forces)
-        RibbedStrength(StructuralModel document, ResultSet set)
+    private static (IReadOnlyList<(Plate Plate, RibbedSlabRow Row, double Topping)> Rows, IReadOnlyDictionary<int, IReadOnlyList<int>>? Ribs, StructuralModel? RibModel)
+        RibbedStrength(StructuralModel document, ResultSet set) => Keep(document, set, "nervuradas", () => NewRibbedStrength(document, set));
+
+    private static (IReadOnlyList<(Plate Plate, RibbedSlabRow Row, double Topping)> Rows, IReadOnlyDictionary<int, IReadOnlyList<int>>? Ribs, StructuralModel? RibModel)
+        NewRibbedStrength(StructuralModel document, ResultSet set)
     {
         var plates = document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist }
             && ConcreteMemberDesigner.IsConcrete(p.Material)).OrderBy(p => p.Id).ToList();
         if (plates.Count == 0 || set.Plumb is null)
-            return ([], null, null, null);
+            return ([], null, null);
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         // A grelha do modelo calculado (sem ela, refeita do documento: mesma malha e mesmos números).
@@ -502,7 +505,7 @@ public static partial class SlabChecks
         {
             var topping = ribs.GetValueOrDefault(p.Id) is [var first, ..] && !p.System!.PinnedRibs ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1;
             return (p, RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id), topping), topping);
-        })], ribs, ribModel, forces);
+        })], ribs, ribModel);
     }
 
     /// <summary>Texto da pendência da vigota engastada no contorno.</summary>
@@ -1119,6 +1122,13 @@ public static partial class SlabChecks
 
     // Armadura adotada (m²/m) de cada casca da laje, envoltória das combinações últimas: base X, base Y, topo X, topo Y.
     internal static SlabFlexureRow FlexureOf(StructuralModel document, ResultSet set, Plate plate,
+        out Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell)
+    {
+        (var row, perShell) = Keep(document, set, plate, () => (NewFlexureOf(document, set, plate, out var steel), steel));
+        return row;
+    }
+
+    private static SlabFlexureRow NewFlexureOf(StructuralModel document, ResultSet set, Plate plate,
         out Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell)
     {
         perShell = [];
