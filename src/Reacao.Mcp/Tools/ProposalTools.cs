@@ -424,7 +424,11 @@ public sealed class ProposalTools
         }
 
         var (then, states, checks) = AssistantReports.CompareWithChecks(document, proposal.Preview);
-        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then), checks);
+        var combinations = then.States.Count(st => st.Kind == Reacao.Editor.Results.ResultKind.Combination);
+        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then), checks,
+            combinations > AssistantReports.MaxCombinationsCompared
+                ? $"{combinations} combinações: em Estados vêm só os casos e a envoltória (que cobre todas as combinações); as combinações uma a uma ficam fora."
+                : null);
     }
 
     internal static ChannelResponse Send(ChannelRequest request)
@@ -443,4 +447,4 @@ public sealed record ProposalStatusReply(string Id, string Situacao, IReadOnlyLi
 
 /// <summary>Resposta de <c>reacao_analisar_proposta</c>: a diferença das operações e a comparação feita pelo solver.</summary>
 public sealed record ProposalAnalysis(string Arquivo, string Motor, string Versao, IReadOnlyList<IReadOnlyList<ProposalChange>> Alteracoes,
-    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens, CheckChanges? Verificacoes = null);
+    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens, CheckChanges? Verificacoes = null, string? Aviso = null);

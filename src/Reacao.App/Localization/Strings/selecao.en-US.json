@@ -74,6 +74,8 @@
   "plate.slabFiller": "Pan form",
   "plate.slabProduct": "Catalogue product",
   "plate.slabTotal": "Total depth",
+  "plate.slabSpacing": "Joist spacing",
+  "plate.slabRib": "Rib width",
   "plate.slabTopping": "Topping or flange",
   "plate.slabDirection": "Direction",
   "plate.slabDirection.x": "Along X",
