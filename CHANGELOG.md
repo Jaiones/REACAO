@@ -193,8 +193,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 179. #1717: Vento gerado: gere de novo e verifique terças, longarinas e pilares do vão da ponta (o pano levava a média das zonas, e a faixa de borda, EG na cobertura e A1/B1 nas paredes, saía diluída: no galpão IBLab da v1.0, terças da ponta com 10 % a mais de sucção na envoltória, e até 1,8 vez num caso só).
 180. #1716: Bases de aço com chumbadores: verifique de novo e, nas de 6 ou 8 chumbadores, dimensione de novo (o espaçamento e a borda mínimos do ACI 318-19, 17.9.2, não eram verificados, e em placa estreita o dimensionamento automático podia pôr chumbadores de 19 mm a 24 mm um do outro).
 181. #1759: Bases de pilar com mesa e placa de mais de 19 mm: verifique de novo (o filete do pilar na placa tem 6 mm e a perna mínima da NBR 8800:2024, Tabela 11, é 8 mm; a conta conferia a resistência e não a perna).
-182. #9998: Barras de perfil formado a frio em peça de mais de um trecho, com ligação na ponta: verifique de novo (na flexo-tração, a ponta ligada do trecho levava a seção bruta, sem os furos nem o C_t, quando o trecho é mais curto que a peça).
-183. #9997: Nós soldados K e N de tubo retangular e nós X de tubo retangular com a diagonal deitada (cos θ maior que h₁/h₀): verifique de novo (faltavam a normal do banzo no afastamento, com a cortante que ele leva de uma diagonal à outra, e o cisalhamento do banzo entre os pés do nó X; EN 1993-1-8, tabelas 7.10 e 7.11).
+182. #1772: Barras de perfil formado a frio em peça de mais de um trecho, com ligação na ponta: verifique de novo (na flexo-tração, a ponta ligada do trecho levava a seção bruta, sem os furos nem o C_t, quando o trecho é mais curto que a peça).
+183. #1772: Nós soldados K e N de tubo retangular e nós X de tubo retangular com a diagonal deitada (cos θ maior que h₁/h₀): verifique de novo (faltavam a normal do banzo no afastamento, com a cortante que ele leva de uma diagonal à outra, e o cisalhamento do banzo entre os pés do nó X; EN 1993-1-8, tabelas 7.10 e 7.11).
 
 ### Aço e estabilidade (v0.4)
 
