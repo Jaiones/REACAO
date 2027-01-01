@@ -54,7 +54,7 @@ public static partial class FoundationDesigner
                     Sym("As,est", pile * 1e4, "cm²", "armadura da estaca, ancorada no topo do bloco")));
         })));
         notes.Add(new(CriteriaIssueKind.Note, "ESTACA_TRACIONADA", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
-            "Estaca tracionada no ELU, até {0:0.#} kN em {1}: pelo menos {2:0.##} cm² da armadura da estaca sobem e ancoram no topo do bloco. A tração na estaca e no solo ao longo do fuste não é verificada aqui (NBR 6122).",
+            "Estaca tracionada no ELU, até {0:0.#} kN em {1}: pelo menos {2:0.##} cm² da armadura da estaca sobem e ancoram no topo do bloco. A tração no solo ao longo do fuste só é verificada com a sondagem gravada (NBR 6122).",
             top.Pull, top.Load.Combination, pile * 1e4), Norm with { Item = "22.7.4.1.1" }));
     }
 
