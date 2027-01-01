@@ -54,6 +54,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(FoundationOp), "fundacao")]
 [JsonDerivedType(typeof(ReinforcementOp), "armadura")]
 [JsonDerivedType(typeof(TimberCriterionOp), "criterio_madeira")]
+[JsonDerivedType(typeof(ConcreteCriteriaOp), "criterio_concreto")]
 [JsonDerivedType(typeof(AddLoadCaseOp), "acrescentar_caso")]
 [JsonDerivedType(typeof(AddMemberLoadOp), "acrescentar_carga_barra")]
 [JsonDerivedType(typeof(WallLoadsOp), "cargas_parede")]
@@ -1261,6 +1262,7 @@ public sealed class Proposal
         ["perfil"] = "Configuração > Biblioteca (perfis do usuário)",
         ["criterio_aco"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
         ["criterio_madeira"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
+        ["criterio_concreto"] = "Configuração > Concreto (Configurações do concreto)",
         ["viga_mista"] = "Modelo > Selecionar, e o Tipo de barra no painel de propriedades",
         ["acrescentar_caso"] = "Cargas > Casos de carga",
         ["cor_caso"] = "Cargas > Casos de carga",

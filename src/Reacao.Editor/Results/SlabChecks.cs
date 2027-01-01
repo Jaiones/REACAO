@@ -569,6 +569,8 @@ public static partial class SlabChecks
             return Fail("Nervura baixa demais para o cobrimento.");
 
         double mPos = 0, mNeg = 0, v = 0, yPos = 0, yNeg = 0, vy = 0, solidTop = 0, solidBottom = 0, solidV = 0, solidSide = 0;
+        // As mesmas cortantes com o que a tração no plano tira do concreto (0,15·σcp de VRd1, 19.4.1) somado ao esforço; com estribos, eles levam essa parte.
+        double pulledV = 0, pulledVy = 0, pulledSolidV = 0;
         double? coarse = null;
         HashSet<int> solid = [];
         // Momento de cima por metro na face do pilar de borda, por borda ancorada (SolidEdgeAnchorage).
@@ -620,7 +622,7 @@ public static partial class SlabChecks
             var ribMoments = new Dictionary<(string Combination, int Shell), (double BottomX, double BottomY, double TopX, double TopY)>();
             var moments = new Dictionary<(string Combination, int Shell), SlabDesignMoments>();
             SlabDesignMoments Design(Reacao.Solver.IResultState state, string combination, int id) => moments.TryGetValue((combination, id), out var known) ? known
-                : moments[(combination, id)] = Along(state.Shell(id), set.Plumb.GetShell(id), ribs) is var g ? WoodArmer.Moments(g.Mx, g.My, g.Mxy) : default!;
+                : moments[(combination, id)] = Along(state.Shell(id), set.Plumb.GetShell(id), ribs) is var g ? Pulled(g, h) : default!;
             foreach (var sh in shells)
             {
                 foreach (var st in states)
@@ -647,7 +649,7 @@ public static partial class SlabChecks
                     all[(st.Name, sh.Id)] = f;
                     foreach (var g in solid.Contains(sh.Id) ? FaceForces(f, sh) : AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), ribs))
                     {
-                        var m = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
+                        var m = Pulled(g, h, !solid.Contains(sh.Id));
                         if (solid.Contains(sh.Id))
                         {
                             (solidBottom, solidTop) = (Math.Max(solidBottom, Math.Max(m.BottomX, m.BottomY)), Math.Max(solidTop, Math.Max(-m.TopX, -m.TopY)));
@@ -692,13 +694,20 @@ public static partial class SlabChecks
             solidSide = shells.Where(x => solid.Contains(x.Id)).SelectMany(x => x.Nodes.Select((n, i) => (A: n, B: x.Nodes[(i + 1) % x.Nodes.Count])))
                 .Select(e => new Vector3(e.B.X - e.A.X, e.B.Y - e.A.Y, e.B.Z - e.A.Z).Length).DefaultIfEmpty(0).Max();
             var solidStrips = RibStrips([.. shears.Keys.Select(x => x.Shell).Distinct().Where(solid.Contains).Select(id => byId[id])], ribs, across, 4 * d, shift: true);
+            var web = SlabTypeDesign.MinimumWidth(sys)!.Value;
+            var loss = 0.15 * d * web * s / (s * hf + web * (h - hf));
             foreach (var ((combination, shId), r) in shears)
-                if (solid.Contains(shId))
-                    solidV = Math.Max(solidV, Math.Max(Math.Abs(solidStrips[shId].X.Sum(p => p.Width * shears[(combination, p.Shell)].Qx)),
-                        Math.Abs(solidStrips[shId].Y.Sum(p => p.Width * shears[(combination, p.Shell)].Qy))));
+            {
+                var massiveShell = solid.Contains(shId);
+                var near = massiveShell ? solidStrips[shId] : strips[shId];
+                double Mean(List<RowPart> row, Func<Reacao.Solver.ShellForces, double> value) => row.Sum(p => p.Width * value(shears[(combination, p.Shell)]));
+                var (qx, qy) = (Math.Abs(Mean(near.X, f => f.Qx)), Math.Abs(Mean(near.Y, f => f.Qy)));
+                var (nx, ny) = (Mean(near.X, f => Math.Max(f.Nx, 0)), Mean(near.Y, f => Math.Max(f.Ny, 0)));
+                if (massiveShell)
+                    (solidV, pulledSolidV) = (Math.Max(solidV, Math.Max(qx, qy)), Math.Max(pulledSolidV, Math.Max(qx + 0.15 * nx / h * d, qy + 0.15 * ny / h * d)));
                 else
-                    (v, vy) = (Math.Max(v, Math.Abs(strips[shId].X.Sum(p => p.Width * shears[(combination, p.Shell)].Qx)) * s),
-                        Math.Max(vy, Math.Abs(strips[shId].Y.Sum(p => p.Width * shears[(combination, p.Shell)].Qy)) * s));
+                    (v, vy, pulledV, pulledVy) = (Math.Max(v, qx * s), Math.Max(vy, qy * s), Math.Max(pulledV, qx * s + loss * nx), Math.Max(pulledVy, qy * s + loss * ny));
+            }
 
             // Na região maciça, a casca com o centro dentro da viga de apoio vale na face dela, pelo equilíbrio com a cortante
             // da própria casca: dentro do apoio o momento sobe até o pico do nó do pilar.
@@ -713,7 +722,7 @@ public static partial class SlabChecks
                 var width = row.Sum(x => x.Width);
                 if (width > 0)
                     anchors.Add((a.Room, states.Max(st => row.Sum(x => x.Width * FaceForces(all[(st.Name, x.Shell.Id)], x.Shell).Max(g =>
-                        WoodArmer.Moments(g.Mx, g.My, g.Mxy) is var m ? Math.Max(0, a.AlongX ? -m.TopX : -m.TopY) : 0)) / width)));
+                        Pulled(g, h) is var m ? Math.Max(0, a.AlongX ? -m.TopX : -m.TopY) : 0)) / width)));
             }
         }
 
@@ -751,10 +760,10 @@ public static partial class SlabChecks
                 !positive.ExceedsMaximum && !positive.DoubleReinforced && negative is not { ExceedsMaximum: true } and not { DoubleReinforced: true });
         }
 
-        var (shear, _, aswPerS) = SlabTypeDesign.RibShear(sys, x.Steel.D, v, Math.Max(x.Steel.AsPositive, 1e-6), concrete);
+        var (shear, _, aswPerS) = SlabTypeDesign.RibShear(sys, x.Steel.D, Math.Max(v, pulledV), Math.Max(x.Steel.AsPositive, 1e-6), concrete);
         if (count == 0)
         {
-            var (shearY, _, aswY) = SlabTypeDesign.RibShear(sys, y.Steel!.D, vy, Math.Max(y.Steel.AsPositive, 1e-6), concrete);
+            var (shearY, _, aswY) = SlabTypeDesign.RibShear(sys, y.Steel!.D, Math.Max(vy, pulledVy), Math.Max(y.Steel.AsPositive, 1e-6), concrete);
             (shear, aswPerS) = (Math.Max(shear, shearY), aswPerS is { } ax && aswY is { } ay ? Math.Max(ax, ay) : aswPerS);
         }
         var (solidOk, solidAs, solidAsBottom) = (true, 0.0, 0.0);
@@ -769,7 +778,7 @@ public static partial class SlabChecks
                 var top = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, d, h - d, solidTop, concrete);
                 var bottom = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, d, h - d, solidBottom, concrete);
                 (solidOk, solidAs, solidAsBottom) = (!top.ExceedsMaximum && !top.DoubleReinforced && !bottom.ExceedsMaximum && !bottom.DoubleReinforced, top.As, bottom.As);
-                var solidShear = solidV / SlabShear.VRd1(1, d, Math.Max(Math.Max(top.As, bottom.As), 1e-6), concrete);
+                var solidShear = Math.Max(solidV, pulledSolidV) / SlabShear.VRd1(1, d, Math.Max(Math.Max(top.As, bottom.As), 1e-6), concrete);
                 shear = Math.Max(shear, solidShear);
                 if (solidShear > 0.5 && solidSide > d)
                     coarse = solidSide;
@@ -988,6 +997,24 @@ public static partial class SlabChecks
         };
     }
 
+    /// <summary>
+    /// Momentos de Wood e Armer com a tração no plano da laje. A barra de uma face leva M/(z·fyd) + N/fyd·(1 − e/z), com
+    /// e = d − h/2 a distância dela ao meio da laje: o mesmo aço do momento M + N·(z − e), que com z ≤ d não passa de M + N·h/2.
+    /// N de cada direção com a cortante no plano, n + |nxy|; a compressão não alivia. Na face que o momento comprime, o que sobra
+    /// da tração (N·h/2 − M): com pouco momento, a laje puxada precisa de barras nas duas faces.
+    /// </summary>
+    private static SlabDesignMoments Pulled(Reacao.Solver.ShellForces f, double h, bool rib = false)
+    {
+        var m = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
+        var (x, y, t) = (Pull(f.Nx, f.Nxy) * h / 2, Pull(f.Ny, f.Nxy) * h / 2, Math.Abs(f.Mxy));
+        var top = rib ? 1.5 : 1; // no T o centro fica perto da capa: z − e chega a 3/4·h para a barra de cima
+        static double Face(double designed, double raw, double pull) => pull == 0 ? designed : Math.Max(0, (designed > 0 ? designed : Math.Min(raw, 0)) + pull);
+        return new(Face(m.BottomX, f.Mx + t, x), Face(m.BottomY, f.My + t, y), -Face(-m.TopX, t - f.Mx, top * x), -Face(-m.TopY, t - f.My, top * y));
+    }
+
+    // Tração de uma direção com a cortante no plano; a compressão é desprezada.
+    private static double Pull(double n, double nxy) => Math.Max(n + Math.Abs(nxy), 0);
+
     // Do centro de cada casca até a face da viga, da parede ou do apoio em linha em que ela encosta (vetor no plano).
     // O esforço da casca é o do centro, a meia malha do apoio: sem este passo o momento negativo sai menor quanto maior a malha.
     // shortcut: a laje lisa junto ao pilar fica com o valor do centro (o pico no nó é singular); refinar a malha ali.
@@ -1156,7 +1183,7 @@ public static partial class SlabChecks
                 try
                 {
                     var f = Along(Forces(st, part), byId[part], axes);
-                    design[(st.Name, part)] = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
+                    design[(st.Name, part)] = Pulled(f, h);
                 }
                 catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
                 {
@@ -1188,7 +1215,7 @@ public static partial class SlabChecks
                 if (near is not null)
                 {
                     var o = Along(f, sh, axes);
-                    var own = WoodArmer.Moments(o.Mx, o.My, o.Mxy);
+                    var own = Pulled(o, h);
                     double Row(IReadOnlyList<List<RowPart>> lines, Func<SlabDesignMoments, double> value) => RowAverage(lines, id => value(design[(st.Name, id)]), value(own));
                     (sbx, stx) = (Math.Max(sbx, Row(near.X, m => m.BottomX)), Math.Min(stx, -Row(near.X, m => -m.TopX)));
                     (sby, sty) = (Math.Max(sby, Row(near.Y, m => m.BottomY)), Math.Min(sty, -Row(near.Y, m => -m.TopY)));
@@ -1197,7 +1224,7 @@ public static partial class SlabChecks
 
                 foreach (var g in AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), axes))
                 {
-                    var m = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
+                    var m = Pulled(g, h);
                     (sbx, sby, stx, sty) = (Math.Max(sbx, m.BottomX), Math.Max(sby, m.BottomY), Math.Min(stx, m.TopX), Math.Min(sty, m.TopY));
                 }
             }
@@ -1237,7 +1264,9 @@ public static partial class SlabChecks
                 var (qx, qy) = (GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qx, GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qy);
                 // Nas direções da armadura (a de x com d, a de y com d − φ).
                 var r = Along(all[(st.Name, sh.Id)] with { Qx = qx, Qy = qy }, sh, axes);
-                if (Math.Max(Math.Abs(r.Qx) / vx, Math.Abs(r.Qy) / vy) is var u && u > shearU)
+                // A tração no plano da laje baixa a resistência (0,15·σcp, com a compressão desprezada).
+                double Lower(double v, double n, double dd) => Math.Max(v - 0.15 * Math.Max(n, 0) / h * dd, 1e-6);
+                if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
                     (shearU, shearCombination) = (u, st.Name);
             }
         }

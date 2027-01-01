@@ -2078,6 +2078,14 @@ public static class BracingDesign
                         + "Gire o banzo 180° (abas para as barras de alma) e gere a ligação de novo.");
                 }
 
+                // Perfil que não se acha no catálogo (trocado depois de gerar, ou do usuário sem o cadastro): sem as cotas, a conta
+                // do nó não se aplica, e a verificação das outras ligações segue.
+                if (uj.Webs.Select(x => x.Brace).Prepend(uj.Chord).FirstOrDefault(m => Section(m) is null) is { } odd)
+                {
+                    return (null, null, $"Ligação {c.Id}: a barra {odd.Id} ({odd.Section.Name}) não tem perfil de catálogo aceito no nó soldado de U. "
+                        + "Confira o perfil da barra e gere a ligação de novo.");
+                }
+
                 var (governing, trail) = ChannelJointTrail(model, c, m => MinimumForce.Axial(model, forces, m, c.Node));
                 foreach (var x in uj.Webs)
                 {

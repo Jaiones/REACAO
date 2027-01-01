@@ -28,6 +28,30 @@ public sealed class SelectionWorkflowTests : IDisposable
     private InteractionState I => _s.Vm.Interaction;
 
     [Fact]
+    public async Task Undo_and_redo_bring_back_the_selection_of_that_step()
+    {
+        await _s.Vm.OpenExampleAsync();
+        var (m1, m2) = (_s.Vm.Session.Document.Members.Keys.First(), _s.Vm.Session.Document.Members.Keys.Last());
+        I.Selection = SelectionSet.Of(members: [m1, m2]);
+        Assert.True(_s.Vm.Registry.Run("edit.delete"));
+        Assert.True(I.Selection.IsEmpty);
+
+        // Desfazer o apagar volta as barras e também a seleção delas, pronta para outra ação.
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal([m1, m2], I.Selection.Members);
+        _s.Vm.Registry.Run("edit.redo");
+        Assert.True(I.Selection.IsEmpty);
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal([m1, m2], I.Selection.Members);
+
+        // Outro arquivo começa sem as seleções do anterior.
+        await _s.Vm.OpenExampleAsync();
+        I.Selection = SelectionSet.Empty;
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.True(I.Selection.IsEmpty);
+    }
+
+    [Fact]
     public async Task Click_selects_and_shift_and_ctrl_add_or_toggle()
     {
         var (v, f) = await Elevation();
