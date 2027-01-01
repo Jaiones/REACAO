@@ -31,6 +31,26 @@ public sealed record FoundationColumn(int Node, double Ap, double Bp)
 /// <summary>Estaca do bloco: posição em planta (m) nos eixos a e b do bloco, a partir do centro.</summary>
 public sealed record FoundationPile(double X, double Y);
 
+/// <summary>Tipo de estaca, pelo modo de execução (NBR 6122:2019, Tabela 4 e 8.6.5; formato 64, ADR 0288).</summary>
+public enum PileType { ContinuousAuger, Bored, BoredWithFluid, Strauss, Franki, Root, Precast }
+
+/// <summary>Solo de um metro da sondagem, nas quinze classes de Aoki e Velloso (1975).</summary>
+public enum SoilType
+{
+    Sand, SiltySand, SiltyClayeySand, ClayeySand, ClayeySiltySand,
+    Silt, SandySilt, SandyClayeySilt, ClayeySilt, ClayeySandySilt,
+    Clay, SandyClay, SandySiltyClay, SiltyClay, SiltySandyClay,
+}
+
+/// <summary>Um metro da sondagem: N do SPT (golpes) e o solo.</summary>
+public sealed record SptReading(int N, SoilType Soil);
+
+/// <summary>
+/// Estaca do bloco para a capacidade pela sondagem e a verificação do fuste: tipo, comprimento abaixo do bloco (m) e N do SPT de metro em
+/// metro, o primeiro a 1 m do nível do terreno (formato 64, ADR 0288). O terreno fica na altura do aterro sobre o bloco.
+/// </summary>
+public sealed record PileDesign(PileType Type, double Length, IReadOnlyList<SptReading> Spt);
+
 /// <summary>
 /// Armadura adotada numa posição da fundação: <paramref name="Position"/> é livre para a tela (por exemplo "a", "b",
 /// "superior", "tirante x"); diâmetro (m), quantidade de barras e espaçamento (m) quando a armadura é distribuída.
@@ -149,6 +169,9 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
     /// <summary>Carga admissível de uma estaca (kN, serviço; bloco).</summary>
     public double? PileCapacity { get; init; }
 
+    /// <summary>Tipo, comprimento e sondagem da estaca (bloco); nulo = só a carga admissível digitada.</summary>
+    public PileDesign? Pile { get; init; }
+
     /// <summary>Nome do aço das armaduras (por exemplo "CA-50"); nulo = o padrão da tela.</summary>
     public string? Steel { get; init; }
 
@@ -228,6 +251,14 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
         {
             Positive(SoilPressure, "a tensão admissível do solo");
             if (Piles is { Count: > 0 }) errors.Add($"{what}: só o bloco tem estacas.");
+        }
+
+        if (Pile is { } pile)
+        {
+            if (Kind != FoundationKind.PileCap) errors.Add($"{what}: só o bloco tem estacas.");
+            Positive(pile.Length, "o comprimento da estaca");
+            if (pile.Spt is not { Count: > 0 } || pile.Spt.Any(r => r is null || r.N < 0) || !Enum.IsDefined(pile.Type) || pile.Spt.Any(r => !Enum.IsDefined(r.Soil)))
+                errors.Add($"{what}: a sondagem precisa do N (zero ou mais) e do solo de cada metro.");
         }
 
         if (LeverBeam is { } beam && (Kind != FoundationKind.EdgeFooting || !(beam.Width > 0 && double.IsFinite(beam.Width) && beam.Height > Cover && double.IsFinite(beam.Height))))

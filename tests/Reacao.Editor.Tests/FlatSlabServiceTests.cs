@@ -182,7 +182,7 @@ public sealed class FlatSlabServiceTests
                 LocalAxisX = new Vector3(1, 0, 0), Hinged = true,
                 System = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.8, RibWidth = 0.125, TotalHeight = 0.35, Topping = 0.05 },
             });
-            Assert.Equal(off > 0, Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Pr == 1711).Applies(m)); // aviso ao abrir
+            Assert.Equal(off > 0, Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Pr == 1720).Applies(m)); // aviso ao abrir
             return Assert.Single(SlabChecks.Ribbed(m, Solve(m, 8)));
         }
 
