@@ -90,7 +90,7 @@ public sealed partial class ConcreteMemberDesigner
             for (var j = i + 1; j < sets.Count; j++)
                 if (Overlap(sets[i], sets[j]) is { Count: > 0 } o)
                 {
-                    var key = (sets[i].Mark, sets[j].Mark);
+                    var key = string.CompareOrdinal(sets[i].Mark, sets[j].Mark) <= 0 ? (sets[i].Mark, sets[j].Mark) : (sets[j].Mark, sets[i].Mark);
                     var known = found.GetValueOrDefault(key);
                     found[key] = new(key.Item1, key.Item2, (known?.Count ?? 0) + o.Count, Math.Max(known?.Overlap ?? 0, o.Depth));
                 }

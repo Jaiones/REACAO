@@ -32,6 +32,8 @@ public static partial class AssistantReports
                 : "Verificação pela NBR 6118 com as reações de cada combinação; o solo nas de serviço.";
         }
 
+        // A mesma conta da lista de resultados e do memorial.
+        var checks = forces is { Combinations.Count: > 0 } ? FoundationChecks.Run(ModelBridge.ToModel(document), set!).ToDictionary(c => c.Foundation.Id, c => c.Result) : [];
         var rows = document.Foundations.Where(f => fundacao is null || f.Id == fundacao).OrderBy(f => f.Id).Select(f =>
         {
             var info = new FoundationInfo(f.Id, Kind(f.Kind), [.. f.Columns.Select(c => c.Node)], Mm(f.A), Mm(f.B), Mm(f.H), f.Fck / 1000,
@@ -40,25 +42,7 @@ public static partial class AssistantReports
             if (forces is null || forces.Combinations.Count == 0)
                 return info;
 
-            var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
-            IReadOnlyList<FoundationLoad> LoadsAt(int node) => [.. forces.Combinations
-                .Select(c => (c, set!.States.FirstOrDefault(s => s.Name == c.Name)?.State))
-                .Where(x => x.State is not null)
-                .Select(x =>
-                {
-                    // O pilar age na fundação com o oposto da reação (como FoundationsViewModel.FromModel), já nos eixos a e b.
-                    var r = x.State!.Reaction(node);
-                    var (ma, mb) = FoundationChecks.AtCenter(f, node, document.Nodes.TryGetValue(node, out var at) ? (at.X, at.Y) : (0, 0), set.Model, r.Fz, -r.My, r.Mx);
-                    var (ha, hb) = (-r.Fx, -r.Fy);
-                    return new FoundationLoad(x.c.Name, x.c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos, ha * cos + hb * sin, -ha * sin + hb * cos)
-                    {
-                        SoilFactor = x.c.Ultimate ? 1 : FoundationChecks.SoilFactor(set!.Model!, x.c.Name, FoundationChecks.Criteria(document.DesignCriteria).WindSoilIncrease),
-                        QuasiPermanent = FoundationChecks.IsQuasiPermanent(set!.Model!, x.c.Name),
-                    };
-                })];
-            var result = FoundationDesigner.Check(FoundationChecks.WithColumns(f, document.Members.Values), LoadsAt, n => document.Nodes.TryGetValue(n, out var p) ? (p.X, p.Y) : (0, 0),
-                FoundationChecks.Criteria(document.DesignCriteria), seismic: document.SeismicCases.Count > 0 || document.LoadCases.Any(c => c.Nature == Reacao.Core.Model.LoadNature.Seismic),
-                pedestal: set!.Model is { } calc ? f.Pedestal(calc) : default);
+            var result = checks[f.Id];
             return info with
             {
                 Verificacoes = [.. result.Checks.Select(c => new FoundationCheckInfo(c.Title, c.Combination,

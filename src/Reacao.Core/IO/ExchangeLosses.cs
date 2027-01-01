@@ -50,6 +50,8 @@ public static class ExchangeLosses
         if (!carried.HasFlag(ExchangeParts.Elements))
             Part(ExchangeParts.LoadPanels, m.LoadPanels.Count,
                 carried.HasFlag(ExchangeParts.Loads) ? "pano(s) de carga (a carga deles vai repartida nas barras)" : "pano(s) de carga");
+        if (carried.HasFlag(ExchangeParts.LoadPanels) && !carried.HasFlag(ExchangeParts.Elements))
+            Left(m.LoadCases.Sum(c => c.PanelLoads.Count(l => l.Bands is not null)), "faixa(s) do vento em carga de pano (vai só o valor médio do pano)");
         Part(ExchangeParts.Shells, m.Shells.Count, "casca(s)");
         Left(m.Solids.Count, "sólido(s)");
         Left(m.Diaphragms.Count + m.EqualConstraints.Count + m.RigidBodies.Count, "vínculo(s) entre nós");

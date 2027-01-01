@@ -193,6 +193,8 @@ public sealed class ResultDesignForces : IDesignForces
     {
         var (piece, at) = result.Locate(memberId, x);
         var f = result.State!.InternalForcesAt(piece, at);
+        if (combination is not null)
+            f = LeverFrames.Of(Set).Add(f, combination, piece, at);
         var n = f.N;
         // Redução linear por cima da combinação: em P-Delta a parcela tirada é a de 1ª ordem do caso.
         if (combination is not null && _reduction.TryGetValue(piece, out var cuts) && _factors.TryGetValue(combination, out var factors))

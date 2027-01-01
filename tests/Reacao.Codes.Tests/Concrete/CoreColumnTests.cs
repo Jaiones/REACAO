@@ -55,6 +55,13 @@ public class CoreColumnTests
         // 15.9.3: 2,20 m em faixas de até 60 cm = 4 de 55 cm. Sem momento da análise, a mais comprimida sai do momento mínimo.
         Assert.Equal(0.55, Get(r, "LAMINA_PILAR_PAREDE", "a"), 9);
         Assert.True(Get(r, "LAMINA_PILAR_PAREDE", "Nd,i") > 15000 / 1.24 * 0.55 * 0.20);
+        // Barras gravadas não entram na conta do pilar composto: o aviso diz.
+        Assert.DoesNotContain(r.Notes, n => n.Id == "BARRAS_GRAVADAS_SEM_USO");
+        var model = Model("U 20x220 mesa 220x20", 4);
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(20, 0.016) }];
+        var saved = Check(model, new Forces(Constant(4, -15000)));
+        Assert.Contains(saved.Notes, n => n.Id == "BARRAS_GRAVADAS_SEM_USO");
+        Assert.Equal(Get(r, "PILAR_COMPOSTO", "As"), Get(saved, "PILAR_COMPOSTO", "As"));
         // Com o pé-direito de 2,20 m as bordas ficam em λ = 34 e o efeito localizado se dispensa (15.9.2).
         var low = Check(Model("U 20x220 mesa 220x20", 2.2), new Forces(Constant(2.2, -15000)));
         Assert.Equal(3.46 * 2.2 / (1 + Math.Pow(2.2 / 6.3, 2)) / 0.20, Get(low, "LAMINA_PILAR_PAREDE", "λi"), 9);

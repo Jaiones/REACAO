@@ -77,9 +77,9 @@ public static class IfcImporter
     public static IfcImportResult Import(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        // A GeometryGym fica em laço quando a última instrução não termina em ";" (arquivo cortado): recusa antes.
-        // E o corte logo depois de um ";" passava, com parte do modelo: a ISO 10303-21 fecha o arquivo com END-ISO-10303-21.
-        if (!text.TrimEnd().EndsWith(';') || !text.Contains("END-ISO-10303-21", StringComparison.Ordinal))
+        // A GeometryGym fica em laço quando a última instrução não termina em ";" (arquivo cortado): recusa antes. Sem o fecho do
+        // ISO 10303-21, o corte caiu entre duas instruções, e a importação traria só parte do modelo sem avisar.
+        if (!text.TrimEnd().EndsWith(';') || !text.Contains("END-ISO-10303-21", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("O arquivo IFC está vazio ou incompleto: o texto termina no meio. Ele pode ter sido cortado numa cópia.");
         DatabaseIfc db;
         try

@@ -8,8 +8,8 @@ namespace Reacao.Editor.Assistant;
 
 /// <summary>
 /// Define o tipo da laje <c>Laje</c> (formato 19, ADR 0132 e 0243): <c>Sistema</c> macica, nervurada, trelicada, vigota,
-/// vigota_protendida, alveolar, steel_deck ou protendida. Medidas em m; <c>Direcao</c> [x, y, z] no plano da laje nos
-/// tipos de uma direção. Os nomes vêm do catálogo de lajes (<see cref="SlabCatalog"/>): cubeta ou bloco em <c>Enchimento</c>;
+/// vigota_protendida, alveolar, steel_deck, protendida ou pre_laje. Medidas em m; <c>Direcao</c> [x, y, z] no plano da laje nos
+/// tipos de uma direção e na pré-laje (<c>EntreEixo</c> = distância entre treliças). Os nomes vêm do catálogo de lajes (<see cref="SlabCatalog"/>): cubeta ou bloco em <c>Enchimento</c>;
 /// treliça, vigota, painel alveolar ou chapa em <c>Produto</c>. Na nervurada com cubeta, o entre-eixo e a nervura média
 /// saem do catálogo pela altura da fôrma (altura total menos a mesa); no painel alveolar, o peso e a inércia por metro.
 /// Na treliçada e na vigota, <c>Biapoiada</c> (formato 54, ADR 00200) põe a vigota biapoiada entre as vigas, como o Eberick
@@ -60,8 +60,9 @@ public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = 
             "alveolar" => SlabType.HollowCore,
             "steel_deck" or "steeldeck" => SlabType.SteelDeck,
             "protendida" => SlabType.PostTensioned,
+            "pre_laje" or "pre-laje" => SlabType.PrecastPlank,
             _ => throw new ProposalException(
-                $"Sistema \"{Sistema}\" desconhecido: use macica, nervurada, trelicada, vigota, vigota_protendida, alveolar, steel_deck ou protendida."),
+                $"Sistema \"{Sistema}\" desconhecido: use macica, nervurada, trelicada, vigota, vigota_protendida, alveolar, steel_deck, protendida ou pre_laje."),
         };
         var catalog = SlabCatalog.Embedded;
         var system = new SlabSystem(type)
@@ -95,7 +96,7 @@ public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = 
                     TwoWay = DuasDirecoes || form.Bidirectional,
                 };
                 break;
-            case SlabType.Lattice:
+            case SlabType.Lattice or SlabType.PrecastPlank:
                 system = system with { Product = Catalog<LatticeGirder>(catalog, Produto, "treliça").Designation };
                 break;
             case SlabType.PrecastJoist:
@@ -149,6 +150,7 @@ public sealed record SlabSystemOp(int Laje, string Sistema, double[]? Direcao = 
             SlabType.PrestressedJoist => "vigota protendida",
             SlabType.HollowCore => "alveolar",
             SlabType.SteelDeck => s.Composite ? "steel deck colaborante" : "steel deck (fôrma perdida)",
+            SlabType.PrecastPlank => "pré-laje",
             _ => "protendida",
         };
         var parts = new List<string> { s.TwoWay ? name + " em duas direções" : name };

@@ -213,7 +213,7 @@ public static partial class RevitExchange
 
         if (slabs.Where(p => LowerOf(p).Thickness > 0).Select(p => p.Id).ToList() is { Count: > 0 } layered)
             warnings.Add($"Lajes aliviadas vão como piso de duas camadas, sem o desenho das nervuras: {string.Join(", ", layered)}. No Revit, o volume da camada de baixo não é só concreto.");
-        if (slabs.Where(p => p.System is { Type: not (SlabType.Solid or SlabType.PostTensioned) } && LowerOf(p).Thickness == 0).Select(p => p.Id).ToList() is { Count: > 0 } massive)
+        if (slabs.Where(p => p.System is { Type: not (SlabType.Solid or SlabType.PostTensioned or SlabType.PrecastPlank) } && LowerOf(p).Thickness == 0).Select(p => p.Id).ToList() is { Count: > 0 } massive)
             warnings.Add($"Lajes sem as medidas da capa e da altura vão como maciças: {string.Join(", ", massive)}.");
         if (slabs.Where(p => p.Tendons is { Count: > 0 }).Select(p => p.Id).ToList() is { Count: > 0 } tendons)
             warnings.Add($"Os cabos de protensão não vão para o Revit; lajes: {string.Join(", ", tendons)}.");
@@ -264,7 +264,7 @@ public static partial class RevitExchange
     /// <summary>O que fica embaixo da capa na laje aliviada; espessura zero na maciça e na que não tem as medidas.</summary>
     private static (double Thickness, string Name) LowerOf(Plate p)
     {
-        if (p.System is not { Type: not (SlabType.Solid or SlabType.PostTensioned) } s || (s.TotalHeight ?? p.Thickness) - s.Topping is not (> 1e-3 and var depth) || !(s.Topping > 0))
+        if (p.System is not { Type: not (SlabType.Solid or SlabType.PostTensioned or SlabType.PrecastPlank) } s || (s.TotalHeight ?? p.Thickness) - s.Topping is not (> 1e-3 and var depth) || !(s.Topping > 0))
             return default;
         var ribs = s is { RibSpacing: > 0, RibWidth: > 0 } ? $" {s.RibWidth * 100:0.#}/{s.RibSpacing * 100:0.#} cm" : "";
         return (depth, s.Type switch

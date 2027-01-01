@@ -26,6 +26,12 @@ public enum SlabType
 
     /// <summary>Protendida com cordoalha (pós-tração).</summary>
     PostTensioned,
+
+    /// <summary>
+    /// Pré-laje treliçada com capa (formato 67, ADR 0290): trabalha como maciça da espessura da placa, e <see cref="SlabSystem.Topping"/>
+    /// é o concreto de obra sobre as placas.
+    /// </summary>
+    PrecastPlank,
 }
 
 /// <summary>
@@ -41,7 +47,7 @@ public sealed record SlabSystem(SlabType Type)
     /// <summary>Nervurada ou treliçada em duas direções.</summary>
     public bool TwoWay { get; init; }
 
-    /// <summary>Entre-eixo das nervuras (nervurada).</summary>
+    /// <summary>Entre-eixo das nervuras (nervurada) ou das treliças (pré-laje).</summary>
     public double? RibSpacing { get; init; }
 
     /// <summary>Largura da nervura, b_w (nervurada).</summary>
@@ -118,6 +124,9 @@ public sealed record SlabSystem(SlabType Type)
         _ => false,
     };
 
+    /// <summary>Seção cheia, verificada como laje maciça: a maciça e a pré-laje.</summary>
+    public bool IsSolid => Type is SlabType.Solid or SlabType.PrecastPlank;
+
     /// <summary>Confere os campos do tipo; devolve os problemas (vazio quando está certo).</summary>
     public IReadOnlyList<string> Validate(string what)
     {
@@ -128,7 +137,7 @@ public sealed record SlabSystem(SlabType Type)
                 errors.Add($"{what}: informe {name} maior que zero.");
         }
 
-        if (IsOneWay && (Direction is not { } d || d.Length == 0))
+        if ((IsOneWay || Type == SlabType.PrecastPlank) && (Direction is not { } d || d.Length == 0))
             errors.Add($"{what}: informe a direção principal da laje.");
         if (TwoWay && Type is not (SlabType.Ribbed or SlabType.Lattice))
             errors.Add($"{what}: só a nervurada e a treliçada trabalham em duas direções.");
@@ -148,6 +157,10 @@ public sealed record SlabSystem(SlabType Type)
             case SlabType.Lattice or SlabType.PrecastJoist or SlabType.PrestressedJoist or SlabType.SteelDeck:
                 Positive(Topping, Type == SlabType.SteelDeck ? "a espessura de concreto" : "a capa");
                 break;
+            case SlabType.PrecastPlank:
+                Positive(Topping, "a capa");
+                Positive(RibSpacing, "a distância entre treliças");
+                break;
             case SlabType.HollowCore when Topping is { } t && !(t >= 0):
                 errors.Add($"{what}: a capa não pode ser negativa.");
                 break;
@@ -166,7 +179,7 @@ public sealed record SlabSystem(SlabType Type)
         if (NegativeCover is { } cover && !(cover >= 0 && cover < 1))
             errors.Add($"{what}: o cobrimento da armadura negativa vai de 0 a 1 m.");
 
-        if (Type is SlabType.Lattice or SlabType.PrecastJoist or SlabType.PrestressedJoist or SlabType.HollowCore or SlabType.SteelDeck
+        if (Type is SlabType.Lattice or SlabType.PrecastJoist or SlabType.PrestressedJoist or SlabType.HollowCore or SlabType.SteelDeck or SlabType.PrecastPlank
             && string.IsNullOrWhiteSpace(Product))
             errors.Add($"{what}: falta o nome da treliça, vigota, painel ou chapa no catálogo.");
         return errors;
