@@ -50,6 +50,45 @@ public sealed class IfcPlanCutTests
         Assert.DoesNotContain(plan.Lines, l => l.Layer.EndsWith("IfcBuildingElementProxy", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A mesma casa em coordenadas UTM (terreno a 538 km e 6.591 km e 14,3 m acima do zero, como no Esplanades): volta para perto da origem pelo
+    /// ponto do terreno, igual à original, com o deslocamento no aviso; com o deslocamento de outro IFC da obra, fica
+    /// alinhada a ele mesmo sem o terreno.
+    /// </summary>
+    [Fact]
+    public void Geographic_ifc_comes_near_the_origin_by_the_site()
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"));
+        var far = text.Replace("#11=IFCLOCALPLACEMENT($,#6);",
+            "#11=IFCLOCALPLACEMENT($,#990);\n#990=IFCAXIS2PLACEMENT3D(#991,$,$);\n#991=IFCCARTESIANPOINT((538451170.,6591615320.,14300.));", StringComparison.Ordinal);
+        Assert.NotEqual(text, far);
+        var (near, plan) = (Plan(), IfcPlanCut.Read(far));
+        Assert.Equal((0.0, 0.0), near.Offset);
+        Assert.Equal(-538451.17, plan.Offset.X, 6);
+        Assert.Equal(-6591615.32, plan.Offset.Y, 6);
+        Assert.StartsWith("IFC em coordenadas geográficas", plan.Warnings[0], StringComparison.Ordinal);
+        Assert.Equal(near.Lines.Count, plan.Lines.Count);
+        Assert.All(near.Lines.Zip(plan.Lines), p => Assert.Equal(p.First.X1, p.Second.X1, 4));
+        Assert.Equal(near.Walls[0].Y1, plan.Walls[0].Y1, 4);
+        // O terreno também sobe 14,3 m (como no Esplanades): a geometria desce até as cotas dos pavimentos, e as paredes
+        // continuam reconhecidas (antes, nenhuma chegava ao piso do corte e a proposta não tinha eixo).
+        Assert.Contains(plan.Warnings, w => w.Contains("acima das cotas dos pavimentos", StringComparison.Ordinal));
+        Assert.Equal(near.Walls.Count, plan.Walls.Count);
+        Assert.Equal(near.Walls[0].Base, plan.Walls[0].Base, 4);
+        Assert.Equal(near.Faces.Max(f => f.Points.Max(q => q[0])), plan.Faces.Max(f => f.Points.Max(q => q[0])), 4);
+
+        // Outro arquivo da obra, sem o terreno (a casa deslocada pelo edifício): o deslocamento do primeiro o alinha.
+        var other = text.Replace("#13=IFCLOCALPLACEMENT(#11,#6);",
+            "#13=IFCLOCALPLACEMENT(#11,#990);\n#990=IFCAXIS2PLACEMENT3D(#991,$,$);\n#991=IFCCARTESIANPOINT((538451170.,6591615320.,0.));", StringComparison.Ordinal);
+        var aligned = IfcPlanCut.Read(other, (-plan.Offset.X, -plan.Offset.Y));
+        Assert.Equal(plan.Lines[0].X1, aligned.Lines[0].X1, 4);
+        Assert.Equal(plan.Offset, aligned.Offset);
+        // Sozinho, vai pelo canto arredondado ao quilômetro: perto da origem, mas sem garantia de casar com o outro.
+        var alone = IfcPlanCut.Read(other);
+        Assert.Equal((-538000.0, -6591000.0), alone.Offset);
+        Assert.All(alone.Lines, l => Assert.InRange(Math.Abs(l.X1) + Math.Abs(l.Y1), 0, 2000));
+    }
+
     [Fact]
     public void Wall_axis_keeps_its_doors_and_windows_with_their_tops()
     {

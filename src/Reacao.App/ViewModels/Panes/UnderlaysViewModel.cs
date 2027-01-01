@@ -298,7 +298,9 @@ public sealed class UnderlayLibrary
     private DwgDrawing Ifc(string path)
     {
         var key = Path.GetFullPath(path);
-        var plan = IfcPlanCut.Read(File.ReadAllText(path));
+        // IFC em coordenadas geográficas: o mesmo deslocamento do que já foi lido (revisão ou outra disciplina da obra), para alinhar.
+        var known = _plans.TryGetValue(key, out var last) && last.Offset != default ? last.Offset : _plans.Values.Select(p => p.Offset).FirstOrDefault(o => o != default);
+        var plan = IfcPlanCut.Read(File.ReadAllText(path), known == default ? null : (-known.X, -known.Y));
         if (_plans.TryGetValue(key, out var before))
             (_revisions[key], _previous[key]) = (IfcPlanRevision.Compare(before, plan), before);
         // As faces ficam só no desenho: num IFC de 111 MB (900 mil faces) a segunda cópia ocupava mais de 200 MB.
