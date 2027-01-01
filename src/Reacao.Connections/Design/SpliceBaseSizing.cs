@@ -48,7 +48,7 @@ public static class SpliceBaseSizing
     }
 
     /// <summary>
-    /// Base tipo 1: 4, 6 e 8 chumbadores (mesma largura da placa), para cada número os diâmetros e para cada diâmetro
+    /// Base tipo 1: 4, 6 e 8 chumbadores (mesma largura da placa, se cabem a 4·d_a), para cada número os diâmetros e para cada diâmetro
     /// as espessuras da placa.
     /// </summary>
     /// Quando só a cortante não passa (atrito insuficiente, 6.7.2.3), a mesma placa ganha um dente de cisalhamento
@@ -127,6 +127,14 @@ public static class SpliceBaseSizing
         }
     }
 
+    /// <summary>A emenda ou a base passa na conta fechada que a escada usa; <see cref="Size(StructuralModel, IDesignForces, ColumnBaseConnection)"/> devolve o último degrau mesmo quando nenhum passa.</summary>
+    internal static bool Holds(StructuralModel model, IDesignForces forces, SteelConnection c) => c switch
+    {
+        ColumnBaseConnection b => Passes(model, forces, b),
+        SpliceConnection s => SpliceDesign.Governing(model, forces, s).Trail is { Verdict.Ok: true },
+        _ => true,
+    };
+
     private static bool Passes(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
         try
@@ -180,14 +188,16 @@ public static class SpliceBaseSizing
     {
         // Placa maior em planta (a_1 maior: ℓ_x = d + 4·a_1 e ℓ_y cresce junto) só depois de esgotar chumbadores e
         // espessuras: é o que resolve o contato no concreto (6.7.1.5-d), que nenhum dos outros degraus muda.
+        // Por último, os chumbadores que só cabem a 4·d_a entre eixos (AnchorBreakout.Layout) alargando a placa.
+        foreach (var widen in new[] { false, true })
         foreach (var a1 in new[] { 0.0, 0.025, 0.05, 0.075, 0.10 }.Select(x => c.A1 + x))
         {
-            var width = (0.5 * c.Anchors - 1) * c.A2 + 2 * a1;
             foreach (var n in new[] { 4, 6, 8 }.Where(x => c.Type == 1 ? x >= c.Anchors : x == 4))
             {
-                var a2 = c.Type == 1 ? (width - 2 * a1) / (0.5 * n - 1) : c.A2;
-                foreach (var d in AnchorDiameters.Where(x => x >= c.AnchorDiameter - 1e-9))
+                var share = c.Type == 1 ? (0.5 * c.Anchors - 1) * c.A2 / (0.5 * n - 1) : c.A2;
+                foreach (var d in AnchorDiameters.Where(x => x >= c.AnchorDiameter - 1e-9 && (n > c.Anchors && share < 4 * x - 1e-9) == widen))
                 {
+                    var a2 = share < 4 * d - 1e-9 ? Math.Ceiling(4 * d / 0.005 - 1e-9) * 0.005 : share;
                     foreach (var t in BasePlates.Where(x => x > c.PlateThickness + 1e-9).Prepend(c.PlateThickness))
                     {
                         yield return new ColumnBaseConnection(c.Id, c.Node, c.Column, c.Type, n, d, a1, a2, t, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)

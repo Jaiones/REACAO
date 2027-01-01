@@ -50,6 +50,12 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     /// <summary>Distância (m) abaixo da qual dois pontos de pilar viram um só.</summary>
     private const double Merge = 0.05;
 
+    /// <summary>
+    /// Distância (m) do eixo do pilar ao batente da porta ou janela: meia largura do pilar maior que o pré-dimensionamento dá
+    /// nas casas e prédios baixos de teste (35 cm no Duplex), com folga. Pilar a menos que isso do vão conta como dentro dele.
+    /// </summary>
+    private const double JambHalf = 0.2;
+
     /// <summary>Comprimento (m) abaixo do qual uma viga some e as duas pontas viram uma.</summary>
     private const double MinBeam = 0.3;
 
@@ -476,9 +482,9 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                 return (double.PositiveInfinity, clear);
             }
 
-            bool Droppable((double X, double Y) p)
+            bool Droppable((double X, double Y) p, bool overBelow = false)
             {
-                if (below.Any(q => Near(q.X, q.Y, p.X, p.Y)) || splits.Any(q => Near(q.X, q.Y, p.X, p.Y)))
+                if ((!overBelow && below.Any(q => Near(q.X, q.Y, p.X, p.Y))) || splits.Any(q => Near(q.X, q.Y, p.X, p.Y)))
                     return false;
                 var at = At(p);
                 return at.SelectMany(b1 => at.Where(b2 => b2 != b1).Select(b2 => (b1, b2)))
@@ -517,6 +523,76 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                 else
                     kept.Add(p);
             }
+
+            // Pilar em porta ou janela (encontro de paredes no batente, como no Duplex, em que o pilar do encontro ocupava
+            // 10 cm da porta): sai, e a viga que passa reta por ele ganha um pilar em cada batente, fora do vão; a viga que
+            // chegava apoia nela. Só quando os vãos que ficam cabem (Droppable); senão o pilar fica e a interferência avisa.
+            var (moved, stuck) = (0, new List<(double X, double Y)>());
+            var openings = plan.Walls.Where(w => w.Storey == group.Key && w.Openings.Count > 0 && w.Length > Merge).ToList();
+            List<(double X, double Y)> Jambs((double X, double Y) p)
+            {
+                var found = new List<(double X, double Y)>();
+                foreach (var w in openings)
+                {
+                    var (ux, uy) = ((w.X2 - w.X1) / w.Length, (w.Y2 - w.Y1) / w.Length);
+                    var (s, d) = ((p.X - w.X1) * ux + (p.Y - w.Y1) * uy, Math.Abs(-(p.X - w.X1) * uy + (p.Y - w.Y1) * ux));
+                    if (d > w.Thickness / 2 + Merge)
+                        continue;
+                    foreach (var o in Blocks(w.Openings.Select(o => (o.From, o.To))).Where(o => s > o.From - JambHalf + 1e-6 && s < o.To + JambHalf - 1e-6))
+                        foreach (var j in new[] { o.From - JambHalf, o.To + JambHalf })
+                            if (j > -Merge && j < w.Length + Merge) // o batente precisa ter parede
+                                found.Add((w.X1 + ux * j, w.Y1 + uy * j));
+                }
+
+                return found;
+            }
+
+            foreach (var p in points.Where(p => !Thinned(p) && Jambs(p).Count > 0).ToList())
+            {
+                // batentes sobre uma viga que passa reta por p
+                var line = At(p).SelectMany(b1 => At(p).Where(b2 => b2 != b1 && Dir(b1, p) is var d1 && Dir(b2, p) is var d2 && d1.X * d2.X + d1.Y * d2.Y < -0.999)).ToList();
+                var jambs = Jambs(p).Where(j => line.Any(b => OnSegment(j, (b.X1, b.Y1), (b.X2, b.Y2)) || Near(Other(b, p).X, Other(b, p).Y, j.X, j.Y))).ToList();
+                if (splits.Any(q => Near(q.X, q.Y, p.X, p.Y)))
+                {
+                    // pilar do meio do vão: vai inteiro para o batente mais perto, o vão dos dois lados muda pouco
+                    if (jambs.Count > 0)
+                    {
+                        var to = jambs.MinBy(j => double.Hypot(j.X - p.X, j.Y - p.Y));
+                        if (!points.Any(q => Near(q.X, q.Y, to.X, to.Y)))
+                            points.Add(to);
+                        splits.Add(to);
+                        thinned.RemoveAll(t => Near(t.X, t.Y, to.X, to.Y));
+                        storeyBeams = Unique(storeyBeams, points);
+                        thinned.Add(p);
+                        moved++;
+                    }
+                    else
+                        stuck.Add(p);
+                    continue;
+                }
+
+                var added = jambs.Where(j => !points.Any(q => Near(q.X, q.Y, j.X, j.Y))).ToList();
+                points.AddRange(added);
+                storeyBeams = Unique(storeyBeams, points);
+                // Sobre pilar de baixo (janela de cima sobre o pilar de baixo): o de baixo para na viga, e os dos batentes
+                // nascem nela a poucos centímetros dele.
+                if (jambs.Count > 0 && Droppable(p, overBelow: true))
+                {
+                    thinned.Add(p);
+                    moved++;
+                }
+                else
+                {
+                    thinned.AddRange(added); // viram nó e voltam a ser uma viga só mais abaixo (nó solto entre duas alinhadas)
+                    stuck.Add(p);
+                }
+            }
+
+            if (moved > 0)
+                warnings.Add($"{moved} pilar(es) do {group.Key} saíram de porta ou janela: foram para os batentes, e a viga que chegava apoia na que passa.");
+            if (stuck.Count > 0)
+                warnings.Add($"{stuck.Count} pilar(es) do {group.Key} encostam em porta ou janela e ficaram (canto, ponta de parede ou vãos seguidos sem parede entre eles para o pilar): "
+                    + string.Join(", ", stuck.Take(5).Select(p => $"({F(p.X)}; {F(p.Y)})")) + (stuck.Count > 5 ? "…" : "") + ".");
 
             // Trecho de vigas que ficou sem nenhum pilar (parte solta): volta o pilar do ponto que recebe mais vigas.
             foreach (var part in Parts(storeyBeams))
@@ -672,8 +748,8 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     /// <summary>Pilar intermediário que cairia numa porta ou janela vai para o batente mais perto (dentro do trecho).</summary>
     private static double OutOfOpenings(double s, List<(double From, double To, double Free)> holes, double s0, double s1)
     {
-        const double half = 0.1; // meia largura de um pilar de partida
-        foreach (var o in holes.Where(o => s > o.From - half && s < o.To + half))
+        const double half = JambHalf;
+        foreach (var o in Blocks(holes.Select(o => (o.From, o.To))).Where(o => s > o.From - half && s < o.To + half))
         {
             double[] sides = [o.From - half, o.To + half];
             var ok = sides.Where(x => x > s0 + Merge && x < s1 - Merge).OrderBy(x => Math.Abs(x - s)).ToList();
@@ -682,6 +758,21 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         }
 
         return s;
+    }
+
+    /// <summary>
+    /// Vãos da parede juntados quando o pedaço de parede entre eles não cabe um pilar (porta ao lado de janela com montante
+    /// de 10 cm, no Duplex): o pilar tirado de um não pode cair no outro.
+    /// </summary>
+    private static List<(double From, double To)> Blocks(IEnumerable<(double From, double To)> holes)
+    {
+        var blocks = new List<(double From, double To)>();
+        foreach (var h in holes.OrderBy(h => h.From))
+            if (blocks.Count > 0 && h.From < blocks[^1].To + 2 * JambHalf)
+                blocks[^1] = (blocks[^1].From, Math.Max(blocks[^1].To, h.To));
+            else
+                blocks.Add(h);
+        return blocks;
     }
 
     /// <summary>

@@ -353,10 +353,11 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
     /// <summary>
     /// Trecho rígido nas pontas com carga concentrada: a ElasticTimoshenkoBeam ignora o -jntOffset sem aviso (as rotações
     /// saíam até 30% erradas), então o trecho vai por nó e rigidLink. Com a mola de rotação (formulado em forças), as
-    /// forças de engastamento levam ao nó o momento r × F.
+    /// forças de engastamento levam ao nó o momento r × F. Na 2ª ordem a parte do trecho ao longo da barra tem o momento do
+    /// esforço normal (PR #1629), sem peso próprio: com ele, o OpenSees usa o normal da ponta e o Reação o médio da barra (0,1%).
     /// </summary>
     [Theory]
-    [InlineData(false, false, 1e-9)]
+    [InlineData(false, false, 1e-4)]
     [InlineData(true, false, 1e-3)]
     [InlineData(false, true, 5e-3)]
     public async Task Trecho_rigido_em_1a_e_2a_ordem(bool shear, bool spring, double secondOrder)
@@ -374,15 +375,17 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
         model.AddMember(new Member(3, d, c, section, steel) { OffsetAtEnd = new Vector3(0, 0, -0.4) });
         model.AddSupport(Support.Fixed(a));
         model.AddSupport(Support.Fixed(d));
-        var load = model.AddLoadCase(new LoadCase("q", includeSelfWeight: true)
+        LoadCase Case(bool selfWeight) => new LoadCase("q", selfWeight)
             .Add(new MemberUniformLoad(top, LoadDirection.GlobalZ, -30))
             .Add(new MemberPointLoad(top, LoadDirection.GlobalZ, -20, 1.5))
-            .Add(new NodalLoad(b, Fx: 10, Fy: 4, Fz: -300)));
+            .Add(new NodalLoad(b, Fx: 10, Fy: 4, Fz: -300));
+        var load = Case(true);
         await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) });
+        load = Case(false);
         await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) }, secondOrder);
         if (!shear && !spring)
         {
-            await AssertAgreesAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 3) }, 1e-8);
+            await AssertAgreesAsync(model, new EngineAnalysis[] { new BucklingRequest(load, 3) }, secondOrder);
         }
     }
 

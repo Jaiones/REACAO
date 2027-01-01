@@ -71,6 +71,7 @@ public static class ConnectionChecks
         foreach (var parent in trail.All().ToList())
         {
             var pull = 0.0;
+            CalcStep? layout = null;
             for (var i = 0; i < parent.Steps.Count; i++)
             {
                 var p = parent.Steps[i];
@@ -81,6 +82,7 @@ public static class ConnectionChecks
 
                 var (s1, s2) = (a.Value, b.Value);
                 TensionGroup[] four = [new(s1, s2, Math.Sqrt(s1 * s1 + s2 * s2) / 2, 4 * first.Value)];
+                layout ??= AnchorBreakout.Layout(model, node, d.Value, four[0]);
                 if (p.Id == PendingPrefix + ".cone")
                 {
                     parent.Steps[i] = AnchorBreakout.Step(model, node, first.Value, four);
@@ -95,6 +97,12 @@ public static class ConnectionChecks
                     parent.Steps.Insert(++i, edge);
                 }
 
+                Parts.Close(parent);
+            }
+
+            if (layout is not null)
+            {
+                parent.Add(layout);
                 Parts.Close(parent);
             }
         }
@@ -175,6 +183,12 @@ public static class ConnectionChecks
             {
                 var (check, why) = ColumnBaseDesign.Governing(model, forces, columnBase);
                 var each = ColumnBaseDesign.Each(model, forces, columnBase).Checks;
+                if (check is not null && ColumnBaseDesign.Build(model, columnBase).Base is { } anchored)
+                {
+                    check.Result.Trail.Add(AnchorBreakout.Layout(model, c.Node, anchored.AnchorDiameter, ColumnBaseDesign.Anchors(anchored), model.Members.First(m => m.Id == columnBase.Column)));
+                    Parts.Close(check.Result.Trail);
+                }
+
                 if (check is not null && each.Select(x => x.Result.AnchorTension).DefaultIfEmpty(0).Max() is > 1e-6 and var pull
                     && ColumnBaseDesign.Build(model, columnBase).Base is { } b)
                 {

@@ -55,6 +55,36 @@ public class ExternalResultTests
     }
 
     /// <summary>
+    /// Tirante frouxo com peso próprio: o outro motor o desliga e manda as doze forças nulas. Como na análise do Reação
+    /// (barra de um só sentido fora do sistema), ele fica sem carga e sem momento; a mesma barra sem limite, com forças
+    /// nulas, ainda mostra q·L²/8 da carga (relato da ponte OpenSees, pórtico atirantado, −0,229 kN·m que não existia).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Tirante_frouxo_fica_sem_momento_da_carga(bool tensionOnly)
+    {
+        const double l = 5.8, q = 0.05;
+        var model = StructuralModel.Plane();
+        var a = model.AddPlaneNode(1, 0, 0);
+        var b = model.AddPlaneNode(2, l, 0);
+        var tie = model.AddMember(Frame(1, a, b, true, true));
+        if (tensionOnly)
+        {
+            tie = model.ReplaceMember(new Member(1, a, b, tie.Section, tie.Material) { ConnectionAtStart = EndConnection.Pinned, ConnectionAtEnd = EndConnection.Pinned, AxialLimit = AxialLimit.TensionOnly });
+        }
+
+        model.AddSupport(Support.Pinned(a));
+        model.AddSupport(Support.Pinned(b));
+        var load = new LoadCase("g").Add(new MemberUniformLoad(tie, LoadDirection.GlobalZ, -q));
+        var zero = new Dictionary<int, NodeDisplacement> { [1] = new(1, 0, 0, 0, 0, 0, 0), [2] = new(2, 0, 0, 0, 0, 0, 0) };
+        var result = AnalysisResult.FromEngine(model, load, zero, new Dictionary<int, SupportReaction>(),
+            new Dictionary<int, MemberEndForces> { [1] = new(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) });
+
+        Near(tensionOnly ? 0 : q * l * l / 8, Math.Abs(result.InternalForcesAt(1, l / 2).My), absolute: 1e-12);
+    }
+
+    /// <summary>
     /// Pórtico espacial com cargas no vão (uniforme, concentrada e momento) e nos nós: o resultado montado com os
     /// deslocamentos, as reações e os esforços de extremidade de uma análise do próprio Reação dá os mesmos esforços,
     /// flechas e extremos ao longo das barras que o resultado original.

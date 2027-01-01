@@ -847,6 +847,10 @@ U. R. Alonso, *Dimensionamento de fundações profundas*, 1989 (teste `AlonsoTes
 
 R. Eligehausen, R. Mallée e J. F. Silva, *Anchorage in Concrete Construction*, 2006, também lido por inteiro, não traz exemplo resolvido. A comparação dos modos de ruptura mostrou quatro que as bases não verificavam: arrancamento da cabeça do chumbador, rompimento lateral junto à borda, quebra da borda na frente do dente de cisalhamento e, nas bases de tubo, cantoneira e escada, quebra da borda pela cortante dos chumbadores. Entraram pelo ACI 318-19 (17.6.3, 17.6.4, 17.11.3, 17.7.2 e 17.8.3), com contas à mão em `ColumnBaseDesignTests`.
 
+## Escoras da laje treliçada na concretagem (01/01/2027)
+
+Distância entre linhas de escoras pela treliça da vigota sozinha (`LatticeShoringTests`), contra a tabela 1 do catálogo Laje Fácil da Termotécnica (TTCA-TEC003, 2007), entre-eixo de 60 cm com EPS. A tabela não diz as cargas nem o coeficiente de flambagem da diagonal: o K = 0,8 das diagonais foi escolhido por ela, e a comparação é de ajuste, não prova independente. Nas 11 linhas o Reação fica entre 25 % abaixo e 10 % acima. Um caso (TR 12645, vão de 3,00 m) foi conferido à mão: uma linha de escoras no meio, aproveitamento de 0,99 no banzo superior.
+
 ## Laje em balanço com γn (30/12/2026)
 
 Balanço de 1,2 m com 10 kN/m² e 1,4 no ELU, sobre viga de 20 cm (conta própria pela estática, na face da viga: M = γn·1,4·10·1,1²/2). O teste aceita 12 % pela malha.

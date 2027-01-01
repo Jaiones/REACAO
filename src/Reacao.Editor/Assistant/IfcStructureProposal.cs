@@ -124,7 +124,8 @@ public static class IfcStructureProposal
     /// <summary>
     /// Viga pelo vão, com a largura da parede (12 cm no mínimo). Periférica quando só uma laje proposta encosta nela; apoia
     /// outra quando uma ponta dela fica sem pilar (encontro em que a planta tirou o pilar e uma viga descansa na outra).
-    /// Viga mais alta que a folga sobre a porta ou janela embaixo vira aviso.
+    /// Viga mais alta que a folga sobre a porta ou janela embaixo desce até a folga, com aviso (ou só aviso, se a folga não
+    /// cabe a viga mínima).
     /// </summary>
     private static string BeamSection(IfcStructureLayout layout, IfcProposedBeam b, ICollection<string>? warnings)
     {
@@ -135,9 +136,22 @@ public static class IfcStructureProposal
         var (w, h) = PreDesign.Beam(Run(layout, b), peripheral: sides <= 1, carriesBeams: !Column(b.X1, b.Y1) || !Column(b.X2, b.Y2),
             width: b.WallThickness > 0 ? b.WallThickness : null);
         if (h > b.Clearance + 1e-9)
-            warnings?.Add(string.Format(CultureInfo.GetCultureInfo("pt-BR"),
-                "Viga de {0:0} cm do {1} entre ({2:0.##}; {3:0.##}) e ({4:0.##}; {5:0.##}) desce sobre porta ou janela (folga de {6:0} cm).",
-                h * 100, b.Storey, b.X1, b.Y1, b.X2, b.Y2, Math.Max(b.Clearance, 0) * 100));
+        {
+            // Sem parede entre os vãos para um pilar (porta ao lado de janela, janela corrida), a viga fica na folga: mais
+            // baixa que o pré-dimensionamento pede, para a verificação dizer se passa. Folga menor que a viga mínima: aviso.
+            var fit = Math.Floor(b.Clearance / 0.05 + 1e-9) * 0.05;
+            var pt = CultureInfo.GetCultureInfo("pt-BR");
+            if (fit >= PreDesign.MinBeamHeight - 1e-9)
+            {
+                warnings?.Add(string.Format(pt, "Viga do {0} entre ({1:0.##}; {2:0.##}) e ({3:0.##}; {4:0.##}) ficou com {5:0} cm, e não os {6:0} cm do pré-dimensionamento, para não descer sobre porta ou janela (folga de {7:0} cm): confira na verificação.",
+                    b.Storey, b.X1, b.Y1, b.X2, b.Y2, fit * 100, h * 100, b.Clearance * 100));
+                h = fit;
+            }
+            else
+                warnings?.Add(string.Format(pt, "Viga de {0:0} cm do {1} entre ({2:0.##}; {3:0.##}) e ({4:0.##}; {5:0.##}) desce sobre porta ou janela (folga de {6:0} cm).",
+                    h * 100, b.Storey, b.X1, b.Y1, b.X2, b.Y2, Math.Max(b.Clearance, 0) * 100));
+        }
+
         return Ret(w, h);
     }
 
@@ -172,14 +186,16 @@ public static class IfcStructureProposal
     /// <summary>
     /// Para <see cref="IfcStructureLayout.Propose"/>: maior vão de viga cuja altura pré-dimensionada (<see cref="PreDesign.Beam"/>,
     /// viga central que não apoia outra) cabe na folga sobre portas e janelas, para a viga ficar embutida e o pilar a mais ir
-    /// para o meio da parede. Folga abaixo da viga mínima, ou sem abertura: sem limite (vale o vão máximo).
+    /// para o meio da parede. Vai pela viga central que apoia outra (a razão maior), porque a planta ainda não sabe quais vigas
+    /// vão receber outra depois do desbaste dos pilares. Folga abaixo da viga mínima, ou sem abertura: sem limite (vale o vão máximo).
     /// </summary>
     public static double SpanFor(double clearance)
     {
         if (!(clearance >= PreDesign.MinBeamHeight) || double.IsPositiveInfinity(clearance))
             return double.PositiveInfinity;
         var span = 0.5;
-        while (span < 30 && PreDesign.Beam(span + 0.05, peripheral: false, carriesBeams: false).H <= clearance + 1e-9)
+        // a maior razão da tabela (central que apoia viga): a viga que acaba recebendo outra não desce mais que a folga
+        while (span < 30 && PreDesign.Beam(span + 0.05, peripheral: false, carriesBeams: true).H <= clearance + 1e-9)
             span += 0.05;
         return span;
     }
