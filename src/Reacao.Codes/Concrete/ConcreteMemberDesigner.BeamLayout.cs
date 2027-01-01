@@ -95,6 +95,30 @@ public sealed partial class ConcreteMemberDesigner
 
     private static readonly DetailTable<ConcurrentDictionary<DetailKey, Lazy<IReadOnlyDictionary<int, List<BeamBar>>>>> BeamRuns = new();
 
+    // Por face, a armadura adotada e a pedida × d do detalhamento, só onde a adotada cobre a pedida (a que não cobre já reprova por si).
+    private static IEnumerable<(bool Bottom, double Area, double Moment)> FaceNeeds(ConcreteBeamDetail detail, (double Bottom, double Top) cross)
+    {
+        foreach (var (bottom, set) in new[] { (true, detail.Bottom), (false, detail.Top) })
+            if (set is not null && detail.Result.Checks.FirstOrDefault(k => k.Id == (bottom ? "AS_INFERIOR" : "AS_SUPERIOR")) is { Ok: true } check)
+                yield return (bottom, set.Area, check.Required * 1e-4
+                    * (detail.Height - BeamDetailing.FaceEdge(set, detail.Width, detail.Cover, detail.Stirrups.Diameter, detail.Aggregate, bottom ? 0 : detail.VibratorGap) - (bottom ? cross.Bottom : cross.Top)));
+    }
+
+    /// <summary>
+    /// Faces em que as barras, no lugar em que o desenho as pôs, já não cobrem a armadura pedida: a que desceu de camada perde braço. As pedida × d
+    /// contra a soma da área de cada barra pela altura útil dela, m³.
+    /// </summary>
+    internal static IEnumerable<(bool Bottom, double Required, double Given)> LoweredBars(StructuralModel model, Member m, ConcreteBeamDetail detail, IDesignForces forces)
+    {
+        var bars = RunMembers(model, m, anyWidth: true).SelectMany(id => RunLayout(model, model.GetMember(id), forces)).Where(b => b.Spans.Contains(m.Id)).ToList();
+        foreach (var (bottom, _, moment) in FaceNeeds(detail, CrossOffsets(model, m, forces)))
+            if (Given(bars.Where(b => b.Bottom == bottom).Select(b => (b.Phi, b.Depth)), detail.Height) is var given && given < moment * (1 - 1e-6))
+                yield return (bottom, moment, given);
+    }
+
+    /// <summary>Σ As,i·d_i das barras de uma face, m³, com a profundidade do centro de cada uma medida da face.</summary>
+    internal static double Given(IEnumerable<(double Phi, double Depth)> bars, double height) => bars.Sum(b => Math.PI * b.Phi * b.Phi / 4 * (height - b.Depth));
+
     // Barras longitudinais da viga com o lugar já resolvido na corrida inteira (guardado pela viga de menor número dela).
     private static IEnumerable<BeamBar> RunLayout(StructuralModel model, Member m, IDesignForces forces)
     {
@@ -163,10 +187,8 @@ public sealed partial class ConcreteMemberDesigner
                 continue;
             vibrator[m.Id] = detail.VibratorGap;
             var cross = CrossOffsets(model, m, forces);
-            foreach (var (bottom, set) in new[] { (true, detail.Bottom), (false, detail.Top) })
-                if (set is not null && detail.Result.Checks.FirstOrDefault(k => k.Id == (bottom ? "AS_INFERIOR" : "AS_SUPERIOR")) is { Ok: true } check)
-                    needs[(m.Id, bottom)] = (detail.Height, set.Area, check.Required * 1e-4
-                        * (detail.Height - BeamDetailing.FaceEdge(set, detail.Width, detail.Cover, detail.Stirrups.Diameter, detail.Aggregate, bottom ? 0 : detail.VibratorGap) - (bottom ? cross.Bottom : cross.Top)));
+            foreach (var (bottom, area, moment) in FaceNeeds(detail, cross))
+                needs[(m.Id, bottom)] = (detail.Height, area, moment);
 
             var axes = Axes(m);
             var start = m.StartPoint + AxisOffsets(m).Start;
@@ -898,7 +920,7 @@ public sealed partial class ConcreteMemberDesigner
             var cost = 0.0;
             foreach (var id in r.Bar.Spans)
             {
-                if (!needs.TryGetValue((id, r.Bar.Bottom), out var need) || !corner.ContainsKey((id, r.Bar.Bottom)))
+                if (!needs.TryGetValue((id, r.Bar.Bottom), out var need))
                     continue;
                 var (area, moment) = (0.0, 0.0);
                 void Count(BeamBar bar, double at)
@@ -914,8 +936,8 @@ public sealed partial class ConcreteMemberDesigner
                         Count(o.Bar, o.Bar.Depth);
                 // Enquanto a face não está completa não há o que comparar.
                 if (area >= need.Area - 1e-9 && moment < need.Moment - 1e-12)
-                    cost += 20 * Tight * (1 + 10 * (need.Moment - moment) / need.Moment);
-                if (area >= need.Area - 1e-9)
+                    cost += 20 * Tight * (1 + 200 * (need.Moment - moment) / need.Moment); // a busca sobe uma barra por vez: cada uma tem de compensar sozinha o choque que aceita
+                if (area >= need.Area - 1e-9 && corner.ContainsKey((id, r.Bar.Bottom)))
                     cost += Corners(id, r, y, depth, others);
             }
 

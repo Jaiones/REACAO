@@ -37,7 +37,9 @@ public sealed partial class OpenFoamViewModel
 
     /// <summary>Escala das setas e do Cp do plano mostrado.</summary>
     public string FlowLegend => Flow is not { } f ? ""
-        : _l.Format("openfoam.flow.legend", WindFlowView.MaxSpeed(IsSection ? f.Vertical : f.Horizontal).ToString("0.0", _l.Culture));
+        : _l.Format("openfoam.flow.legend", WindFlowView.MaxSpeed(IsSection ? f.Vertical : f.Horizontal).ToString("0.0", _l.Culture))
+          + (f.Building.Cp.Count == 0 ? "" : " · " + _l.Format("openfoam.flow.cpLegend",
+              f.Building.Cp.Max().ToString("+0.00;-0.00;0.00", _l.Culture), f.Building.Cp.Min().ToString("+0.00;-0.00;0.00", _l.Culture)));
 
     /// <summary>Uma escolha por direção guardada, mantendo a que estava aberta; a primeira já aparece.</summary>
     private void ShowFlowDirections()

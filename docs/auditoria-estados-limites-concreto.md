@@ -58,7 +58,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Armadura transversal na emenda | 9.5.2.4 | estribos a mais nos terços extremos da emenda do pé do pilar e das emendas da viga, somados no detalhamento |
 | Pilar sobre viga | 9.4.2.1 e 9.4.2.5 | verificado (`ANCORAGEM_PILAR_NA_VIGA`), com as esperas no desenho e na lista de ferros |
 | Concreto do nó e da fundação mais fraco que o do pilar | 21.2.1 e 17.2.2 | `CONCRETO_DA_PONTA`: seção do pilar com o fck equivalente do piso ou do contato (PR 1652) |
-| Nó viga–pilar | 21.4 e 22.3.2 | `NO_PORTICO` (biela no nó), estribos do canto de cobertura que fecha (`ESTRIBOS_NO_CANTO`) e pendência `NO_ABRINDO` no que abre |
+| Nó viga–pilar | 21.4 e 22.3.2 | `NO_PORTICO` (biela no nó), estribos do canto de cobertura que fecha (`ESTRIBOS_NO_CANTO`) e pendência `NO_ABRINDO` no que abre (barras inclinadas geradas, laço não) |
 | Fissuração e flecha | 17.3 | fissuração não se aplica: peça comprimida; deslocamento horizontal pelo vento verificado (`DESLOCAMENTO_TOPO` e `DESLOCAMENTO_PAVIMENTO`, Tabela 13.3) |
 | Fogo | NBR 15200:2024, 8.2, 8.3.2 e Anexo E | verificado com o TRRF no critério (`INCENDIO`); fora do método, pendência `INCENDIO_NAO_VERIFICADO` |
 
