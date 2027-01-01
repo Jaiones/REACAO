@@ -1206,6 +1206,23 @@ public sealed class SlabChecksTests
             Assert.Contains(pending, text);
     }
 
+    // Nervuras em y = 0,25, 0,75, 1,25 e 1,75. A abertura de y = 0,5 a 1,5 corta duas, de cada lado; uma viga a 10 cm de uma borda
+    // segura as duas pontas desse lado, e a abertura entre nervuras (y de 0,8 a 1,2) não corta nenhuma.
+    [Theory]
+    [InlineData(0.5, 1.5, false, 4)]
+    [InlineData(0.5, 1.5, true, 2)]
+    [InlineData(0.8, 1.2, false, 0)]
+    public void Ribs_cut_by_an_opening_without_an_edge_beam_are_pending(double y0, double y1, bool beam, int cut)
+    {
+        var m = RibbedOneWay();
+        m.SetPlate(m.Plates.Single() with { Openings = [[new(2, y0, 0), new(3, y0, 0), new(3, y1, 0), new(2, y1, 0)]] });
+        if (beam)
+            m.AddMember(new Member(200, m.AddNode(200, 1.9, 0, 0), m.AddNode(201, 1.9, 2, 0), m.Members.First().Section, C30));
+        Assert.Equal(cut, SlabChecks.CutRibs(m, m.Plates.Single()));
+        if (!beam)
+            Assert.Equal(cut > 0, Assert.Single(SlabChecks.Ribbed(m, Run(m))).Pending.Any(x => x.Code == "NERVURA_ABERTURA"));
+    }
+
     [Fact]
     public void One_way_ribbed_slab_deflection_and_cracks_use_the_tee_rib()
     {
