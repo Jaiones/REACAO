@@ -351,12 +351,17 @@ public sealed partial class ConcreteMemberDesigner
         // Antes, cada corrida de vigas uma vez só, as mais compridas primeiro: várias threads pedindo a mesma corrida esperavam por ela.
         var runs = members.Where(m => model.EffectiveDesign(m).Role != MemberRole.Column).Select(m => (Member: m, Run: RunMembers(model, m, anyWidth: true)))
             .DistinctBy(x => x.Run.Min()).OrderBy(x => Turn(model, x.Member)).ThenByDescending(x => x.Run.Count()).Select(x => x.Member).ToList();
-        System.Collections.Concurrent.Partitioner.Create(runs, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering)
+        void Each(IEnumerable<Member> which, Action<Member> ask) => System.Collections.Concurrent.Partitioner.Create(which, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering)
             .AsParallel().WithCancellation(cancellationToken).ForAll(m =>
             {
-                try { BeamRebars(model, m.Id, forces); }
+                try { ask(m); }
                 catch (ArgumentException) { } // sai recusada abaixo
             });
+        // O lugar das barras das vigas de fora, depois o das de dentro, que desviam delas, e só então as peças inteiras, que leem as vizinhas.
+        Each(runs.Where(m => !Inner(m)), m => RunLayout(model, m, forces));
+        Each(runs.Where(Inner), m => RunLayout(model, m, forces));
+        Each(runs, m => CageOf(model, m.Id, forces));
+        Each(runs, m => BeamRebars(model, m.Id, forces));
         var segs = members.AsParallel().AsOrdered().WithCancellation(cancellationToken).SelectMany(m =>
         {
             var column = model.EffectiveDesign(m).Role == MemberRole.Column;

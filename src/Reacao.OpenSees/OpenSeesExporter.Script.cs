@@ -13,8 +13,8 @@ public static partial class OpenSeesExporter
     /// <summary>Linha do corpo de uma função do script.</summary>
     private abstract record Stmt;
 
-    /// <summary>Comando do OpenSees (<c>ops.nome(args)</c> em Python, <c>nome args</c> em Tcl), com comentário opcional.</summary>
-    private sealed record Cmd(string Name, Arg[] Args, string? Note = null) : Stmt;
+    /// <summary>Comando do OpenSees (<c>ops.nome(args)</c> em Python, <c>nome args</c> em Tcl), com comentário e condição (<c>if</c>) opcionais.</summary>
+    private sealed record Cmd(string Name, Arg[] Args, string? Note = null, Arg? When = null) : Stmt;
 
     /// <summary>Graus impedidos de um nó, pelo auxiliar que respeita os deslocamentos impostos do caso.</summary>
     private sealed record FixStmt(int Tag, bool[] Mask) : Stmt;
@@ -80,6 +80,11 @@ public static partial class OpenSeesExporter
         /// rigidez geométrica é a consistente (P-Δ e P-δ).
         /// </summary>
         private static readonly Arg TimoshenkoGeometry = new("*([] if transformacao == 'Linear' else ['-geomNonlinear'])", "{*}[expr {$transformacao eq \"Linear\" ? {} : {-geomNonlinear}}]");
+
+        private static readonly Arg Corotational = new("transformacao == 'Corotational'", "$transformacao eq \"Corotational\"");
+        private static readonly Arg NotCorotational = new("transformacao != 'Corotational'", "$transformacao ne \"Corotational\"");
+        private static readonly Arg FirstOrder = new("transformacao == 'Linear'", "$transformacao eq \"Linear\"");
+        private static readonly Arg SecondOrder = new("transformacao != 'Linear'", "$transformacao ne \"Linear\"");
 
         // ------------------------------------------------------------------------------------------------------------
         // Corpo do modelo, dos casos de carga e das massas: os mesmos comandos para as duas linguagens.
@@ -490,7 +495,19 @@ public static partial class OpenSeesExporter
 
                         break;
                     case ElementKind.Timoshenko:
-                        body.Add(new Cmd("element", new[] { S("ElasticTimoshenkoBeam"), I(p.Tag), I(i), I(j), D(e), D(p.G), D(p.A), D(p.J), D(p.Iy), D(p.Iz), D(p.Asy), D(p.Asz), I(p.Tag), massArg, TimoshenkoGeometry }));
+                        var timoshenko = new[] { S("ElasticTimoshenkoBeam"), I(p.Tag), I(i), I(j), D(e), D(p.G), D(p.A), D(p.J), D(p.Iy), D(p.Iz), D(p.Asy), D(p.Asz), I(p.Tag), massArg, TimoshenkoGeometry };
+                        if (!_analyses.Any(x => x is LargeDisplacementRequest))
+                        {
+                            body.Add(new Cmd("element", timoshenko));
+                            break;
+                        }
+
+                        // A ElasticTimoshenkoBeam não acompanha a transformação corrotacional: em grandes deslocamentos vai o
+                        // elemento formulado em forças, com a seção elástica que inclui o cortante (exato em 2 pontos de Gauss).
+                        body.Add(new Cmd("section", new[] { S("Elastic"), I(++section), D(e), D(p.A), D(p.Iz), D(p.Iy), D(p.G), D(p.J), D(p.Asy / p.A), D(p.Asz / p.A) }));
+                        body.Add(new Cmd("beamIntegration", new[] { S("Legendre"), I(p.Tag), I(section), I(2) }));
+                        body.Add(new Cmd("element", new[] { S("forceBeamColumn"), I(p.Tag), I(i), I(j), I(p.Tag), I(p.Tag) }, When: Corotational));
+                        body.Add(new Cmd("element", timoshenko, When: NotCorotational));
                         break;
                     case ElementKind.ForceBased when p.Chain is { } chain:
                     {
@@ -589,14 +606,32 @@ public static partial class OpenSeesExporter
             if (_shellPlans.Count > 0)
             {
                 body.Add(new Remark("Cascas: ASDShellQ4 e ASDShellT3 (membrana com deformação assumida e flexão MITC4) com seção elástica (massa levada aos nós)"));
-                foreach (var ((e, nu, t, ratio), tag) in _shellSections.OrderBy(s => s.Value))
+                foreach (var ((e, nu, t, ratio, twist, ribbed), tag) in _shellSections.OrderBy(s => s.Value))
                 {
+                    if (twist != 1 || ribbed)
+                    {
+                        LayeredShell(body, 1000 + tag, e, nu, t, ratio, twist, ribbed);
+                        continue;
+                    }
+
                     body.Add(new Cmd("section", new[] { S("ElasticMembranePlateSection"), I(1000 + tag), D(e), D(nu), D(t), D(0.0), D(ratio) }));
                 }
 
                 foreach (var s in _shellPlans)
                 {
                     var args = new[] { S(s.Shell.IsTriangle ? "ASDShellT3" : "ASDShellQ4"), I(s.Tag) }.Concat(s.Shell.Nodes.Select(n => I(_nodeTag[n.Id]))).Append(I(1000 + s.Section));
+                    if (s.Shell.Modifiers is { } modifiers && (modifiers.Twist != 1 || modifiers.Ribbed))
+                    {
+                        // A torção reduzida vale na direção das nervuras ou no x do elemento, que não é o do ASDShellQ4 em malha distorcida.
+                        var (x, _, normal, _) = s.Shell.LocalAxes();
+                        if (modifiers.Direction is { } d && (d - normal * Vector3.Dot(d, normal)) is var inPlane && inPlane.Length > 1e-9 * d.Length)
+                        {
+                            x = inPlane;
+                        }
+
+                        args = args.Concat(new[] { S("-local"), D(Clean(x.X)), D(Clean(x.Y)), D(Clean(x.Z)) });
+                    }
+
                     if (HasSecondOrder)
                     {
                         // A força interna do -corotational tem a rigidez geométrica; a matriz tangente (3.8), não: ver _geometrica_cascas.
@@ -1288,6 +1323,32 @@ public static partial class OpenSeesExporter
         }
 
         /// <summary>
+        /// Casca de torção reduzida e nervurada em duas direções (<see cref="ShellModifiers.Twist"/> e <see cref="ShellModifiers.Ribbed"/>):
+        /// a seção elástica do OpenSees é isotrópica na flexão. Vai em três camadas ortotrópicas de espessura fictícia, integradas
+        /// no meio de cada uma: as de fora (0,1·H a ±0,45·H) dão a matriz de flexão inteira e um quarto da membrana; a do meio,
+        /// com z = 0, só completa a membrana. H sai dessa divisão. O cortante é 5/6 do de <c>ElasticMembranePlateSection</c>, que já o traz.
+        /// </summary>
+        private static void LayeredShell(List<Stmt> body, int tag, double e, double nu, double t, double ratio, double twist, bool ribbed)
+        {
+            var g = e / (2 * (1 + nu));
+            var c = e / (1 - nu * nu);
+            var h = t * Math.Sqrt(ratio / (12 * 0.2025 * 0.25));
+            double outer = 0.25 * t / (0.2 * h), shear = 5.0 / 6 * ratio * g * t / h;
+            var (b11, b12) = ribbed ? (e, 0.0) : (c, c * nu);
+            double m11 = (c - 0.25 * b11) * t / (0.8 * h), m12 = (c * nu - 0.25 * b12) * t / (0.8 * h), m66 = g * (1 - 0.25 * twist) * t / (0.8 * h);
+            var material = 100000 + 4 * tag;
+            void Layer(int k, double ex, double nuxy, double gxy)
+            {
+                body.Add(new Cmd("nDMaterial", new[] { S("ElasticOrthotropic"), I(material + 2 * k), D(ex), D(ex), D(ex), D(nuxy), D(0.0), D(0.0), D(gxy), D(shear), D(shear) }));
+                body.Add(new Cmd("nDMaterial", new[] { S("PlateFiber"), I(material + 2 * k + 1), I(material + 2 * k) }));
+            }
+
+            Layer(0, outer * e, ribbed ? 0 : nu, outer * g * twist);
+            Layer(1, m11 - m12 * m12 / m11, m12 / m11, m66);
+            body.Add(new Cmd("section", new[] { S("LayeredShell"), I(tag), I(3), I(material + 1), D(0.1 * h), I(material + 3), D(0.8 * h), I(material + 1), D(0.1 * h) }, "laje de torção reduzida: três camadas com a membrana e a flexão do Reação"));
+        }
+
+        /// <summary>
         /// Cascas da flambagem: nós no OpenSees, coordenadas, (E, ν, t), normal z, e os vetores que tiram a rotação de
         /// corpo rígido no plano: ω = Σ wᵢ·uᵢ (rotação no centro do elemento) e o giro do nó, rᵢ = z × (Xᵢ − Xc).
         /// </summary>
@@ -1312,7 +1373,8 @@ public static partial class OpenSeesExporter
                     var dy = -Vector3.Dot(d, x) / (2 * plan.Shell.Area);
                     return A((y * dx - x * dy) * 0.5);
                 }).ToArray();
-                var (e, nu, t, ratio) = sections[plan.Section];
+                // Só a membrana conta aqui: a laje de torção reduzida entra pela seção isotrópica de mesma membrana.
+                var (e, nu, t, ratio, _, _) = sections[plan.Section];
                 yield return (plan.Shell.Nodes.Select(n => _nodeTag[n.Id]).ToArray(), p.Select(A).ToArray(), new[] { e, nu, t, 0.0, ratio }, A(z), w, p.Select(q => A(Vector3.Cross(z, q - center))).ToArray());
             }
         }

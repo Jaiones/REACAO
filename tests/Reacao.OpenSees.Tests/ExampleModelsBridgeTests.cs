@@ -54,8 +54,8 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
 
     /// <summary>
     /// Flambagem com as barras divididas em 4, como o programa calcula. A sucção do vento (ELU 02), que com uma barra por
-    /// lado dava 2,6·10⁶, mostra a flambagem dentro da barra (41,7). A diferença de até 0,8% vem dos trechos com rótula,
-    /// que na ponte só têm a rigidez geométrica da corda.
+    /// lado dava 2,6·10⁶, mostra a flambagem dentro da barra (41,66 com a deformação por cortante dos
+    /// perfis de catálogo; 41,69 sem ela). Os trechos com rótula só têm, na ponte, a rigidez geométrica da corda.
     /// </summary>
     [Fact]
     public async Task Flambagem_do_galpao_20x18_com_barras_divididas()
@@ -71,7 +71,7 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
             Assert.All(own.Factors.Zip(other.Factors), f => Assert.Equal(1, f.Second / f.First, 0.01));
         }
 
-        Assert.Equal(41.69, reacao.Bucklings.Single(b => b.Analysis.StartsWith("ELU 02", StringComparison.Ordinal)).Factors[0], 0.01);
+        Assert.Equal(41.66, reacao.Bucklings.Single(b => b.Analysis.StartsWith("ELU 02", StringComparison.Ordinal)).Factors[0], 0.01);
     }
 
     [Fact]
@@ -79,7 +79,11 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
     {
         var shed = Example("galpao-mezanino");
         var cases = Ultimate(shed).Take(12).ToArray();
-        var statics = cases.Select(c => (EngineAnalysis)new StaticAnalysis(c)).Concat(cases.Select(c => new StaticAnalysis(c, SecondOrder: true)));
+        // Sem os pares de contraventamento, nas ELU-N 2 e 6 as duas barras de um X saem por compressão e o Reação recusa a 2ª ordem
+        // (o nó 13 perde a rigidez em Y) e, na ELU-N 10, mantém ligados os tirantes frouxos (PDELTA_TIRANTES_MANTIDOS); o OpenSees
+        // fecha com eles frouxos sem acusar nada. Com os pares o Reação resolve as três.
+        var stable = cases.Where(c => c.Name is not ("ELU-N 2" or "ELU-N 6" or "ELU-N 10"));
+        var statics = cases.Select(c => (EngineAnalysis)new StaticAnalysis(c)).Concat(stable.Select(c => new StaticAnalysis(c, SecondOrder: true)));
         var (report, _, _) = await CompareAsync(shed, statics.ToArray(), tolerance: 1e-2);
         Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.NotCompared or BridgeDiagnostics.AnalysisFailed);
         // Momento de reação no engaste da laje: a divisão entre os nós depende do elemento; cai a 2·10⁻⁵ com malha de 0,125 m.

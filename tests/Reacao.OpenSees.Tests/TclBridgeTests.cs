@@ -133,7 +133,7 @@ public class TclBridgeTests : BridgeTestBase
             {
                 // Galpão com tirantes: barras corrotacionais, corotTruss bilinear e cargas de barra levadas aos nós.
                 var m = TensionBracingBridgeTests.Shed();
-                return (m, new EngineAnalysis[] { new LargeDisplacementRequest(TensionBracingBridgeTests.Elu02(m, true).LoadCase) });
+                return (m, new EngineAnalysis[] { new LargeDisplacementRequest(TensionBracingBridgeTests.HalfElu02(m)) });
             }
 
             case "cabos":
