@@ -696,7 +696,12 @@ public sealed partial class ConcreteMemberDesigner
             var sharing = model.Members.Where(o => (o.Start == node || o.End == node) && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Beam)
                 .Select(o => (o.Id, Inner: Inner(o), Detail: SavedBeamDetail(model, o.Id, forces), AtStart: o.Start == node))
                 .Select(o => (o.Id, o.Inner, Step: o.Detail?.Result.Hairpins.FirstOrDefault(p => p.AtStart == o.AtStart) is { } p ? Step(o.Detail, p.Diameter) : 0))
-                .Where(o => o.Step > 0).OrderBy(o => o.Inner).ThenBy(o => o.Id).ToList();
+                .Where(o => o.Step > 0).ToList();
+            // Esta viga entra mesmo quando a função gravada não é "viga" (horizontal genérica detalhada como viga): sem ela a
+            // lista ficava vazia e o detalhamento caía com "Sequence contains no elements" (Superleste, 01/01/2027).
+            if (sharing.All(o => o.Id != m.Id))
+                sharing.Add((m.Id, Inner(m), Step(detail, pin.Diameter)));
+            sharing = [.. sharing.OrderBy(o => o.Inner).ThenBy(o => o.Id)];
             var (rank, step) = (sharing.FindIndex(o => o.Id == m.Id), sharing.Max(o => o.Step));
             for (var i = 0; i < pin.Count; i++)
             {
