@@ -350,6 +350,18 @@ public static partial class OpenSeesExporter
                         AxialLimit.CompressionOnly => new[] { S("Elastic"), I(++material), slack, D(0.0), D(e) },
                         _ => new[] { S("Elastic"), I(++material), D(e) },
                     };
+                    // Com flambagem no pedido, a rigidez nos dois sentidos depende do estado da barra, que o script acha antes.
+                    Arg[] OneSided(int tag, double k, string mass) => new[]
+                    {
+                        S("Elastic"), I(tag), new Arg($"*_tirante({m.Id}, {F(k)}, {(p.AxialLimit == AxialLimit.TensionOnly ? 1 : -1)}, {mass})",
+                            $"{{*}}[tirante {m.Id} {F(k)} {(p.AxialLimit == AxialLimit.TensionOnly ? 1 : -1)} {(mass == "None" ? "-1" : "$" + mass)}]"),
+                    };
+                    var stateful = p.AxialLimit != AxialLimit.None && _analyses.Any(x => x is BucklingRequest);
+                    if (stateful)
+                    {
+                        materialArgs = OneSided(material, e, "massa");
+                    }
+
                     body.Add(new Cmd("uniaxialMaterial", materialArgs, p.AxialLimit switch
                     {
                         AxialLimit.TensionOnly => $"barra {m.Id} só de tração",
@@ -372,7 +384,7 @@ public static partial class OpenSeesExporter
                     // quadrática dela tensiona o tirante muito além da teoria linearizada (catálogo, "tirante-segunda-ordem").
                     var ea = e * p.A;
                     var axial = ++material;
-                    body.Add(new Cmd("uniaxialMaterial", p.AxialLimit == AxialLimit.TensionOnly
+                    body.Add(new Cmd("uniaxialMaterial", stateful ? OneSided(axial, ea, "None") : p.AxialLimit == AxialLimit.TensionOnly
                         ? new[] { S("Elastic"), I(axial), D(ea), D(0.0), D(0.0) }
                         : new[] { S("Elastic"), I(axial), D(0.0), D(0.0), D(ea) }));
                     var flexure = ++material;
@@ -1386,6 +1398,10 @@ public static partial class OpenSeesExporter
             return _model.RigidBodies.SelectMany(b => b.Nodes.Skip(1).Where(n => nodes.Contains(n.Id))
                 .Select(n => (n.Id, b.Nodes[0].Id, new[] { n.X - b.Nodes[0].X, n.Y - b.Nodes[0].Y, n.Z - b.Nodes[0].Z })));
         }
+
+        private IEnumerable<(int Member, int Tag, int Sense)> OneSidedTable() => _analyses.Any(a => a is BucklingRequest)
+            ? _plans.Where(p => p.AxialLimit != AxialLimit.None).Select(p => (p.Member.Id, p.Tag, p.AxialLimit == AxialLimit.TensionOnly ? 1 : -1))
+            : Array.Empty<(int, int, int)>();
 
         private IEnumerable<(int Slave, int Master, double[] Arm)> RigidShellTable() => _analyses.Any(a => a is BucklingRequest)
             ? RigidShellNodes().Select(r => (_nodeTag[r.Slave], _nodeTag[r.Master], r.Arm))
