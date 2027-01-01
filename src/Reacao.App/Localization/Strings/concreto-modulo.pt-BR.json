@@ -37,6 +37,7 @@
   "concreteModule.column.bars": "Armadura adotada: {0} (As necessária {1} cm²); estribos {2}.",
   "concreteModule.spacing.title": "Espaçamento livre entre barras",
   "concreteModule.spacing.message": "{0} trecho(s) com barras mais juntas que o espaçamento livre mínimo; o primeiro: {1} Para resolver, na aba da armadura use bitola maior com menos barras ou passe barras para a 2ª camada, ou aumente a largura da peça; no cruzamento com outra peça, desloque as barras de uma delas.",
+  "concreteModule.working": "Detalhando a peça e os pilares de apoio…",
   "concreteModule.fails": "Alguma verificação não atende: aumente a armadura ou o estribo.",
   "concreteModule.error.noResults": "Calcule o modelo (Análise › Calcular, F5) para ver os esforços e o detalhamento.",
   "concreteModule.error.beam": "Esta viga não pode ser detalhada: seção retangular, T ou L de concreto C20 a C90 e esforços nas combinações últimas. A viga-parede com o vão dividido em barras e o balanço curto também não (22.4 e 22.5): veja o motivo na verificação.",

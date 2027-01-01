@@ -188,54 +188,93 @@ public sealed class AssistantChannelHost : IAsyncDisposable
     /// <summary>Motivo de o canal não estar escutando, ou nulo.</summary>
     public string? Error { get; private set; }
 
-    private NamedPipeServerStream? Open(string name)
+    private NamedPipeServerStream? Open(string name, bool first = true)
     {
         try
         {
-            return new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            // Várias conexões ao mesmo tempo: um pedido que demora (o modelo grande, uma proposta pesada) não pode fazer o
+            // seguinte achar o canal ocupado e dizer que o aplicativo não está aberto. A primeira instância é exclusiva
+            // no Windows (outra janela fica sem canal, ADR 0091); no Linux e no macOS quem garante é a janela única.
+            var exclusive = first ? PipeOptions.FirstPipeInstance : PipeOptions.None;
+            return new NamedPipeServerStream(name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly | exclusive);
         }
-        catch (IOException e)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Error = e.Message;
+            if (first)
+                Error = e.Message;
             return null;
         }
     }
 
     private async Task RunAsync(NamedPipeServerStream? pipe, string name, AssistantInbox inbox, DocumentSession session, CancellationToken ct)
     {
-        for (; pipe is not null; pipe = ct.IsCancellationRequested ? null : Open(name))
+        var serving = new List<Task>();
+        try
         {
-            await using (pipe)
+            for (; pipe is not null; pipe = ct.IsCancellationRequested ? null : Open(name, first: false))
             {
                 try
                 {
                     await pipe.WaitForConnectionAsync(ct).ConfigureAwait(false);
-                    using var reader = new StreamReader(pipe);
-                    await using var writer = new StreamWriter(pipe) { AutoFlush = true };
-                    while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
-                    {
-                        ChannelResponse response;
-                        try
-                        {
-                            response = AssistantChannel.Handle(JsonSerializer.Deserialize<ChannelRequest>(line, AssistantChannel.Json), inbox, session);
-                        }
-                        catch (Exception e) when (e is JsonException or NotSupportedException)
-                        {
-                            response = new ChannelResponse(false, "Mensagem inválida.");
-                        }
-
-                        await writer.WriteLineAsync(JsonSerializer.Serialize(response, AssistantChannel.Json).AsMemory(), ct).ConfigureAwait(false);
-                    }
                 }
                 catch (OperationCanceledException)
                 {
+                    await pipe.DisposeAsync().ConfigureAwait(false);
                     return;
                 }
                 catch (IOException)
                 {
-                    // Cliente saiu no meio: volta a esperar o próximo.
+                    await pipe.DisposeAsync().ConfigureAwait(false);
+                    continue;
                 }
+
+                serving.RemoveAll(t => t.IsCompleted);
+                serving.Add(ServeAsync(pipe, inbox, session, ct));
+            }
+        }
+        finally
+        {
+            try
+            {
+                await Task.WhenAll(serving).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+    }
+
+    private static async Task ServeAsync(NamedPipeServerStream pipe, AssistantInbox inbox, DocumentSession session, CancellationToken ct)
+    {
+        await Task.Yield(); // o laço já volta a escutar enquanto este pedido é atendido
+        await using (pipe)
+        {
+            try
+            {
+                using var reader = new StreamReader(pipe);
+                await using var writer = new StreamWriter(pipe) { AutoFlush = true };
+                while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+                {
+                    ChannelResponse response;
+                    try
+                    {
+                        response = AssistantChannel.Handle(JsonSerializer.Deserialize<ChannelRequest>(line, AssistantChannel.Json), inbox, session);
+                    }
+                    catch (Exception e) when (e is JsonException or NotSupportedException)
+                    {
+                        response = new ChannelResponse(false, "Mensagem inválida.");
+                    }
+
+                    await writer.WriteLineAsync(JsonSerializer.Serialize(response, AssistantChannel.Json).AsMemory(), ct).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (IOException)
+            {
+                // Cliente saiu no meio.
             }
         }
     }

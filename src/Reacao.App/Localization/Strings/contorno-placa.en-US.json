@@ -4,6 +4,11 @@
   "plate.kind.Wall": "Wall",
   "plate.corner": "Corner {0}",
   "plate.corner.format": "Type x; y; z separated by semicolons.",
+  "plate.corner.insert": "Add corner after",
+  "plate.corner.remove": "Remove corner",
+  "plate.corner.placeholder": "corner no.",
+  "plate.corner.number": "Type the number of a corner, from 1 to {0}.",
+  "plate.corner.minimum": "The plate needs at least 3 corners.",
   "edit.plateOutline": "Plate outline",
   "edit.plateKind": "Plate role"
 }
