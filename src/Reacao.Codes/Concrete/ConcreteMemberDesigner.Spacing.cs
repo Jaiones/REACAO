@@ -222,6 +222,7 @@ public sealed partial class ConcreteMemberDesigner
     /// <see cref="WithSpacing"/> e as ancoragens no pilar de extremidade que o detalhamento da viga não fecha
     /// (ANCORAGEM_APOIO e ANCORAGEM_APOIO_SUPERIOR), que reprovam a viga: antes só a tela de detalhamento as mostrava.
     /// No pilar reprovam as verificações do detalhamento que não fecham, como a armadura máxima na emenda.
+    /// O pilar que não passa ganha a menor seção que atende (<see cref="LargerColumn"/>).
     /// As barras que se cruzam no nó (<see cref="BarClashes"/>) saem numa nota, que não é pendência: afastam-se na montagem.
     /// </summary>
     public static IReadOnlyList<MemberCheckResult> WithDetailing(IReadOnlyList<MemberCheckResult> results, StructuralModel model, IDesignForces forces, IEnumerable<SpacingIssue> issues)
@@ -232,11 +233,15 @@ public sealed partial class ConcreteMemberDesigner
             if (clashes[r.MemberId].MaxBy(c => c.Overlap) is { } worst)
                 r = r with { Notes = [.. r.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_CRUZADAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                     $"{clashes[r.MemberId].Count()} cruzamento(s) de barras no detalhamento automático, a afastar na montagem; o maior: {worst.Mark} com {(worst.OtherMember == r.MemberId ? worst.OtherMark : $"{worst.OtherMark} da peça {worst.OtherMember}")}, {worst.Overlap * 1000:0} mm."))] };
-            if (r.Checks.Count == 0 || model.FindMember(r.MemberId) is not { } m || !IsConcrete(m.Material))
+            if (model.FindMember(r.MemberId) is not { } m || !IsConcrete(m.Material))
                 return r;
+            var column = model.EffectiveDesign(m).Role == MemberRole.Column;
+            if (r.Checks.Count == 0)
+                return column ? WithLarger(r) : r;
+            MemberCheckResult WithLarger(MemberCheckResult x) => LargerColumn(model, m, x, forces) is { } larger ? x with { Notes = [.. x.Notes, larger] } : x;
             // Pilar: o que o detalhamento não fecha, fora a As, que a flexo-compressão e ARMADURA_ADOTADA já cobram.
-            if (model.EffectiveDesign(m).Role == MemberRole.Column)
-                return r with
+            if (column)
+                return WithLarger(r with
                 {
                     Notes = !ThinLapStirrups(model, m.Id, forces) ? r.Notes : [.. r.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "ESTRIBO_FINO_NA_EMENDA",
                         "Na emenda do pé os estribos só somam, em cada terço extremo, a força de uma barra emendada com passo menor que 2,5 cm, que não se monta: use estribo mais grosso ou barra mais fina.",
@@ -247,7 +252,7 @@ public sealed partial class ConcreteMemberDesigner
                         return new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, r.Checks[0].Combination, r.Checks[0].X, u,
                             Step(c.Id, c.Title, "", u, Sym("limite", c.Required, c.Unit, "pedido pela norma"), Sym("adotado", c.Provided, c.Unit, "do detalhamento"))) { Forces = r.Checks[0].Forces };
                     })],
-                };
+                });
             if (SavedBeamDetail(model, r.MemberId, forces) is not { } d)
                 return r;
             var at = r.Checks.FirstOrDefault(c => c.Id == "CORTANTE") ?? r.Checks[0];
