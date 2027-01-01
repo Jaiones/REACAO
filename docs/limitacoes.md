@@ -519,6 +519,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 |---|---|---|
 | NBR 6120: dados só para consulta | Prática | Nenhuma carga da norma entra no modelo sozinha: a interface mostra o valor e o usuário cria a carga. Laje sem carga em nenhum caso variável gera o aviso LAJE_SEM_SOBRECARGA no cálculo (pressão, carga em linha ou pano de carga com o centro sobre a laje contam; carga nos nós não conta, e o pano é conferido pela caixa da laje, não pelo contorno). Sem caso variável no modelo, não avisa. |
 | NBR 6120: veículos e helicópteros | Prática | Cargas de veículos, empilhadeiras e helicópteros não viram trem-tipo móvel; a posição mais desfavorável é do usuário. |
+| NBR 6120: guarda-corpo (6.3, Tabela 12) | Prática | Pelo assistente (operação `guarda_corpo`, `BarrierLoadEdits`): força da linha da tabela nas vigas de borda, para fora do centro do modelo em planta, com a torção F·h (h = 1,1 m acima do eixo da viga, ou a altura informada). Sem tela própria; pilar e barra íngreme ficam de fora; a força de eventos extremos (5 kN/m) e a de veículo em garagem não entram sozinhas. |
 | Pontes rolantes: impacto vertical | Prática | O impacto vertical é um só para todo o modelo; para separar pilares e fundações (sem impacto), use um segundo grupo de posições. |
 | Pontes rolantes: várias pontes | Prática | Duas ou três pontes juntas (Anexo C, C.3) pedem somar as rodas à mão. |
 | Pontes rolantes: para-choque | Prática | A força de impacto no para-choque vem do fabricante. |
