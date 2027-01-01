@@ -164,6 +164,7 @@ public sealed partial class MainWindowViewModel
     {
         if (property is nameof(InteractionState.Selection))
         {
+            RememberSelection();
             Dock.Properties.Show(Interaction.Selection, Session.Document);
             Layers?.SelectionChanged();
             MemberDesign?.Refresh(Session.Document, Interaction.Selection);

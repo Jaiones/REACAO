@@ -180,9 +180,45 @@ public sealed partial class MainWindowViewModel
 
     // Desfazer e refazer
 
-    public void Undo() => Session.History.Undo();
+    public void Undo() => WithSelection(Session.History.Undo);
 
-    public void Redo() => Session.History.Redo();
+    public void Redo() => WithSelection(Session.History.Redo);
+
+    // Seleção de cada estado do documento, pela versão: desfazer e refazer voltam também o que estava selecionado.
+    private readonly Dictionary<long, SelectionSet> _selectionAt = [];
+    private object? _selectionHistory;
+    private bool _restoringSelection;
+
+    private void RememberSelection()
+    {
+        if (_restoringSelection || Interaction is null)
+            return;
+        if (!ReferenceEquals(_selectionHistory, Session.History))
+        {
+            _selectionAt.Clear();
+            _selectionHistory = Session.History;
+        }
+
+        _selectionAt[Session.History.Version] = Interaction.Selection;
+        if (_selectionAt.Count > 2 * Reacao.Editor.Editing.DocumentHistory.MaxSteps)
+            foreach (var old in _selectionAt.Keys.Order().Take(_selectionAt.Count - Reacao.Editor.Editing.DocumentHistory.MaxSteps).ToList())
+                _selectionAt.Remove(old);
+    }
+
+    private void WithSelection(Func<bool> step)
+    {
+        _restoringSelection = true;
+        try
+        {
+            if (!step() || !ReferenceEquals(_selectionHistory, Session.History) || !_selectionAt.TryGetValue(Session.History.Version, out var kept))
+                return;
+            Interaction.Selection = kept.Prune(Session.Document);
+        }
+        finally
+        {
+            _restoringSelection = false;
+        }
+    }
 
     public bool CanUndo => Session.History.CanUndo;
 
