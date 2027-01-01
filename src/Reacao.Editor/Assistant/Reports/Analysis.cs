@@ -43,7 +43,7 @@ public static partial class AssistantReports
     /// O modelo do documento para os relatórios, o mesmo objeto enquanto o documento for o mesmo: o detalhamento das vigas e pilares
     /// fica guardado por cálculo e por modelo, e com um modelo novo a cada relatório era refeito (mais de um minuto cada).
     /// </summary>
-    private static Core.Model.StructuralModel ModelOf(ModelDocument document)
+    internal static Core.Model.StructuralModel ModelOf(ModelDocument document)
     {
         lock (LastModel)
         {
