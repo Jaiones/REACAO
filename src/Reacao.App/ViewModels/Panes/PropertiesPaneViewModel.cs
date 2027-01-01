@@ -8,6 +8,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Scene;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -842,6 +843,10 @@ public sealed partial class PropertiesPaneViewModel : Tool
         else if (ids.ToList() is [var pa, var pb] && BracingEdits.IsValidPair(_document, pa, pb, ignoreOtherPairs: false))
             Fields.Add(new ActionField(_l["properties.bracingPair"], _l["properties.bracingPair.none"],
                 _l["properties.bracingPair.add"], () => Run(BracingEdits.Pair(pa, pb))));
+        // Diagonais de um X que comprimem (treliça sem "só tração") desenhadas à mão: nó no cruzamento, como nos geradores.
+        if (members is [var da, var db] && CrossesInside(da, db))
+            Fields.Add(new ActionField(_l["properties.bracingJoin"], _l["properties.bracingJoin.none"],
+                _l["properties.bracingJoin.add"], () => Run(BracingEdits.JoinCrossing(da.Id, db.Id))));
         if (members.Count == 1)
         {
             AddTimberBuiltUpFields(members[0]);
@@ -851,6 +856,15 @@ public sealed partial class PropertiesPaneViewModel : Tool
         }
         else
             AddWebOpeningBatch(members);
+    }
+
+    private bool CrossesInside(Member a, Member b)
+    {
+        if (a.Behavior != MemberBehavior.Truss || b.Behavior != MemberBehavior.Truss || a.AxialLimit == AxialLimit.TensionOnly || b.AxialLimit == AxialLimit.TensionOnly)
+            return false;
+        Vec3 P(Node n) => _document.Nodes.GetValueOrDefault(n.Id) is { } m ? new Vec3(m.X, m.Y, m.Z) : new Vec3(n.X, n.Y, n.Z);
+        var ends = new[] { P(a.Start), P(a.End), P(b.Start), P(b.End) };
+        return DrawEdits.Crossing(ends[0], ends[1], ends[2], ends[3]) is { } x && ends.All(e => (e - x).Length > DrawEdits.CrossingTolerance);
     }
 
     /// <summary>Mísulas por cota (4.6c), só quando todas as barras são de concreto com altura h do catálogo.</summary>
