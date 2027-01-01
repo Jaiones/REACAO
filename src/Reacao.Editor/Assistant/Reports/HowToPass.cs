@@ -82,7 +82,8 @@ public static partial class AssistantReports
 {
     /// <summary>
     /// Concreto retangular: a mesma largura com a altura subindo de 5 em 5 cm (até 40 cm a mais), cada uma conferida com o
-    /// cálculo refeito, da mais baixa para a mais alta. A largura fica: ela segue a parede ou o pilar, e quem a muda é o usuário.
+    /// cálculo refeito, da mais baixa para a mais alta. Na viga a largura fica (segue a parede); no pilar cresce também a
+    /// largura, um lado por vez, do menor acréscimo de área para o maior.
     /// A massa é a do concreto da barra (peso específico do material).
     /// </summary>
     private static HowToPassReport ConcreteToPass(ModelDocument document, string source, MemberCheckInfo row, int barra, int b, int h, int opcoes)
@@ -94,9 +95,17 @@ public static partial class AssistantReports
         var current = Kg(member.Section.Area);
         var options = new List<PassOption>();
         var tried = 0;
-        for (var depth = h + 5; depth <= h + 40 && options.Count < Math.Max(1, opcoes) && tried < MaxRecalculations; depth += 5)
+        // Pilar (pela função ou em pé): os dois lados podem crescer, do menor acréscimo de área para o maior.
+        var column = member.Design?.Role == Core.Model.MemberRole.Column
+            || (member.Design?.Role is null or Core.Model.MemberRole.Generic && Math.Abs(member.End.Z - member.Start.Z) > 0.9 * length);
+        var sizes = Enumerable.Range(1, 8).Select(k => (b, h: h + 5 * k))
+            .Concat(column ? Enumerable.Range(1, 8).Select(k => (b: b + 5 * k, h)) : [])
+            .OrderBy(x => x.b * x.h).ThenBy(x => x.b);
+        foreach (var (width, depth) in sizes)
         {
-            var name = $"Ret {b}x{depth}";
+            if (options.Count >= Math.Max(1, opcoes) || tried >= MaxRecalculations)
+                break;
+            var name = $"Ret {width}x{depth}";
             if (!ConcreteSections.TryParse(name, out var profile) || profile is null)
                 continue;
             tried++;
@@ -110,8 +119,12 @@ public static partial class AssistantReports
         }
 
         var note = options.Count == 0
-            ? $"Nenhuma altura até {h + 40} cm com largura {b} cm atende: pergunte ao usuário por outra largura, armadura ou mudança na estrutura."
-            : "Concreto: a largura fica a de agora; só a altura sobe. A armadura é a automática da verificação.";
+            ? column
+                ? $"Nenhum pilar até {b + 40} x {h} ou {b} x {h + 40} cm atende: pergunte ao usuário por outra seção, armadura ou mudança na estrutura."
+                : $"Nenhuma altura até {h + 40} cm com largura {b} cm atende: pergunte ao usuário por outra largura, armadura ou mudança na estrutura."
+            : column
+                ? "Concreto, pilar: cresce um lado por vez, do menor acréscimo de área; confira com o usuário qual lado a arquitetura deixa crescer. A armadura é a automática da verificação."
+                : "Concreto: a largura fica a de agora; só a altura sobe. A armadura é a automática da verificação.";
         return new HowToPassReport(source, row, options, note) { MassaAtualPorMetro = R(current, 1), Comprimento = R(length) };
     }
 }
