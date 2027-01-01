@@ -23,10 +23,19 @@ public static class FoundationChecks
         if (model.Foundations.Count == 0)
             return [];
         var forces = new ResultDesignForces(set);
-        var overlaps = Overlaps(model);
+        var (overlaps, steps) = (Overlaps(model), Steps(model));
         return model.Foundations.OrderBy(f => f.Id)
-            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, Check(model, f, Loads(model, f, set, forces), overlaps)))
+            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, Check(model, f, Loads(model, f, set, forces), overlaps, steps)))
             .ToList();
+    }
+
+    /// <summary>Uma fundação só, com as reações do cálculo: a mesma conta de <see cref="Run"/>, para a prumada do pilar.</summary>
+    public static MemberCheckResult One(StructuralModel model, ResultSet set, Foundation f)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(f);
+        return Check(model, f, Loads(model, f, set, new ResultDesignForces(set)));
     }
 
     /// <summary>
@@ -34,9 +43,24 @@ public static class FoundationChecks
     /// <see cref="Run"/>, para a janela de Fundações e o memorial não divergirem.
     /// </summary>
     public static MemberCheckResult Check(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads,
-        IReadOnlyList<(int A, int B, double Depth)>? overlaps = null) =>
-        WithHooks(model, f, WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model.Members), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
-            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model)));
+        IReadOnlyList<(int A, int B, double Depth)>? overlaps = null, IReadOnlyList<(int Lower, int Upper, double Drop, double Gap)>? steps = null) =>
+        WithHooks(model, f, WithSteps(f.Id, steps ?? Steps(model), WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
+            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model))));
+
+    /// <summary>
+    /// Com a fundação baixa para ancorar as barras do pilar de concreto, a nota ANCORAGEM_ESPERAS com a altura que resolve. Quem reprova é o
+    /// pilar (ANCORAGEM_FUNDACAO); a altura gravada não muda sozinha.
+    /// shortcut: só na janela de Fundações, porque dimensiona os pilares de novo (1,5 s cada na primeira vez; no desenho da janela isso já é feito); em <see cref="Run"/> entra quando isso for lido do pilar já verificado.
+    /// </summary>
+    public static MemberCheckResult WithStarters(StructuralModel model, Foundation f, MemberCheckResult result, IDesignForces forces)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(result);
+        var starters = ConcreteMemberDesigner.StarterHeight(model, f, forces);
+        return f.H >= f.Cover + starters - 1e-9 ? result : result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "ANCORAGEM_ESPERAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"As barras do pilar não ancoram na altura da fundação: h = {100 * f.H:0} cm, com o cobrimento e as malhas. Use h = {100 * ConcreteMemberDesigner.HeightToAnchor(f, starters):0} cm; as barras automáticas do pilar se ajustam a ela, e as gravadas ficam."),
+            new NormReference("ABNT NBR 6118", "2023", f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5"))] };
+    }
 
     // Tirantes nos lados do bloco: os ganchos que não acharam lugar entre as barras do lado vizinho.
     private static MemberCheckResult WithHooks(StructuralModel model, Foundation f, MemberCheckResult result) =>
@@ -59,16 +83,7 @@ public static class FoundationChecks
     public static IReadOnlyList<(int A, int B, double Depth)> Overlaps(StructuralModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var boxes = model.Foundations.Where(f => f.Columns.Count > 0 && f.A > 0 && f.B > 0 && model.FindNode(f.Columns[0].Node) is not null)
-            .Select(f =>
-            {
-                var n = model.GetNode(f.Columns[0].Node);
-                var (ux, uy) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
-                var (cx, cy) = (n.X + f.OffsetX, n.Y + f.OffsetY);
-                (double X, double Y)[] corners = [.. new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }
-                    .Select(k => (cx + k.Item1 * f.A / 2 * ux - k.Item2 * f.B / 2 * uy, cy + k.Item1 * f.A / 2 * uy + k.Item2 * f.B / 2 * ux))];
-                return (f.Id, Corners: corners, Axes: new[] { (ux, uy), (-uy, ux) });
-            }).OrderBy(b => b.Id).ToList();
+        var boxes = Boxes(model);
         var list = new List<(int, int, double)>();
         for (var i = 0; i < boxes.Count; i++)
         {
@@ -89,12 +104,67 @@ public static class FoundationChecks
         return list;
     }
 
+    // Os retângulos em planta, com a cota da base (sem o lastro).
+    private static List<(int Id, (double X, double Y)[] Corners, (double, double)[] Axes, double Base, bool Shallow)> Boxes(StructuralModel model) =>
+        [.. model.Foundations.Where(f => f.Columns.Count > 0 && f.A > 0 && f.B > 0 && model.FindNode(f.Columns[0].Node) is not null)
+            .Select(f =>
+            {
+                var n = model.GetNode(f.Columns[0].Node);
+                var (ux, uy) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+                var (cx, cy) = (n.X + f.OffsetX, n.Y + f.OffsetY);
+                (double X, double Y)[] corners = [.. new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }
+                    .Select(k => (cx + k.Item1 * f.A / 2 * ux - k.Item2 * f.B / 2 * uy, cy + k.Item1 * f.A / 2 * uy + k.Item2 * f.B / 2 * ux))];
+                return (f.Id, corners, new[] { (ux, uy), (-uy, ux) }, n.Z - f.Pedestal(model).Height - f.H, f.Kind != FoundationKind.PileCap);
+            }).OrderBy(b => b.Id)];
+
+    /// <summary>
+    /// Pares de fundações rasas em cotas diferentes perto demais para solo pouco resistente (ABNT NBR 6122:2019, 7.7.4): a reta entre os bordos das
+    /// bases faz menos de 60° com a vertical. Devolve a de baixo, a de cima, o desnível das bases e a distância livre em planta (m). As que se invadem ficam em <see cref="Overlaps"/>.
+    /// </summary>
+    public static IReadOnlyList<(int Lower, int Upper, double Drop, double Gap)> Steps(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var invaded = Overlaps(model).Select(o => (o.A, o.B)).ToHashSet();
+        var boxes = Boxes(model).Where(b => b.Shallow).ToList();
+        var list = new List<(int, int, double, double)>();
+        foreach (var (p, i) in boxes.Select((p, i) => (p, i)))
+        {
+            foreach (var q in boxes.Skip(i + 1).Where(q => Math.Abs(q.Base - p.Base) > 0.01 && !invaded.Contains((p.Id, q.Id))))
+            {
+                var (drop, gap) = (Math.Abs(q.Base - p.Base), Math.Min(Near(p.Corners, q.Corners), Near(q.Corners, p.Corners)));
+                if (gap < drop * Math.Sqrt(3) - 1e-6)
+                    list.Add(p.Base < q.Base ? (p.Id, q.Id, drop, gap) : (q.Id, p.Id, drop, gap));
+            }
+        }
+
+        return list;
+
+        // A menor distância dos vértices de um retângulo aos lados do outro.
+        static double Near((double X, double Y)[] corners, (double X, double Y)[] sides) => corners.Min(v => Enumerable.Range(0, 4).Min(k =>
+        {
+            var (a, b) = (sides[k], sides[(k + 1) % 4]);
+            var (dx, dy) = (b.X - a.X, b.Y - a.Y);
+            var t = Math.Clamp(((v.X - a.X) * dx + (v.Y - a.Y) * dy) / (dx * dx + dy * dy), 0, 1);
+            return Math.Sqrt(Math.Pow(v.X - a.X - t * dx, 2) + Math.Pow(v.Y - a.Y - t * dy, 2));
+        }));
+    }
+
+    // O tipo do solo não está no modelo: a nota diz em qual o ângulo serve, e quem projeta decide.
+    private static MemberCheckResult WithSteps(int id, IReadOnlyList<(int Lower, int Upper, double Drop, double Gap)> steps, MemberCheckResult result) =>
+        steps.Where(s => s.Lower == id || s.Upper == id).Select(s =>
+        {
+            var angle = Math.Atan2(s.Gap, s.Drop) * 180 / Math.PI;
+            return new CriteriaIssue(CriteriaIssueKind.Note, "FUNDACOES_COTAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"A base da fundação {s.Lower} fica {100 * s.Drop:0} cm abaixo da {s.Upper}, a {100 * s.Gap:0} cm dela em planta: {Math.Floor(angle):0}° com a vertical, {(angle >= 45 ? "só para solo resistente ou rocha" : angle >= 30 ? "só para rocha" : "menos que o pedido até em rocha")}. Em solo pouco resistente, afaste para {100 * s.Drop * Math.Sqrt(3):0} cm ou iguale as cotas. Execute primeiro a mais baixa."),
+                new NormReference("ABNT NBR 6122", "2019", "7.7.4"));
+        }).ToList() is { Count: > 0 } notes ? result with { Notes = [.. result.Notes, .. notes] } : result;
+
     /// <summary>Divisa ou associada dimensionada (<see cref="FoundationDesigner.ResizePair"/>) com os esforços dados, nos eixos dela, e os critérios do modelo.</summary>
     public static FootingResize ResizePair(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads, double starters)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(f);
-        return FoundationDesigner.ResizePair(WithColumns(f, model.Members), loads, XY(model), Criteria(model.DesignCriteria), HasSeismic(model), f.Pedestal(model), starters);
+        return FoundationDesigner.ResizePair(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), HasSeismic(model), f.Pedestal(model), starters);
     }
 
     /// <summary>
@@ -113,7 +183,7 @@ public static class FoundationChecks
         var (criteria, seismic) = (Criteria(model.DesignCriteria), HasSeismic(model));
         // shortcut: a sapata fora do centro do pilar fica como está; mudar a base muda N·e, e o cálculo teria de ser refeito a cada medida.
         var proposed = model.Foundations.Where(f => f.SoilPressure is not null && (f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting || f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f)))
-            .OrderBy(f => f.Id).Select(f => One(WithColumns(f, model.Members))).OfType<FootingResize>().ToList();
+            .OrderBy(f => f.Id).Select(f => One(WithColumns(f, model))).OfType<FootingResize>().ToList();
         return criteria.FootingEqualSizes > 0 ? Equal(proposed) : proposed;
 
         // Da maior para a menor, cada isolada toma as medidas da primeira que a cobre com diferença até a tolerância e em que ela atende; as duas seguem em
@@ -122,7 +192,7 @@ public static class FoundationChecks
         {
             var (result, leaders) = (list.ToDictionary(r => r.Before.Id), new List<Foundation>());
             foreach (var f in model.Foundations.Where(f => f.SoilPressure is not null && f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f))
-                .Select(f => (Before: f, Target: result.GetValueOrDefault(f.Id)?.After ?? WithColumns(f, model.Members)))
+                .Select(f => (Before: f, Target: result.GetValueOrDefault(f.Id)?.After ?? WithColumns(f, model)))
                 .OrderByDescending(x => FoundationDesigner.Volume(x.Target)).ThenBy(x => x.Before.Id))
             {
                 var leader = leaders.FirstOrDefault(l => l.IsSloped == f.Target.IsSloped && Near(l.A, f.Target.A) && Near(l.B, f.Target.B) && Near(l.H, f.Target.H) && Taken(f.Before, f.Target, l));
@@ -138,7 +208,7 @@ public static class FoundationChecks
             {
                 if (Same(target, leader))
                     return true;
-                var f = WithColumns(before, model.Members);
+                var f = WithColumns(before, model);
                 var (loads, starters) = (Loads(model, f, set, forces), ConcreteMemberDesigner.StarterHeight(model, f, forces));
                 if (Same(f, leader) && f.H >= f.Cover + starters - 1e-9 && FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)).Status is not (CheckStatus.Fails or CheckStatus.NotChecked))
                 {
@@ -189,16 +259,22 @@ public static class FoundationChecks
 
     /// <summary>
     /// A fundação com o que ela não guarda dos pilares de concreto: os circulares marcados (<see cref="FoundationColumn.Round"/>), pela seção
-    /// da barra que chega no nó, e o lance que nasce nela (<see cref="FoundationColumn.Lift"/>). Com a fundação girada, as medidas
+    /// da barra que chega no nó, o lance que nasce nela (<see cref="FoundationColumn.Lift"/>) e, na divisa, o lado do pilar interno (<see cref="FoundationColumn.LeverSupport"/>). Com a fundação girada, as medidas
     /// gravadas do circular eram as da caixa do círculo girada (até 1,41·D): voltam a D.
     /// </summary>
-    public static Foundation WithColumns(Foundation f, IEnumerable<Member> members)
+    public static Foundation WithColumns(Foundation f, StructuralModel model)
     {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(model);
+        // O menor lado do pilar interno, como LeverAxis o desenha; sem fundação nele, nulo.
+        var support = f.Kind != FoundationKind.EdgeFooting ? null
+            : model.Foundations.SelectMany(g => g.Columns).Where(c => c.Node == f.LeverNode).Select(c => (double?)Math.Min(c.Ap, c.Bp)).FirstOrDefault();
+        var members = model.Members;
         var columns = f.Columns.Select(c =>
         {
             var here = members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && ConcreteMemberDesigner.IsConcrete(m.Material)).ToList();
             var lift = here.FirstOrDefault(m => (m.Start.Id == c.Node ? m.End.Z - m.Start.Z : m.Start.Z - m.End.Z) > 0.7 * m.Length);
-            var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length) };
+            var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support };
             return Math.Abs(c.Ap - c.Bp) < 1e-6 && here.Select(ConcreteMemberDesigner.CircleOf).FirstOrDefault(d => d > 0 && c.Ap >= d - 1e-6 && c.Ap <= Math.Sqrt(2) * d + 1e-6) is { } diameter
                 ? known with { Ap = diameter, Bp = diameter, Round = true } : known;
         }).ToList();
@@ -288,7 +364,11 @@ public static class FoundationChecks
     {
         var increase = Criteria(model.DesignCriteria).WindSoilIncrease;
         var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
-        return node =>
+        // Os esforços do nó nos eixos do modelo, para as sapatas de divisa que se apoiam nesta fundação.
+        IReadOnlyList<FoundationLoad> Raw(int node) => At(node, (_, n, ma, mb) => (ma, mb), 1, 0);
+        return node => WithLevers(model, f, node, At(node, (at, n, ma, mb) => AtCenter(f, node, at, set.Model, n, ma, mb), cos, sin), Raw);
+
+        IReadOnlyList<FoundationLoad> At(int node, Func<(double X, double Y), double, double, double, (double Ma, double Mb)> center, double cos, double sin)
         {
             var loads = new List<FoundationLoad>();
             foreach (var c in forces.Combinations)
@@ -306,14 +386,61 @@ public static class FoundationChecks
                 }
 
                 // O pilar age na fundação com o oposto da reação (ver FoundationsViewModel), girado para a e b.
-                var (ma, mb) = AtCenter(f, node, model.FindNode(node) is { } at ? (at.X, at.Y) : (0, 0), set.Model, r.Fz, -r.My, r.Mx);
+                var (ma, mb) = center(model.FindNode(node) is { } at ? (at.X, at.Y) : (0, 0), r.Fz, -r.My, r.Mx);
                 double ha = -r.Fx, hb = -r.Fy;
                 loads.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos,
                     ha * cos + hb * sin, -ha * sin + hb * cos) { LeverFrame = LeverFrame(set, f, c.Name), SoilFactor = c.Ultimate ? 1 : SoilFactor(model, c.Name, increase), QuasiPermanent = IsQuasiPermanent(model, c.Name) });
             }
 
             return loads;
-        };
+        }
+    }
+
+    /// <summary>
+    /// Os esforços de <paramref name="f"/> e, quando as vigas alavanca de sapatas de divisa chegam no pilar dela, as mesmas combinações com o
+    /// alívio (ou a carga a mais) que elas trazem: a viga não está no modelo de análise. As sem a viga continuam, porque são as que pesam mais no solo.
+    /// Na associada, a combinação a mais sai nos dois pilares, também no que não recebe viga, para as duas continuarem casadas pelo nome.
+    /// </summary>
+    /// <param name="modelAxes">Esforços de um nó nos eixos X e Y do modelo.</param>
+    public static IReadOnlyList<FoundationLoad> WithLevers(StructuralModel model, Foundation f, int node, IReadOnlyList<FoundationLoad> loads, Func<int, IReadOnlyList<FoundationLoad>> modelAxes)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(loads);
+        ArgumentNullException.ThrowIfNull(modelAxes);
+        int[] nodes = f.Kind == FoundationKind.CombinedFooting ? [.. f.Columns.Select(c => c.Node)] : [f.Columns[0].Node];
+        var edges = !nodes.Contains(node) ? []
+            : model.Foundations.Where(g => g.Id != f.Id && g.Kind == FoundationKind.EdgeFooting && g.LeverNode is { } inner && nodes.Contains(inner) && g.Columns.Count > 0)
+                .Select(g => (Edge: g, Loads: modelAxes(g.Columns[0].Node).ToLookup(l => (l.Combination, l.Ultimate)))).ToList();
+        if (edges.Count == 0)
+            return loads;
+        var extra = new List<FoundationLoad>();
+        foreach (var l in loads)
+        {
+            // As somas da fundação dizem se a combinação existe; as deste nó, quanto a normal dele muda.
+            var (relief, push, reliefHere, pushHere) = (0.0, 0.0, 0.0, 0.0);
+            foreach (var (g, at) in edges)
+            {
+                if (at[(l.Combination, l.Ultimate)].FirstOrDefault() is not { } edge)
+                    continue;
+                var (cos, sin) = (Math.Cos(g.Rotation), Math.Sin(g.Rotation));
+                var own = edge with
+                {
+                    Ma = edge.Ma * cos + edge.Mb * sin, Mb = -edge.Ma * sin + edge.Mb * cos, Ha = edge.Ha * cos + edge.Hb * sin, Hb = -edge.Ha * sin + edge.Hb * cos,
+                };
+                var one = FoundationDesigner.LeverReaction(g, own, XY(model));
+                (relief, push) = (relief + one.Relief, push + one.Push);
+                if (g.LeverNode == node)
+                    (reliefHere, pushHere) = (reliefHere + one.Relief, pushHere + one.Push);
+            }
+
+            if (relief > 0.05)
+                extra.Add(l with { Combination = l.Combination + " (alívio da viga alavanca)", N = l.N - reliefHere });
+            if (push > 0.05)
+                extra.Add(l with { Combination = l.Combination + " (carga da viga alavanca)", N = l.N + pushHere });
+        }
+
+        return [.. loads, .. extra];
     }
 
     /// <summary>Tipo da fundação por extenso.</summary>

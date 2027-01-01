@@ -25,6 +25,7 @@ public sealed partial class ConcreteMemberDesigner
     /// e a área cortada volta como reforço no contorno (13.2.5): metade de cada lado, barras paralelas encostadas na
     /// abertura, com ℓb (9.4.2.4) além de cada canto.</item>
     /// </list>
+    /// Na pré-laje, a barra de baixo que cruza as juntas corre sobre as placas, e as pernas param na face de cima delas.
     /// Na maciça, a borda livre e cada lado da abertura levam o U da Figura 20.1 (20.2): "N6", com o φ e o passo da malha de baixo que chega
     /// ali e pernas de máx(2h; ℓb), e "N7", a barra ao longo da borda por dentro do U em cima (e embaixo, onde a malha não a tem).
     /// Barra mais longa que a comercial sai em trechos emendados ("NT" é a armadura transversal da emenda, 9.5.2.4).
@@ -51,6 +52,8 @@ public sealed partial class ConcreteMemberDesigner
         var lx = Math.Min(rect.X1 - rect.X0, rect.Y1 - rect.Y0);
         var openings = (plate.Openings ?? []).Select(o => Rect(frame, o)).ToList();
         var h = plate.Thickness;
+        // Até onde desce a perna do negativo: o cobrimento de baixo ou, na pré-laje, a face de cima da placa pronta.
+        double Floor(Plate p) => Math.Max(cover, p.PlankThickness);
         var (bx, by, tx, ty) = SlabLayers(model, plateId, required);
         var lb = Fck(plate.Material) is { } fck ? new ConcreteDesignParameters(fck) : null;
         var list = new List<RebarPlacement>();
@@ -214,8 +217,11 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         var bottom = -h / 2 + cover;
-        Mesh("N1", bx, true, bottom + (bx?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension, true);
-        Mesh("N2", by, false, bottom + (bx?.Diameter ?? 0) + (by?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension, true);
+        // Na pré-laje a barra ao longo das placas vem dentro delas, e a que cruza as juntas fica na obra, apoiada na face de cima.
+        var onPlank = -h / 2 + plate.PlankThickness;
+        Mesh("N1", bx, true, (plate.PlanksAlongX == false ? onPlank : bottom) + (bx?.Diameter ?? 0) / 2, SlabDetailing.SupportExtension, true);
+        Mesh("N2", by, false, plate.PlanksAlongX switch { true => onPlank, false => bottom, _ => bottom + (bx?.Diameter ?? 0) } + (by?.Diameter ?? 0) / 2,
+            SlabDetailing.SupportExtension, true);
 
         // Negativos por borda do contorno.
         var top = h / 2 - cover;
@@ -344,7 +350,7 @@ public sealed partial class ConcreteMemberDesigner
                 {
                     var inner = Math.Clamp(line + inward * b.High, far0, far1);
                     var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), b.At, z, b.Count, layer.Spacing);
-                    var leg = z + h / 2 - cover - phi / 2; // até o cobrimento de baixo, também na segunda camada
+                    var leg = z + h / 2 - Floor(plate) - phi / 2; // até o cobrimento de baixo, também na segunda camada
                     var hookAt = inward > 0 ? bar.Points[0] : bar.Points[1];
                     var free = inward > 0 ? bar.Points[1] : bar.Points[0];
                     list.Add(bar with { Points = [hookAt - ez * leg, hookAt, free] });
@@ -409,7 +415,7 @@ public sealed partial class ConcreteMemberDesigner
                 for (var i = first; i < list.Count; i++)
                     if (list[i].Mark == "N5")
                     {
-                        var (p, room) = (list[i].Points, z + h / 2 - cover - layer.Diameter / 2);
+                        var (p, room) = (list[i].Points, z + h / 2 - Floor(plate) - layer.Diameter / 2);
                         var along = (p[^1] - p[0]).Normalized();
                         list[i] = list[i] with { Points = [.. HookPoints(p[0], along, list[i].Direction, ez * -1, layer.Diameter, room).Reverse(), .. p,
                             .. HookPoints(p[^1], along * -1, list[i].Direction, ez * -1, layer.Diameter, room)] };
@@ -481,7 +487,7 @@ public sealed partial class ConcreteMemberDesigner
                 var inside = !criteria.SlabTopLegs && under.Any(o => Rect(frame, o.Outline) is var r
                     && (alongX ? Math.Min(at.X - r.X0, r.X1 - at.X) : Math.Min(at.Y - r.Y0, r.Y1 - at.Y)) > cover + b.Diameter);
                 var leg = inside || under.Count == 0 || under.Any(o => o.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist }) ? 0
-                    : Vector3.Dot(end - origin, ez) + under.Min(o => o.Thickness) / 2 - cover - b.Diameter / 2;
+                    : Vector3.Dot(end - origin, ez) + under.Min(o => o.Thickness / 2 - Floor(o)) - b.Diameter / 2;
                 return leg > 0.02 ? [end - ez * leg] : [];
             }
 

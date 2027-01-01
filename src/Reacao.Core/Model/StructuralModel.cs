@@ -85,6 +85,14 @@ public sealed class StructuralModel
         return copy;
     }
 
+    /// <summary>Cópia rasa com outras fundações, como <see cref="WithConnections"/>: não edite a cópia.</summary>
+    public StructuralModel WithFoundations(IReadOnlyList<Foundation> foundations)
+    {
+        var copy = (StructuralModel)MemberwiseClone();
+        copy.Foundations = foundations;
+        return copy;
+    }
+
     /// <summary>Resultados do túnel virtual por direção (formato 22, ADR 0246), na ordem de entrada.</summary>
     public IReadOnlyList<WindTunnelDirection> WindTunnel { get; set; } = Array.Empty<WindTunnelDirection>();
 

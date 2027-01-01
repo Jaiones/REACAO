@@ -859,6 +859,10 @@ Exemplo 5.3 de K. S. Elliott, *Precast Concrete Structures*, 2002, p. 128-131 (B
 
 O contato entre os concretos confere com as Equações 1 e 2 e a Tabela 10 da NBR 9062 feitas à mão. Elliott (ex. 5.8) usa o dobro da tensão média na ponta do vão e toda a força no aço; a NBR usa a média com a parcela do concreto.
 
+## Pré-laje (01/01/2027)
+
+Altura útil do exemplo 4.13 de Elliott, 2002, p. 106-108 (placa de 5 cm, capa de 11 cm, φ 16, cobrimento de 25 mm): 127 mm, igual ao livro (`PrecastPlankTests`). Numa faixa biapoiada de 4 m com 10 kN/m², calculada no solver, a tensão no contato fica a menos de 10 % de q·L/4/(0,9·d), a da NBR 9062:2017, 6.3.3, com av = L/2 (`SlabChecksTests`). O exemplo soma as armaduras da montagem e do uso (BS 8110); aqui a seção inteira leva o total no ELU, como permite a NBR 9062, 6.3.2.
+
 ## Escoras da laje treliçada na concretagem (01/01/2027)
 
 Distância entre linhas de escoras pela treliça da vigota sozinha (`LatticeShoringTests`), contra a tabela 1 do catálogo Laje Fácil da Termotécnica (TTCA-TEC003, 2007), entre-eixo de 60 cm com EPS. A tabela não diz as cargas nem o coeficiente de flambagem da diagonal: o K = 0,8 das diagonais foi escolhido por ela, e a comparação é de ajuste, não prova independente. Nas 11 linhas o Reação fica entre 25 % abaixo e 10 % acima. Um caso (TR 12645, vão de 3,00 m) foi conferido à mão: uma linha de escoras no meio, aproveitamento de 0,99 no banzo superior.

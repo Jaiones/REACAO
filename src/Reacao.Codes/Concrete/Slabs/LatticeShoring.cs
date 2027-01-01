@@ -4,7 +4,7 @@ using Reacao.Core.Model;
 
 namespace Reacao.Codes.Concrete.Slabs;
 
-/// <summary>Escoramento da laje treliçada na concretagem (kN e m).</summary>
+/// <summary>Escoramento da laje treliçada ou da pré-laje na concretagem (kN e m).</summary>
 /// <param name="Span">Vão das vigotas, entre as bordas da laje.</param>
 /// <param name="Lines">Linhas de escoras entre as vigas; 0 = a vigota vence o vão sozinha.</param>
 /// <param name="Spacing">Distância entre linhas (e da viga à primeira), com o vão dividido por igual.</param>
@@ -35,19 +35,21 @@ public static class LatticeShoring
     // Termotécnica (Laje Fácil, TTCA-TEC003, 2007), em que a diagonal governa as treliças de 16 e 25 cm (LatticeShoringTests).
     private const double DiagonalK = 0.8;
 
-    /// <summary>Escoramento da laje; nulo se ela não é treliçada, falta medida ou a treliça não está no catálogo.</summary>
+    /// <summary>Escoramento da laje; nulo se ela não é treliçada nem pré-laje, falta medida ou a treliça não está no catálogo.</summary>
     /// <remarks>shortcut: vão pelo contorno, sem as vigas que cruzam a laje por dentro; trocar quando a paginação das vigotas estiver no modelo.</remarks>
     public static LatticeShoringResult? Of(Plate plate)
     {
-        if (plate.System is not { Type: SlabType.Lattice, RibSpacing: > 0, RibWidth: > 0, TotalHeight: > 0, Topping: > 0, Product: { } product } system
+        if (plate.System is not ({ Type: SlabType.Lattice, RibWidth: > 0, TotalHeight: > 0 } or { Type: SlabType.PrecastPlank })
+            || plate.System is not { RibSpacing: > 0 and var s, Topping: > 0, Product: { } product } system
             || SlabCatalog.Embedded.Find(product) is not LatticeGirder girder)
             return null;
         var axis = (system.Direction ?? plate.Outline[1] - plate.Outline[0]).Normalized();
         var along = plate.Outline.Select(p => Vector3.Dot(p, axis)).ToList();
-        return Design(girder, system, along.Max() - along.Min(), plate.Material.UnitWeight > 0 ? plate.Material.UnitWeight : 25);
+        var (span, unitWeight) = (along.Max() - along.Min(), plate.Material.UnitWeight > 0 ? plate.Material.UnitWeight : 25);
+        return system.Type == SlabType.PrecastPlank ? Design(girder, s, unitWeight * plate.Thickness, span) : Design(girder, system, span, unitWeight);
     }
 
-    /// <summary>Menor número de linhas de escoras que atende, com o vão dividido por igual.</summary>
+    /// <summary>Laje treliçada, com o peso das nervuras, da capa e do enchimento.</summary>
     public static LatticeShoringResult Design(LatticeGirder girder, SlabSystem system, double span, double unitWeight = 25)
     {
         var (s, bw, h, hf) = (system.RibSpacing!.Value, system.RibWidth!.Value, system.TotalHeight!.Value, system.Topping!.Value);
@@ -55,6 +57,12 @@ public static class LatticeShoring
         var filler = system.Filler is { } name && SlabCatalog.Embedded.Find(name) is FillerBlock block
             ? block.Material switch { "ceramico" => 12.0, "concreto" => 14.0, _ => 0.0 } : 0;
         var g = (unitWeight * (s * hf + bw * (h - hf)) + filler * (s - bw) * (h - hf)) / s;
+        return Design(girder, s, g, span);
+    }
+
+    /// <summary>Menor número de linhas de escoras que atende, com o vão dividido por igual; <paramref name="g"/> é o peso da laje fresca (kN/m²).</summary>
+    public static LatticeShoringResult Design(LatticeGirder girder, double s, double g, double span)
+    {
         for (var n = 1; ; n++)
         {
             var l = span / n;

@@ -638,11 +638,13 @@ public sealed partial class UnderlaysViewModel : Document
         var preSize = !FixedSections && !SteelStructure;
         // pré-dimensionado: a viga fica embutida sobre portas e janelas (pilar a mais no meio da parede, fora dos vãos)
         FillWallTypes(path, plan, shown);
-        IfcStructureLayout Lay(IfcPlan p) => IfcStructureLayout.Propose(p, maxSpan: MaxSpan, storeys: shown.Count > 0 ? shown : null,
-            spanFor: preSize ? Reacao.Editor.Assistant.IfcStructureProposal.SpanFor : null, structural: StructuralRule(p));
-        var layout = Lay(plan);
         var choice = new Reacao.Editor.Assistant.IfcStructureChoice(ColumnSection, BeamSection, StructureMaterial,
             Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabThickness, Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabMaterial);
+        // pré-dimensionado: o pilar sai de porta e janela pela meia largura dele, da primeira proposta
+        IfcStructureLayout Lay(IfcPlan p) => Reacao.Editor.Assistant.IfcStructureProposal.Layout(half => IfcStructureLayout.Propose(p, maxSpan: MaxSpan,
+            storeys: shown.Count > 0 ? shown : null, spanFor: preSize ? Reacao.Editor.Assistant.IfcStructureProposal.SpanFor : null,
+            structural: StructuralRule(p), jambHalf: half), preSize, choice);
+        var layout = Lay(plan);
         // Arquitetura revisada com estrutura já lançada: só o que mudou, sem mexer no que o usuário editou.
         var doc = Document();
         var previous = doc.Members.Count > 0 ? _library.PreviousPlan(ifc.Underlay.Path) : null;

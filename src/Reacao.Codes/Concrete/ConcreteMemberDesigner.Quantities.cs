@@ -136,10 +136,31 @@ public sealed partial class ConcreteMemberDesigner
 {
     /// <summary>
     /// Altura acima do cobrimento que a sapata precisa para ancorar as esperas dos pilares dela, com as barras gravadas ou as
-    /// automáticas (a conferência ANCORAGEM_FUNDACAO de <see cref="DetailColumn"/>), m; 0 sem pilar de concreto em cima.
+    /// automáticas (a conferência ANCORAGEM_FUNDACAO de <see cref="DetailColumn"/>), m; 0 sem pilar de concreto em cima. Com a fundação baixa, as
+    /// automáticas mudam com a altura: vale a menor, de 5 em 5 cm, em que as barras que saem nela ancoram.
     /// </summary>
-    public static double StarterHeight(StructuralModel model, Foundation f, IDesignForces forces) => f.Columns
-        .SelectMany(c => model.Members.Where(m => IsConcrete(m.Material) && (m.Start.Id == c.Node || m.End.Id == c.Node) && model.EffectiveDesign(m).Role == MemberRole.Column))
+    public static double StarterHeight(StructuralModel model, Foundation f, IDesignForces forces)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(f);
+        var starters = Starters(model, f, forces);
+        if (ColumnsOn(model, f).All(m => model.Reinforcements.Any(r => r.Member == m.Id && r.Longitudinal is not null)))
+            return starters;
+        for (var step = (int)Math.Floor(f.H / 0.05 + 1e-6) + 1; 0.05 * step < HeightToAnchor(f, starters) - 1e-6; step++)
+        {
+            var taller = f with { H = 0.05 * step };
+            var other = Starters(model.WithFoundations([.. model.Foundations.Select(x => x.Id == f.Id ? taller : x)]), taller, forces);
+            if (taller.H >= f.Cover + other - 1e-9)
+                return other;
+        }
+
+        return starters;
+    }
+
+    private static IEnumerable<Member> ColumnsOn(StructuralModel model, Foundation f) => f.Columns
+        .SelectMany(c => model.Members.Where(m => IsConcrete(m.Material) && (m.Start.Id == c.Node || m.End.Id == c.Node) && model.EffectiveDesign(m).Role == MemberRole.Column));
+
+    private static double Starters(StructuralModel model, Foundation f, IDesignForces forces) => ColumnsOn(model, f)
         .Select(m =>
         {
             var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
@@ -148,9 +169,12 @@ public sealed partial class ConcreteMemberDesigner
             return detail?.Checks.FirstOrDefault(c => c.Id == "ANCORAGEM_FUNDACAO")?.Required + MeshHeight(f) ?? 0;
         }).DefaultIfEmpty(0).Max();
 
-    // As duas malhas de baixo; sem barras gravadas, duas de φ10.
+    /// <summary>Menor altura, de 5 em 5 cm, que ancora as barras do pilar com <paramref name="starters"/> (<see cref="StarterHeight"/>) acima do cobrimento, m.</summary>
+    public static double HeightToAnchor(Foundation f, double starters) => Math.Round(Math.Ceiling((f.Cover + starters) / 0.05 - 1e-6) * 0.05, 2);
+
+    // As duas malhas de baixo; sem barras gravadas, duas de φ10. No bloco de uma estaca, os horizontais e os dois verticais de φ 6,3.
     private static double MeshHeight(Foundation f) =>
-        f.Bars is { Count: > 0 } laid ? laid.Where(x => !Foundations.CapBars.Is(x, Foundations.CapBars.TopA) && !Foundations.CapBars.Is(x, Foundations.CapBars.TopB) && !Foundations.CapBars.Is(x, CombinedPositions.Top) && !LeverPositions.IsLever(x)).GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter)) : 0.02;
+        f.Bars is { Count: > 0 } laid ? laid.Where(x => !Foundations.CapBars.Is(x, Foundations.CapBars.TopA) && !Foundations.CapBars.Is(x, Foundations.CapBars.TopB) && !Foundations.CapBars.Is(x, CombinedPositions.Top) && !LeverPositions.IsLever(x)).GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter) + (Foundations.CapBars.Is(g.First(), Foundations.CapBars.Hoops) ? 2 * 0.0063 : 0)) : 0.02;
 
     /// <summary>
     /// Detalha um pilar retangular ou circular (Width = Height = D, <c>Circle</c>) de concreto com as barras dadas ou, nas nulas, com as automáticas: barras iguais de
@@ -303,7 +327,8 @@ public sealed partial class ConcreteMemberDesigner
         {
             var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), asCalc, bars.Area);
             var room = f.H - f.Cover - MeshHeight(f);
-            yield return new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)",
+            yield return new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)"
+                    + (room >= need - 1e-9 ? "" : $": a fundação {f.Id} tem {100 * f.H:0} cm e com estas barras ancora com {100 * HeightToAnchor(f, need + MeshHeight(f)):0} cm; ou use no pilar barras mais finas ou em maior número"),
                 f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5", need, room, "m", room >= need - 1e-9);
         }
     }
