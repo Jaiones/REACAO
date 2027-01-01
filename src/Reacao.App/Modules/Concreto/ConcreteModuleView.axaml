@@ -47,6 +47,7 @@
                           <TextBlock Text="{Binding Shape}" FontSize="12.5" TextWrapping="Wrap" />
                           <TextBlock Text="{Binding Bars}" FontSize="12.5" TextWrapping="Wrap" />
                           <TextBlock Text="{Binding Stirrups}" FontSize="12.5" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding ResistanceText}" IsVisible="{Binding HasPlainResistance}" FontSize="12.5" TextWrapping="Wrap" />
                           <TextBlock Text="{Binding Failures}" IsVisible="{Binding HasFailures}" Foreground="{DynamicResource R.Danger}" FontSize="12" TextWrapping="Wrap" />
                         </StackPanel>
                         <Border Grid.Column="4" Height="126" VerticalAlignment="Top" Margin="0,8,12,8" BorderBrush="{DynamicResource R.Line}" BorderThickness="1" IsVisible="{Binding HasChart}" ToolTip.Tip="{Binding WorstText}">
