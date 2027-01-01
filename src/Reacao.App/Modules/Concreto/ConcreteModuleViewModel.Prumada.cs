@@ -65,6 +65,9 @@ public sealed record StackRow(ColumnStackDetail Stack, int Lift, string Level, s
 
     public bool HasChart { get; init; }
 
+    /// <summary>Aproveitamento sem o gráfico de interação (fundação, pilar em L, T ou U), em texto ao lado da descrição.</summary>
+    public bool HasPlainResistance => !HasChart && ResistanceText.Length > 0;
+
     public bool Ok { get; init; } = true;
 
     /// <summary>Verificações que não passam, uma por linha.</summary>
@@ -113,11 +116,15 @@ public sealed partial class ConcreteModuleViewModel
     [RelayCommand]
     private void EditLift(StackRow row) => Show(row.Member);
 
+    private int _stackTicket;
+
     // Só com a aba à vista: o detalhamento da prumada inteira não entra na conta de quem está noutra aba.
+    // Com a janela, detalha fora da tela e mostra ao terminar: um pilar pode levar 10 s (casa Beach Life); um clique novo vence o anterior.
     private void ShowStack()
     {
         if (TabIndex != ColumnsTab || ColumnTabIndex != StackView)
             return;
+        var ticket = ++_stackTicket;
         StackRows.Clear();
         (StackText, StackOk) = ("", true);
         if (SelectedStack is not { } item)
@@ -134,23 +141,72 @@ public sealed partial class ConcreteModuleViewModel
         }
 
         var model = Model();
-        var stack = ConcreteMemberDesigner.DetailStack(model, item.Members, Forces(model, set));
+        var forces = Forces(model, set);
         var levels = ConcreteLevelEdits.Levels(_document);
-        string Level(double z) => levels.FirstOrDefault(l => Math.Abs(l.Elevation - z) < 0.01)?.Name ?? N(z, "+0.00;-0.00;0.00");
-        for (var i = stack.Lifts.Count - 1; i >= 0; i--)
-            StackRows.Add(LiftRow(model, stack, i, Level(stack.Lifts[i].Top)));
-        if (stack.Foundation is { } f)
-            StackRows.Add(FoundationRow(stack, f, Level(stack.Lifts[0].Bottom)));
+        (List<StackRow> Rows, string Text, bool Ok)? built = null;
+        void Work() => built = BuildStack(model, set, forces, levels, item);
+        void Then()
+        {
+            if (ticket != _stackTicket || built is not { } b)
+                return;
+            foreach (var row in b.Rows)
+                StackRows.Add(row);
+            (StackText, StackOk) = (b.Text, b.Ok);
+        }
 
-        var known = stack.Lifts.Select((l, i) => (Lift: l, Number: i + 1)).Where(x => double.IsFinite(x.Lift.Utilization)).ToList();
-        var failing = StackRows.Count(r => !r.Ok);
-        StackOk = failing == 0;
-        if (known.Count == 0)
+        if (RunInBackground is null)
+        {
+            Work();
+            Then();
             return;
+        }
+
+        StackText = _l["concreteStack.working"];
+        RunInBackground(() =>
+        {
+            try
+            {
+                Work();
+            }
+            catch (Exception e)
+            {
+                built = ([], e.Message, false);
+            }
+        }, Then);
+    }
+
+    private (List<StackRow> Rows, string Text, bool Ok) BuildStack(StructuralModel model, ResultSet set, ResultDesignForces forces,
+        IReadOnlyList<ConcreteLevel> levels, StackItem item)
+    {
+        var stack = ConcreteMemberDesigner.DetailStack(model, item.Members, forces);
+        string Level(double z) => levels.FirstOrDefault(l => Math.Abs(l.Elevation - z) < 0.01)?.Name ?? N(z, "+0.00;-0.00;0.00");
+        var rows = new List<StackRow>();
+        for (var i = stack.Lifts.Count - 1; i >= 0; i--)
+            rows.Add(LiftRow(model, forces, stack, i, Level(stack.Lifts[i].Top)));
+        var liftsFailing = rows.Count(r => !r.Ok);
+        var foundationFails = false;
+        if (stack.Foundation is { } f)
+        {
+            var row = FoundationRow(model, set, stack, f, Level(stack.Lifts[0].Bottom));
+            rows.Add(row);
+            foundationFails = !row.Ok;
+        }
+
+        // Lances e fundação contados à parte: antes a sapata entrava como mais um "lance".
+        var failingText = string.Join(" ", new[]
+        {
+            liftsFailing == 0 ? "" : liftsFailing == 1 ? _l["concreteStack.failing.one"] : _l.Format("concreteStack.failing", liftsFailing),
+            foundationFails ? _l["concreteStack.foundation.fails"] : "",
+        }.Where(t => t.Length > 0));
+        var ok = liftsFailing == 0 && !foundationFails;
+        var known = stack.Lifts.Select((l, i) => (Lift: l, Number: i + 1)).Where(x => double.IsFinite(x.Lift.Utilization)).ToList();
+        if (known.Count == 0)
+            return (rows, failingText, ok); // sem lance detalhado (λ > 200, seção em L): o cabeçalho ainda diz o que não atende
         var (most, least) = (known.MaxBy(x => x.Lift.Utilization), known.MinBy(x => x.Lift.Utilization));
-        StackText = (failing > 0 ? (failing == 1 ? _l["concreteStack.failing.one"] : _l.Format("concreteStack.failing", failing)) + " " : "") + (known.Count == 1
+        var summary = known.Count == 1
             ? _l.Format("concreteStack.summary.one", Percent(most.Lift.Utilization))
-            : _l.Format("concreteStack.summary", most.Number, Percent(most.Lift.Utilization), least.Number, Percent(least.Lift.Utilization)));
+            : _l.Format("concreteStack.summary", most.Number, Percent(most.Lift.Utilization), least.Number, Percent(least.Lift.Utilization));
+        return (rows, failingText.Length > 0 ? failingText + " " + summary : summary, ok);
     }
 
     private string Size(ConcreteColumnDetail d) => d.Circle ? $"Ø {N(d.Width * 100, "0.#")}" : $"{N(d.Width * 100, "0.#")} × {N(d.Height * 100, "0.#")}";
@@ -159,13 +215,41 @@ public sealed partial class ConcreteModuleViewModel
 
     private string Failed(IEnumerable<DetailingCheck> checks) => string.Join("\n", checks.Where(c => !c.Ok).Select(c => $"✗ {c.Title} ({c.Item})"));
 
-    private StackRow LiftRow(StructuralModel model, ColumnStackDetail stack, int index, string level)
+    /// <summary>
+    /// Lance sem detalhe de barras: o motivo da verificação (λ acima de 200, seção sem catálogo...) ou, no pilar em L, T ou U,
+    /// o resultado dela; antes a linha dizia só que não havia flexo-compressão (Superleste, pilares 109 a 111, 01/01/2027).
+    /// </summary>
+    private StackRow UndetailedRow(StructuralModel model, Reacao.Codes.Design.IDesignForces forces, ColumnStackDetail stack, int index, string level, string title, string length)
+    {
+        var lift = stack.Lifts[index];
+        var m = model.GetMember(lift.MemberId);
+        var shape = $"{m.Section.Name} · {length} m";
+        var r = new ConcreteMemberDesigner().Check(model, forces, [m.Id]).FirstOrDefault();
+        if (r is null || r.Status == Reacao.Codes.Design.CheckStatus.NotChecked)
+            return new StackRow(stack, index, level, title, shape) { Ok = false, Failures = "✗ " + WhyNotChecked(r) };
+
+        return new StackRow(stack, index, level, title, shape)
+        {
+            ResistanceText = _l.Format("concreteStack.resistance", Percent(r.Utilization)),
+            Resistance = Math.Min(r.Utilization * 100, 100),
+            Overloaded = r.Utilization > 1,
+            Ok = r.Status == Reacao.Codes.Design.CheckStatus.Ok,
+            Failures = string.Join("\n", r.Checks.Where(c => !c.Ok).Select(c => $"✗ {c.Title} ({c.Reference.Item})")),
+        };
+    }
+
+    /// <summary>O motivo de a verificação não sair (as notas de erro dela), ou o texto genérico quando ela não diz.</summary>
+    private string WhyNotChecked(Reacao.Codes.Design.MemberCheckResult? r, string fallback = "concreteModule.error.column") =>
+        r?.Notes.Where(n => n.Kind == Reacao.Codes.CriteriaIssueKind.Error).Select(n => n.Message).ToList() is { Count: > 0 } why
+            ? string.Join("\n✗ ", why) : _l[fallback];
+
+    private StackRow LiftRow(StructuralModel model, Reacao.Codes.Design.IDesignForces forces, ColumnStackDetail stack, int index, string level)
     {
         var lift = stack.Lifts[index];
         var title = _l.Format("concreteStack.lift", index + 1, lift.MemberId);
         var length = N(lift.Top - lift.Bottom, "0.00");
         if (lift.Detail is not { } d)
-            return new StackRow(stack, index, level, title, $"{model.GetMember(lift.MemberId).Section.Name} · {length} m") { Ok = false, Failures = _l["concreteModule.error.column"] };
+            return UndetailedRow(model, forces, stack, index, level, title, length);
 
         var above = index + 1 < stack.Lifts.Count ? stack.Lifts[index + 1].Detail : null;
         var area = d.Circle ? Math.PI * d.Width * d.Width / 4 : d.Width * d.Height;
@@ -215,14 +299,22 @@ public sealed partial class ConcreteModuleViewModel
         };
     }
 
-    private StackRow FoundationRow(ColumnStackDetail stack, Foundation f, string level)
+    // A fundação com a verificação dela (solo, punção, armadura): antes a linha só mostrava as esperas e sempre "atendia".
+    private StackRow FoundationRow(StructuralModel model, ResultSet set, ColumnStackDetail stack, Foundation f, string level)
     {
+        var r = FoundationChecks.One(model, set, f);
+        var notChecked = r.Status == Reacao.Codes.Design.CheckStatus.NotChecked;
         // A altura para ancorar as esperas já aparece no 1º lance quando falta; aqui, sempre os dois números.
         var anchor = stack.Lifts[0].Detail?.Checks.FirstOrDefault(c => c.Id == "ANCORAGEM_FUNDACAO");
         return new StackRow(stack, -1, level, _l.Format("concreteStack.foundation", f.Id), _l.Format("concreteStack.foundation.shape",
             _l["concreteStack.foundation." + f.Kind], N(f.A), N(f.B), N(f.H)))
         {
             Bars = anchor is null ? "" : _l.Format("concreteStack.foundation.anchor", N(anchor.Required * 100, "0"), N(anchor.Provided * 100, "0")),
+            ResistanceText = notChecked ? "" : _l.Format("concreteStack.resistance", Percent(r.Utilization)),
+            Resistance = notChecked ? 0 : Math.Min(r.Utilization * 100, 100),
+            Overloaded = r.Utilization > 1,
+            Ok = r.Status == Reacao.Codes.Design.CheckStatus.Ok,
+            Failures = notChecked ? "✗ " + WhyNotChecked(r, "concreteStack.foundation.notChecked") : string.Join("\n", r.Checks.Where(c => !c.Ok).Select(c => $"✗ {c.Title} ({c.Reference.Item})")),
         };
     }
 }

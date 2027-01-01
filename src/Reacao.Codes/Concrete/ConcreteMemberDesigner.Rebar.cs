@@ -46,7 +46,11 @@ public sealed record RebarPlacement(string Mark, RebarKind Kind, double Diameter
 }
 
 /// <summary>Armadura de uma barra de concreto para levar a outro programa; cobrimento nominal em m.</summary>
-public sealed record MemberRebars(int MemberId, double Cover, IReadOnlyList<RebarPlacement> Bars);
+public sealed record MemberRebars(int MemberId, double Cover, IReadOnlyList<RebarPlacement> Bars)
+{
+    /// <summary>Viga com emenda em que os estribos, ao passo de 3 cm, ainda não somam a força de uma barra (9.5.2.4).</summary>
+    public bool ThinLaps { get; init; }
+}
 
 public sealed partial class ConcreteMemberDesigner
 {
@@ -294,7 +298,7 @@ public sealed partial class ConcreteMemberDesigner
     /// estribos como conjunto. Null quando o pilar não se detalha (<see cref="DetailColumn"/>).
     /// </summary>
     public static MemberRebars? ColumnRebars(StructuralModel model, int memberId, IDesignForces forces) =>
-        ColumnCage(model, memberId, forces) is { } cage ? cage with { Bars = [.. cage.Bars, .. BeamStarterBars(model, memberId, forces, cage.Bars)] } : null;
+        ColumnCage(model, memberId, forces) is { } cage ? cage with { Bars = [.. cage.Bars, .. BeamStarterBars(model, memberId, forces, cage.Bars), .. OpeningCornerBars(model, memberId, forces, cage.Bars).Bars.SelectMany(x => x.Bars)] } : null;
 
     // Pilar que nasce em viga: uma espera por barra, das barras de baixo da viga ao traspasse acima da face de cima dela. As vigas se
     // resolvem sem elas, e cada espera procura o lugar mais livre entre as barras das vigas, dentro da gaiola do pilar.
@@ -692,7 +696,12 @@ public sealed partial class ConcreteMemberDesigner
             var sharing = model.Members.Where(o => (o.Start == node || o.End == node) && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Beam)
                 .Select(o => (o.Id, Inner: Inner(o), Detail: SavedBeamDetail(model, o.Id, forces), AtStart: o.Start == node))
                 .Select(o => (o.Id, o.Inner, Step: o.Detail?.Result.Hairpins.FirstOrDefault(p => p.AtStart == o.AtStart) is { } p ? Step(o.Detail, p.Diameter) : 0))
-                .Where(o => o.Step > 0).OrderBy(o => o.Inner).ThenBy(o => o.Id).ToList();
+                .Where(o => o.Step > 0).ToList();
+            // Esta viga entra mesmo quando a função gravada não é "viga" (horizontal genérica detalhada como viga): sem ela a
+            // lista ficava vazia e o detalhamento caía com "Sequence contains no elements" (Superleste, 01/01/2027).
+            if (sharing.All(o => o.Id != m.Id))
+                sharing.Add((m.Id, Inner(m), Step(detail, pin.Diameter)));
+            sharing = [.. sharing.OrderBy(o => o.Inner).ThenBy(o => o.Id)];
             var (rank, step) = (sharing.FindIndex(o => o.Id == m.Id), sharing.Max(o => o.Step));
             for (var i = 0; i < pin.Count; i++)
             {
@@ -1085,12 +1094,13 @@ public sealed partial class ConcreteMemberDesigner
     /// barras somam metade da força de uma barra emendada, na razão As,calc/As,ef do trecho, com passo de 15 cm no máximo. Entram
     /// por igual entre os estribos que já estão lá, só entre as faces dos pilares: onde o terço entra no nó, vale a densidade.
     /// </summary>
-    private static List<(double X0, int Count, double Spacing)> LapStirrups(StructuralModel model, Member m, ConcreteBeamDetail detail, IDesignForces forces,
+    private static (List<(double X0, int Count, double Spacing)> Sets, bool Enough) LapStirrups(StructuralModel model, Member m, ConcreteBeamDetail detail, IDesignForces forces,
         IEnumerable<(double X0, int Count, double Spacing)> sets, ConcreteDesignParameters concrete)
     {
         var (b, h, t) = (detail.Width, detail.Height, detail.Stirrups.Diameter);
         var at = sets.SelectMany(s => Enumerable.Range(0, s.Count).Select(i => s.X0 + i * s.Spacing)).Order().ToList();
         var extra = new List<(double, int, double)>();
+        var enough = true;
         var stations = forces.Combinations.Where(c => c.Ultimate).SelectMany(c => forces.Stations(m.Id, c.Name)).ToList();
         var thirds = new List<(double From, double To, int Needed)>();
         var tips = new List<(double From, double To)>();
@@ -1137,7 +1147,7 @@ public sealed partial class ConcreteMemberDesigner
             bool Inside(double x) => x >= from - 1e-6 && x <= to + 1e-6;
             List<double> Between(int j, int k) => [.. gaps.Select(g => g.First + (g.Second - g.First) * j / (k + 1)).Where(Inside)];
             var widest = gaps.Max(g => g.Second - g.First);
-            // shortcut: passo abaixo de 3 cm não se monta; estribo fino com barra grossa fica com esse passo, sem aviso.
+            // Passo abaixo de 3 cm não se monta: estribo fino com barra grossa fica com esse passo, e a viga leva a nota.
             for (var k = 0; widest / (k + 1) >= 0.03; k++)
             {
                 if (widest / (k + 1) > 0.15 + 1e-9 || at.Count(Inside) + Enumerable.Range(1, k).Sum(j => Between(j, k).Count) < needed && widest / (k + 2) >= 0.03)
@@ -1159,6 +1169,8 @@ public sealed partial class ConcreteMemberDesigner
                 at.Sort();
                 break;
             }
+
+            enough &= at.Count(Inside) >= needed;
         }
 
         foreach (var tip in tips.Distinct())
@@ -1175,7 +1187,7 @@ public sealed partial class ConcreteMemberDesigner
             at.Add(spot);
         }
 
-        return extra;
+        return (extra, enough);
     }
 
     private static MemberRebars? NewBeamRebars(StructuralModel model, int memberId, IDesignForces forces)
@@ -1256,11 +1268,16 @@ public sealed partial class ConcreteMemberDesigner
                     BeamDetailing.StirrupMandrel(t), n, s, ex));
         }
 
+        var thinLaps = false;
         if (Fck(m.Material) is { } strength)
-            foreach (var (x0, n, s) in LapStirrups(model, m, detail, forces, sets, new ConcreteDesignParameters(strength)).SelectMany(x => Outside(x, gaps)))
+        {
+            var (laps, enough) = LapStirrups(model, m, detail, forces, sets, new ConcreteDesignParameters(strength));
+            thinLaps = !enough;
+            foreach (var (x0, n, s) in laps.SelectMany(x => Outside(x, gaps)))
                 list.Add(new RebarPlacement(mark, RebarKind.Stirrup, t,
                     [At(x0, e, e), At(x0, b - e, e), At(x0, b - e, h - e), At(x0, e, h - e)], 135, Math.Max(5 * t, 0.05),
                     BeamDetailing.StirrupMandrel(t), n, s, ex) { Lap = true });
+        }
 
         // Uma marca, um tipo, uma bitola e um comprimento: a barra que segue pelo vão vizinho sai maior que as outras da posição; a barra que virou uma só com a do vão vizinho pode ter ficado mais grossa que as outras da posição, e os
         // grampos e os estribos de dentro saem com o mesmo número. Quem sobra ganha o número seguinte ao dos porta-estribos.
@@ -1285,7 +1302,7 @@ public sealed partial class ConcreteMemberDesigner
         List<RebarPlacement> marked = [.. list.Select(x => x with { Mark = apart[x] })];
         if (detail.Openings.Count > 0 && Fck(m.Material) is { } fckHere)
             marked.AddRange(OpeningRebars(m, detail, new ConcreteDesignParameters(fckHere), At, ex, marked.Max(x => int.Parse(x.Mark[1..], System.Globalization.CultureInfo.InvariantCulture)) + 1).ToList());
-        return new MemberRebars(memberId, c, marked);
+        return new MemberRebars(memberId, c, marked) { ThinLaps = thinLaps };
     }
 
     // Do nó à face do pilar dele ao longo da viga (0 sem pilar), também no apoio que a viga vizinha continua; outside = a face do outro lado do nó.
@@ -1469,6 +1486,7 @@ public sealed partial class ConcreteMemberDesigner
     /// superiores ao longo da linha com ganchos para baixo ("F{id}.S").
     /// Bloco com estaca tracionada ou estacas afastadas: "superior a" e "superior b" espelham as de baixo no topo, com ganchos
     /// para baixo, e "suspensão" são estribos verticais fechados entre as estacas vizinhas (na linha única, tomam o lugar dos "V").
+    /// No bloco de uma estaca, "estribo horizontal" são os fechados do fendilhamento, com os verticais construtivos "F{id}.V" e "F{id}.U".
     /// Sapata associada: "superior" são as barras de cima ao longo dos pilares, com ganchos para baixo, e "estribo", os estribos fechados
     /// na largura toda (a quantidade é a de ramos), que abraçam as malhas.
     /// Com pilarete (<see cref="Foundation.Pedestal"/>), a fundação fica hp abaixo do nó e entram as barras verticais
@@ -1504,7 +1522,9 @@ public sealed partial class ConcreteMemberDesigner
         var mandrelV = BeamDetailing.StirrupMandrel(phiV);
         // Os da associada abraçam a sapata, com as malhas por dentro.
         var ties = f.Kind == FoundationKind.CombinedFooting ? bars.FirstOrDefault(x => Is(x, CombinedPositions.Stirrups) && x.Spacing is > 0) : null;
-        var wrap = ties?.Diameter ?? (inLine != ' ' || hangers is not null ? phiV : 0);
+        // Bloco de uma estaca: os horizontais do fendilhamento por fora e os verticais construtivos nas duas direções por dentro deles.
+        var rings = piles.Count == 1 ? bars.FirstOrDefault(x => Is(x, CapBars.Hoops) && x.Count > 0) : null;
+        var wrap = ties?.Diameter ?? (rings is not null ? rings.Diameter + 2 * phiV : inLine != ' ' || hangers is not null ? phiV : 0);
         // Estaca a estaca em volta do bloco, sem a do centro: cada par é um lado.
         var around = piles.Count < 3 || inLine != ' ' ? [] : piles.Select(p => (p.X, p.Y, T: Math.Atan2(p.Y - piles.Average(q => q.Y), p.X - piles.Average(q => q.X)),
             R: Math.Abs(p.X - piles.Average(q => q.X)) + Math.Abs(p.Y - piles.Average(q => q.Y)))).Where(p => p.R > 1e-3).OrderBy(p => p.T).ToList();
@@ -1563,18 +1583,24 @@ public sealed partial class ConcreteMemberDesigner
         foreach (var (bar, i) in bars.Select((x, i) => (x, i)))
         {
             // "superior a" e "superior b" (estaca tracionada) são as de baixo espelhadas no topo do bloco.
-            var top = piles.Count > 0 && (Is(bar, CapBars.TopA) || Is(bar, CapBars.TopB));
+            // Na sapata, as do pilar tracionado ou da base que descola.
+            var top = (piles.Count > 0 || f.Kind is FoundationKind.Footing or FoundationKind.EdgeFooting) && (Is(bar, CapBars.TopA) || Is(bar, CapBars.TopB));
             var alongA = Is(bar, "a") || Is(bar, "tirante") || (top && Is(bar, CapBars.TopA));
             if (!alongA && !top && !Is(bar, "b"))
                 continue;
             var (dir, across, length) = alongA ? (ua, ub, f.A) : (ub, ua, f.B);
             var phi = bar.Diameter;
-            var inset = top && inLine != ' ' ? wrap + sideLoop : 0;
+            var inset = rings is not null ? wrap : top && inLine != ' ' ? wrap + sideLoop : 0;
             var z = top ? f.H - c - wrap - (inLine != ' ' ? sideLoop : 0) - (alongA ? 0 : phiTopA) - phi / 2
                 : c + wrap + sideRise + (alongA ? 0 : phiA + liftA) + phi / 2;
             // Na piramidal o gancho fica na borda, onde a altura é h0: sem lugar para os 8φ do ângulo reto, sai semicircular.
             var room = top ? z - c - wrap : (f.IsSloped ? f.EdgeHeight!.Value : f.H) - c - wrap - (ties is null ? 0 : phiTop) - z;
             var half = length / 2 - c - inset - phi / 2;
+            if (top && f.IsSloped)
+            {
+                list.AddRange(SlopedTop($"F{f.Id}.{i + 1}", f, center, dir, across, up, alongA, bar, alongA ? 0 : phiTopA));
+                continue;
+            }
 
             var rows = Rows(alongA);
             var perRow = (int)Math.Ceiling((double)bar.Count / rows.Count);
@@ -1669,6 +1695,29 @@ public sealed partial class ConcreteMemberDesigner
                 list.Add(new RebarPlacement($"F{f.Id}.M{(alongA ? 'a' : 'b')}", RebarKind.Longitudinal, phi,
                     [start - dir * half + up * leg, start - dir * half, start + dir * half, start + dir * half + up * leg],
                     0, 0, BeamDetailing.MandrelDiameter(phi), n, n > 1 ? (part.To - part.From) / (n - 1) : 0, across) { Layer = 1 });
+            }
+        }
+
+        if (rings is not null)
+        {
+            var phiH = rings.Diameter;
+            Vector3 At(double a, double b, double z) => center + ua * a + ub * b + up * z;
+            var (ha, hb) = (f.A / 2 - c - phiH / 2, f.B / 2 - c - phiH / 2);
+            var (low, high) = (c + 2 * phiV + phiH / 2, f.H - c - 2 * phiV - phiH / 2);
+            if (rings.Count == 1)
+                low = f.H / 2;
+            list.Add(new RebarPlacement($"F{f.Id}.{bars.ToList().IndexOf(rings) + 1}", RebarKind.Stirrup, phiH,
+                [At(-ha, -hb, low), At(ha, -hb, low), At(ha, hb, low), At(-ha, hb, low)],
+                135, Math.Max(5 * phiH, 0.05), BeamDetailing.StirrupMandrel(phiH), rings.Count, rings.Count > 1 ? (high - low) / (rings.Count - 1) : 0, up));
+            // Os do plano b-z abraçam os do plano a-z, com o primeiro a uma folga livre do canto.
+            var (va, vb) = (ha - phiH / 2 - phiV / 2, hb - phiH / 2 - phiV / 2);
+            foreach (var (mark, dir, across, reach, half, e) in new[] { ("V", ua, ub, va, vb, c + phiV / 2), ("U", ub, ua, vb, va, c + 1.5 * phiV) })
+            {
+                var end = reach - phiV - Gap(phiV);
+                var n = Math.Max(2, (int)Math.Ceiling(2 * end / 0.15 - 1e-9) + 1);
+                Vector3 V(double t, double z) => center + dir * -end + across * t + up * z;
+                list.Add(new RebarPlacement($"F{f.Id}.{mark}", RebarKind.Stirrup, phiV, [V(-half, e), V(half, e), V(half, f.H - e), V(-half, f.H - e)],
+                    135, Math.Max(5 * phiV, 0.05), mandrelV, n, 2 * end / (n - 1), dir));
             }
         }
 
