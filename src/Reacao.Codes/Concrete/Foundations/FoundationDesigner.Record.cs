@@ -418,28 +418,19 @@ public static partial class FoundationDesigner
                 var (moment, thrust) = (Number(push.Frame.Moment), Number(push.Frame.Thrust));
                 edgeNotes.Add(new(CriteriaIssueKind.Note, "EMPUXO_VIGA_ALAVANCA",
                     push.Whole
-                        ? $"Engastado na viga alavanca, o pilar de divisa segura parte do giro dela: {moment} kN·m no pé do pilar e {thrust} kN de empuxo na base ({push.Combination}). A viga não está no modelo de análise: esses esforços são calculados à parte, com a rigidez do prédio inteiro, e já estão somados na armadura dos pilares e das vigas e nas cargas das fundações; os diagramas da análise não os mostram."
+                        ? $"Engastado na viga alavanca, o pilar de divisa segura parte do giro dela: {moment} kN·m no pé do pilar e {thrust} kN de empuxo na base ({push.Combination}). A viga não está no modelo de análise: esses esforços são calculados à parte, com a rigidez do prédio inteiro, e já estão somados na armadura dos pilares e das vigas e na carga vertical das fundações; a viga alavanca leva o empuxo até a base do pilar interno, e ele não entra no solo. Os diagramas da análise não mostram esses esforços."
                         : $"A viga alavanca não está no pórtico da análise. Engastado nela, o pilar de divisa seguraria parte do giro: até {moment} kN·m no pé do pilar e {thrust} kN de empuxo na base ({push.Combination}), estimados com as seções brutas e a outra ponta do lance engastada. "
-                            + $"O empuxo {(f.SoilFriction is null ? "entra no deslizamento quando houver o atrito base–solo" : "já está somado no deslizamento")}; o momento não está na armadura do pilar.",
+                            + "A viga alavanca leva o empuxo até a base do pilar interno, e ele não entra no solo; o momento não está na armadura do pilar.",
                     Norm with { Item = "14.6.7 e 22.6" }));
             }
 
             static string Number(double v) => Math.Abs(v).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
 
-            // Na base entra a menor reação do solo, com o momento do pilar tirando compressão; toda a horizontal fica nesta
-            // sapata, sem a parte que a viga alavanca levaria à do pilar interno. O empuxo estimado soma no sentido da força da análise.
-            FoundationLoad OnSoil(FoundationLoad l)
-            {
-                var thrust = l.LeverFrame is null ? Estimate(l).Thrust : 0;
-                return l with
-                {
-                    N = e < span ? (l.N * span - Math.Abs(Moments(l).Along)) / (span - e) : 0,
-                    Ha = alongA ? Math.Abs(l.Ha) + thrust : l.Ha,
-                    Hb = alongA ? l.Hb : Math.Abs(l.Hb) + thrust,
-                };
-            }
+            // Na base entra a menor reação do solo, com o momento do pilar tirando compressão; a horizontal da análise fica toda nesta
+            // sapata. O empuxo do pórtico com a viga alavanca não: ela liga as duas bases e o leva à do pilar interno.
+            FoundationLoad OnSoil(FoundationLoad l) => l with { N = e < span ? (l.N * span - Math.Abs(Moments(l).Along)) / (span - e) : 0 };
 
-            if (f.SoilFriction is { } friction && Sliding([.. loads.Select(OnSoil)], weight, friction, "menor reação do solo sem o peso, (N1d·ℓ − |M|)/(ℓ − e)", l => Math.Abs(Frame(loads.First(x => x.Ultimate && x.Combination == l.Combination)).Thrust)) is { } edgeSliding)
+            if (f.SoilFriction is { } friction && Sliding([.. loads.Select(OnSoil)], weight, friction, "menor reação do solo sem o peso, (N1d·ℓ − |M|)/(ℓ − e)") is { } edgeSliding)
                 edgeChecks.Add(edgeSliding);
             return new(node, null, edgeChecks, [.. edgeNotes, .. Across()]);
         }
