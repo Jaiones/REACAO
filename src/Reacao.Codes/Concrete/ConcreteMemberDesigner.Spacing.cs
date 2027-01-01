@@ -271,7 +271,7 @@ public sealed partial class ConcreteMemberDesigner
                     return new CriteriaIssue(CriteriaIssueKind.Error, "ANCORAGEM_APOIO_PENDENTE", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                         $"Ancoragem das barras de baixo não verificada no nó {n.Id}: a peça {on.Id}, que apoia esta viga, {why}. Pedidos {d.Result.Checks.First(c => double.IsNaN(c.Provided)).Required * 100:0.0} cm."), Norm with { Item = "18.3.2.4.1" });
                 }), .. new[] { m.Start, m.End }.Where(n => ContinuesAt(model, m, n) is null && EndSupportOf(model, m, n, forces) is { Width: <= 0, Unknown: false } && (model.GetSupport(n.Id) is not null || WallBelow(model, n)) && EndShear(m, n, forces) > 0)
-                    .Select(n => new CriteriaIssue(CriteriaIssueKind.Note, "ANCORAGEM_APOIO_SEM_LARGURA", $"A ancoragem das barras de baixo no nó {n.Id} não foi conferida: a largura do apoio não está no modelo. Confira à mão ou lance o pilar.", Norm with { Item = "18.3.2.4.1" }))],
+                    .Select(n => new CriteriaIssue(CriteriaIssueKind.Note, "ANCORAGEM_APOIO_SEM_LARGURA", $"A ancoragem das barras de baixo no nó {n.Id} não foi conferida: a largura do apoio não está no modelo. Confira à mão ou lance o pilar.", Norm with { Item = "18.3.2.4.1" })), .. AlmostAligned(model, m)],
                 Checks = [.. r.Checks, .. d.Result.Checks.Where(c => !c.Ok && c.Id == "RAMOS_ESTRIBO")
                     .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Provided / c.Required,
                         Step(c.Id, c.Title, "st ≤ st,máx", c.Provided / c.Required, Sym("st", c.Provided, "m", "entre ramos vizinhos"), Sym("st,máx", c.Required, "m", "18.3.3.2")))
@@ -298,6 +298,25 @@ public sealed partial class ConcreteMemberDesigner
                         { Forces = at.Forces })],
             };
         })];
+    }
+
+    // Vigas da mesma largura que seguem uma da outra com um desvio pequeno em planta (planta traçada à mão, nó fora de lugar): para o detalhamento são duas
+    // linhas, cada uma com gancho no apoio, e as barras das duas disputam o mesmo pilar.
+    // shortcut: só avisa até 3°; juntar as duas pede a barra dobrada no nó e a corrida desdobrada no Arrange, se aparecer projeto com planta curva.
+    private static IEnumerable<CriteriaIssue> AlmostAligned(StructuralModel model, Member m)
+    {
+        foreach (var node in new[] { m.Start, m.End })
+        {
+            if (ContinuesAt(model, m, node) is not null)
+                continue;
+            Vector3 Away(Member o) => (o.Start == node ? o.EndPoint - o.StartPoint : o.StartPoint - o.EndPoint).Normalized();
+            foreach (var o in model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material) && IsRole(model, o, MemberRole.Beam)
+                         && WebOf(o) is var (width, _) && WebOf(m) is var (own, _) && Math.Abs(width - own) < 1e-6))
+                if (Math.Acos(Math.Clamp(-Vector3.Dot(Away(m), Away(o)), -1, 1)) is var angle && angle < 3 * Math.PI / 180)
+                    yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_QUASE_ALINHADA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                        $"No nó {node.Id} a viga {o.Id} segue esta com {angle * 180 / Math.PI:0.0#}° de desvio ({Math.Sin(angle) * o.Length * 100:0.0} cm na outra ponta). As duas saem separadas, com gancho no apoio. Se na obra é uma linha só, alinhe os nós para as barras passarem de um vão ao outro."),
+                        Norm with { Item = "18.3.2" });
+        }
     }
 
     // Saída da ancoragem que não cabe no apoio de extremidade, por nó: a largura que falta.

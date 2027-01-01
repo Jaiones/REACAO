@@ -945,6 +945,34 @@ public class ConcreteBeamDetailTests
     }
 
     [Theory]
+    [InlineData(0, false)]
+    [InlineData(0.05, true)] // 0,72° em 4 m
+    [InlineData(0.50, false)] // 7,1°: muda de direção de propósito
+    public void Beams_that_almost_line_up_say_so(double shift, bool warns)
+    {
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        for (var i = 0; i < 3; i++)
+        {
+            m.AddNode(1 + i, 4 * i, i == 2 ? shift : 0, 0);
+            m.AddNode(11 + i, 4 * i, i == 2 ? shift : 0, 3);
+            m.AddMember(new(10 + i, m.GetNode(1 + i), m.GetNode(11 + i), Rect(0.20, 0.20), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        }
+
+        foreach (var i in new[] { 1, 2 })
+            m.AddMember(new(i, m.GetNode(10 + i), m.GetNode(11 + i), Rect(0.15, 0.40), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        var forces = new SpanForces((id, x) => id < 10 ? (20 - 10 * x, 5 * x * (4 - x)) : (0, 0), id => id < 10 ? 4 : 3);
+        var results = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []);
+        foreach (var (id, other) in new[] { (1, 2), (2, 1) })
+        {
+            var notes = results.Single(r => r.MemberId == id).Notes.Where(n => n.Id == "VIGA_QUASE_ALINHADA").ToList();
+            Assert.Equal(warns ? 1 : 0, notes.Count);
+            Assert.All(notes, n => Assert.Contains($"No nó 12 a viga {other} segue esta com 0,72° de desvio (5,0 cm", n.Message));
+        }
+    }
+
+    [Theory]
     [InlineData(120, true)]
     [InlineData(900, false)]
     public void HairpinsSitAboveTheBottomBarsInsideTheEndColumn(double shear, bool holds)

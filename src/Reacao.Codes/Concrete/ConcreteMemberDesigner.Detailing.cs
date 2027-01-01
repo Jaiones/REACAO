@@ -72,32 +72,32 @@ public sealed partial class ConcreteMemberDesigner
         if (bottom is not null && top is not null || RunDiameters(model, memberId, forces) is not { } phi || phi == default)
             return DetailSpan(model, memberId, forces, bottom, top, stirrups, default);
         var own = DetailSpan(model, memberId, forces, bottom, top, stirrups, default);
-        return own is null || DetailSpan(model, memberId, forces, bottom, top, stirrups, phi) is not { } common || own.Result.Ok && !common.Result.Ok ? own : common;
+        return own is null || DetailSpan(model, memberId, forces, bottom, top, stirrups, phi) is not { } common
+            || own.Result.Checks.Count(k => !k.Ok) < common.Result.Checks.Count(k => !k.Ok) ? own : common;
     }
 
     // O detalhe do vão sem olhar os vizinhos; com phi, a bitola de cada face que vier. A automática que não ancora no apoio extremo dá lugar à
-    // próxima mais fina que ancora, de comprimento básico menor (NBR 6118:2023, 9.4.2.4): antes era preciso limitar a biblioteca da viga à mão.
+    // próxima mais fina que ancora, de comprimento básico menor (NBR 6118:2023, 9.4.2.4), ou a mais barras: antes era preciso limitar a biblioteca da viga à mão.
     private static ConcreteBeamDetail? DetailSpan(StructuralModel model, int memberId, IDesignForces forces, AdoptedBars? bottom, AdoptedBars? top, AdoptedStirrups? stirrups, (double? Bottom, double? Top) phi)
     {
         var detail = DetailWith(model, memberId, forces, bottom, top, stirrups, phi);
         foreach (var low in new[] { true, false })
         {
-            bool Loose(ConcreteBeamDetail d) => d.Result.Checks.Any(k => !k.Ok && !double.IsNaN(k.Provided) && k.Id == (low ? "ANCORAGEM_APOIO" : "ANCORAGEM_APOIO_SUPERIOR"));
+            static int Fails(ConcreteBeamDetail d) => d.Result.Checks.Count(k => !k.Ok);
+            bool Loose(ConcreteBeamDetail d) => d.Result.Checks.Any(k => !k.Ok && !double.IsNaN(k.Provided) && (low ? k.Id == "ANCORAGEM_APOIO" : k.Id is "ANCORAGEM_APOIO_SUPERIOR" or "DOBRA_NO_PORTICO"));
             if ((low ? bottom ?? (object?)phi.Bottom : top ?? (object?)phi.Top) is not null || detail is null || !Loose(detail) || (low ? detail.Bottom : detail.Top) is not { } bars)
                 continue;
-            bool Better(ConcreteBeamDetail next) => !Loose(next) && next.Result.Checks.Count(k => !k.Ok) < detail!.Result.Checks.Count(k => !k.Ok);
-            var found = false;
-            foreach (var thinner in ConcreteCriteria.For(model, model.GetMember(memberId)).BarDiameters.Where(d => d < bars.Diameter - 1e-9).OrderDescending())
-                if (DetailWith(model, memberId, forces, bottom, top, stirrups, low ? (thinner, phi.Top) : (phi.Bottom, thinner)) is { } next && Better(next))
-                {
-                    (detail, phi, found) = (next, low ? (thinner, phi.Top) : (phi.Bottom, thinner), true);
-                    break;
-                }
-
-            // Nenhuma mais fina serve: a mesma bitola com uma ou duas barras a mais, que baixam a tensão e o ℓb,nec (9.4.2.5).
-            for (var extra = 1; extra <= 2 && !found; extra++)
-                if (bars with { Count = bars.Count + extra } is var more && DetailWith(model, memberId, forces, low ? more : bottom, low ? top : more, stirrups, phi) is { } next && Better(next))
-                    (detail, bottom, top, found) = (next, low ? more : bottom, low ? top : more, true);
+            AdoptedBars? Of(ConcreteBeamDetail? d) => low ? d?.Bottom : d?.Top;
+            var thinner = ConcreteCriteria.For(model, model.GetMember(memberId)).BarDiameters.Where(d => d < bars.Diameter - 1e-9).OrderDescending()
+                .Select(d => DetailWith(model, memberId, forces, bottom, top, stirrups, low ? (d, phi.Top) : (phi.Bottom, d))).ToList();
+            // Nenhuma mais fina serve: de uma a três barras a mais, da mesma bitola ou das mais finas, que baixam a tensão, o ℓb,nec (9.4.2.5) e o pino
+            // da dobra (18.2.2). Fica a de menos aço entre as que deixam menos reprovações.
+            var next = thinner.FirstOrDefault(d => d is not null && !Loose(d) && Fails(d) < Fails(detail))
+                ?? thinner.Prepend(detail).Select(Of).Where(x => x is not null).SelectMany(x => Enumerable.Range(1, 3).Select(extra => x! with { Count = x.Count + extra }))
+                    .Select(more => DetailWith(model, memberId, forces, low ? more : bottom, low ? top : more, stirrups, phi)).Concat(thinner)
+                    .Where(d => d is not null && Fails(d) < Fails(detail)).OrderBy(d => Fails(d!)).ThenBy(d => Of(d)!.Area).FirstOrDefault();
+            if (next is not null)
+                (detail, bottom, top) = (next, low ? next.Bottom : bottom, low ? top : next.Top);
         }
 
         return detail;
