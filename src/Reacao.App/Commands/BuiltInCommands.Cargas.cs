@@ -9,6 +9,7 @@ public static partial class BuiltInCommands
         Ready(r, "loads.nodal", RibbonTab.Loads, "apply", "loadNode", () => shell.StartTool(ViewModels.ToolMode.NodalLoad));
         Ready(r, "loads.member", RibbonTab.Loads, "apply", "loadMember", () => shell.StartTool(ViewModels.ToolMode.MemberLoad));
         Ready(r, "loads.surface", RibbonTab.Loads, "apply", "loadSurface", () => shell.StartTool(ViewModels.ToolMode.ShellLoad));
+        Ready(r, "loads.slabLine", RibbonTab.Loads, "apply", "wall", () => shell.StartTool(ViewModels.ToolMode.SlabLine));
         Ready(r, "loads.thermal", RibbonTab.Loads, "apply", "thermal", shell.StartTemperatureLoad);
         Ready(r, "loads.manager", RibbonTab.Loads, "cases", "loadCase", shell.OpenLoadCases);
         Ready(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase", () => shell.OpenTables(ViewModels.Panes.TableTab.Cases));

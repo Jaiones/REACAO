@@ -226,6 +226,10 @@ public sealed partial class ToolOptions : ObservableObject
     [ObservableProperty]
     private bool _surfaceNormal;
 
+    /// <summary>Carga em linha na laje (kN/m, vertical: negativa para baixo), como o peso de uma parede.</summary>
+    [ObservableProperty]
+    private double _slabLineLoad = -5;
+
     /// <summary>Direção da pressão quando não é normal à placa: Z (padrão), X ou Y globais.</summary>
     public ObservableCollection<Choice<Core.Model.ShellLoadDirection>> SurfaceAxes { get; } = [];
 
@@ -788,7 +792,8 @@ public sealed partial class ToolRunner : ObservableObject
 
     /// <summary>Ferramentas que pedem pontos; as demais pedem elementos.</summary>
     public static bool IsPointTool(ToolMode t) => t is ToolMode.Node or ToolMode.Member or ToolMode.ViewSection or ToolMode.ViewPlane or ToolMode.UnderlayMeasure or ToolMode.UnderlayMove or ToolMode.Move or ToolMode.Copy
-        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening or ToolMode.Stair;
+        or ToolMode.Mirror or ToolMode.Array or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening or ToolMode.Stair
+        or ToolMode.SlabLine;
 
     /// <summary>Que elementos a ferramenta de clique aceita.</summary>
     public static ElementKinds PickKinds(ToolMode t) => t switch
@@ -810,7 +815,7 @@ public sealed partial class ToolRunner : ObservableObject
             return false;
         }
 
-        if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad or ToolMode.ShellLoad && _activeCase() is null)
+        if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad or ToolMode.ShellLoad or ToolMode.SlabLine && _activeCase() is null)
         {
             Message = _l["tool.needCase"];
             return false;
@@ -821,14 +826,15 @@ public sealed partial class ToolRunner : ObservableObject
         Options.Runner = this;
         if (tool == ToolMode.Stair)
             Options.StartStair(_session.Document, _activeCase(), _l);
-        if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad or ToolMode.ShellLoad && CaseName() is { } active)
+        if (tool is ToolMode.NodalLoad or ToolMode.MemberLoad or ToolMode.ShellLoad or ToolMode.SlabLine && CaseName() is { } active)
             Message = _l.Format("tool.load.case", active);
         _first = null;
         _second = null;
         Step = 0;
         _i.LastPoint = null;
         _i.Tool = tool;
-        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening or ToolMode.Stair)
+        if (tool is ToolMode.Node or ToolMode.Member or ToolMode.Measure or ToolMode.Plate or ToolMode.LoadPanel or ToolMode.Wall or ToolMode.Opening or ToolMode.Stair
+            or ToolMode.SlabLine)
             _i.Selection = SelectionSet.Empty;
         _outline.Clear();
         _i.Outline = [];
@@ -949,6 +955,9 @@ public sealed partial class ToolRunner : ObservableObject
 
             case ToolMode.Wall:
                 return Step == 0 ? Begin(p) : PlaceWall(p);
+
+            case ToolMode.SlabLine:
+                return Step == 0 ? Begin(p) : PlaceSlabLine(p);
 
             case ToolMode.Stair:
                 return PlaceStair(p);
@@ -1263,6 +1272,27 @@ public sealed partial class ToolRunner : ObservableObject
         // A base seguinte sai do fim desta, na mesma cota.
         _first = new Vec3(p.X, p.Y, a.Z);
         _i.LastPoint = _first;
+        RefreshPrompt();
+        return true;
+    }
+
+    private bool PlaceSlabLine(Vec3 p)
+    {
+        if (_first is not { } a || _activeCase() is not { } key)
+            return false;
+        Plate? slab = null;
+        _session.History.Execute(PlateEdits.AddLineLoad(key, a, p, Options.SlabLineLoad, s => slab = s));
+        if (slab is null)
+        {
+            Message = _l["tool.slabline.none"];
+            return false;
+        }
+
+        var length = Math.Sqrt(Math.Pow(p.X - a.X, 2) + Math.Pow(p.Y - a.Y, 2));
+        Message = _l.Format("tool.slabline.done", Options.SlabLineLoad.ToString("0.###", _l.Culture), length.ToString("0.00", _l.Culture), slab.Name ?? slab.Id.ToString(_l.Culture))
+            + " " + _l.Format("tool.load.inCase", CaseName() ?? "");
+        _first = p;
+        _i.LastPoint = p;
         RefreshPrompt();
         return true;
     }

@@ -214,6 +214,9 @@ public sealed partial class MemberChecksViewModel
         OnPropertyChanged(nameof(HasService));
     }
 
+    private sealed record SlabResults((IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching, IReadOnlyList<DeckSlabRow> Deck,
+        IReadOnlyList<SlabServiceRow> Service, IReadOnlyList<PrestressedSlabRow> Prestress) Value);
+
     private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching, IReadOnlyList<DeckSlabRow> Deck, IReadOnlyList<SlabServiceRow> Service, IReadOnlyList<PrestressedSlabRow> Prestress) CheckSlabs(
         ResultSet set, StructuralModel model) =>
         IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.Ribbed(model, set), SlabChecks.PunchingChecks(model, set), SlabChecks.SteelDeck(model, set), SlabChecks.Serviceability(model, set),

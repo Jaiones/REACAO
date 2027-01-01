@@ -247,6 +247,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Diagonais que cruzam longarinas e correntes entre terças não geram mais avisos falsos na verificação do modelo.
 - P-Delta com muitas combinações: cada uma parte da soma dos casos e corrige só a 2ª ordem, sem montar a estrutura de novo (casa com lajes treliçadas, 1.484 combinações: de 75 para 13 s e um terço da memória), sem mudar os números.
 - Verificação de vigas, pilares, nervuras e espaçamento de barras com muitas combinações: só as que podem ser a pior pagam a conta inteira da flexão oblíqua, e os núcleos não esperam uns pelos outros (a mesma casa: de 155 para uns 33 s), com as mesmas verificações.
+- Verificar prédios de concreto com muitas lajes ficou duas vezes mais rápido (8 pavimentos: calcular e verificar de 98 para 49 s), e as ligações de galpões com centenas de combinações também, com os mesmos resultados.
 - Verificar pilares de concreto esbeltos (λ acima de 90) ficou duas vezes mais rápido, com os mesmos resultados: numa casa com 1.484 combinações, calcular e verificar caiu de 100 para 62 s.
 - Detalhar e verificar vigas de concreto largas ficou bem mais rápido, com as mesmas barras: numa loja com vigas-faixa de 1,60 m, o espaçamento das barras caiu de 100 para 45 s.
 - Prédios com lajes calculam muito mais rápido: no de 8 pavimentos o P-Delta passou de 177 s para 22 s, a flambagem de 34 s para 6 s e a modal de 17 s para 7 s.
