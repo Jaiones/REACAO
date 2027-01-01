@@ -139,6 +139,7 @@ Torção do perfil I laminado: EL DARWISH, I. A.; JOHNSTON, B. G. Torsion of str
 | KIMURA, A. *Informática Aplicada em Estruturas de Concreto Armado*. PINI, 2007. | 2 (combinações), 3 (modelos, nó viga–pilar, efeito construtivo), 6–7 (não linearidade, estabilidade global) | Análise de prédios de concreto |
 | SILVA, R. C.; GIONGO, J. S. *Modelos de Bielas e Tirantes Aplicados a Estruturas de Concreto Armado*. EESC-USP, São Carlos, 2000. | 3 (cortante), 4 (vigas-parede), 5 (nós de pórtico), 6 (consolos, dentes Gerber, aberturas) | Regiões D do concreto |
 | ALONSO, U. R. *Dimensionamento de Fundações Profundas*. Edgard Blücher, 1989. | 1 (fuste), 2 (blocos), 4 (força horizontal), 5–7 (carga admissível, provas) | Concreto (fundações) |
+| CINTRA, J. C. A.; AOKI, N. *Fundações por Estacas: Projeto Geotécnico*. Oficina de Textos, 2010 (tabelas reproduzidas em SOUSA, D. S., UFMG, 2018). | Aoki-Velloso e Décourt-Quaresma | Concreto (fundações) |
 | EL DEBS, M. K. *Concreto Pré-moldado: Fundamentos e Aplicações*. EESC-USP, 2000. | 2–4 (situações transitórias, ligações, seção composta), Anexos | Concreto, Motor |
 | ELLIOTT, K. S. *Precast Concrete Structures*. Butterworth-Heinemann, 2002. | 4–9 (lajes, vigas, pilares, paredes, diafragma, ligações) | Concreto |
 | ELIGEHAUSEN, R.; MALLÉE, R.; SILVA, J. F. *Anchorage in Concrete Construction*. Ernst & Sohn, 2006. | 4 (modos de ruptura), 14 (dimensionamento) | Ligações |
