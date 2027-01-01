@@ -155,9 +155,16 @@ public static class GroupOptimizer
         {
             var fu = Reacao.Connections.Model.ConnectionMaterials.Steel(m.Material).Fu;
             foreach (var node in new[] { m.Start.Id, m.End.Id })
-                foreach (var r in model.Members.Where(r => r.Id != m.Id && (r.Start.Id == node || r.End.Id == node)))
-                    if (SagRodDesign.Diameter(r) is { } d && BracingDesign.GoverningAxial(forces, r, node).Tension is var t and > 0)
+            {
+                var here = model.Members.Where(r => r.Id != m.Id && (r.Start.Id == node || r.End.Id == node)).ToList();
+                // No nó da viga I (tesoura) o X de barra redonda da cobertura atravessa a alma dela, não a da terça, como na
+                // ligação gerada (BracingTemplates): contá-lo aqui engrossava a terça da galeria de 2,65 para 4,25 mm.
+                var beamWeb = here.Any(o => o.Design?.Role is not (MemberRole.Purlin or MemberRole.Brace or MemberRole.Tie or MemberRole.Column)
+                    && ConnectionChecks.Dimension(o, "tw") is not null && ConnectionChecks.Dimension(o, "tf") is not null);
+                foreach (var r in here)
+                    if (!beamWeb && SagRodDesign.Diameter(r) is { } d && BracingDesign.GoverningAxial(forces, r, node).Tension is var t and > 0)
                         need = Math.Max(need, SagRodDesign.MinimumWeb(d, t, fu) * 1000);
+            }
         }
 
         return need;
