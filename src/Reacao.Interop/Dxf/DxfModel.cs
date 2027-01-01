@@ -1,3 +1,5 @@
+using ACadSharp.XData;
+using System.Globalization;
 using ACadSharp;
 using ACadSharp.Entities;
 using ACadSharp.IO;
@@ -46,7 +48,11 @@ public static class DxfModel
                 layers[name] = layer;
             }
 
-            doc.Entities.Add(new Line(new XYZ(m.Start.X, m.Start.Y, m.Start.Z), new XYZ(m.End.X, m.End.Y, m.End.Z)) { Layer = layer });
+            var line = new Line(new XYZ(m.Start.X, m.Start.Y, m.Start.Z), new XYZ(m.End.X, m.End.Y, m.End.Z)) { Layer = layer };
+            doc.Entities.Add(line);
+            // Giro, ligação das pontas e tirante/escora em dados estendidos da linha: o AutoCAD guarda e não mostra; o Reação lê na volta.
+            if (Tag(m) is { } tag)
+                line.ExtendedData.Add(AppName, new ExtendedData(new ExtendedDataRecord[] { new ExtendedDataString(tag) }));
         }
 
         using var stream = new MemoryStream();
@@ -79,14 +85,15 @@ public static class DxfModel
         if (scale is null)
             warnings.Add($"Unidade do desenho \"{doc.Header.InsUnits}\": lido como metros.");
 
-        var segments = new List<(XYZ A, XYZ B, string Layer)>();
+        var segments = new List<(XYZ A, XYZ B, string Layer, string? Tag)>();
         foreach (var e in doc.Entities)
         {
             var layer = e.Layer?.Name ?? "0";
             switch (e)
             {
                 case Line l:
-                    segments.Add((l.StartPoint, l.EndPoint, layer));
+                    segments.Add((l.StartPoint, l.EndPoint, layer,
+                        l.ExtendedData.TryGet(AppName, out var data) ? data.Records.OfType<ExtendedDataString>().FirstOrDefault()?.Value : null));
                     break;
                 case LwPolyline p:
                     var lw = new List<XYZ>();
@@ -136,9 +143,9 @@ public static class DxfModel
         void Chain(List<XYZ> points, bool closed, string layer)
         {
             for (var i = 0; i + 1 < points.Count; i++)
-                segments.Add((points[i], points[i + 1], layer));
+                segments.Add((points[i], points[i + 1], layer, null));
             if (closed && points.Count > 2)
-                segments.Add((points[^1], points[0], layer));
+                segments.Add((points[^1], points[0], layer, null));
         }
 
         var s = scale ?? 1.0;
@@ -157,7 +164,8 @@ public static class DxfModel
         var sectionOf = new Dictionary<string, Section?>(StringComparer.OrdinalIgnoreCase);
         var pairs = new HashSet<(int, int)>();
         var skipped = 0;
-        foreach (var (a, b, layer) in segments)
+        var unread = 0;
+        foreach (var (a, b, layer, tag) in segments)
         {
             var truss = layer.EndsWith(TrussSuffix, StringComparison.OrdinalIgnoreCase);
             var name = truss ? layer[..^TrussSuffix.Length] : layer;
@@ -176,13 +184,28 @@ public static class DxfModel
                 continue;
             }
 
-            model.AddMember(new Member(model.Members.Count + 1, n1, n2, section, material, truss ? MemberBehavior.Truss : MemberBehavior.Frame));
+            var member = new Member(model.Members.Count + 1, n1, n2, section, material, truss ? MemberBehavior.Truss : MemberBehavior.Frame);
+            if (tag is not null)
+            {
+                try
+                {
+                    member = Tagged(member, tag);
+                }
+                catch (FormatException)
+                {
+                    unread++;
+                }
+            }
+
+            model.AddMember(member);
         }
 
         if (missing.Count > 0)
             warnings.Add($"Camadas sem seção, linhas puladas: {string.Join(", ", missing)}.");
         if (skipped > 0)
             warnings.Add($"{skipped} linha(s) de comprimento nulo ou repetidas foram puladas.");
+        if (unread > 0)
+            warnings.Add($"{unread} linha(s) com dados do Reação ({AppName}) que não foram lidos: giro e ligações ficaram no padrão.");
         return new DxfImportResult(model, warnings);
     }
 
@@ -190,6 +213,63 @@ public static class DxfModel
     /// Nome de camada aceito pelo AutoCAD: a vírgula decimal vira ponto (o catálogo acha "W 310 x 38.7" como "38,7" na
     /// volta) e os demais caracteres proibidos (&lt; &gt; / \ " : ; ? * | = ' ` e a vírgula solta) viram _.
     /// </summary>
+    private const string AppName = "REACAO";
+
+    private static string Ends(EndConnection e) =>
+        string.Join('/', e.Stiffnesses.Select(k => double.IsPositiveInfinity(k) ? "r" : k.ToString("R", CultureInfo.InvariantCulture)));
+
+    private static EndConnection EndsOf(string text)
+    {
+        var parts = text.Split('/');
+        if (parts.Length != 6)
+            throw new FormatException(text);
+        var k = parts.Select(p => p == "r" ? EndConnection.RigidStiffness : double.Parse(p, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
+        return k.Any(x => x < 0 || double.IsNaN(x)) ? throw new FormatException(text) : new EndConnection(k[0], k[1], k[2], k[3], k[4], k[5]);
+    }
+
+    /// <summary>"giro=0.5;inicio=r/r/r/r/0/0;fim=...;limite=tracao", só com o que foge do padrão; nulo quando nada foge.</summary>
+    private static string? Tag(Member m)
+    {
+        var parts = new List<string>();
+        if (m.RollAngle != 0)
+            parts.Add($"giro={m.RollAngle.ToString("R", CultureInfo.InvariantCulture)}");
+        if (m.ConnectionAtStart != EndConnection.Rigid)
+            parts.Add($"inicio={Ends(m.ConnectionAtStart)}");
+        if (m.ConnectionAtEnd != EndConnection.Rigid)
+            parts.Add($"fim={Ends(m.ConnectionAtEnd)}");
+        if (m.AxialLimit != AxialLimit.None)
+            parts.Add($"limite={(m.AxialLimit == AxialLimit.TensionOnly ? "tracao" : "compressao")}");
+        return parts.Count == 0 ? null : string.Join(';', parts);
+    }
+
+    private static Member Tagged(Member m, string tag)
+    {
+        var (roll, start, end, limit) = (0.0, EndConnection.Rigid, EndConnection.Rigid, AxialLimit.None);
+        foreach (var part in tag.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var (key, value) = part.IndexOf('=') is > 0 and var i ? (part[..i], part[(i + 1)..]) : throw new FormatException(part);
+            switch (key)
+            {
+                case "giro": roll = double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture); break;
+                case "inicio": start = EndsOf(value); break;
+                case "fim": end = EndsOf(value); break;
+                case "limite": limit = value == "tracao" ? AxialLimit.TensionOnly : value == "compressao" ? AxialLimit.CompressionOnly : throw new FormatException(value); break;
+                default: break; // chave de versão mais nova: ignorada
+            }
+        }
+
+        if (!double.IsFinite(roll))
+            throw new FormatException(tag);
+        // shortcut: linha invertida no CAD (pontas trocadas) leva as ligações para a outra ponta e o giro para o eixo x trocado; raro, sem aviso.
+        return new Member(m.Id, m.Start, m.End, m.Section, m.Material, m.Behavior)
+        {
+            RollAngle = roll,
+            ConnectionAtStart = start,
+            ConnectionAtEnd = end,
+            AxialLimit = limit,
+        };
+    }
+
     internal static string LayerName(string section) =>
         string.Concat(section.Select((c, i) =>
             c == ',' && i > 0 && i + 1 < section.Length && char.IsDigit(section[i - 1]) && char.IsDigit(section[i + 1]) ? '.'

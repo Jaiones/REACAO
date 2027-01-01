@@ -38,6 +38,37 @@ public sealed class DxfRoundTripTests
         return m;
     }
 
+    /// <summary>
+    /// Galpão da v1.0 (01/01/2027): 372 barras giradas e 407 com ponta liberada voltavam do DXF em pé e engastadas. Giro,
+    /// ligação das pontas e tirante/escora vão nos dados estendidos da linha (aplicação REACAO) e voltam; linha sem eles
+    /// (desenho de outro programa) fica no padrão, e dado ilegível vira aviso.
+    /// </summary>
+    [Fact]
+    public void Giro_ligacoes_e_tirante_voltam_nos_dados_da_linha()
+    {
+        var original = new StructuralModel();
+        original.AddNode(1, 0, 0, 0);
+        original.AddNode(2, 0, 0, 4);
+        original.AddNode(3, 6, 0, 4);
+        var pinned = new EndConnection(EndConnection.RigidStiffness, EndConnection.RigidStiffness, EndConnection.RigidStiffness, EndConnection.RigidStiffness, 0, 1500);
+        original.AddMember(new Member(1, original.GetNode(1), original.GetNode(2), Column, Steel) { RollAngle = Math.PI / 2 });
+        original.AddMember(new Member(2, original.GetNode(2), original.GetNode(3), Beam, Steel) { ConnectionAtStart = pinned, AxialLimit = AxialLimit.TensionOnly });
+        original.AddMember(new Member(3, original.GetNode(1), original.GetNode(3), Beam, Steel, MemberBehavior.Truss));
+
+        var text = DxfModel.Export(original);
+        var back = DxfModel.Import(text, Find, Steel);
+
+        Assert.Empty(back.Warnings);
+        Assert.Equal(Math.PI / 2, back.Model.GetMember(1).RollAngle);
+        Assert.Equal((pinned, EndConnection.Rigid, AxialLimit.TensionOnly),
+            (back.Model.GetMember(2).ConnectionAtStart, back.Model.GetMember(2).ConnectionAtEnd, back.Model.GetMember(2).AxialLimit));
+        Assert.Equal((0.0, EndConnection.Rigid, AxialLimit.None), (back.Model.GetMember(3).RollAngle, back.Model.GetMember(3).ConnectionAtStart, back.Model.GetMember(3).AxialLimit));
+
+        var bad = DxfModel.Import(text.Replace("giro=", "giro=x", StringComparison.Ordinal), Find, Steel);
+        Assert.Contains(bad.Warnings, w => w.StartsWith("1 linha(s) com dados do Reação", StringComparison.Ordinal));
+        Assert.Equal(0.0, bad.Model.GetMember(1).RollAngle);
+    }
+
     [Fact]
     public void Ida_e_volta_guarda_o_fio_a_secao_e_o_tipo()
     {

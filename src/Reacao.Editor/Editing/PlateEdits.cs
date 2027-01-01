@@ -190,6 +190,26 @@ public static class PlateEdits
             ? ModelBridge.SlabsFacingUp(d with { Plates = d.Plates.SetItem(plateId, p with { Outline = outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList() }) })
             : d, plateId);
 
+    /// <summary>
+    /// Contorno com um canto novo no meio do lado que sai do canto <paramref name="after"/> (índice a partir de 0), para depois
+    /// levá-lo ao lugar; null se o índice não existe.
+    /// </summary>
+    public static IReadOnlyList<Vec3>? WithCornerAfter(ModelDocument d, int plateId, int after)
+    {
+        if (!d.Plates.TryGetValue(plateId, out var p) || after < 0 || after >= p.Outline.Count)
+            return null;
+        var corners = p.Outline.Select(v => new Vec3(v.X, v.Y, v.Z)).ToList();
+        var (a, b) = (corners[after], corners[(after + 1) % corners.Count]);
+        corners.Insert(after + 1, new Vec3((a.X + b.X) / 2, (a.Y + b.Y) / 2, (a.Z + b.Z) / 2));
+        return corners;
+    }
+
+    /// <summary>Contorno sem o canto <paramref name="index"/> (a partir de 0); null se o índice não existe ou sobrariam menos de 3.</summary>
+    public static IReadOnlyList<Vec3>? WithoutCorner(ModelDocument d, int plateId, int index) =>
+        d.Plates.TryGetValue(plateId, out var p) && index >= 0 && index < p.Outline.Count && p.Outline.Count > 3
+            ? [.. p.Outline.Where((_, i) => i != index).Select(v => new Vec3(v.X, v.Y, v.Z))]
+            : null;
+
     /// <summary>Troca o papel (laje ou parede) das placas; parede fora de plano vertical não muda.</summary>
     public static EditCommand SetKind(IReadOnlyCollection<int> ids, PlateKind kind) =>
         new("edit.plateKind", d =>
