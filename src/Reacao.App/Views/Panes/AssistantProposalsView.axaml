@@ -100,6 +100,8 @@
                   <Button Content="{l:Tr assistant.reject}" Command="{Binding RejectCommand}" IsVisible="{Binding IsPending}" />
                   <Button Content="{l:Tr assistant.compare}" Command="{Binding CompareCommand}" IsVisible="{Binding IsPending}"
                           ToolTip.Tip="{l:Tr assistant.compare.tip}" />
+                  <Button Content="{l:Tr assistant.showInView}" Command="{Binding ShowInViewCommand}" IsVisible="{Binding IsPending}"
+                          ToolTip.Tip="{l:Tr assistant.showInView.tip}" />
                   <Button Content="{l:Tr assistant.dismiss}" Command="{Binding DismissCommand}" IsVisible="{Binding IsStale}" />
                 </StackPanel>
               </StackPanel>

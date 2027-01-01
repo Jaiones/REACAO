@@ -32,7 +32,12 @@ public static class IfcExporter
             building,
             name,
             model.Space == ModelSpace.PlaneXZ ? IfcAnalysisModelTypeEnum.IN_PLANE_LOADING_2D : IfcAnalysisModelTypeEnum.LOADING_3D);
-        _ = new IfcPropertySet(analysis, IfcNames.ModelSet, new IfcPropertySingleValue(db, IfcNames.Settings, new IfcText(IfcModelSettings.Write(model))));
+        var settings = IfcModelSettings.Write(model);
+        var modelSet = new List<IfcProperty> { new IfcPropertySingleValue(db, IfcNames.Settings, new IfcText(settings)) };
+        // Em pedaços: a GeometryGym grava e lê texto longo em tempo quadrático (95 kB levavam 2 s na ida e 5 s na volta).
+        if (IfcModelSettings.Elements(model, settings) is { } elements)
+            modelSet.AddRange(IfcNames.Chunks(elements).Select((c, i) => new IfcPropertySingleValue(db, $"{IfcNames.Elements}.{i + 1}", new IfcText(c))));
+        _ = new IfcPropertySet(analysis, IfcNames.ModelSet, modelSet);
 
         // Só os nós das barras: o IFC exige que o nó analítico ligue ao menos uma barra (os de cascas e sólidos não vão).
         var used = model.Members.SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
@@ -177,10 +182,13 @@ public static class IfcExporter
         }
 
         // O IFC leva o pórtico de barras com placas, apoios, cargas e combinações; o resto é avisado, para não sumir em silêncio.
-        if (ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates | ExchangeParts.Settings) is { } left)
+        if (ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates | ExchangeParts.Settings | ExchangeParts.Elements) is { } left)
         {
             warnings.Insert(0, left); // primeiro: a barra de mensagens mostra só os três primeiros avisos
         }
+
+        if (ExchangeLosses.OnlyForReacao(model) is { } reacaoOnly)
+            warnings.Insert(warnings.Count > 0 && warnings[0].StartsWith("Não exportados", StringComparison.Ordinal) ? 1 : 0, reacaoOnly);
 
         return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
     }
@@ -260,7 +268,7 @@ public static class IfcExporter
                         default: force.PlanarForceZ = sign * v; break;
                     }
 
-                    _ = new IfcStructuralPlanarAction(lc, plates[plate.Id], force, l.Direction is LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ, false);
+                    _ = new IfcStructuralPlanarAction(lc, plates[plate.Id], force, l.Direction is LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ, false) { Name = IfcNames.PanelTag };
                     covered += PlaneGeometry.Area(plate.Outline);
                 }
 
@@ -273,6 +281,7 @@ public static class IfcExporter
             }
         }
 
+        var panelShare = fromPanels.ToHashSet(ReferenceEqualityComparer.Instance);
         foreach (var l in c.DistributedLoads.Concat(fromPanels))
         {
             var (a, b) = (Vector(l.Direction, l.StartValue * Kilo), Vector(l.Direction, l.EndValue * Kilo));
@@ -281,7 +290,10 @@ public static class IfcExporter
                 l.StartPosition,
                 new IfcStructuralLoadLinearForce(db, b.V[0], b.V[1], b.V[2], 0, 0, 0),
                 l.EndPosition ?? l.Member.Length);
-            _ = new IfcStructuralCurveAction(lc, members[l.Member.Id], configuration, a.Global, l.Projected, IfcStructuralCurveActivityTypeEnum.POLYGONAL);
+            var action = new IfcStructuralCurveAction(lc, members[l.Member.Id], configuration, a.Global, l.Projected, IfcStructuralCurveActivityTypeEnum.POLYGONAL);
+            // A parte de um pano leva a marca: o Reação a troca de volta pelo pano quando o conjunto Reacao_Model traz os panos.
+            if (panelShare.Contains(l))
+                action.Name = IfcNames.PanelTag;
         }
 
         foreach (var l in c.PointLoads)
@@ -548,6 +560,15 @@ internal static class IfcNames
     public const string Case = "Case";
     public const string ModelSet = "Reacao_Model";
     public const string Settings = "Settings";
+    public const string Elements = "Elements";
+    public const string PanelTag = "Reacao:pano";
+
+    /// <summary>Texto em pedaços de até 4 000 caracteres, na ordem.</summary>
+    public static IEnumerable<string> Chunks(string text)
+    {
+        for (var i = 0; i < text.Length; i += 4000)
+            yield return text.Substring(i, Math.Min(4000, text.Length - i));
+    }
 
     /// <summary>O que o caso tem além das cargas; a imperfeição aponta o caso de origem pelo nome.</summary>
     internal sealed record CaseData(
