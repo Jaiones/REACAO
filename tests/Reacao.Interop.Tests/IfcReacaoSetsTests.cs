@@ -92,6 +92,12 @@ public sealed class IfcReacaoSetsTests
         Assert.Equal(7, back.SavedFixLevel);
         Assert.Equal(criterion, Assert.Single(back.DesignCriteria));
         Assert.Equal("Térreo", Assert.Single(back.Levels).Name);
+
+        // Arquivo editado sem as dimensões da seção: a inserção fica no centroide, com os deslocamentos e um aviso.
+        var noBounds = IfcImporter.Import(export.Text.Replace("'Bounds'", "'BoundsX'", StringComparison.Ordinal));
+        var kept = noBounds.Model.FindMember(1)!.Placement;
+        Assert.Equal(placement with { Point = InsertionPoint.Centroid }, kept);
+        Assert.Contains(noBounds.Warnings, w => w.StartsWith("Barra 1: ponto de inserção 8", StringComparison.Ordinal));
     }
 
     /// <summary>

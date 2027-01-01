@@ -226,6 +226,18 @@ public static class IfcImporter
             }
 
             var roll = model.Space == ModelSpace.PlaneXZ || c.Axis is null ? 0.0 : Roll(start, end, section, material, c.Axis);
+            // Ponto de inserção sem as dimensões da seção não se posiciona: fica o centroide com os deslocamentos, avisado.
+            SectionPlacement? PlacementOf(int number)
+            {
+                if (IfcNames.FromJson<SectionPlacement>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Placement)) is not { } placement)
+                    return null;
+                if (placement.Point == InsertionPoint.Centroid || section.Bounds is not null)
+                    return placement;
+                warnings.Add($"Barra {number}: ponto de inserção {(int)placement.Point} sem as dimensões da seção; ficou no centroide, com os deslocamentos.");
+                return placement with { Point = InsertionPoint.Centroid };
+            }
+
+
             members[c] = model.AddMember(new Member(id, start, end, section, material, behavior)
             {
                 RollAngle = roll,
@@ -240,8 +252,7 @@ public static class IfcImporter
                 Modifiers = IfcNames.FromJson<StiffnessModifiers>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Modifiers)) is { } k
                     && k.Values.All(v => v > 0 && double.IsFinite(v)) ? k : null,
                 Criterion = IfcNames.FromJson<CriterionLink>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Criterion)) is { Name.Length: > 0 } link ? link : null,
-                Placement = IfcNames.FromJson<SectionPlacement>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Placement)) is { } placement
-                    && (placement.Point == InsertionPoint.Centroid || section.Bounds is not null) ? placement : null,
+                Placement = PlacementOf(id),
             });
         }
 
