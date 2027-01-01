@@ -90,8 +90,8 @@ public sealed class IfcLaterFeaturesTests
 
         var warnings = IfcExporter.Export(model).Warnings;
         Assert.Contains(warnings, w => w.StartsWith("Placa 1: exportada como superfície maciça", StringComparison.Ordinal) && w.Contains("rebaixo"));
-        var left = Assert.Single(warnings, w => w.StartsWith("Não exportados", StringComparison.Ordinal));
-        Assert.Contains("1 fundação(ões)", left);
+        var own = Assert.Single(warnings, w => w.StartsWith("Só o Reação lê de volta", StringComparison.Ordinal));
+        Assert.Contains("1 fundação(ões)", own);
     }
 
     [Fact]

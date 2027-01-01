@@ -34,6 +34,13 @@ public static class ProfileScope
     /// <summary>Perfis do documento até o descarte (cálculo, verificação, relatório).</summary>
     public static IDisposable For(ModelDocument document) => ProfileCatalogs.UseUser(CatalogFor(document));
 
+    /// <summary>
+    /// Perfis gravados no modelo (formato 37) até o descarte; nulo sem perfis. Para quem só tem o modelo do resultado: a aba
+    /// de verificação e a de ligações deixavam as barras desses perfis "sem catálogo" (347 de 1.023 no galpão IBLab).
+    /// </summary>
+    public static IDisposable? For(StructuralModel model) =>
+        model.ProfileDefinitions is not { Count: > 0 } own ? null : For(new ModelDocument { ProfileDefinitions = [.. own] });
+
     /// <summary>Perfis do documento até o fim do pedido atual, sem descarte (ferramentas do servidor MCP).</summary>
     public static void Enter(ModelDocument document) => ProfileCatalogs.EnterUser(CatalogFor(document));
 }

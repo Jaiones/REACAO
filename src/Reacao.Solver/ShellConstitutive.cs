@@ -25,7 +25,23 @@ internal sealed class ShellConstitutive
     /// <summary>Verdadeiro quando há alguma dilatação térmica.</summary>
     public bool HasThermalExpansion => Alpha[0] != 0 || Alpha[1] != 0 || Alpha[2] != 0;
 
+    // Ângulo (radianos) da direção dos fatores de torção e de nervurada, do eixo x local em torno de z; 0 nos eixos do elemento (e
+    // a 90°, em que as duas direções da nervurada trocam de lugar sem mudar a rigidez).
+    private double _ribAngle;
+
     public static ShellConstitutive For(ShellElement shell)
+    {
+        var result = Of(shell);
+        if (shell.Modifiers is { Direction: { } direction } && shell.LocalAxes() is var (x, y, _, _))
+        {
+            var angle = Math.Atan2(Vector3.Dot(direction, y), Vector3.Dot(direction, x));
+            result._ribAngle = shell.Orthotropy is null && Math.Abs(Math.Sin(2 * angle)) < 1e-6 ? 0 : angle;
+        }
+
+        return result;
+    }
+
+    private static ShellConstitutive Of(ShellElement shell)
     {
         var alpha = shell.Material.ThermalExpansion;
         if (shell.Orthotropy is not { } o)
@@ -87,16 +103,34 @@ internal sealed class ShellConstitutive
 
     private double[,] BendingQ(ShellModifiers modifiers)
     {
-        var d = (double[,])Q.Clone();
-        d[2, 2] *= modifiers.Twist;
+        if (modifiers.Twist == 1 && !modifiers.Ribbed)
+            return Q;
+        // Os fatores valem nos eixos das nervuras (ou das barras), e não nos do elemento: gira, aplica e volta.
+        var d = _ribAngle == 0 ? (double[,])Q.Clone() : Rotated(Q, -_ribAngle);
         if (modifiers.Ribbed)
         {
             // Sem o termo cruzado, cada direção fica com o E dela (Q11 − Q12²/Q22).
-            (d[0, 0], d[1, 1]) = (Q[0, 0] - Q[0, 1] * Q[0, 1] / Q[1, 1], Q[1, 1] - Q[0, 1] * Q[0, 1] / Q[0, 0]);
+            var (q11, q12, q22) = (d[0, 0], d[0, 1], d[1, 1]);
+            (d[0, 0], d[1, 1]) = (q11 - q12 * q12 / q22, q22 - q12 * q12 / q11);
             d[0, 1] = d[1, 0] = 0;
         }
 
-        return d;
+        d[2, 2] *= modifiers.Twist;
+        return _ribAngle == 0 ? d : Rotated(d, _ribAngle);
+    }
+
+    // Rigidez 3 × 3 vista de eixos em que a direção 1 dela está a angle (Jones, seção 2.6): Tᵀ·Q·T, com T de deformações de engenharia.
+    private static double[,] Rotated(double[,] q, double angle)
+    {
+        var (c, s) = (Math.Cos(angle), Math.Sin(angle));
+        var t = new[,] { { c * c, s * s, s * c }, { s * s, c * c, -s * c }, { -2 * s * c, 2 * s * c, c * c - s * s } };
+        var r = new double[3, 3];
+        for (var i = 0; i < 3; i++)
+            for (var j = 0; j < 3; j++)
+                for (var k = 0; k < 3; k++)
+                    for (var l = 0; l < 3; l++)
+                        r[i, j] += t[k, i] * q[k, l] * t[l, j];
+        return r;
     }
 
     /// <summary>Momentos por unidade de curvatura com a mesma matriz de <see cref="Bending"/>.</summary>

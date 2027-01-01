@@ -188,6 +188,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 174. #1704: Lajes de concreto sobre pilar fora do eixo da viga, mas na largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa viga de fachada, 436 no lugar de 77 kN de cortante, e o momento do meio da laje até 16 % menor).
 175. #1710: Barras com o empenamento impedido e torque no vão: calcule e verifique de novo (o torque se dividia entre as pontas pela distância, como sem empenamento: com o torque a L/4 de uma W14×68 de 3,45 m, a ponta perto dele levava 0,75 do torque em vez de 0,84).
 176. #1723: Lajes de concreto sobre pilar encostado na viga, com o nó dele além da largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa nervurada, 1,81 no lugar de 0,82 de aproveitamento na cortante).
+177. #1736: Lajes de concreto nervuradas em duas direções, ou com fator de torção, com as nervuras (ou as barras) giradas em relação ao contorno: calcule e verifique de novo e refaça as barras (a laje era calculada como se as nervuras seguissem a malha: num painel de 8 × 8 m com elas a 45°, flecha de 17,9 no lugar de 9,8 mm e os momentos de cada direção de outro modelo).
+178. #1736: Lajes de concreto nervuradas em duas direções: verifique de novo e refaça as barras (a tração no plano da laje não entrava na armadura nem baixava a cortante resistente: num prédio com nervuradas, a barra de cima da nervura sobe até um terço; nas maciças medidas, no máximo 2 %).
 
 ### Aço e estabilidade (v0.4)
 
@@ -242,6 +244,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Diagonais que cruzam longarinas e correntes entre terças não geram mais avisos falsos na verificação do modelo.
 - P-Delta com muitas combinações: cada uma parte da soma dos casos e corrige só a 2ª ordem, sem montar a estrutura de novo (casa com lajes treliçadas, 1.484 combinações: de 75 para 13 s e um terço da memória), sem mudar os números.
 - Verificação de vigas, pilares, nervuras e espaçamento de barras com muitas combinações: só as que podem ser a pior pagam a conta inteira da flexão oblíqua, e os núcleos não esperam uns pelos outros (a mesma casa: de 155 para uns 33 s), com as mesmas verificações.
+- Verificar pilares de concreto esbeltos (λ acima de 90) ficou duas vezes mais rápido, com os mesmos resultados: numa casa com 1.484 combinações, calcular e verificar caiu de 100 para 62 s.
 - Detalhar e verificar vigas de concreto largas ficou bem mais rápido, com as mesmas barras: numa loja com vigas-faixa de 1,60 m, o espaçamento das barras caiu de 100 para 45 s.
 - Prédios com lajes calculam muito mais rápido: no de 8 pavimentos o P-Delta passou de 177 s para 22 s, a flambagem de 34 s para 6 s e a modal de 17 s para 7 s.
 - Prédio de concreto: duas opções novas de análise, trecho rígido da viga dentro do pilar e faixa efetiva no pilar alongado (Configuração > Análise). O efeito construtivo passa a valer também com P-Delta.

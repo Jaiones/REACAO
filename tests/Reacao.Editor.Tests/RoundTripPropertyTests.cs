@@ -89,7 +89,7 @@ public sealed class RoundTripPropertyTests(ITestOutputHelper output)
         var model = Model(seed, true);
         var file = IfcExporter.Export(model);
         var read = IfcImporter.Import(file.Text);
-        return file.Warnings.Where(w => !w.StartsWith("Não exportados", StringComparison.Ordinal)).Concat(read.Warnings).Take(3).Concat(Differences(model, read.Model, 5e-3)); // a carga do pano vai em trapézios de mesma resultante e momento
+        return file.Warnings.Where(w => !w.StartsWith("Não exportados", StringComparison.Ordinal) && !w.StartsWith("Só o Reação lê de volta", StringComparison.Ordinal)).Concat(read.Warnings).Take(3).Concat(Differences(model, read.Model, 5e-3)); // a carga do pano vai em trapézios de mesma resultante e momento
     });
 
     [Fact]

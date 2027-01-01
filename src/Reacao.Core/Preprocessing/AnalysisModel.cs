@@ -716,8 +716,8 @@ public sealed class AnalysisModel
             {
                 BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
                 Modifiers = ribs is not null && (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck || plate.System.PinnedRibs) ? new ShellModifiers(Bending: 0.001, Shear: 0.001) { Topping = true }
-                    : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist, Ribbed = true }
-                    : ribs is null && plate.TwistFactor < 1 ? new ShellModifiers { Twist = plate.TwistFactor } : null,
+                    : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist, Ribbed = true, Direction = plate.System!.Direction ?? plate.LocalAxisX ?? polygon[1] - polygon[0] }
+                    : ribs is null && plate.TwistFactor < 1 ? new ShellModifiers { Twist = plate.TwistFactor, Direction = plate.DesignAxes().X } : null,
             };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
@@ -1508,7 +1508,7 @@ public sealed class AnalysisModel
             var t = hit.Thickness!.Value;
             // Maciça: trabalha como placa, sem o fator de torção nem o Poisson nulo da nervurada, só com o fator da laje.
             var solid = shell.WithThickness(t, Reduced(plate, t));
-            var twisted = (solid.Modifiers ?? new ShellModifiers()) with { Twist = plate.TwistFactor, Ribbed = false };
+            var twisted = (solid.Modifiers ?? new ShellModifiers()) with { Twist = plate.TwistFactor, Ribbed = false, Direction = plate.TwistFactor < 1 ? plate.DesignAxes().X : null };
             solid = solid.WithModifiers(twisted == new ShellModifiers() ? null : twisted);
 
             result.Add(model.AddShell(solid));
