@@ -185,6 +185,28 @@ public class PileCapUpliftTests
             Assert.True(bars.Where(b => b.Mark == mark).Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4) >= 0.2 * 5 * n * area / 2);
     }
 
+    // Triângulo de estacas φ30 a 90 cm com 4 φ12,5 por lado: as pontas recuam até os ganchos subirem livres entre as barras do vizinho, sem
+    // sair do cobrimento nem parar antes da estaca. Com 7 φ20 por lado em estacas φ50 não há lugar, e o encontro é contado.
+    [Theory]
+    [InlineData(0.3, 0.0125, 4, 0.6, true)]
+    [InlineData(0.5, 0.020, 7, 1.0, false)]
+    public void HooksOfTheSideTiesClimbBetweenTheNeighbours(double pile, double phi, int each, double h, bool clear)
+    {
+        var radius = 3 * pile / Math.Sqrt(3);
+        var size = 2 * radius + pile + 0.3;
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.3, 0.3)], size, size, h, 0.05, 25_000)
+        {
+            PileDiameter = pile, PileCapacity = 900, FillHeight = 0, Bars = [new(CapBars.Sides, phi, 3 * each)],
+            Piles = [.. Enumerable.Range(0, 3).Select(i => new FoundationPile(radius * Math.Cos(i * 2 * Math.PI / 3), radius * Math.Sin(i * 2 * Math.PI / 3)))],
+        };
+        var ties = Rebars(f).Where(b => b.Mark == "F1.1").ToList();
+        Assert.Equal(3 * each, ties.Sum(b => b.Count));
+        Assert.Equal(clear, ConcreteMemberDesigner.FoundationClashes(ties).Count == 0);
+        foreach (var p in ties.SelectMany(t => t.Points.SelectMany(p => new[] { p, p + t.Direction * ((t.Count - 1) * t.Spacing) })))
+            Assert.True(Math.Max(Math.Abs(p.X), Math.Abs(p.Y)) <= size / 2 - 0.05 - phi / 2 + 1e-9);
+        Assert.All(ties, t => Assert.True((t.Points[^1] - t.Points[0]).Length >= 3 * pile + pile));
+    }
+
     // A sapata puxada também mostra As,sup na trilha: com a malha gravada, ela não pode reprovar por falta das barras do bloco.
     [Fact]
     public void PulledFootingWithSavedMeshIsNotAskedForTheCapBars()
