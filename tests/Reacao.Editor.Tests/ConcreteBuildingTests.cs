@@ -94,6 +94,18 @@ public sealed class ConcreteBuildingTests
         Assert.Equal(4, report.Fundacoes.Count);
         Assert.All(report.Fundacoes, r => Assert.NotEmpty(r.Verificacoes!));
         Assert.All(report.Fundacoes, r => Assert.All(r.Verificacoes!, v => Assert.True(v.Atende, $"sapata {r.Fundacao}: {v.Verificacao} {v.Aproveitamento}")));
+
+        // Sapata baixa demais para as barras do pilar: a nota traz a altura, e com ela a nota some.
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(4, 0.010) }];
+        string[] Notes(double h)
+        {
+            model.Foundations = [.. model.Foundations.Select(f => f with { H = h })];
+            return [.. FoundationChecks.WithStarters(model, model.Foundations[0], new(1, null, [], []), forces).Notes.Where(n => n.Id == "ANCORAGEM_ESPERAS").Select(n => n.Message)];
+        }
+
+        var wanted = System.Text.RegularExpressions.Regex.Match(Assert.Single(Notes(0.10)), @"Use h = (\d+) cm").Groups[1].Value;
+        Assert.Empty(Notes(int.Parse(wanted, System.Globalization.CultureInfo.InvariantCulture) / 100.0));
+        Assert.Single(Notes(int.Parse(wanted, System.Globalization.CultureInfo.InvariantCulture) / 100.0 - 0.05));
     }
 
     [Fact]

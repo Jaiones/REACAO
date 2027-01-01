@@ -283,7 +283,9 @@ public sealed class FoundationDetailView : Control
                         // Barra que atravessa o corte: um ponto, no trecho reto dela.
                         if (r.Kind == RebarKind.Longitudinal && points.Max(on) - points.Min(on) < 1e-3 && points.Max(into) - points.Min(into) > points.Max(p => p.Z) - points.Min(p => p.Z))
                         {
-                            context.DrawEllipse(steel, null, S(on(points[1]), points[1].Z), Math.Max(2.2, r.Diameter / 2 * scale), Math.Max(2.2, r.Diameter / 2 * scale));
+                            // O corte passa no pilar: a de cima da piramidal está na altura da mesa ou da rampa transversal, não na da ponta.
+                            var z = f.IsSloped && points[1].Z > f.EdgeHeight!.Value / 2 ? points.Max(p => p.Z) : points[1].Z;
+                            context.DrawEllipse(steel, null, S(on(points[1]), z), Math.Max(2.2, r.Diameter / 2 * scale), Math.Max(2.2, r.Diameter / 2 * scale));
                             continue;
                         }
 

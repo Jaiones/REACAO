@@ -86,10 +86,10 @@ public static partial class AssistantReports
 
     private const string WeakMomentId = "ligacao.momento-eixo-fraco";
 
-    // A base tem filete fixo de 6 mm do pilar na placa: com momento no eixo fraco, só as mesas o levam e a largura delas decide.
-    private const string WeakBase = "o momento no eixo fraco do pilar reprova a base (pelos elementos finitos; a solda do pilar na placa é o filete de 6 mm do modelo da base, "
-        + "e no eixo fraco só as mesas a levam). Saídas, que o usuário escolhe: pilar de mesas mais largas (perfil H, trocar_secao) e refazer as ligações (ligacoes_projeto refazer), "
-        + "travar a estrutura nesse plano (contraventamento) ou a base como genérica com solda maior na janela de Ligações.";
+    // Com momento no eixo fraco, só as mesas levam a solda, e a largura delas decide.
+    private const string WeakBase = "o momento no eixo fraco do pilar reprova a base (pelos elementos finitos; "
+        + "no eixo fraco só as mesas levam a solda). Saídas, que o usuário escolhe: refazer as ligações (ligacoes_projeto refazer), que dimensiona solda, placa e chumbadores pela malha; pilar de mesas mais largas (perfil H, trocar_secao) e refazer as ligações (ligacoes_projeto refazer), "
+        + "travar a estrutura nesse plano (contraventamento) ou aumentar o filete, a placa ou os chumbadores na janela de Ligações.";
 
     /// <summary>A contradição da ligação com a ponta da barra no cálculo, dita como a janela de Ligações diz, com as saídas.</summary>
     internal static string Mismatch(ConnectionMismatch m) => m.Kind switch

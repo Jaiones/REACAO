@@ -176,6 +176,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Inclinação θ da biela das vigas em graus, de 30 a 45, no modelo de cálculo II (17.4.2.3); nulo = modelo I (17.4.2.2).</summary>
     public double? StrutAngle { get; init; }
 
+    /// <summary>Viga pré-moldada com capa moldada no local (NBR 9062:2017, 6.3); nula = viga concretada de uma vez.</summary>
+    public PrecastPart? Precast { get; init; }
+
     /// <summary>δ pedido para o momento negativo das vigas contínuas nos pilares (14.6.4.3), de 0,75 a 1; 1 = sem redistribuição.</summary>
     public double Redistribution { get; init; } = 1;
 
@@ -379,6 +382,11 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             : throw new FormatException(FormattableString.Invariant($"\"{key}\" deve ir de {low} a {high}."));
         c = c with
         {
+            Precast = options.ContainsKey(ConcreteCriteriaKeys.PrecastHeight)
+                ? new(Within(ConcreteCriteriaKeys.PrecastHeight, 0.10, 3, 0), options.TryGetValue(ConcreteCriteriaKeys.PrecastShored, out var shored) && shored == "true",
+                    options.ContainsKey(ConcreteCriteriaKeys.ConstructionLoad) ? Within(ConcreteCriteriaKeys.ConstructionLoad, 0, 200, 0) : null,
+                    options.ContainsKey(ConcreteCriteriaKeys.InterfaceWidth) ? Within(ConcreteCriteriaKeys.InterfaceWidth, 0.05, 3, 0) : null)
+                : null,
             StockLength = Within(ConcreteCriteriaKeys.StockLength, 6, 15, c.StockLength),
             StirrupTwoLegWidth = options.ContainsKey(ConcreteCriteriaKeys.StirrupTwoLegWidth) ? Within(ConcreteCriteriaKeys.StirrupTwoLegWidth, 0.15, 2, 0) : null,
             PileCap = new()
@@ -481,3 +489,10 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             ? v
             : throw new FormatException($"\"{key}\" deve ser um número, não \"{text}\".");
 }
+
+/// <summary>Parte pré-moldada da viga com capa.</summary>
+/// <param name="Height">Altura da parte pré-moldada, m.</param>
+/// <param name="Shored">Escorada até a capa endurecer.</param>
+/// <param name="ConstructionLoad">Sobrecarga de obra, kN/m; nula = não informada.</param>
+/// <param name="InterfaceWidth">Largura do contato com a capa, m; nula = a da alma.</param>
+public sealed record PrecastPart(double Height, bool Shored, double? ConstructionLoad, double? InterfaceWidth);
