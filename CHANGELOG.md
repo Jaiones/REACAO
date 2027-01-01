@@ -190,6 +190,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 176. #1723: Lajes de concreto sobre pilar encostado na viga, com o nó dele além da largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa nervurada, 1,81 no lugar de 0,82 de aproveitamento na cortante).
 177. #1736: Lajes de concreto nervuradas em duas direções, ou com fator de torção, com as nervuras (ou as barras) giradas em relação ao contorno: calcule e verifique de novo e refaça as barras (a laje era calculada como se as nervuras seguissem a malha: num painel de 8 × 8 m com elas a 45°, flecha de 17,9 no lugar de 9,8 mm e os momentos de cada direção de outro modelo).
 178. #1736: Lajes de concreto nervuradas em duas direções: verifique de novo e refaça as barras (a tração no plano da laje não entrava na armadura nem baixava a cortante resistente: num prédio com nervuradas, a barra de cima da nervura sobe até um terço; nas maciças medidas, no máximo 2 %).
+179. #1717: Vento gerado: gere de novo e verifique terças, longarinas e pilares do vão da ponta (o pano levava a média das zonas, e a faixa de borda, EG na cobertura e A1/B1 nas paredes, saía diluída: no galpão IBLab da v1.0, terças da ponta com 10 % a mais de sucção na envoltória, e até 1,8 vez num caso só).
 
 ### Aço e estabilidade (v0.4)
 

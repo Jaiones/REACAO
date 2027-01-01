@@ -149,6 +149,10 @@ public sealed class FileRoundTripAuditTests
         m.Stairs = [new StairRun(1, new(0, 0, 0), new(0, 4, 2), 1.2, 12, 0.12) { Name = "E1", OnGround = true }];
         m.LoadCases[0].Add(new StairLoad(1, 1, 0));
         m.LoadCases[0].Add(new PlatePressure(plate.Id, 0) { Gradient = 9, Surface = 3 });
+        m.LoadCases[0].Add(new PanelLoad(panel.Id, -0.3, LoadDirection.LocalZ)
+        {
+            Bands = new PanelLoadBands(new Vector3(1, 0, 0), [new PanelLoadBand(0, -0.5), new PanelLoadBand(5, -0.2)], -0.35),
+        });
         m.AddUnderlay(new ModelUnderlay("C:/obra/arq.dwg", 0.01, [100, 200], [0, 0, 3]));
 
         // Casca, sólido e vínculos num canto afastado, para não mexer na estrutura do exemplo.
