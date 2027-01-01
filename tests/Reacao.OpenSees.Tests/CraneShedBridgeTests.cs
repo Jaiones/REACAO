@@ -30,8 +30,14 @@ public class CraneShedBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
     {
         var path = Environment.GetEnvironmentVariable("REACAO_OPENSEES_GALPAO_PONTE");
         var document = ModelBridge.FromModel(path is null ? Shed() : ModelFile.FromJson(File.ReadAllText(path)));
-        // Pares de contraventamento: o Reação dá meia rigidez a cada diagonal, e a ponte não os exporta (catálogo, "pares-contraventamento").
-        document = document with { BracingPairs = [] };
+        if (!secondOrder && path is null)
+        {
+            // Na 1ª ordem a conferência é de 1e-9, e o par 365 × 366, quase sem esforço (0,02 kN na "ponte 4"), tem dois equilíbrios:
+            // os dois com meia rigidez ou só um trabalhando. Cada motor para num deles (até 2e-3). Os pares são conferidos na 2ª ordem
+            // e nos galpões de exemplo.
+            document = document with { BracingPairs = [] };
+        }
+
         var set = AnalysisRunner.Run(document, 1, Token, secondOrder: secondOrder);
         var model = set.Model!;
         var solved = set.States.Where(s => s.Kind == ResultKind.Combination).ToDictionary(s => s.Name, s => (AnalysisResult)s.State!);

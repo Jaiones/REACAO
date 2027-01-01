@@ -51,28 +51,46 @@ def _finito(valores):
     return all(math.isfinite(v) for v in valores)
 
 
-def _estatica(indice, nome, segunda_ordem, carga, soltos):
-    modelo('PDelta' if segunda_ordem else 'Linear', None, soltos)
-    ops.timeSeries('Linear', 1)
-    ops.pattern('Plain', 1, 1)
-    carga()
-    ops.constraints(RESTRICOES)
-    ops.numberer('RCM')
-    ops.system('UmfPack')
-    # Newton mesmo na análise linear: o elemento formulado em forças (ligação semirrígida) só leva a carga de barra
-    # ao equilíbrio depois da primeira atualização de estado, e a barra de um só sentido é bilinear.
-    ops.test('NormDispIncr', TOLERANCIA, 50)
-    ops.algorithm('Newton')
-    ops.integrator('LoadControl', 1.0)
-    ops.analysis('Static')
-    retorno = ops.analyze(1)
-    if retorno != 0 and segunda_ordem:
-        # O Newton pode alternar entre dois estados das barras de um só sentido, e na casca a tangente do OpenSees não
-        # tem a rigidez geométrica (convergência lenta). O KrylovNewton recomeça do estado sem carga.
-        ops.algorithm('KrylovNewton')
+def _equilibrio(transformacao, carga, soltos):
+    # Equilíbrio com a carga inteira. Devolve as barras de um só sentido frouxas; as dos pares com as duas frouxas ficam no ESTADO com
+    # metade da rigidez nos dois sentidos, como no Reação, e o equilíbrio é refeito até o conjunto delas não mudar. Com pares, a primeira
+    # volta é a do Reação, com todas ligadas: há casos com dois equilíbrios, um com o par pela metade e outro com uma só trabalhando.
+    metade = None if PARES and UNILATERAIS else set()
+    for _ in range(20):
+        ESTADO.clear()
+        ESTADO.update({b: 1.0 for b in UNILATERAIS} if metade is None else {b: 0.5 for b in metade})
+        modelo(transformacao, None, soltos)
+        ops.timeSeries('Linear', 1)
+        ops.pattern('Plain', 1, 1)
+        carga()
+        ops.constraints(RESTRICOES)
+        ops.numberer('RCM')
+        ops.system('UmfPack')
+        # Newton mesmo na análise linear: o elemento formulado em forças (ligação semirrígida) só leva a carga de barra
+        # ao equilíbrio depois da primeira atualização de estado, e a barra de um só sentido é bilinear.
+        ops.test('NormDispIncr', TOLERANCIA, 50)
+        ops.algorithm('Newton')
+        ops.integrator('LoadControl', 1.0)
+        ops.analysis('Static')
         retorno = ops.analyze(1)
-    if retorno != 0:
-        raise RuntimeError('analyze devolveu %d (sistema singular ou sem convergência)' % retorno)
+        if retorno != 0 and transformacao != 'Linear':
+            # O Newton pode alternar entre dois estados das barras de um só sentido, e na casca a tangente do OpenSees não
+            # tem a rigidez geométrica (convergência lenta). O KrylovNewton recomeça do estado sem carga.
+            ops.algorithm('KrylovNewton')
+            retorno = ops.analyze(1)
+        if retorno != 0:
+            raise RuntimeError('analyze devolveu %d (sistema singular ou sem convergência)' % retorno)
+        normais = {b: sentido * float((ops.eleResponse(t, 'axialForce') or ops.eleResponse(t, 'basicForce'))[0]) for b, (t, sentido) in UNILATERAIS.items()}
+        frouxas = {b for b, n in normais.items() if n <= 0}
+        novas = {b for par in PARES if set(par) <= frouxas for b in par}
+        if novas == metade:
+            return frouxas
+        metade = novas
+    raise RuntimeError('o estado das barras de um só sentido ficou alternando')
+
+
+def _estatica(indice, nome, segunda_ordem, carga, soltos):
+    _equilibrio('PDelta' if segunda_ordem else 'Linear', carga, soltos)
     nos, reacoes, barras = _coleta(indice)
     return {'indice': indice, 'nome': nome, 'tipo': 'estatica', 'segunda_ordem': segunda_ordem, 'ok': True,
             'nos': nos, 'reacoes': reacoes, 'barras': barras, 'avisos': []}
@@ -272,43 +290,13 @@ def _historico(indice, nome, massas, carga, soltos, funcao, base, direcao, passo
 
 
 def _tirante(barra, rigidez, sentido, massa):
-    # Rigidez à tração, amortecimento e rigidez à compressão da barra de um só sentido. Na flambagem vale o estado achado antes:
-    # fração da rigidez, igual nos dois sentidos.
+    # Rigidez à tração, amortecimento e rigidez à compressão da barra de um só sentido. Com estado (_equilibrio, _flambagem), a
+    # fração da rigidez vale nos dois sentidos.
     if massa is not None:
         return rigidez, 0.0, rigidez
     if barra in ESTADO:
         return ESTADO[barra] * rigidez, 0.0, ESTADO[barra] * rigidez
     return (rigidez, 0.0, 0.0) if sentido > 0 else (0.0, 0.0, rigidez)
-
-
-def _estado_tirantes(carga, soltos):
-    # Estado das barras de um só sentido na 1ª ordem com a carga inteira: a que trabalha fica com a rigidez toda e a frouxa sai. O par de
-    # contraventamento com as duas no sentido que não resiste fica com metade da rigidez em cada uma, como no Reação.
-    ESTADO.clear()
-    metade = set()
-    for _ in range(20):
-        modelo('Linear', None, soltos)
-        ops.timeSeries('Linear', 1)
-        ops.pattern('Plain', 1, 1)
-        carga()
-        ops.constraints('Transformation')
-        ops.numberer('RCM')
-        ops.system('UmfPack')
-        ops.test('NormDispIncr', TOLERANCIA, 50)
-        ops.algorithm('Newton')
-        ops.integrator('LoadControl', 1.0)
-        ops.analysis('Static')
-        if ops.analyze(1) != 0:
-            raise RuntimeError('o estado das barras de um só sentido não convergiu')
-        frouxas = {b for b, (t, sentido) in UNILATERAIS.items() if sentido * float(ops.eleResponse(t, 'axialForce')[0]) <= 0}
-        novas = {b for par in PARES if set(par) <= frouxas for b in par}
-        if novas == metade:
-            ESTADO.update({b: 0.5 if b in metade else 0.0 if b in frouxas else 1.0 for b in UNILATERAIS})
-            return
-        metade = novas
-        ESTADO.clear()
-        ESTADO.update({b: 0.5 for b in metade})
-    raise RuntimeError('o estado das barras de um só sentido ficou alternando')
 
 
 def _matriz(transformacao, carga, soltos, fator=1.0):
@@ -418,7 +406,10 @@ def _flambagem(indice, nome, modos, carga, soltos):
     # vezes 0, +1 e −1. A parte ímpar, (T(+1) − T(−1))/2, é a rigidez geométrica dos esforços normais da 1ª ordem; os
     # termos dos deslocamentos antes da flambagem, pares na carga, se cancelam, como na flambagem linear do Reação.
     if UNILATERAIS:
-        _estado_tirantes(carga, soltos)
+        # A barra que trabalha na 1ª ordem fica com a rigidez toda nos dois sentidos, e a frouxa sai.
+        frouxas = _equilibrio('Linear', carga, soltos)
+        for b in UNILATERAIS:
+            ESTADO.setdefault(b, 0.0 if b in frouxas else 1.0)
     n, k = _matriz('PDeltaNL', carga, soltos, 0.0)
     p, menos = _matriz('PDeltaNL', carga, soltos, -1.0)
     m, mais = _matriz('PDeltaNL', carga, soltos, 1.0)
@@ -642,25 +633,55 @@ proc coleta {indice {fator ""}} {
     return [list $nos $reacoes $barras]
 }
 
-proc estatica {indice nome segunda_ordem carga soltos} {
-    global TOLERANCIA RESTRICOES
-    modelo [expr {$segunda_ordem ? "PDelta" : "Linear"}] -1 $soltos
-    timeSeries Linear 1
-    pattern Plain 1 1 [list $carga]
-    constraints $RESTRICOES
-    numberer RCM
-    system UmfPack
-    test NormDispIncr $TOLERANCIA 50
-    algorithm Newton
-    integrator LoadControl 1.0
-    analysis Static
-    set retorno [analyze 1]
-    if {$retorno != 0 && $segunda_ordem} {
-        # Ver o script Python: barras de um só sentido alternando de estado, ou casca com convergência lenta.
-        algorithm KrylovNewton
+# Equilíbrio com a carga inteira; devolve as barras de um só sentido frouxas (ver _equilibrio no script Python).
+proc equilibrio {transformacao carga soltos} {
+    global TOLERANCIA RESTRICOES ESTADO UNILATERAIS PARES
+    set metade [expr {[llength $PARES] && [dict size $UNILATERAIS] ? "todas" : ""}]
+    for {set volta 0} {$volta < 20} {incr volta} {
+        set ESTADO [dict create]
+        if {$metade eq "todas"} {
+            foreach b [dict keys $UNILATERAIS] { dict set ESTADO $b 1.0 }
+        } else {
+            foreach b $metade { dict set ESTADO $b 0.5 }
+        }
+        modelo $transformacao -1 $soltos
+        timeSeries Linear 1
+        pattern Plain 1 1 [list $carga]
+        constraints $RESTRICOES
+        numberer RCM
+        system UmfPack
+        test NormDispIncr $TOLERANCIA 50
+        algorithm Newton
+        integrator LoadControl 1.0
+        analysis Static
         set retorno [analyze 1]
+        if {$retorno != 0 && $transformacao ne "Linear"} {
+            # Ver o script Python: barras de um só sentido alternando de estado, ou casca com convergência lenta.
+            algorithm KrylovNewton
+            set retorno [analyze 1]
+        }
+        if {$retorno != 0} { error "analyze devolveu $retorno (sistema singular ou sem convergência)" }
+        set frouxas {}
+        dict for {b dados} $UNILATERAIS {
+            lassign $dados t sentido
+            set n [eleResponse $t axialForce]
+            if {[llength $n] == 0} { set n [eleResponse $t basicForce] }
+            if {$sentido * [lindex $n 0] <= 0} { lappend frouxas $b }
+        }
+        set novas {}
+        foreach par $PARES {
+            lassign $par a b
+            if {$a in $frouxas && $b in $frouxas} { lappend novas $a $b }
+        }
+        set novas [lsort -integer -unique $novas]
+        if {$novas eq $metade} { return $frouxas }
+        set metade $novas
     }
-    if {$retorno != 0} { error "analyze devolveu $retorno (sistema singular ou sem convergência)" }
+    error "o estado das barras de um só sentido ficou alternando"
+}
+
+proc estatica {indice nome segunda_ordem carga soltos} {
+    equilibrio [expr {$segunda_ordem ? "PDelta" : "Linear"}] $carga $soltos
     lassign [coleta $indice] nos reacoes barras
     return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"estatica\", \"segunda_ordem\": [expr {$segunda_ordem ? "true" : "false"}], \"ok\": true, \"nos\": [tabela_json $nos], \"reacoes\": [tabela_json $reacoes], \"barras\": [tabela_json $barras], \"avisos\": \[\]}"
 }
@@ -804,45 +825,6 @@ proc tirante {barra rigidez sentido massa} {
         return [list $k 0.0 $k]
     }
     return [expr {$sentido > 0 ? [list $rigidez 0.0 0.0] : [list 0.0 0.0 $rigidez]}]
-}
-
-# Estado das barras de um só sentido na 1ª ordem (ver _estado_tirantes no script Python).
-proc estado_tirantes {carga soltos} {
-    global ESTADO UNILATERAIS PARES TOLERANCIA
-    set ESTADO [dict create]
-    set metade {}
-    for {set volta 0} {$volta < 20} {incr volta} {
-        modelo Linear -1 $soltos
-        timeSeries Linear 1
-        pattern Plain 1 1 [list $carga]
-        constraints Transformation
-        numberer RCM
-        system UmfPack
-        test NormDispIncr $TOLERANCIA 50
-        algorithm Newton
-        integrator LoadControl 1.0
-        analysis Static
-        if {[analyze 1] != 0} { error "o estado das barras de um só sentido não convergiu" }
-        set frouxas {}
-        dict for {b dados} $UNILATERAIS {
-            lassign $dados t sentido
-            if {$sentido * [lindex [eleResponse $t axialForce] 0] <= 0} { lappend frouxas $b }
-        }
-        set novas {}
-        foreach par $PARES {
-            lassign $par a b
-            if {$a in $frouxas && $b in $frouxas} { lappend novas $a $b }
-        }
-        set novas [lsort -integer -unique $novas]
-        set ESTADO [dict create]
-        if {$novas eq $metade} {
-            foreach b [dict keys $UNILATERAIS] { dict set ESTADO $b [expr {$b in $metade ? 0.5 : $b in $frouxas ? 0.0 : 1.0}] }
-            return
-        }
-        set metade $novas
-        foreach b $metade { dict set ESTADO $b 0.5 }
-    }
-    error "o estado das barras de um só sentido ficou alternando"
 }
 
 # Matriz do sistema depois de um passo linear (ver o script Python). Pede a matriz com -ret (10 decimais no OpenSees.exe 3.8);
@@ -999,7 +981,10 @@ proc geometrica_cascas {n} {
 proc flambagem {indice nome modos carga soltos} {
     global PRECISAO_REDUZIDA ESTADO UNILATERAIS
     set PRECISAO_REDUZIDA 0
-    if {[dict size $UNILATERAIS] > 0} { estado_tirantes $carga $soltos }
+    if {[dict size $UNILATERAIS] > 0} {
+        set frouxas [equilibrio Linear $carga $soltos]
+        foreach b [dict keys $UNILATERAIS] { if {![dict exists $ESTADO $b]} { dict set ESTADO $b [expr {$b in $frouxas ? 0.0 : 1.0}] } }
+    }
     lassign [matriz PDeltaNL $carga $soltos 0.0] n k
     if {$PRECISAO_REDUZIDA} {
         # Sem printA -ret a matriz vem do arquivo, com poucos algarismos: a diferença K + Kg − K só se salva com o mesmo

@@ -86,7 +86,6 @@ public static class FormulationCatalog
     private static readonly BookReference McGann = new("mcgann-2015", "McGANN, C. R.; ARDUINO, P.; MACKENZIE-HELNWEIN, P.", "A stabilized single-point finite element formulation for three-dimensional dynamic analysis of saturated soils", null, "Computers and Geotechnics, v. 66", 2015, null, "126–141", false);
     private static readonly BookReference ScottFenves = new("scott-fenves-2006", "SCOTT, M. H.; FENVES, G. L.", "Plastic hinge integration methods for force-based beam–column elements", null, "Journal of Structural Engineering (ASCE), v. 132, n. 2", 2006, null, "244–252", true);
 
-    private static readonly BookReference Cype = new("cype-3d-tirantes", "CYPE INGENIEROS", "CYPE 3D: Memória de cálculo", null, "CYPE Ingenieros", 2020, "tirantes", null, false);
 
     /// <summary>Deformação por cortante: Timoshenko × Euler-Bernoulli.</summary>
     public static FormulationDifference Shear { get; } = new(
@@ -231,21 +230,8 @@ public static class FormulationCatalog
         new[] { ComparedQuantity.Translation, ComparedQuantity.ReactionForce, ComparedQuantity.Period, ComparedQuantity.ModeShape },
         new[] { WilsonTaylor, McGann });
 
-    /// <summary>Par de contraventamento com as duas diagonais no sentido proibido.</summary>
-    public static FormulationDifference BracingPairs { get; } = new(
-        "pares-contraventamento",
-        "Pares de contraventamento: meia rigidez × duas diagonais frouxas",
-        "Bracing pairs: half stiffness × both diagonals slack",
-        "Quando as duas diagonais do par ficariam com o esforço que não resistem, continuam ativas com metade da rigidez axial cada (ADR 00191). O X mantém assim a rigidez lateral de uma diagonal.",
-        "Não tem o conceito de par: cada diagonal é um material bilinear por si, e as duas saem quando encurtam.",
-        "A carga vertical encurta os pilares e comprime as duas diagonais. No Reação elas levam uma parcela pequena dessa carga e a devolvem aos apoios; no OpenSees ficam com zero. É uma escolha de modelo, não erro de um dos motores: sem declarar os pares, os dois coincidem. Só vale nos casos com a observação PARES_COM_MEIA_RIGIDEZ.",
-        "Gravity shortens the columns and compresses both diagonals. Reação keeps them active with half the axial stiffness; OpenSees lets both go slack. This is a modelling choice: without declared pairs both engines match. It only applies to cases with the PARES_COM_MEIA_RIGIDEZ note.",
-        "Galpões de exemplo: até 3% nas forças das diagonais e nas reações do 20 × 18 m, até 5,5% no do mezanino; deslocamentos até 6·10⁻³.",
-        new[] { ComparedQuantity.Translation, ComparedQuantity.ReactionForce, ComparedQuantity.EndForce, ComparedQuantity.EndMoment },
-        new[] { Cype });
-
     /// <summary>Todas as diferenças catalogadas.</summary>
-    public static IReadOnlyList<FormulationDifference> All { get; } = new[] { Shear, SecondOrder, TensionTie, Buckling, Mass, Shell, Fibers, SemiRigid, Constraints, Foundation, Hexahedron, BracingPairs };
+    public static IReadOnlyList<FormulationDifference> All { get; } = new[] { Shear, SecondOrder, TensionTie, Buckling, Mass, Shell, Fibers, SemiRigid, Constraints, Foundation, Hexahedron };
 
     /// <summary>
     /// As diferenças que se aplicam a este modelo e a estas análises: são as explicações possíveis de um desvio (e, sem
@@ -305,11 +291,6 @@ public static class FormulationCatalog
         if (model.Solids.Any(s => s.IsHexahedron))
         {
             list.Add(Hexahedron);
-        }
-
-        if (model.BracingPairs.Count > 0 && analyses.OfType<StaticAnalysis>().Any())
-        {
-            list.Add(BracingPairs);
         }
 
         return list;
