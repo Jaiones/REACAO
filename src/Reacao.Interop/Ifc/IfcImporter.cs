@@ -303,10 +303,11 @@ public static class IfcImporter
         static IEnumerable<IfcObjectDefinition> Members(IfcStructuralLoadGroup g) => g.IsGroupedBy.SelectMany(r => r.RelatedObjects);
         var nested = groups.SelectMany(g => Members(g).OfType<IfcStructuralLoadGroup>()).ToHashSet();
         var cases = new Dictionary<IfcStructuralLoadGroup, LoadCase>(ReferenceEqualityComparer.Instance);
+        var panelShares = new Dictionary<string, List<(string List, int Index)>>(StringComparer.Ordinal);
         foreach (var lc in groups.Where(g => g.PredefinedType == IfcLoadGroupTypeEnum.LOAD_CASE
             || (g.PredefinedType != IfcLoadGroupTypeEnum.LOAD_COMBINATION && !nested.Contains(g) && Members(g).OfType<IfcStructuralAction>().Any())))
         {
-            cases[lc] = ImportCase(model, lc, nodes, members, plates, length, force, units, shared, warnings);
+            cases[lc] = ImportCase(model, lc, nodes, members, plates, length, force, units, shared, warnings, panelShares);
         }
 
         // Descrição e o que o Reação grava do caso além das cargas (vento gerado, imperfeição, classes de γ e ψ, cor).
@@ -377,6 +378,11 @@ public static class IfcImporter
             .Select(x => ((string?)x.Name, (IEnumerable<IfcProperty>)x.HasProperties.Values));
         if (Text(settings, IfcNames.ModelSet, IfcNames.Settings) is { } json)
             IfcModelSettings.Apply(json, model, warnings);
+        var pieces = new List<string>();
+        for (var i = 1; Text(settings, IfcNames.ModelSet, $"{IfcNames.Elements}.{i}") is { } piece; i++)
+            pieces.Add(piece);
+        if (pieces.Count > 0)
+            model = IfcModelSettings.Merge(string.Concat(pieces), model, warnings, panelShares);
 
         return new IfcImportResult(model, warnings, onMembers.Count);
     }
@@ -406,7 +412,8 @@ public static class IfcImporter
         double force,
         IfcUnits units,
         IfcObjectPlacement? shared,
-        List<string> warnings)
+        List<string> warnings,
+        Dictionary<string, List<(string List, int Index)>> panelShares)
     {
         var weight = (lc as IfcStructuralLoadCase)?.SelfWeightCoefficients;
         var selfWeight = weight is not null && (weight.Item1 != 0 || weight.Item2 != 0 || weight.Item3 != 0);
@@ -438,6 +445,23 @@ public static class IfcImporter
         var o = axes([0, 0, 0]);
         double[] Turn(double x, double y, double z) => axes([Moment(x), Moment(y), Moment(z)]).Zip(o, (a, b) => a - b).ToArray();
         foreach (var action in Actions(lc).Distinct())
+        {
+            if (action.Name == IfcNames.PanelTag)
+            {
+                // Lembra onde a parte do pano caiu, para trocá-la de volta pelo pano (IfcModelSettings.Merge).
+                var (d, u, p) = (c.DistributedLoads.Count, c.UniformLoads.Count, c.PlatePressures.Count);
+                ReadAction(action);
+                var shares = panelShares.TryGetValue(c.Name, out var list) ? list : panelShares[c.Name] = [];
+                shares.AddRange(Enumerable.Range(d, c.DistributedLoads.Count - d).Select(i => ("distributedLoads", i)));
+                shares.AddRange(Enumerable.Range(u, c.UniformLoads.Count - u).Select(i => ("uniformLoads", i)));
+                shares.AddRange(Enumerable.Range(p, c.PlatePressures.Count - p).Select(i => ("platePressures", i)));
+                continue;
+            }
+
+            ReadAction(action);
+        }
+
+        void ReadAction(IfcStructuralAction action)
         {
             var target = action.AssignedToStructuralItem?.RelatingElement;
             var global = action.GlobalOrLocal != IfcGlobalOrLocalEnum.LOCAL_COORDS;
