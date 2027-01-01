@@ -282,6 +282,10 @@ public sealed class OpenFoamScreenTests : IDisposable
         f.CaseFolder = _dir;
         f.Path = "/opt/of";
         Assert.True(f.CloseGaps); // fresta achada: a caixa já vem marcada
+        Assert.Equal("", f.FreeWarning); // fechada a fresta, a casca fecha
+        f.CloseGaps = false;
+        Assert.StartsWith("Panos soltos no túnel", f.FreeWarning, StringComparison.Ordinal);
+        f.CloseGaps = true;
         await f.RunCommand.ExecuteAsync(null);
 
         var tunnel = _s.Vm.Session.Document.WindTunnel;

@@ -139,6 +139,31 @@ public sealed partial class OpenFoamViewModel : Document
     [ObservableProperty]
     private string _outdated = "";
 
+    /// <summary>
+    /// Panos que o túnel vai ver com ar dos dois lados, avisados antes de rodar: a comparação com a tabela (edificação
+    /// fechada) só vale para os panos da casca fechada. Casa com só paredes nos panos de vento dá todos soltos.
+    /// </summary>
+    [ObservableProperty]
+    private string _freeWarning = "";
+
+    partial void OnCloseGapsChanged(bool value) => FreeWarning = FreeText(_document);
+
+    private string FreeText(ModelDocument d)
+    {
+        if (d.LoadPanels.Count == 0 || d.Wind is null) return "";
+        try
+        {
+            var c = OpenFoamCaseBuilder.Build(ModelBridge.ToModel(d), 0, OpenFoamLine.OpenCfd, MeshLevel.Coarse, closeGaps: CloseGaps);
+            if (c.FreePanels.Count == 0) return "";
+            var list = string.Join(", ", c.FreePanels);
+            return c.FreePanels.Count == c.Panels.Count ? _l.Format("openfoam.free.all", list) : _l.Format("openfoam.free.some", list);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return "";
+        }
+    }
+
     /// <summary>Frestas entre os panos, avisadas antes de rodar; vazio sem frestas.</summary>
     [ObservableProperty]
     private string _gapWarning = "";
@@ -166,6 +191,7 @@ public sealed partial class OpenFoamViewModel : Document
             GapWarning = gaps.Count > 0 ? OpenFoamCaseBuilder.GapText(gaps.List) : "";
             // Fresta até 0,5 m é quase sempre desenho (água que começa na terça): aberta, o túnel vê outro prédio.
             CloseGaps = gaps.Count > 0;
+            FreeWarning = FreeText(d);
         }
         if (tunnel)
             ShowTunnel();
