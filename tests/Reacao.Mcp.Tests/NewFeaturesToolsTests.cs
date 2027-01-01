@@ -102,6 +102,29 @@ public sealed class NewFeaturesToolsTests
 public sealed class HowToPassTests
 {
     [Fact]
+    public void Barra_que_ja_atende_responde_sem_refazer_o_calculo()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico","vaos":[6],"alturas":[3],"secaoPilar":"W 310 x 32,7","secaoViga":"W 310 x 32,7","material":"MR250","apoio":"engaste"},
+             {"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var path = Save(s);
+        try
+        {
+            var r = DesignTools.HowToPass(s.Document.Members.Keys.First(), path: path);
+            Assert.Equal("atende", r.Agora!.Situacao);
+            Assert.Empty(r.Opcoes);
+            Assert.Contains("já atende", r.Aviso);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Pilar_de_concreto_que_nao_passa_cresce_um_lado_por_vez()
     {
         var s = new DocumentSession();
