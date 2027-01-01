@@ -13,6 +13,8 @@ namespace Reacao.App.Tests;
 /// <c>DOTNET_gcServer=1 dotnet test tests/Reacao.App.Tests -c Release --filter PerformanceWatch -- xUnit.Explicit=on</c>.
 /// O tempo varia com a máquina: o teto é 3 vezes o medido em 25/12/2026 (4 núcleos, 16 GB), com no mínimo 5 s. A memória
 /// alocada quase não varia: 1,5 vez. Passo que ficou mais rápido de propósito: baixe a medida dele aqui.
+/// Medidas de novo em 01/01/2027: o galpão gerado passou a calcular em 2ª ordem (26/12), e a verificação do concreto passou a achar o lugar
+/// de cada barra nos nós e a conferir ancoragem, torção e emendas com as barras de verdade (27 a 31/12).
 /// </summary>
 public sealed class PerformanceWatchTests : IDisposable
 {
@@ -41,10 +43,10 @@ public sealed class PerformanceWatchTests : IDisposable
     public async Task Concrete_building()
     {
         await Step("abrir", 0.6, 0.02, () => Open("predio-concreto-8-pavimentos"));
-        await Step("calcular", 8.1, 5.1, () => Vm.RunAnalysisAsync());
-        await Step("verificar", 4.9, 9.9, () => Vm.OpenConcreteChecksAsync());
-        await Step("memorial", 6.1, 11.9, Memorial);
-        await Step("P-Delta", 70, 69, () => Vm.RunAnalysisAsync(secondOrder: true));
+        await Step("calcular", 8.1, 6.3, () => Vm.RunAnalysisAsync());
+        await Step("verificar", 30, 29, () => Vm.OpenConcreteChecksAsync());
+        await Step("memorial", 7.3, 8.7, Memorial);
+        await Step("P-Delta", 20, 17, () => Vm.RunAnalysisAsync(secondOrder: true));
         await Close();
     }
 
@@ -54,9 +56,9 @@ public sealed class PerformanceWatchTests : IDisposable
     {
         await Open("predio-concreto-8-pavimentos");
         Vm.Session.History.Execute(Reacao.Editor.Editing.PlateEdits.SetPlates([.. Vm.Session.Document.Plates.Keys], meshSize: 1));
-        await Step("calcular", 6.7, 3.3, () => Vm.RunAnalysisAsync());
-        await Step("verificar", 7, 8.7, () => Vm.OpenConcreteChecksAsync());
-        await Step("P-Delta", 36, 37, () => Vm.RunAnalysisAsync(secondOrder: true));
+        await Step("calcular", 5, 3.9, () => Vm.RunAnalysisAsync());
+        await Step("verificar", 20, 27, () => Vm.OpenConcreteChecksAsync());
+        await Step("P-Delta", 12, 12, () => Vm.RunAnalysisAsync(secondOrder: true));
         await Close();
     }
 
@@ -65,10 +67,10 @@ public sealed class PerformanceWatchTests : IDisposable
     {
         await Step("abrir", 0.1, 0.01, () => Open("predio-aco-5-pavimentos"));
         await Step("calcular", 46, 49, () => Vm.RunAnalysisAsync());
-        await Step("verificar", 2.0, 4.3, () => Vm.OpenMemberChecksAsync());
+        await Step("verificar", 2.3, 1.9, () => Vm.OpenMemberChecksAsync());
         await Step("gerar ligações", 14, 28, GenerateConnections);
         await Step("calcular com as ligações", 46, 49, () => Vm.RunAnalysisAsync());
-        await Step("memorial", 83, 133, Memorial);
+        await Step("memorial", 45, 59, Memorial);
         await Close();
     }
 
@@ -87,11 +89,11 @@ public sealed class PerformanceWatchTests : IDisposable
         Vm.Registry.Run("loads.wind");
         Vm.Wind!.V0 = "30";
         Vm.Wind.GenerateCommand.Execute(null);
-        await Step("calcular", 2.8, 0.8, () => Vm.RunAnalysisAsync());
+        await Step("calcular", 2.8, 5.1, () => Vm.RunAnalysisAsync());
         await Step("verificar", 2.9, 1.8, () => Vm.OpenMemberChecksAsync());
-        await Step("gerar ligações", 7, 3.3, GenerateConnections);
-        await Step("calcular com as ligações", 0.8, 0.8, () => Vm.RunAnalysisAsync());
-        await Step("verificar ligações", 11, 20, () => Vm.OpenConnectionChecksAsync());
+        await Step("gerar ligações", 9.8, 8.5, GenerateConnections);
+        await Step("calcular com as ligações", 1.9, 5.2, () => Vm.RunAnalysisAsync());
+        await Step("verificar ligações", 6.3, 11, () => Vm.OpenConnectionChecksAsync());
         var html = "";
         await Step("memorial", 2.5, 2.2, async () =>
         {

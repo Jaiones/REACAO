@@ -110,7 +110,7 @@ public static partial class SlabChecks
         var copy = ModelFile.FromJson(ModelFile.ToJson(document), out _);
         foreach (var p in copy.Plates.ToList())
             copy.SetPlate(p with { StiffnessFactor = 1 / Math.Max(1, cracked.GetValueOrDefault(p.Id, 1)) });
-        var beams = BeamCorrections(document, set, null, immediate: true);
+        var beams = BeamCorrections(document, set, immediate: true);
         foreach (var m in copy.Members.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).ToList())
             copy.ReplaceMember(m.WithModifiers(IsColumn(document, m) ? null
                 : (m.Modifiers ?? new StiffnessModifiers()) with { BendingY = 1 / Math.Max(1, beams(m.Id) ?? 1), BendingZ = 1 }));
