@@ -185,7 +185,7 @@ public sealed class UnderlayTools
         // Como a tela: concreto sem seções dadas sai pré-dimensionado, com a viga embutida sobre portas e janelas.
         var preSize = start == IfcStructureChoice.Concrete && string.IsNullOrWhiteSpace(column) && string.IsNullOrWhiteSpace(beam);
         var layout = IfcStructureProposal.Layout(half => Reacao.Interop.Ifc.IfcStructureLayout.Propose(plan, maxSpan: maxSpan,
-            storeys: storeys is { Length: > 0 } ? storeys : null, spanFor: preSize ? IfcStructureProposal.SpanFor : null, jambHalf: half), preSize, choice.Material);
+            storeys: storeys is { Length: > 0 } ? storeys : null, spanFor: preSize ? IfcStructureProposal.SpanFor : null, jambHalf: half), preSize, choice);
         var sizing = new List<string>();
         var (ops, items) = IfcStructureProposal.Build(document, layout, choice, preSize, slabs, ProposalNames.Plain(support), sizing);
         if (layout.Columns.Count == 0 || ops.Count == 0)

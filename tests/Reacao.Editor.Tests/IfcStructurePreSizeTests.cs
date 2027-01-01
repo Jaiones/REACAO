@@ -152,4 +152,45 @@ public sealed class IfcStructurePreSizeTests
         Assert.Equal("Ret 20x35", column.Secao);
         Assert.Equal(30, column.Rotacao!.Value, 6);
     }
+
+    /// <summary>
+    /// Pilar embutido em parede fina (NBR 6118:2023, 13.2.3 e Tabela 13.1: lado de 14 a 19 cm com os esforços majorados por
+    /// γn = 1,95 − 0,05·b, b em cm, e área de ao menos 360 cm²). Casa de dois pavimentos de 2,8 m, sala de 8 × 4 m, paredes de
+    /// 12 cm, pilar no meio das paredes compridas. No térreo, em (4; 0): laje de 32 m² por 6 pilares = 5,33 m², extremidade,
+    /// um pavimento acima: Nd = 1,4·5,33·(12·1,7 + 1,5) = 163,5 kN, Ac = 2,2·163,5/23275 = 0,0155 m² (Pelizaro e Cunha, 2017,
+    /// Eq. 2 e 3, Tabela 10); × γn(14) = 1,25 → 0,0193 m², abaixo de 0,036: 0,036/0,14 = 25,7 → 30 cm. λ = 3,46·2,8/0,14 = 69,2,
+    /// até <see cref="IfcStructureProposal.ThinSlenderness"/>. Conferido na verificação do concreto (análise da casa com 4 kN/m
+    /// de parede nas vigas e 1 + 1,5 kN/m² na laje): o 14 × 30 passa com aproveitamento 0,78.
+    /// </summary>
+    [Fact]
+    public void Column_in_a_thin_wall_is_14_cm_with_gamma_n()
+    {
+        var columns = new List<IfcProposedColumn>();
+        var beams = new List<IfcProposedBeam>();
+        var slabs = new List<IfcProposedSlab>();
+        foreach (var (s, bottom, top) in new[] { ("T", 0.0, 2.8), ("S", 2.8, 5.6) })
+        {
+            foreach (var (x, y) in new[] { (0.0, 0.0), (4.0, 0.0), (8.0, 0.0), (0.0, 4.0), (4.0, 4.0), (8.0, 4.0) })
+                columns.Add(new(s, x, y, bottom, top));
+            foreach (var y in new[] { 0.0, 4.0 })
+            {
+                beams.Add(new(s, 0, y, 4, y, top, 0.12));
+                beams.Add(new(s, 4, y, 8, y, top, 0.12));
+            }
+            beams.Add(new(s, 0, 0, 0, 4, top, 0.12));
+            beams.Add(new(s, 8, 0, 8, 4, top, 0.12));
+            slabs.Add(new(s, [(0, 0), (4, 0), (8, 0), (8, 4), (4, 4), (0, 4)], top, 8, 4));
+        }
+
+        var layout = new IfcStructureLayout(columns, beams, slabs, []);
+        var (ops, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete, preSize: true);
+        // b (14) de través, em Y; h (30) ao longo da parede, em X
+        Assert.Equal("Ret 14x30", Section(ops, 4, 0, 0, 2.8));
+        // no topo do último lance a viga de 12 cm não recebe as barras de um pilar mais largo: fica o mínimo de 19 → 20 cm
+        Assert.Equal("Ret 20x20", Section(ops, 4, 0, 2.8, 5.6));
+
+        // a alternativa: lado mínimo de 19 cm, saliente na parede de 12
+        var (wide, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete with { ThinColumns = false }, preSize: true);
+        Assert.Equal("Ret 20x20", Section(wide, 4, 0, 0, 2.8));
+    }
 }
