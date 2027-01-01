@@ -1111,14 +1111,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// Laje apoiada na viga com malha grossa: a carga da casca junto ao pilar desce direto no nó, e a viga perde esforço
     /// (prédio de 16 pavimentos da UFRJ, contra a malha de 0,25 m: malha de 0,5 m, −3 % no momento e −9 % na cortante da
     /// ponta; 1 m, −20 % e −39 %). A malha de quadriláteros da laje-objeto refina sozinha junto aos pilares e não precisa
-    /// de aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests); a de triângulos (contorno torto) e as cascas lançadas à mão
+    /// de aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests). A de triângulos (contorno torto) ganha anéis de nós em volta dos
+    /// pilares e nós ao longo das vigas, e fecha a 5 % da cortante até 0,5 m: pendência acima disso. As cascas lançadas à mão
     /// não refinam: pendência quando o elemento ao longo da viga passa de 0,25 m, que fica a 3 % da cortante. shortcut: a
     /// laje-objeto só conta com uma borda colinear à viga; trocar por uma medida pela reação da casca se aparecer viga
     /// dentro de laje de contorno torto.
     /// </summary>
     internal static IEnumerable<CriteriaIssue> CoarseSlabMesh(StructuralModel model, Member m)
     {
-        const double fine = 0.25;
+        const double fine = 0.25, triangles = 0.5;
         var (a, b) = (m.StartPoint, m.EndPoint);
         var dir = (b - a).Normalized();
         static double ToSegment(Vector3 x, Vector3 p, Vector3 q)
@@ -1128,7 +1129,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             return (x - (p + pq * t)).Length;
         }
 
-        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > fine + 1e-9 && !Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(p)
+        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > triangles + 1e-9 && !Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(p)
             // Faixas sem capa (alveolar, steel deck) não viram cascas: a carga vai às vigas pelas faixas.
             && !(p.System is { Type: SlabType.HollowCore or SlabType.SteelDeck } strips && !(strips.Topping > 0))).FirstOrDefault(p =>
             Enumerable.Range(0, p.Outline.Count).Any(e =>
@@ -1139,7 +1140,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (coarse is not null)
         {
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
-                $"A laje {coarse.Id} apoiada nesta viga tem malha de triângulos de {coarse.MeshSize:0.##} m, acima de {fine:0.##} m, que não refina junto aos pilares: parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje ou deixe o contorno em esquadro.");
+                $"A laje {coarse.Id} apoiada nesta viga tem malha de triângulos de {coarse.MeshSize:0.##} m, acima de {triangles:0.##} m: mesmo com os nós a mais junto aos pilares, parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje ou deixe o contorno em esquadro.");
             yield break;
         }
 

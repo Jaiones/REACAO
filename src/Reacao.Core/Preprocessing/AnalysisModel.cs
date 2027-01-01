@@ -721,7 +721,8 @@ public sealed class AnalysisModel
             };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
-                ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, through, tolerance).Shells;
+                ?? PanelMesher.Polygon(model, polygon, plate.MeshSize, properties, plate.Openings, [.. through, .. BeamLinePoints(model, plate, tolerance)],
+                    tolerance, ColumnRefinement(model, plate, tolerance, rings: true)).Shells;
             if (ribs is null && plate.TwistFactor < 1 && RibbedTwist(plate) is null && shells.Any(s => s.IsTriangle))
             {
                 notes.Add($"Placa {plate.Id}: a malha tem triângulos, em que o fator de torção {plate.TwistFactor:0.##} quase não vale (o elemento prende a torção).");
@@ -1604,7 +1605,7 @@ public sealed class AnalysisModel
     /// 12 x 12 m com vigas a cada 6 m, −43% com passo de 1 m e −12% com 0,5 m; com as linhas, menos de 5% de 0,25 a 2 m
     /// (SlabBeamShearMeshTests). A malha de triângulos (contorno inclinado) não refina.
     /// </summary>
-    private static IReadOnlyList<Vector3> ColumnRefinement(StructuralModel model, Plate plate, double tolerance)
+    private static IReadOnlyList<Vector3> ColumnRefinement(StructuralModel model, Plate plate, double tolerance, bool rings = false)
     {
         var points = new List<Vector3>();
         if (plate.Kind == PlateKind.Wall || plate.MeshSize <= 0 || plate.Outline.Count < 3)
@@ -1635,6 +1636,12 @@ public sealed class AnalysisModel
             steps.Add(steps[^1] / 2);
         }
 
+        if (rings)
+        {
+            // Nos triângulos, o próprio pilar: a malha põe os anéis em volta dele.
+            return [.. columns.Select(n => new Vector3(n.X, n.Y, n.Z))];
+        }
+
         foreach (var n in columns)
         {
             var p = new Vector3(n.X, n.Y, n.Z);
@@ -1646,6 +1653,69 @@ public sealed class AnalysisModel
 
         return points;
     }
+
+    /// <summary>
+    /// Nós da malha de triângulos ao longo das vigas no plano da laje: a cada passo da malha e, perto de cada ponta, a meia
+    /// malha, um quarto, ... até 12,5 cm, como os anéis dos pilares. Sem eles, a viga só se ligava aos nós que caíam perto
+    /// dela e perdia carga junto ao pilar central (SlabBeamShearMeshTests).
+    /// </summary>
+    private static IEnumerable<Vector3> BeamLinePoints(StructuralModel model, Plate plate, double tolerance)
+    {
+        if (plate.Kind == PlateKind.Wall || plate.MeshSize <= 0)
+        {
+            yield break;
+        }
+
+        var o = plate.Outline;
+        var normal = PlaneGeometry.Normal(o);
+        static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
+        bool InPlane(Node n) => Math.Abs(Vector3.Dot(P(n) - o[0], normal)) <= tolerance;
+        var near = new List<double> { plate.MeshSize / 2 };
+        while (near[^1] / 2 >= 0.125 - 1e-9)
+        {
+            near.Add(near[^1] / 2);
+        }
+
+        foreach (var m in model.Members.Where(m => InPlane(m.Start) && InPlane(m.End)))
+        {
+            var (a, b) = (P(m.Start), P(m.End));
+            var length = (b - a).Length;
+            var parts = Math.Max(1, (int)Math.Ceiling(2 * length / plate.MeshSize - 1e-9));
+            var stations = Enumerable.Range(1, parts - 1).Select(k => length * k / parts)
+                .Concat(near.SelectMany(d => new[] { d, length - d }))
+                .Where(x => x > tolerance && x < length - tolerance)
+                .Order().ToList();
+            var kept = new List<double>();
+            foreach (var x in stations)
+            {
+                // Um nó só onde dois cairiam perto (a grade regular e o refino da ponta).
+                if (kept.Count == 0 || x - kept[^1] > 0.35 * Math.Min(Math.Min(x, length - x), plate.MeshSize))
+                {
+                    kept.Add(x);
+                }
+            }
+
+            foreach (var x in kept)
+            {
+                // Longe do contorno e das aberturas na escala do refino: colado neles, o Delaunay não fecha o contorno
+                // (a viga de borda já tem os nós do contorno).
+                var p = a + (b - a) * (x / length);
+                if (InsidePlate(plate, p, tolerance) && ToEdges(plate, p) > 0.35 * Math.Min(Math.Min(x, length - x), plate.MeshSize))
+                {
+                    yield return p;
+                }
+            }
+        }
+    }
+
+    private static double ToEdges(Plate plate, Vector3 p) =>
+        new[] { plate.Outline }.Concat(plate.Openings ?? []).SelectMany(loop => loop.Select((a, i) => (A: a, B: loop[(i + 1) % loop.Count])))
+            .Min(e =>
+            {
+                var ab = e.B - e.A;
+                var t = Math.Clamp(Vector3.Dot(p - e.A, ab) / Vector3.Dot(ab, ab), 0, 1);
+                return (e.A + ab * t - p).Length;
+            });
 
     /// <summary>
     /// Cantos das regiões da laje dentro dela: a malha passa por eles (linhas da grade nos quadriláteros, nós nos
