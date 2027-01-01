@@ -458,6 +458,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Estribos de 4 ramos ou mais nas vigas de concreto largas, com os estribos de dentro no desenho, na lista de ferros e no Revit, e a largura até a qual bastam 2 ramos em Configurações do concreto > Vigas.
 - As barras sugeridas na folha da barra, na verificação de concreto e nas fundações seguem o agregado do critério; as duas primeiras, também o estribo, as bitolas e as camadas. Antes usavam os valores padrão.
 - Laje treliçada: linhas de escoras na concretagem, distância entre elas e carga por metro, na janela de lajes e no memorial. (#1716)
+- Viga pré-moldada com capa moldada no local: a peça sozinha na montagem, com ou sem escora, os estribos que costuram o contato dos dois concretos e a flecha da montagem, pela NBR 9062:2017, 6.3, nas opções da aba Norma do tipo de barra. (#NNNN)
 - Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1716)
 
 ### Assistente de IA

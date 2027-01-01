@@ -847,6 +847,18 @@ U. R. Alonso, *Dimensionamento de fundações profundas*, 1989 (teste `AlonsoTes
 
 R. Eligehausen, R. Mallée e J. F. Silva, *Anchorage in Concrete Construction*, 2006, também lido por inteiro, não traz exemplo resolvido. A comparação dos modos de ruptura mostrou quatro que as bases não verificavam: arrancamento da cabeça do chumbador, rompimento lateral junto à borda, quebra da borda na frente do dente de cisalhamento e, nas bases de tubo, cantoneira e escada, quebra da borda pela cortante dos chumbadores. Entraram pelo ACI 318-19 (17.6.3, 17.6.4, 17.11.3, 17.7.2 e 17.8.3), com contas à mão em `ColumnBaseDesignTests`.
 
+## Viga com capa em duas etapas (01/01/2027)
+
+Exemplo 5.3 de K. S. Elliott, *Precast Concrete Structures*, 2002, p. 128-131 (BS 8110): peça de 30 × 40 cm com 20 cm de capa, vão de 6 m, 20,88 kN/m na montagem (`PrecastStageTests`).
+
+| Grandeza | Livro | Reação | Observação |
+|---|---|---|---|
+| Aço da montagem, M = 131,5 kN·m | 10,30 cm² | a menos de 0,35 cm² | Com o mesmo momento de cálculo; no Reação o peso leva 1,3 (Tabela 11.1, construção), e não 1,4 |
+| Aço total | 10,30 + 11,46 cm² | o da seção inteira com o momento total | A NBR 9062, 6.3.2, permite o cálculo monolítico no ELU, com o da montagem como mínimo; o BS 8110 soma as duas etapas |
+| Flecha da montagem | 12,4 mm | entra só o que passa da flecha do mesmo peso na seção completa | Parcela conferida pela solução fechada 5·q·ℓ⁴/384 |
+
+O contato entre os concretos confere com as Equações 1 e 2 e a Tabela 10 da NBR 9062 feitas à mão. Elliott (ex. 5.8) usa o dobro da tensão média na ponta do vão e toda a força no aço; a NBR usa a média com a parcela do concreto.
+
 ## Escoras da laje treliçada na concretagem (01/01/2027)
 
 Distância entre linhas de escoras pela treliça da vigota sozinha (`LatticeShoringTests`), contra a tabela 1 do catálogo Laje Fácil da Termotécnica (TTCA-TEC003, 2007), entre-eixo de 60 cm com EPS. A tabela não diz as cargas nem o coeficiente de flambagem da diagonal: o K = 0,8 das diagonais foi escolhido por ela, e a comparação é de ajuste, não prova independente. Nas 11 linhas o Reação fica entre 25 % abaixo e 10 % acima. Um caso (TR 12645, vão de 3,00 m) foi conferido à mão: uma linha de escoras no meio, aproveitamento de 0,99 no banzo superior.
