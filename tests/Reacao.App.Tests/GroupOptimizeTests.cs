@@ -186,6 +186,35 @@ public sealed class GroupOptimizeTests : IDisposable
     }
 
     [Fact]
+    public async Task Truss_shed_swap_reports_the_p_delta_of_the_final_arrangement()
+    {
+        // Galpão de tesoura de tubo da galeria: a P-Delta de um arranjo intermediário perdia combinações, e a janela dizia que
+        // o modelo não estava pronto, embora o arranjo final feche todas na 2ª ordem (o aviso agora vem da última análise).
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        g.ShedTruss = true;
+        Assert.True(g.Generate(), g.Summary);
+        Assert.True(vm.Registry.Run("loads.wind"));
+        vm.Wind!.V0 = "30";
+        vm.Wind.GenerateCommand.Execute(null);
+        await vm.RunAnalysisAsync();
+
+        var optimize = new GroupOptimizeViewModel(_s.L, vm.Session.Document);
+        optimize.Cancel();
+        await optimize.RunAsync(TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(_s.L["optgroups.pDeltaLost"], optimize.Message);
+        vm.Session.History.Execute(optimize.Accept()!);
+        await vm.RunAnalysisAsync();
+        var set = vm.LastResults!;
+        Assert.Equal(set.Model!.Combinations.Count, set.States.Count(s => s.Kind == Reacao.Editor.Results.ResultKind.Combination));
+        await vm.OpenMemberChecksAsync();
+        Assert.DoesNotContain(vm.MemberChecks!.Rows, r => r.Result.Status != Reacao.Codes.Design.CheckStatus.Ok);
+    }
+
+    [Fact]
     public async Task Lost_p_delta_combinations_say_nothing_was_checked_in_second_order()
     {
         // Pedido do coordenador (bateria de galpões, 25/12): a troca com P-Delta que perde combinações não pode parecer pronta.

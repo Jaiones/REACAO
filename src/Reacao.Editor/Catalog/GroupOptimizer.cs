@@ -348,7 +348,11 @@ public static class GroupOptimizer
         for (var extra = 0; confirm && extra < 3; extra++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var again = analyze(current) ?? firstOrder?.Invoke(current);
+            // A P-Delta que vale no aviso é a do arranjo final: a do laço principal era de um arranjo anterior (no galpão de
+            // tesoura da galeria, ela perdia combinações e a tela dizia que o modelo não estava pronto, mas o final fechava todas).
+            var second = analyze(current);
+            lastClosed = second is not null;
+            var again = second ?? firstOrder?.Invoke(current);
             if (again is null)
                 break;
             analyses++;
