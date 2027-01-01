@@ -401,9 +401,9 @@ public static partial class FoundationDesigner
                             Sym("τSd", tau, "kPa", "|Nd|/((b⊥ + 2·a∥)·d)"), Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
                             Sym(alongA ? "As,sup,b" : "As,sup,a", tie is { } t ? StrutAndTie.TieSteel(t) * 1e4 : double.NaN, "cm²", "tirante de cima transversal à viga, Pd·(b − b⊥)/(8d)")));
                 }), alongA ? "As,sup,b" : "As,sup,a"));
-                edgeNotes.Add(new(CriteriaIssueKind.Note, "VIGA_ALAVANCA_TRACAO", "O pilar de divisa fica tracionado e a viga alavanca inverte: "
-                    + (f.LeverBeam is null ? "sem a seção gravada, ela não foi verificada com a tração embaixo." : "ancore com gancho na ponta da divisa as barras de baixo, que o desenho traz retas."),
-                    Norm with { Item = "9.4.2" }));
+                if (f.LeverBeam is null)
+                    edgeNotes.Add(new(CriteriaIssueKind.Note, "VIGA_ALAVANCA_TRACAO", "O pilar de divisa fica tracionado e a viga alavanca inverte: sem a seção gravada, ela não foi verificada com a tração embaixo.",
+                        Norm with { Item = "9.4.2" }));
             }
 
             // Empuxo do pórtico da viga alavanca com o pilar, que a análise não tem porque a viga não está nela.

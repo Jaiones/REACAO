@@ -41,7 +41,7 @@ public static class FoundationChecks
     /// <summary>
     /// Com a fundação baixa para ancorar as barras do pilar de concreto, a nota ANCORAGEM_ESPERAS com a altura que resolve. Quem reprova é o
     /// pilar (ANCORAGEM_FUNDACAO); a altura gravada não muda sozinha.
-    /// shortcut: só na janela de Fundações, porque dimensiona o pilar de novo (uns 0,2 s cada); em <see cref="Run"/> entra quando isso for lido do pilar já verificado.
+    /// shortcut: só na janela de Fundações, porque dimensiona os pilares de novo (1,5 s cada na primeira vez; no desenho da janela isso já é feito); em <see cref="Run"/> entra quando isso for lido do pilar já verificado.
     /// </summary>
     public static MemberCheckResult WithStarters(StructuralModel model, Foundation f, MemberCheckResult result, IDesignForces forces)
     {

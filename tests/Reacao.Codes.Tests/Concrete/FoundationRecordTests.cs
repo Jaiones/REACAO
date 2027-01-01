@@ -482,7 +482,17 @@ public class FoundationRecordTests
         Assert.Equal(holds, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Ok);
         Assert.Equal(StrutAndTie.TieSteel(pull * (1.5 - 0.3) / (8 * 0.54)) * 1e4, Sym("BIELA_TRACAO", "As,sup,b"), 6);
         Assert.Equal(Sym("VIGA_ALAVANCA_SECAO", "Md") * -n / 1120, Sym("VIGA_ALAVANCA_SECAO", "Md,inf"), 6);
-        Assert.Contains(r.Notes, x => x.Id == "VIGA_ALAVANCA_TRACAO");
+        // Com a seção, a viga é verificada invertida, e as barras sugeridas embaixo ancoram na divisa com gancho; sem a seção, fica a nota.
+        Assert.DoesNotContain(r.Notes, x => x.Id == "VIGA_ALAVANCA_TRACAO");
+        Assert.Contains(FoundationDesigner.Check(Strap, _ => [new("ELS", false, 800), new("ELU", true, 1120), new("VENTO", true, n)], At).Notes, x => x.Id == "VIGA_ALAVANCA_TRACAO");
+        double Low(IReadOnlyList<FoundationBars> bars, double pulled) => FoundationDesigner.Check(f with { Bars = bars }, _ => [new("ELS", false, 800), new("ELU", true, 1120), new("VENTO", true, pulled)], At)
+            .Checks.Single(k => k.Id == "VIGA_ALAVANCA_BARRAS").Trail.Symbols.Single(x => x.Name == "ancoragem inferior").Value;
+        var strong = FoundationDesigner.LeverBars(f, FoundationDesigner.Check(f, _ => [new("ELS", false, 800), new("ELU", true, 1120), new("VENTO", true, 20 * n)], At));
+        Assert.Equal(0, Low(strong, 1)); // sem tração
+        // No pilar de 30 cm a barra com gancho entra 30 − 5 − φ de cima; a força é Md,inf decalado de d sobre 0,9·d. A seção de Md,inf fica a menos de d da face.
+        var (low, top) = (strong.Single(b => b.Position == LeverPositions.Bottom), strong.Where(b => b.Position == LeverPositions.Top || b.Position == LeverPositions.TopShort).Max(b => b.Diameter));
+        Assert.InRange(Low(strong, 20 * n), 0.5, 1);
+        Assert.Equal(Low(strong, 20 * n) * low.Count, Low([.. strong.Select(b => b == low ? b with { Count = 2 * low.Count } : b)], 20 * n) * 2 * low.Count, 6);
     }
 
     [Fact]
