@@ -160,8 +160,8 @@ public sealed partial class ConcreteMemberDesigner
         // 2ª ordem local do pilar inteiro. Sem eixo de simetria (L), a flambagem é em torno do eixo principal fraco: o raio de giração
         // mínimo nas duas direções, a favor da segurança.
         var axes = m.LocalAxes();
-        var (reachY, _, freeY) = BracedLength(model, m, new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
-        var (reachZ, _, freeZ) = BracedLength(model, m, new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]));
+        var (reachY, _, freeY, _) = BracedLength(model, m, new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
+        var (reachZ, _, freeZ, _) = BracedLength(model, m, new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]));
         var (bracedY, bracedZ) = (design.BucklingY is null ? reachY : m.Length, design.BucklingZ is null ? reachZ : m.Length);
         var (leY, leZ) = (Le(design.BucklingY, m, reachY, freeY), Le(design.BucklingZ, m, reachZ, freeZ));
         (freeY, freeZ) = (freeY && leY > reachY * (1 + 1e-9), freeZ && leZ > reachZ * (1 + 1e-9));
@@ -308,6 +308,9 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         checks.AddRange(shear.Checks);
+        if (model.Reinforcements.Any(r => r.Member == m.Id))
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_GRAVADAS_SEM_USO",
+                "Este pilar em L, T ou U tem barras ou estribos gravados, que o cálculo não usa: a verificação, a lista de ferros e o desenho seguem com a armadura automática."));
         if (criteria.MaxSteelRatio is { } ratio)
             checks.Add(ProjectSteelRatio(cage.Area, ac, ratio, worst.Combination, worst.X, worst.F));
         if (ColumnOnBeam(model, m, concrete, cover) is { } onBeam)
