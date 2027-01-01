@@ -81,6 +81,42 @@ public class BeamDetailingTests
     }
 
     [Fact]
+    public void Axial_tension_lengthens_the_cut_bar_and_is_anchored_at_the_end_support()
+    {
+        // NBR 6118:2023, 17.2.2 e 18.3.2.4-b: com tração N, a face de baixo pede My + N·(h/2 − 0,1·d) no lugar de My (equilíbrio em torno das barras de cima,
+        // z = 0,9·d), e o apoio extremo ancora (a_ℓ/d)·Vd + Nd. Viga de ThirdBarIsCut..., M = 60x − 10x², com N = 60 kN.
+        const double n = 60;
+        var d = 0.5 - 0.03 - 0.005 - 0.016 / 2;
+        var arm = 0.25 - 0.1 * d;
+        BeamDetailingResult Run(double pull) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, BeamDetailing.Envelope(
+                [[.. Enumerable.Range(0, 241).Select(i => L * i / 240).Select(x => new Reacao.Codes.Design.SectionForces(x, pull, 0, Q * (L / 2 - x), 0, Q * x * (L - x) / 2, 0))]], arm: arm),
+            new AdoptedBars(3, 0.016), null, new(0.005, 0.15), new ConcreteDesignParameters(30), new EndSupport(0.20, 0.20), new EndSupport(0.20, 0.20), fullBottom: false);
+        double Cut(double pull) => Run(pull).Bars.Single(b => b.Role == "cortada").Start;
+        var cap = 2 * Math.PI * 0.016 * 0.016 / 4 * 500_000 / 1.15 * 0.9 * d;
+        double At(double pull) => (60 - Math.Sqrt(3600 - 40 * (cap - pull * arm))) / 20 - d - 10 * 0.016;
+        Assert.Equal(At(n), Cut(n), 0.02);
+        Assert.True(Cut(n) < Cut(0) - 0.05);
+
+        // No meio do vão o que a tração acrescenta embaixo é N·(h/2 − 0,1·d), e em cima nada, com M = 90 kN·m; no apoio, sem momento, o mesmo nas duas faces.
+        var points = BeamDetailing.Envelope([[new(0, n, 0, 60, 0, 0, 0), new(3, n, 0, 0, 0, 90, 0)]], arm: arm);
+        Assert.Equal((n, n * arm, n * arm), (points[0].Pull, points[0].BottomPull, points[0].TopPull));
+        Assert.Equal(n * arm, points[1].BottomPull, 9);
+        Assert.Equal(0, points[1].TopPull, 9);
+
+        // Ancoragem no apoio, com V = 60 kN e a_ℓ = d: 120 kN em vez de 60 em duas φ 16, quando a força manda.
+        DetailingCheck Held(double pull) => Run(pull).Checks.Single(c => c.Id == "ANCORAGEM_APOIO");
+        var full = 0.7 * Anchorage.Basic(0.016, new ConcreteDesignParameters(30)) / (2 * Math.PI * 0.016 * 0.016 / 4 * 500_000 / 1.15);
+        Assert.Equal(Math.Max(full * (60 + n), Held(0).Required), Held(n).Required, 1e-6);
+    }
+
+    [Fact]
+    public void Bars_pushed_to_the_second_layer_are_compared_with_their_own_depth()
+    {
+        // Viga de 50 cm, 4 φ 16: 1ª camada a 4,3 cm da face e duas barras que desceram à 2ª, a 8,7 cm. Σ As,i·d_i = 2·2,011·(45,7 + 41,3) = 349,8 cm³.
+        Assert.Equal(349.8e-6, ConcreteMemberDesigner.Given([(0.016, 0.043), (0.016, 0.043), (0.016, 0.087), (0.016, 0.087)], 0.50), 1e-7);
+    }
+
+    [Fact]
     public void Bottom_anchorage_takes_more_bars_then_hairpins_and_then_fails()
     {
         // Pilar de 20 cm e 4 φ 8, duas no apoio: ancoram 1,01·0,166/0,187 = 0,89 cm² (0,7·ℓb = 0,187 m). Com V = 30 kN a biela
@@ -909,6 +945,52 @@ public class ConcreteBeamDetailTests
     }
 
     [Theory]
+    [InlineData(0, "barras de baixo no nó 1 ")]
+    [InlineData(20, "barras de baixo e de cima no nó 1 ")]
+    public void A_support_without_width_asks_for_the_bars_that_need_it(double fixedEnd, string expected)
+    {
+        // Viga de 4 m sobre apoios sem pilar no modelo; no engastado o momento negativo da ponta também precisa de ancoragem (NBR 6118:2023, 18.3.2.3).
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 4, 0, 0);
+        m.AddMember(new(1, m.GetNode(1), m.GetNode(2), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50)), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        foreach (var n in new[] { 1, 2 })
+            m.AddSupport(Reacao.Core.Model.Support.Fixed(m.GetNode(n)));
+        var forces = new SpanForces((_, x) => (40 - 20 * x, 10 * x * (4 - x) - fixedEnd), _ => 4);
+        var notes = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []).Single().Notes;
+        Assert.Contains(notes, n => n.Id == "ANCORAGEM_APOIO_SEM_LARGURA" && n.Message.Contains(expected));
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0.05, true)] // 0,72° em 4 m
+    [InlineData(0.50, false)] // 7,1°: muda de direção de propósito
+    public void Beams_that_almost_line_up_say_so(double shift, bool warns)
+    {
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+        for (var i = 0; i < 3; i++)
+        {
+            m.AddNode(1 + i, 4 * i, i == 2 ? shift : 0, 0);
+            m.AddNode(11 + i, 4 * i, i == 2 ? shift : 0, 3);
+            m.AddMember(new(10 + i, m.GetNode(1 + i), m.GetNode(11 + i), Rect(0.20, 0.20), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+        }
+
+        foreach (var i in new[] { 1, 2 })
+            m.AddMember(new(i, m.GetNode(10 + i), m.GetNode(11 + i), Rect(0.15, 0.40), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        var forces = new SpanForces((id, x) => id < 10 ? (20 - 10 * x, 5 * x * (4 - x)) : (0, 0), id => id < 10 ? 4 : 3);
+        var results = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []);
+        foreach (var (id, other) in new[] { (1, 2), (2, 1) })
+        {
+            var notes = results.Single(r => r.MemberId == id).Notes.Where(n => n.Id == "VIGA_QUASE_ALINHADA").ToList();
+            Assert.Equal(warns ? 1 : 0, notes.Count);
+            Assert.All(notes, n => Assert.Contains($"No nó 12 a viga {other} segue esta com 0,72° de desvio (5,0 cm", n.Message));
+        }
+    }
+
+    [Theory]
     [InlineData(120, true)]
     [InlineData(900, false)]
     public void HairpinsSitAboveTheBottomBarsInsideTheEndColumn(double shear, bool holds)
@@ -933,6 +1015,11 @@ public class ConcreteBeamDetailTests
         if (!holds)
         {
             Assert.True(checks.Single(c => c.Id == "ANCORAGEM_APOIO").Utilization > 1);
+            // A nota diz, por apoio, a medida que falta: o arredondamento para cima do que a ancoragem passa do que cabe.
+            var ends = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []).Single(r => r.MemberId == 1).Notes.Where(n => n.Id == "ANCORAGEM_APOIO_SAIDA").ToList();
+            var end = d.Result.Anchorages[0];
+            Assert.Equal(2, ends.Count);
+            Assert.Contains($"aumente em {Math.Ceiling((end.Needed - end.Room) * 100):0} cm a medida do apoio", ends[0].Message);
             return;
         }
 
@@ -1212,6 +1299,7 @@ public class ConcreteBeamDetailTests
         // O meio do vão continua com o passo gravado, e os a mais têm a marca dos outros: a lista de ferros os soma.
         Assert.All(x.Zip(x.Skip(1)).Where(p => p.First > 1.5 && p.Second < 4), p => Assert.Equal(0.20, p.Second - p.First, 6));
         Assert.Contains(hoops, b => b.Lap);
+        Assert.False(ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.ThinLaps);
         Assert.Single(ConcreteMemberDesigner.BeamRebars(m, 1, forces)!.Bars.Where(b => b.Kind == Reacao.Codes.Concrete.RebarKind.Stirrup).Select(b => b.Mark).Distinct());
     }
 
@@ -1383,6 +1471,16 @@ public class ConcreteBeamDetailTests
         var free = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
         Assert.False(Loose(free));
         Assert.True(free.Top!.Diameter < 0.016);
+
+        // Sem bitola mais fina para escolher, mais barras da mesma baixam a tensão e o ℓb,nec (9.4.2.5); a escolhida pelo engenheiro fica como está.
+        m.SetDesignCriterion(new("Só φ 16", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new() { Role = Reacao.Core.Model.MemberRole.Beam })
+            { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.BarDiameters] = "16" } });
+        m.RemoveMember(1);
+        m.AddMember(new(1, m.GetNode(11), m.GetNode(12), Rect(0.14, 0.35), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam }, Criterion = new("Só φ 16") });
+        var more = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        Assert.False(Loose(more));
+        Assert.Equal((0.016, 3), (more.Top!.Diameter, more.Top.Count));
+        Assert.True(Loose(ConcreteMemberDesigner.DetailBeam(m, 1, forces, top: new(2, 0.016))!));
     }
 
     [Fact]
