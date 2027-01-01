@@ -190,6 +190,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 176. #1723: Lajes de concreto sobre pilar encostado na viga, com o nó dele além da largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa nervurada, 1,81 no lugar de 0,82 de aproveitamento na cortante).
 177. #1736: Lajes de concreto nervuradas em duas direções, ou com fator de torção, com as nervuras (ou as barras) giradas em relação ao contorno: calcule e verifique de novo e refaça as barras (a laje era calculada como se as nervuras seguissem a malha: num painel de 8 × 8 m com elas a 45°, flecha de 17,9 no lugar de 9,8 mm e os momentos de cada direção de outro modelo).
 178. #1736: Lajes de concreto nervuradas em duas direções: verifique de novo e refaça as barras (a tração no plano da laje não entrava na armadura nem baixava a cortante resistente: num prédio com nervuradas, a barra de cima da nervura sobe até um terço; nas maciças medidas, no máximo 2 %).
+179. #0000: Cascas empenadas (quatro nós fora de um plano) com temperatura: calcule e verifique de novo (a carga térmica ficava no plano médio sem o momento do desvio e não se equilibrava: numa placa livre de 2 × 2 m com 0,4 m de desnível e 30 °C, a quina subia 12,7 mm no lugar de 0,12 mm; a retração das etapas construtivas tinha o mesmo erro).
 
 ### Aço e estabilidade (v0.4)
 
