@@ -307,8 +307,11 @@ public static class LinearStaticAnalysis
     {
         private const int Capacity = 32;
 
-        /// <summary>Coeficientes guardados ao todo (400 MB): num modelo grande ficam poucas fatorações.</summary>
-        private const long MaxStored = 50_000_000;
+        /// <summary>
+        /// Coeficientes guardados ao todo: 1/16 da memória do computador, e 400 MB no mínimo. Num prédio de aço com laje, 400 MB
+        /// dão para 7 das 35 matrizes diferentes dos contraventos, e cada combinação fatorava de novo as que já tinham saído.
+        /// </summary>
+        private static readonly long MaxStored = Math.Max(50_000_000, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 16 / sizeof(double));
 
         private readonly LinkedList<(SparseMatrix Matrix, long Print, Cholesky Factor, long Stored)> _entries = new();
         private long _stored;
@@ -347,6 +350,31 @@ public static class LinearStaticAnalysis
             return null;
         }
 
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<long, object> _gates = new();
+
+        /// <summary>
+        /// A fatoração da matriz: a guardada, ou a de <paramref name="factor"/>, que é guardada. Quem pede a mesma matriz ao mesmo
+        /// tempo espera a primeira em vez de fatorar também.
+        /// </summary>
+        internal Cholesky? GetOrFactor(SparseMatrix matrix, Func<Cholesky?> factor)
+        {
+            lock (_gates.GetOrAdd(matrix.Fingerprint(), _ => new object()))
+            {
+                if (Find(matrix) is { } kept)
+                {
+                    return kept;
+                }
+
+                var made = factor();
+                if (made is not null)
+                {
+                    Keep(matrix, made);
+                }
+
+                return made;
+            }
+        }
+
         /// <summary>A fatoração usada por último, que empresta a ordem de eliminação à próxima.</summary>
         internal Cholesky? Latest
         {
@@ -365,7 +393,7 @@ public static class LinearStaticAnalysis
         /// <summary>Quantas fatorações foram feitas e guardadas.</summary>
         internal int Factored { get; private set; }
 
-        internal void Keep(SparseMatrix matrix, Cholesky factor)
+        private void Keep(SparseMatrix matrix, Cholesky factor)
         {
             var print = matrix.Fingerprint();
             var stored = factor.Stored;
@@ -2150,14 +2178,14 @@ public static class LinearStaticAnalysis
                     {
                         if (chol is null)
                         {
-                            chol = Cholesky.TryFactor(kq, out var failed, like: options.Nearby ?? options.Ordering);
+                            var failed = -1;
+                            Cholesky? Factor() => Cholesky.TryFactor(kq, out failed, like: options.Nearby ?? options.Ordering);
+                            chol = options.Factors is { } kept ? kept.GetOrFactor(kq, Factor) : Factor();
                             if (chol is null)
                             {
                                 var dof = independent[failed];
                                 throw new MechanismException(nodes[dof / DofPerNode].Id, DofNames[dof % DofPerNode], () => ShortBar(model) ?? MechanismMode.Explain(kq, independent, nodes));
                             }
-
-                            options.Factors?.Keep(kq, chol);
                         }
 
                         options.Nearby = chol;

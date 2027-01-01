@@ -246,6 +246,33 @@ public class NonlinearTests
     }
 
     /// <summary>
+    /// Balanço com deformação por cortante e fatores de rigidez (0,8 no axial, 0,4 e 0,5 na flexão, 0,3 na torção), carga
+    /// pequena: grandes deslocamentos dão a estática de 1ª ordem, e a flecha é P·L³/(3·f·E·I) + P·L/(G·A_v) (viga de
+    /// Timoshenko; Timoshenko e Gere, Mechanics of Materials). Os fatores entravam duas vezes (0,4 virava 0,16) quando a barra
+    /// tinha cortante, seção variável ou liberação de cortante (relato da ponte com o OpenSees).
+    /// </summary>
+    [Fact]
+    public void Grandes_deslocamentos_com_cortante_usam_os_fatores_de_rigidez_uma_vez()
+    {
+        const double e = 200e6, g = 77e6, l = 3, p = 1e-3;
+        var mat = new Material("aço", e, 0, g);
+        var sec = new Section("I", 5e-3, 8e-5, 2e-5, 3e-7, ShearAreaY: 2e-3, ShearAreaZ: 2.5e-3);
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, l, 0, 0);
+        model.AddMember(new Member(1, a, b, sec, mat) { Modifiers = new StiffnessModifiers(Axial: 0.8, BendingY: 0.4, BendingZ: 0.5, Torsion: 0.3) });
+        model.AddSupport(Support.Fixed(a));
+        var lc = new LoadCase("P").Add(new NodalLoad(b, Fx: p, Fy: p, Fz: -p, Mx: p));
+        var linear = LinearStaticAnalysis.Run(model, lc).Displacement(2);
+        var large = LargeDisplacementAnalysis.Run(model, lc, steps: 1)[^1].Displacements[2];
+        Near(-p * l * l * l / (3 * 0.4 * e * 8e-5) - p * l / (g * 2.5e-3), linear.Uz, relative: 1e-6);
+        Near(linear.Ux, large.Ux, relative: 1e-4);
+        Near(linear.Uy, large.Uy, relative: 1e-4);
+        Near(linear.Uz, large.Uz, relative: 1e-4);
+        Near(linear.Rx, large.Rx, relative: 1e-4);
+    }
+
+    /// <summary>
     /// Rótulas com interação N–M num pórtico de um vão com carga lateral (viga sem rótulas, rótulas no pé e no topo
     /// dos pilares). Diagrama linear, Mp(N) = M0·(1 − |N|/Ny). No colapso por deslocamento lateral as quatro rótulas
     /// escoam com o mesmo |N| = V = 2·Mp/L (cortante da viga), o que dá Mp = M0/(1 + 2·M0/(L·Ny)) e H = 4·Mp/h

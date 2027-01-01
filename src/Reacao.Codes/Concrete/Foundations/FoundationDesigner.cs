@@ -182,7 +182,7 @@ public static partial class FoundationDesigner
     /// de corpo rígido): −Nd ≤ 0,9·W. Nulo quando nenhuma combinação última traciona. Sem peso conhecido, W = 0 e a
     /// verificação falha, para não passar em silêncio.
     /// </summary>
-    internal static MemberCheck? Uplift(IReadOnlyList<FoundationLoad> loads, double weight, string what)
+    internal static MemberCheck? Uplift(IReadOnlyList<FoundationLoad> loads, double weight, string what, string pull = "força normal de cálculo (negativa: tração)")
     {
         var worst = loads.Where(l => l.Ultimate && l.N < 0).MinBy(l => l.N);
         if (worst is null)
@@ -190,7 +190,7 @@ public static partial class FoundationDesigner
         var u = weight > 0 ? -worst.N / (FavorableWeight * weight) : double.PositiveInfinity;
         return new MemberCheck("ARRANCAMENTO", "Arrancamento", Geotechnical with { Item = "6.2.1.1.2" }, worst.Combination, 0, u,
             Step("ARRANCAMENTO", $"Pilar tracionando {what}", "−Nd ≤ W/1,2", u,
-                Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("W", weight, "kN", "peso da sapata e do aterro"),
+                Sym("Nd", worst.N, "kN", pull), Sym("W", weight, "kN", "peso da sapata e do aterro"),
                 Sym("W/1,2", FavorableWeight * weight, "kN", "peso favorável minorado por γm = 1,2")));
     }
 
@@ -331,16 +331,15 @@ public static partial class FoundationDesigner
         // direção, distribuição plana numa direção (triangular no trecho em contato) e a aba do lado de menor pressão como
         // balanço a partir da face do pilar: Md = ∫(γ·w − σ)·s ds por metro, com γ = 0,9 e 1,4 no peso (o pior). Com Md > 0
         // a face de cima precisa de armadura de flexão (22.6.4.1.3, que manda a sapata seguir as lajes, e 17.3.5.2.1 para a
-        // mínima): o detalhamento não a desenha, então fica a pendência com Md e As.
-        var lifted1 = loads.Where(l => l.Ultimate && l.N + 0.9 * f.Weight > 0 && Eccentricity(f, l) < 1
-                && l.AtBase(f.H) is var (ma0, mb0) && SpreadFooting.SoilPressureBiaxial(l.N + 0.9 * f.Weight, ma0, mb0, f.A, f.B) is { ContactRatio: < 1 - 1e-9 }).Select(l =>
+        // mínima), nas posições "superior a" e "superior b" (WithTop); sem elas gravadas fica a pendência com Md e As.
+        var flaps = loads.Where(l => l.Ultimate && l.N + 0.9 * f.Weight > 0 && Eccentricity(f, l) < 1
+                && l.AtBase(f.H) is var (ma0, mb0) && SpreadFooting.SoilPressureBiaxial(l.N + 0.9 * f.Weight, ma0, mb0, f.A, f.B) is { ContactRatio: < 1 - 1e-9 }).SelectMany(l =>
         {
             var (ma, mb) = l.AtBase(f.H);
             return new[] { (Dir: "a", M: ma, Len: f.A, Wid: f.B, Col: f.Ap, At: f.ColumnA), (Dir: "b", M: mb, Len: f.B, Wid: f.A, Col: f.Bp, At: f.ColumnB) }
-                .Select(d => (l.Combination, d.Dir, Md: new[] { 0.9, 1.4 }.Max(g => TopMoment(l.N, g * f.Weight, d.M, d.Len, d.Wid, d.Col, d.At))))
-                .MaxBy(x => x.Md / f.FaceSection(x.Dir == "a").Modulus);
-        }).Where(x => x.Md > 1e-6).OrderByDescending(x => x.Md / f.FaceSection(x.Dir == "a").Modulus).Take(1).ToList();
-        foreach (var lifted in lifted1)
+                .Select(d => (l.Combination, d.Dir, Md: new[] { 0.9, 1.4 }.Max(g => TopMoment(l.N, g * f.Weight, d.M, d.Len, d.Wid, d.Col, d.At))));
+        }).Where(x => x.Md > 1e-6).OrderByDescending(x => x.Md / f.FaceSection(x.Dir == "a").Modulus).ToList();
+        foreach (var lifted in flaps.Take(1))
         {
             // Sem armadura em cima, a aba é concreto simples nessa face (24.1): vale a tração do concreto no ELU (24.5.1), com
             // σct,Rd = 0,85·fctk,inf/γc e γc = 1,2·1,4 (24.5.2.1 e 24.5.2.2), por metro: Mrd = σct,Rd·W, W = h²/6 na altura constante.
@@ -363,14 +362,28 @@ public static partial class FoundationDesigner
 
             var asTop = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.DesignSingly(1, mean, mean - (f.H - f.D), lifted.Md, concrete);
             var need = Math.Max(asTop.AsRequired, asTop.AsMin);
+            // A verificação é a da pior direção; a área, a de cada uma, na largura toda. Zero onde o concreto simples basta.
+            double Total(string dir)
+            {
+                var (w, depth) = f.FaceSection(dir == "a");
+                var md = flaps.Where(x => x.Dir == dir).Select(x => x.Md).DefaultIfEmpty(0).Max();
+                if (md <= (plainOk ? 0.85 * 0.7 * concrete.Fctm / (1.2 * 1.4) * w : 0))
+                    return 0;
+                var steel = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.DesignSingly(1, depth, depth - (f.H - f.D), md, concrete);
+                return Math.Max(steel.AsRequired, steel.AsMin) * (dir == "a" ? f.B : f.A);
+            }
+
+            var (totalA, totalB) = (Total("a"), Total("b"));
+            var positions = $"sugira ou digite no Detalhamento {string.Join(" e ", new[] { (totalA, CapBars.TopA), (totalB, CapBars.TopB) }.Where(x => x.Item1 > 0).Select(x => $"\"{x.Item2}\""))} e grave";
             checks.Add(new MemberCheck("FLEXAO_FACE_SUPERIOR", "Face de cima da aba sem solo embaixo", Norm with { Item = "22.6.4.1.3 e 17.3.5.2.1" }, lifted.Combination, 0,
                 asTop.X / asTop.XLimit,
                 Step("FLEXAO_FACE_SUPERIOR", $"Aba na direção de {lifted.Dir} do lado que descola, em balanço da face do pilar", "x ≤ x,lim", asTop.X / asTop.XLimit,
                     Sym("Md", lifted.Md, "kN·m/m", "peso da sapata e do aterro (γ 0,9 ou 1,4) menos a pressão do solo na aba"),
                     Sym("Mrd,simples", plainOk ? plain : 0, "kN·m/m", plainOk ? "o concreto simples (24.5.2) não basta" : "concreto simples não vale: sismo (24.2) ou fck acima de 40 MPa (24.3)"),
-                    Sym("d", mean - (f.H - f.D), "m", f.Sloped ? "altura útil com a altura média da seção" : "altura útil"), Sym("As,sup", need * 1e4, "cm²/m", "armadura da face de cima, com a mínima"))));
+                    Sym("d", mean - (f.H - f.D), "m", f.Sloped ? "altura útil com a altura média da seção" : "altura útil"), Sym("As,sup", need * 1e4, "cm²/m", "armadura da face de cima, com a mínima"),
+                    Sym("As,sup,a", totalA * 1e4, "cm²", "barras de cima em a, na largura toda"), Sym("As,sup,b", totalB * 1e4, "cm²", "barras de cima em b, na largura toda"))));
             notes.Add(new(CriteriaIssueKind.Note, "SAPATA_FACE_SUPERIOR", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-                $"A base descola em {lifted.Combination} e a aba na direção de {lifted.Dir} fica com tração em cima (Md = {lifted.Md:0.0} kN·m/m{(plainOk ? $", acima dos {plain:0.0} kN·m/m do concreto simples" : ", sem poder contar com o concreto simples")}): arme a face de cima com {need * 1e4:0.00} cm²/m; o detalhamento automático não desenha essa armadura."),
+                $"A base descola em {lifted.Combination} e a aba na direção de {lifted.Dir} fica com tração em cima (Md = {lifted.Md:0.0} kN·m/m{(plainOk ? $", acima dos {plain:0.0} kN·m/m do concreto simples" : ", sem poder contar com o concreto simples")}): arme a face de cima com {need * 1e4:0.00} cm²/m; {positions}."),
                 Norm with { Item = "22.6.4.1.3" }));
         }
 
@@ -383,8 +396,10 @@ public static partial class FoundationDesigner
             {
                 var nt = -l.N;
                 var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(nt * (aw / f.A) * (bw / f.B), aw, bw, f.Ap, f.Bp, f.D, concrete);
-                var ta = SpreadFooting.Tie(nt * (aw / f.A), aw, f.Ap, f.D);
-                var tb = SpreadFooting.Tie(nt * (bw / f.B), bw, f.Bp, f.D);
+                // Na piramidal as barras de cima descem com a rampa: o tirante usa a altura útil média da seção na face do pilar.
+                double TopDepth(bool alongA) => f.FaceSection(alongA).Mean - (f.H - f.D);
+                var ta = SpreadFooting.Tie(nt * (aw / f.A), aw, f.Ap, TopDepth(true));
+                var tb = SpreadFooting.Tie(nt * (bw / f.B), bw, f.Bp, TopDepth(false));
                 var u = ta is null || tb is null ? double.PositiveInfinity : tauSd / tauRd2;
                 return new MemberCheck("BIELA_TRACAO", "Pilar tracionado: bielas e tirantes de cima", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
                     Step("BIELA_TRACAO", "Sapata invertida, segura pelo peso", "τSd ≤ τRd2", u,
