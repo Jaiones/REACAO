@@ -89,6 +89,31 @@ public class RibbedRebarsTests
         Assert.DoesNotContain(ConcreteMemberDesigner.RibbedRebars(Model(), 1, 1.2e-4, 1.0e-4, 10e-4)!.Bars, b => b.Mark == "N9");
     }
 
+    /// <summary>
+    /// Ponta da barra da nervura na viga de borda (18.3.2.4, 9.4.2.5), vão de 6 m: φ10 em C30 pede ℓb·16,2·d/ℓ, uns 21 cm a partir da face
+    /// de dentro. Numa viga de 20 cm não cabe reta (20 − c): vai à face de fora com gancho para cima. Numa de 40 cm cabe, e ficam os 4 cm
+    /// além do eixo. Antes eram 4 cm sempre, também na viga estreita.
+    /// </summary>
+    [Theory]
+    [InlineData(0.20, true)]
+    [InlineData(0.40, false)]
+    public void Rib_bars_anchor_in_the_edge_beam(double width, bool hooked)
+    {
+        var m = Model();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(width, 0.50).ToCoreSection();
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 3), m.AddNode(2, 0, 4.8, 3), section, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var r = ConcreteMemberDesigner.RibbedRebars(m, 1, 1.4e-4, 1.0e-4)!;
+        foreach (var bar in r.Bars.Where(b => b.Mark == "N1"))
+        {
+            Assert.Equal(hooked ? -(width / 2 - r.Cover - 0.005) : -0.04, bar.Points.Min(p => p.X), 9);
+            Assert.Equal(6.04, bar.Points.Max(p => p.X), 9); // a outra borda não tem viga
+            Assert.Equal(hooked ? 3 : 2, bar.Points.Count);
+            Assert.True(bar.Points.Max(p => p.Z) <= 3 + 0.13 - r.Cover + 1e-9);
+            if (hooked)
+                Assert.Equal(BeamDetailing.MandrelDiameter(0.010) / 2 + 8.5 * 0.010, bar.Points[0].Z - bar.Points[1].Z, 9);
+        }
+    }
+
     [Fact]
     public void Hooked_solid_top_grows_until_it_anchors_in_the_room_left()
     {

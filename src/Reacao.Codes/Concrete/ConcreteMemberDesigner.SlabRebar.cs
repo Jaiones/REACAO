@@ -228,21 +228,52 @@ public sealed partial class ConcreteMemberDesigner
         // Só os centros dentro das lajes do lado olhado (esta e a vizinha da borda): sem momentos na vizinha (nervurada, que
         // não sai em SlabChecks.Moments), o diagrama pulava para a sacada do outro lado do prédio, também negativa, e o
         // negativo atravessava a vizinha inteira (L1 do prédio de Paiva, 9,29 m).
-        double Diagram(bool parallelToY, double line, double s0, double s1, double side, double phi, params (double X0, double X1, double Y0, double Y1)[] within)
+        // Por faixa de casca ao longo da borda: a barra na posição s leva o maior alcance das duas faixas em volta dela. Antes o menor
+        // momento de todas as faixas a cada distância valia para a borda inteira, e o pico junto a um pilar esticava todas as barras.
+        Func<double, double> Diagram(bool parallelToY, double line, double s0, double s1, double side, double phi, params (double X0, double X1, double Y0, double Y1)[] within)
         {
             bool Inside((double X, double Y) q) => within.Any(r => q.X >= r.X0 - 1e-6 && q.X <= r.X1 + 1e-6 && q.Y >= r.Y0 - 1e-6 && q.Y <= r.Y1 + 1e-6);
-            var pts = samples.Where(x => Inside(x.P)).Select(x => (T: side * ((parallelToY ? x.P.X : x.P.Y) - line), S: parallelToY ? x.P.Y : x.P.X, M: parallelToY ? x.Mx : x.My))
-                .Where(x => x.T > 0 && x.S >= s0 - 1e-9 && x.S <= s1 + 1e-9)
-                .GroupBy(x => Math.Round(x.T, 3)).Select(g => (T: g.Key, M: g.Min(x => x.M))).OrderBy(x => x.T).ToList(); // faixa que governa
-            // Só a zona negativa que começa no apoio: do ponto mais perto da borda até o primeiro momento ≥ 0.
-            var run = pts.TakeWhile(x => x.M < 0).ToList();
-            if (run.Count == 0) return 0;
-            var last = run[^1];
-            var next = pts.Skip(run.Count).FirstOrDefault();
-            var zero = next.T > 0 ? last.T + (next.T - last.T) * -last.M / (next.M - last.M) : last.T;
             var d = h - cover - phi / 2;
-            var anchor = lb is null ? Math.Max(10 * phi, 0.10) : Anchorage.Necessary(phi, lb, 0, 1);
-            return zero + 1.5 * d + anchor;
+            var beyond = 1.5 * d + (lb is null ? Math.Max(10 * phi, 0.10) : Anchorage.Necessary(phi, lb, 0, 1));
+            var strips = samples.Where(x => Inside(x.P)).Select(x => (T: side * ((parallelToY ? x.P.X : x.P.Y) - line), S: parallelToY ? x.P.Y : x.P.X, M: parallelToY ? x.Mx : x.My))
+                .Where(x => x.T > 0 && x.S >= s0 - 1e-9 && x.S <= s1 + 1e-9)
+                .GroupBy(x => Math.Floor((x.S - s0) / 0.5 + 1e-6)).Select(g => (S: g.Average(x => x.S), Reach: Zero([.. g]) is > 0 and var zero ? zero + beyond : 0)).OrderBy(x => x.S).ToList();
+            return at => strips.Count == 0 ? 0 : Math.Max(strips.LastOrDefault(x => x.S <= at, strips[0]).Reach, strips.FirstOrDefault(x => x.S >= at, strips[^1]).Reach);
+
+            static double Zero(List<(double T, double S, double M)> strip)
+            {
+                var pts = strip.GroupBy(x => Math.Round(x.T, 3)).Select(g => (T: g.Key, M: g.Min(x => x.M))).OrderBy(x => x.T).ToList();
+                // Só a zona negativa que começa no apoio: do ponto mais perto da borda até o primeiro momento ≥ 0.
+                var run = pts.TakeWhile(x => x.M < 0).ToList();
+                if (run.Count == 0) return 0;
+                var last = run[^1];
+                var next = pts.Skip(run.Count).FirstOrDefault();
+                return next.T > 0 ? last.T + (next.T - last.T) * -last.M / (next.M - last.M) : last.T;
+            }
+        }
+
+        // As n barras de uma borda em conjuntos seguidos: as que ficam na regra prática (low, high) e as que o diagrama manda ir além,
+        // com o maior alcance do conjunto. Menos de 1 m de barras curtas entre duas longas vira longa.
+        static IEnumerable<(double At, int Count, double Low, double High)> Lengths(double first, int n, double spacing, double low, double high, Func<double, double> needLow, Func<double, double> needHigh)
+        {
+            var bars = Enumerable.Range(0, Math.Max(n, 1)).Select(k => (At: first + k * spacing, Low: Math.Max(low, needLow(first + k * spacing)), High: Math.Max(high, needHigh(first + k * spacing)))).ToList();
+            var isLong = bars.Select(b => b.Low > low + 1e-9 || b.High > high + 1e-9).ToList();
+            for (var i = 0; i < isLong.Count; i++)
+            {
+                var end = isLong.IndexOf(true, i);
+                if (isLong[i] || i == 0 || end < 0 || (end - i) * spacing >= 1)
+                    continue;
+                for (var k = i; k < end; k++)
+                    isLong[k] = isLong[k - 1];
+            }
+
+            for (var i = 0; i < bars.Count;)
+            {
+                var end = isLong.IndexOf(!isLong[i], i) is >= 0 and var change ? change : bars.Count;
+                var run = bars.GetRange(i, end - i);
+                yield return (run[0].At, n <= 0 ? n : run.Count, run.Max(b => b.Low), run.Max(b => b.High));
+                i = end;
+            }
         }
 
         var others = model.Plates.Where(p => p.Id != plate.Id && p.Kind == PlateKind.Slab && IsConcrete(p.Material)
@@ -285,8 +316,8 @@ public sealed partial class ConcreteMemberDesigner
                 // Balanço: até a ponta, também sem o diagrama (a nervurada não o traz, e a barra parava a 1,5 m num balanço de 2 m).
                 bool Free(double edge) => anyHeld && !Held(parallelToY, edge, false) && others0.Append(rect).Count(o => Math.Abs((parallelToY ? o.X0 : o.Y0) - edge) < 0.02 || Math.Abs((parallelToY ? o.X1 : o.Y1) - edge) < 0.02) == 1;
                 var (far0, far1) = parallelToY ? (Math.Min(rect.X0, otherRect.X0), Math.Max(rect.X1, otherRect.X1)) : (Math.Min(rect.Y0, otherRect.Y0), Math.Max(rect.Y1, otherRect.Y1));
-                list.Add(Bar("N3", phi, parallelToY, Free(far0) ? lo : Math.Max(lo, line - Math.Max(reach, Diagram(parallelToY, line, o0, o1, -1, phi, rect, otherRect))),
-                    Free(far1) ? hi : Math.Min(hi, line + Math.Max(reach, Diagram(parallelToY, line, o0, o1, 1, phi, rect, otherRect))), o0 + cover + phi / 2, z, n, layer.Spacing));
+                foreach (var b in Lengths(o0 + cover + phi / 2, n, layer.Spacing, reach, reach, Diagram(parallelToY, line, o0, o1, -1, phi, rect, otherRect), Diagram(parallelToY, line, o0, o1, 1, phi, rect, otherRect)))
+                    list.Add(Bar("N3", phi, parallelToY, Free(far0) ? lo : Math.Max(lo, line - b.Low), Free(far1) ? hi : Math.Min(hi, line + b.High), b.At, z, b.Count, layer.Spacing));
             }
 
             if (anyHeld && !Held(parallelToY, line))
@@ -309,12 +340,15 @@ public sealed partial class ConcreteMemberDesigner
                 var n = (int)Math.Floor((g1 - g0 - 2 * cover - phi) / layer.Spacing + 1e-9) + 1;
                 var outer = line - inward * (flat && FreeEdge(parallelToY, line) ? -cover - phi / 2 : Beyond(parallelToY, line, SlabDetailing.SupportExtension));
                 var (far0, far1) = parallelToY ? (rect.X0 + cover + phi / 2, rect.X1 - cover - phi / 2) : (rect.Y0 + cover + phi / 2, rect.Y1 - cover - phi / 2);
-                var inner = Math.Clamp(line + inward * Math.Max(criteria.SlabEdgeReach * lx, Diagram(parallelToY, line, g0, g1, inward, phi, rect)), far0, far1);
-                var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), g0 + cover + phi / 2, z, n, layer.Spacing);
-                var leg = z + h / 2 - cover - phi / 2; // até o cobrimento de baixo, também na segunda camada
-                var hookAt = inward > 0 ? bar.Points[0] : bar.Points[1];
-                var free = inward > 0 ? bar.Points[1] : bar.Points[0];
-                list.Add(bar with { Points = [hookAt - ez * leg, hookAt, free] });
+                foreach (var b in Lengths(g0 + cover + phi / 2, n, layer.Spacing, 0, criteria.SlabEdgeReach * lx, _ => 0, Diagram(parallelToY, line, g0, g1, inward, phi, rect)))
+                {
+                    var inner = Math.Clamp(line + inward * b.High, far0, far1);
+                    var bar = Bar("N4", phi, parallelToY, Math.Min(outer, inner), Math.Max(outer, inner), b.At, z, b.Count, layer.Spacing);
+                    var leg = z + h / 2 - cover - phi / 2; // até o cobrimento de baixo, também na segunda camada
+                    var hookAt = inward > 0 ? bar.Points[0] : bar.Points[1];
+                    var free = inward > 0 ? bar.Points[1] : bar.Points[0];
+                    list.Add(bar with { Points = [hookAt - ez * leg, hookAt, free] });
+                }
             }
         }
 
@@ -344,9 +378,12 @@ public sealed partial class ConcreteMemberDesigner
             var z = parallelToY ? top - phi / 2 : top - (tx?.Diameter ?? 0) - phi / 2;
             foreach (var (line, s0, s1) in runs)
             {
-                double End(double edge, double side) => !Held(parallelToY, edge) && !runs.Any(r => side * (r.Line - line) > 0.02) ? edge - side * (cover + phi / 2)
-                    : side * Math.Min(side * (edge - side * (cover + phi / 2)), side * line + Math.Max(criteria.SlabNegativeReach * lx, Diagram(parallelToY, line, s0, s1, side, phi, rect)));
-                list.Add(Bar("N3", phi, parallelToY, End(lo, -1), End(hi, 1), s0 + cover + phi / 2, z, (int)Math.Floor((s1 - s0 - 2 * cover - phi) / layer.Spacing + 1e-9) + 1, layer.Spacing));
+                var reach = criteria.SlabNegativeReach * lx;
+                double End(double edge, double side, double length) => !Held(parallelToY, edge) && !runs.Any(r => side * (r.Line - line) > 0.02) ? edge - side * (cover + phi / 2)
+                    : side * Math.Min(side * (edge - side * (cover + phi / 2)), side * line + length);
+                foreach (var b in Lengths(s0 + cover + phi / 2, (int)Math.Floor((s1 - s0 - 2 * cover - phi) / layer.Spacing + 1e-9) + 1, layer.Spacing, reach, reach,
+                    Diagram(parallelToY, line, s0, s1, -1, phi, rect), Diagram(parallelToY, line, s0, s1, 1, phi, rect)))
+                    list.Add(Bar("N3", phi, parallelToY, End(lo, -1, b.Low), End(hi, 1, b.High), b.At, z, b.Count, layer.Spacing));
             }
         }
 

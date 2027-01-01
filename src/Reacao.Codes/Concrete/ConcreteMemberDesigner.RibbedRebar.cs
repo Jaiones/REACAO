@@ -60,11 +60,27 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     /// <summary>
+    /// Momento negativo que a malha da mesa resiste sozinha, kN·m/m: a área adotada menos a da flexão da própria mesa, no meio da capa,
+    /// com z = 0,9·d. Dentro dele o negativo da nervura dispensa as barras N3 e N4. Zero fora da nervurada ou sem a malha.
+    /// </summary>
+    public static double FlangeMeshMoment(StructuralModel model, Plate plate)
+    {
+        if (plate.System is not { Type: SlabType.Ribbed, Topping: { } hf, TotalHeight: { } h } || Fck(plate.Material) is not { } fck)
+            return 0;
+        var flange = RibbedFlange(model, plate);
+        if (flange is { Ok: false } || ChooseLayer(ConcreteCriteria.ForSlab(model, plate), flange?.As ?? SecondaryMinimum, hf, main: false) is not { } mesh)
+            return 0;
+        var own = flange is { } f ? Beams.RectangularBeamFlexure.Design(1, hf, hf / 2, hf / 4, f.Md, new ConcreteDesignParameters(fck)).As : 0;
+        return Math.Max(0, mesh.AreaPerMeter - own) * (500_000 / 1.15) * 0.9 * (h - hf / 2 - mesh.Diameter);
+    }
+
+    /// <summary>
     /// Barras da laje nervurada para o Revit, no mesmo arranjo de <see cref="SlabRebars"/> (eixos da placa com x na direção
     /// das nervuras, conjuntos com o entre-eixo como espaçamento):
     /// <list type="bullet">
     /// <item>N1/N2: barras de baixo das nervuras (N2 só na nervurada em duas direções, por cima da N1), uma ou duas por
-    /// nervura (<see cref="RibBars(double, double, double)"/>) que cobrem <paramref name="asPerRib"/>, 4 cm além do contorno (20.1). Nervuras no meio de
+    /// nervura (<see cref="RibBars(double, double, double)"/>) que cobrem <paramref name="asPerRib"/>, 4 cm além do contorno (20.1) ou, na viga
+    /// de borda, o que a ancoragem pede, com gancho quando a reta não cabe. Nervuras no meio de
     /// cada entre-eixo a partir da borda.</item>
     /// <item>N3/N4: negativos de <see cref="SlabRebars"/> com <paramref name="asTopPerRib"/> por entre-eixo, na capa.</item>
     /// <item>N5/N6: malha da mesa no meio da capa: 0,9 cm²/m (20.1) ou, com entre-eixo acima de 65 cm, a de <see cref="RibbedFlange"/>.</item>
@@ -117,6 +133,22 @@ public sealed partial class ConcreteMemberDesigner
                 alongX ? ey : ex);
         }
 
+        // Ponta da barra de baixo na viga de borda: quanto passa do eixo e se dobra, como na maciça (SlabRebars, Support): a ancorar da
+        // face de dentro, As,calc/As,ef = 16,2·d/ℓ (18.3.2.4 e 9.4.2.5); com laje dos dois lados, 10φ (18.3.2.4.1).
+        var lb = Fck(plate.Material) is { } fck ? new ConcreteDesignParameters(fck) : null;
+        (double Beyond, bool Hook) End(bool alongX, double line, double phi, double span)
+        {
+            var (a, b) = alongX ? (G(line, rect.Y0, 0), G(line, rect.Y1, 0)) : (G(rect.X0, line, 0), G(rect.X1, line, 0));
+            var usual = SlabDetailing.SupportExtension;
+            if (EdgeBeamHalf(model, a, b) is var half && half <= 0)
+                return (usual, false);
+            if (model.Plates.Any(o => o.Id != plateId && o.Kind == PlateKind.Slab && IsConcrete(o.Material) && o.Outline.All(q => Math.Abs(Vector3.Dot(q - origin, ez)) < 0.5)
+                && Overlap(frame, o, alongX, line, alongX ? rect.Y0 : rect.X0, alongX ? rect.Y1 : rect.X1) is not null))
+                return (Math.Max(usual, 10 * phi - half), false);
+            var need = lb is null ? Math.Max(10 * phi, 0.10) : Anchorage.Necessary(phi, lb, Math.Min(1, 16.2 * (h - cover - phi / 2) / span), 1);
+            return need > 2 * half - cover + 1e-9 ? (half - cover - phi / 2, true) : (Math.Max(usual, need - half), false);
+        }
+
         // Barras de baixo: uma ou duas por nervura, conjunto com uma barra em cada nervura.
         var bottom = -h / 2 + cover;
         void Ribs(string mark, bool alongX, (double Phi, int N, bool Fits) bars, double z)
@@ -126,9 +158,15 @@ public sealed partial class ConcreteMemberDesigner
             var count = (int)Math.Floor((a1 - a0) / s + 1e-9);
             if (count < 1) return;
             var first = a0 + (a1 - a0 - (count - 1) * s) / 2;
+            var ((e0, hook0), (e1, hook1)) = (End(alongX, from, phi, to - from), End(alongX, to, phi, to - from));
             var offset = n == 1 ? 0 : SlabTypeDesign.MinimumWidth(system)!.Value / 2 - cover - phi / 2;
             foreach (var side in n == 1 ? [0.0] : new[] { -1.0, 1.0 })
-                list.Add(Bar(mark, phi, alongX, from - SlabDetailing.SupportExtension, to + SlabDetailing.SupportExtension, first + side * offset, z, count, s));
+            {
+                var bar = Bar(mark, phi, alongX, from - e0, to + e1, first + side * offset, z, count, s);
+                IEnumerable<Vector3> Upturn(Vector3 end, Vector3 inward) => HookPoints(end, inward, bar.Direction, ez, phi, h / 2 - cover - phi / 2 - z);
+                var along = alongX ? ex : ey;
+                list.Add(bar with { Points = [.. hook0 ? Upturn(bar.Points[0], along).Reverse() : [], .. bar.Points, .. hook1 ? Upturn(bar.Points[1], along * -1) : []] });
+            }
         }
 
         var (main, other) = (RibBars(model, plate, asPerRib), RibBars(model, plate, across));

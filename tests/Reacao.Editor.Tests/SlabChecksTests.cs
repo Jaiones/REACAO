@@ -73,10 +73,11 @@ public sealed class SlabChecksTests
         Assert.False(saved.MeshOk);
         m.SlabReinforcements = [];
 
-        // Para os negativos: um ponto por casca dentro da laje; biapoiada, sem momento negativo (o mínimo parte de zero).
+        // Para os negativos: um ponto por casca dentro da laje, com sinal; biapoiada, sem momento negativo.
         var moments = SlabChecks.Moments(m, set);
         Assert.Equal(set.Model!.Shells.Count, moments.Count);
-        Assert.All(moments, x => Assert.True(x.Point.X is > 0 and < L && x.Point.Y is > 0 and < B && x.Mx <= 0 && x.Mx > -1.0));
+        Assert.All(moments, x => Assert.True(x.Point.X is > 0 and < L && x.Point.Y is > 0 and < B && x.Mx > -1.0));
+        Assert.InRange(moments.Max(x => x.Mx), 17.0, 20.0);
     }
 
     [Theory]
@@ -1303,6 +1304,11 @@ public sealed class SlabChecksTests
         Assert.True(longer.AsPositive < 0.7 * shorter.AsPositive);
         var steel = SlabChecks.RibbedSteel(m, Run(m))[1];
         Assert.Equal((x.AsPositive, y.AsPositive), (steel.AsPerRib, steel.Cross!.Value.Bottom));
+        // Comprimento dos negativos: o diagrama da casca, já com o que a malha da mesa leva (0,9 cm²/m ou mais, no meio da capa).
+        var mesh = ConcreteMemberDesigner.FlangeMeshMoment(m, m.Plates.Single());
+        Assert.InRange(mesh, 0.9e-4 * 434_783 * 0.9 * (0.30 - 0.025 - 0.0063), 1.3 * 0.9e-4 * 434_783 * 0.9 * 0.275);
+        var moments = SlabChecks.Moments(m, Run(m));
+        Assert.InRange(moments.Max(p => a < b ? p.Mx : p.My) - mesh, 0.9 * shorter.MdPositive / 0.6, 1.02 * shorter.MdPositive / 0.6);
     }
 
     /// <summary>
