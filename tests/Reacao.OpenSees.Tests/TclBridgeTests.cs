@@ -58,7 +58,7 @@ public class TclBridgeTests : BridgeTestBase
 
             case "flambagem com tirantes":
             {
-                var m = ExampleModelsBridgeTests.Example("galpao-20x18", pairs: true);
+                var m = ExampleModelsBridgeTests.Example("galpao-20x18");
                 return (m, ExampleModelsBridgeTests.Ultimate(m).Take(2).Select(c => (EngineAnalysis)new BucklingRequest(c, 2)).ToArray());
             }
 

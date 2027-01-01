@@ -350,13 +350,13 @@ public static partial class OpenSeesExporter
                         AxialLimit.CompressionOnly => new[] { S("Elastic"), I(++material), slack, D(0.0), D(e) },
                         _ => new[] { S("Elastic"), I(++material), D(e) },
                     };
-                    // Com flambagem no pedido, a rigidez nos dois sentidos depende do estado da barra, que o script acha antes.
+                    // A rigidez depende do estado da barra: par com as duas frouxas, e a flambagem em torno do equilíbrio do caso.
                     Arg[] OneSided(int tag, double k, string mass) => new[]
                     {
                         S("Elastic"), I(tag), new Arg($"*_tirante({m.Id}, {F(k)}, {(p.AxialLimit == AxialLimit.TensionOnly ? 1 : -1)}, {mass})",
                             $"{{*}}[tirante {m.Id} {F(k)} {(p.AxialLimit == AxialLimit.TensionOnly ? 1 : -1)} {(mass == "None" ? "-1" : "$" + mass)}]"),
                     };
-                    var stateful = p.AxialLimit != AxialLimit.None && _analyses.Any(x => x is BucklingRequest);
+                    var stateful = p.AxialLimit != AxialLimit.None && OneSidedTable().Any();
                     if (stateful)
                     {
                         materialArgs = OneSided(material, e, "massa");
@@ -1399,7 +1399,8 @@ public static partial class OpenSeesExporter
                 .Select(n => (n.Id, b.Nodes[0].Id, new[] { n.X - b.Nodes[0].X, n.Y - b.Nodes[0].Y, n.Z - b.Nodes[0].Z })));
         }
 
-        private IEnumerable<(int Member, int Tag, int Sense)> OneSidedTable() => _analyses.Any(a => a is BucklingRequest)
+        private IEnumerable<(int Member, int Tag, int Sense)> OneSidedTable() =>
+            _analyses.Any(a => a is BucklingRequest) || (_model.BracingPairs.Count > 0 && _analyses.Any(a => a is StaticAnalysis))
             ? _plans.Where(p => p.AxialLimit != AxialLimit.None).Select(p => (p.Member.Id, p.Tag, p.AxialLimit == AxialLimit.TensionOnly ? 1 : -1))
             : Array.Empty<(int, int, int)>();
 

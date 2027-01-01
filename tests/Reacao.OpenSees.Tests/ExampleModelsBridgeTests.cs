@@ -17,20 +17,14 @@ namespace Reacao.OpenSees.Tests;
 public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase(output)
 {
     /// <summary>
-    /// Modelo de análise do exemplo, como o programa o calcula (placas e panos resolvidos), sem os pares de
-    /// contraventamento, que o Reação trata com meia rigidez (catálogo, "pares-contraventamento").
+    /// Modelo de análise do exemplo, como o programa o calcula (placas e panos resolvidos).
     /// </summary>
-    internal static StructuralModel Example(string name, bool plainTies = false, int divisions = 1, bool pairs = false)
+    internal static StructuralModel Example(string name, bool plainTies = false, int divisions = 1)
     {
         var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Modelos", name + ".reacao"));
-        if (!pairs)
-        {
-            text = text.Replace("\"bracingPairs\"", "\"semPares\"");
-        }
-
         if (plainTies)
         {
-            text = text.Replace("\"TensionOnly\"", "\"None\"");
+            text = text.Replace("\"bracingPairs\"", "\"semPares\"").Replace("\"TensionOnly\"", "\"None\"");
         }
 
         var document = ModelBridge.FromModel(ModelFile.FromJson(text));
@@ -66,7 +60,7 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
     [InlineData("galpao-mezanino")]
     public async Task Flambagem_com_tirantes(string name)
     {
-        var shed = Example(name, pairs: true);
+        var shed = Example(name);
         var analyses = Ultimate(shed).Take(3).Select(c => (EngineAnalysis)new BucklingRequest(c, 3)).ToArray();
         await AssertAgreesAsync(shed, analyses, tolerance: 1e-3);
     }
@@ -98,11 +92,7 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
     {
         var shed = Example("galpao-mezanino");
         var cases = Ultimate(shed).Take(12).ToArray();
-        // Sem os pares de contraventamento, nas ELU-N 2 e 6 as duas barras de um X saem por compressão e o Reação recusa a 2ª ordem
-        // (o nó 13 perde a rigidez em Y) e, na ELU-N 10, mantém ligados os tirantes frouxos (PDELTA_TIRANTES_MANTIDOS); o OpenSees
-        // fecha com eles frouxos sem acusar nada. Com os pares o Reação resolve as três.
-        var stable = cases.Where(c => c.Name is not ("ELU-N 2" or "ELU-N 6" or "ELU-N 10"));
-        var statics = cases.Select(c => (EngineAnalysis)new StaticAnalysis(c)).Concat(stable.Select(c => new StaticAnalysis(c, SecondOrder: true)));
+        var statics = cases.SelectMany(c => new EngineAnalysis[] { new StaticAnalysis(c), new StaticAnalysis(c, SecondOrder: true) });
         var (report, _, _) = await CompareAsync(shed, statics.ToArray(), tolerance: 1e-2);
         Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.NotCompared or BridgeDiagnostics.AnalysisFailed);
         // Momento de reação no engaste da laje: a divisão entre os nós depende do elemento; cai a 2·10⁻⁵ com malha de 0,125 m.
