@@ -583,9 +583,9 @@ public sealed partial class ConcreteMemberDesigner
         double gammaN;
         try { gammaN = ColumnSecondOrder.GammaN(Math.Min(d.Width, d.Height)); }
         catch (ArgumentOutOfRangeException) { return 1; }
-        return forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(m.Id, c.Name)).Where(s => s.Count > 0)
+        return section.SteelTension(forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(m.Id, c.Name)).Where(s => s.Count > 0)
             .Select(s => m.Start.Z <= m.End.Z ? s[0] : s[^1])
-            .SelectMany(f => section.Senses.Select(q => section.SteelTension(-gammaN * f.N, q.X * gammaN * f.My, q.Y * gammaN * f.Mz))).DefaultIfEmpty(0).Max();
+            .SelectMany(f => section.Senses.Select(q => (-gammaN * f.N, q.X * gammaN * f.My, q.Y * gammaN * f.Mz))));
     }
 
     /// <summary>

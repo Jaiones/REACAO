@@ -503,8 +503,8 @@ public sealed partial class ConcreteMemberDesigner
         var (concrete, phi) = (new ConcreteDesignParameters(fck), Math.Max(diameter, cage.Diameter));
         var section = RectangularColumnSection.Composite(core.Parts, [.. cage.Bars.Select(b => new ReinforcingBar(b.Y, b.Z, cage.One))], concrete);
         var gammaN = ColumnSecondOrder.GammaN(core.Thinnest);
-        var pulled = forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(up.Id, c.Name)).Where(s => s.Count > 0).Select(s => up.Start.Z <= up.End.Z ? s[0] : s[^1])
-            .Select(f => section.SteelTension(-gammaN * f.N, gammaN * f.My, gammaN * f.Mz)).DefaultIfEmpty(0).Max();
+        var pulled = section.SteelTension(forces.Combinations.Where(c => c.Ultimate).Select(c => forces.Stations(up.Id, c.Name)).Where(s => s.Count > 0)
+            .Select(s => up.Start.Z <= up.End.Z ? s[0] : s[^1]).Select(f => (-gammaN * f.N, gammaN * f.My, gammaN * f.Mz)));
         var least = Laps.Compression(phi, concrete, 1, 1);
         return pulled > 0 ? Math.Max(least, Laps.Tension(phi, concrete, 100, pulled, 1)) : least;
     }

@@ -1481,7 +1481,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     // Topo livre: αb = 1 (15.8.2 c, a favor da segurança), com o momento do engaste nas duas pontas do pilar
                     // biapoiado equivalente de 2ℓ, em que o engaste é o meio.
                     var y = Direction(h, b, leY, lambdaY, nd, freeY ? myMax : s[^1].My, freeY ? myMax : s[0].My, myMax, eccY, edge, concrete, circle, minimumFloor: false);
-                    var z = Direction(b, h, leZ, lambdaZ, nd, freeZ ? mzMax : s[^1].Mz, freeZ ? mzMax : s[0].Mz, mzMax, eccZ, edge, concrete, circle, minimumFloor: false);
+                    var z = Direction(b, h, leZ, lambdaZ, nd, freeZ ? mzMax : s[^1].Mz, freeZ ? mzMax : s[0].Mz, mzMax, eccZ, edge, concrete, circle, minimumFloor: false, turned: true);
                     if (Math.Max(lambdaY, lambdaZ) <= 90)
                     {
                         // 15.3.2 e Figura 15.2: a oblíqua leva os momentos da análise (com 2ª ordem); o mínimo de 11.3.3.4.3,
@@ -1498,7 +1498,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     {
                         // shortcut: com λ > 90 os dois mínimos seguem juntos na oblíqua (a favor da segurança); separar como acima
                         // quando o método geral aceitar M1 abaixo do mínimo.
-                        moments = (total, bars) => y(total, bars) is { } my && z(total, bars?.Select(r => new ReinforcingBar(r.Y, r.X, r.Area)).ToList()) is { } mz ? [(my, mz)] : null;
+                        moments = (total, bars) => y(total, bars) is { } my && z(total, bars) is { } mz ? [(my, mz)] : null;
                     }
                     method = Math.Max(lambdaY, lambdaZ) switch
                     {
@@ -1970,7 +1970,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// pelo método geral; null quando o pilar perde estabilidade com essa armadura.
     /// </summary>
     private static Func<double, IReadOnlyList<ReinforcingBar>?, double?> Direction(double side, double other, double le, double lambda, double nd, double mTop, double mBottom,
-        double mMax, double ecc, double edge, ConcreteDesignParameters concrete, bool circle = false, bool minimumFloor = true)
+        double mMax, double ecc, double edge, ConcreteDesignParameters concrete, bool circle = false, bool minimumFloor = true, bool turned = false)
     {
         if (lambda <= 90)
         {
@@ -1983,7 +1983,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         return (steel, bars) =>
         {
             var section = bars is null ? Section(other, side, edge, steel, concrete, circle)
-                : circle ? RectangularColumnSection.Circular(side, bars, concrete) : new RectangularColumnSection(other, side, bars, concrete);
+                : Shared(bars, other, side, concrete, circle, turned, mirrored: false);
             double Total(RectangularColumnSection s) => (lambda <= 140
                 ? ColumnSecondOrder.DesignWithDiagram(s, le, nd, mTop, mBottom, ecc)
                 : ColumnSecondOrder.GeneralMethod(s, le, nd, mTop, mBottom, ecc)).MdTotal;
@@ -1992,7 +1992,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 var total = Total(section);
                 // Barra fora do meio da face: a rigidez muda com o sentido da flexão, e vale o maior momento dos dois.
                 if (bars is not null && !circle && section.Senses.Count > 1)
-                    total = Math.Max(total, Total(new RectangularColumnSection(other, side, [.. bars.Select(r => r with { Y = -r.Y })], concrete)));
+                    total = Math.Max(total, Total(Shared(bars, other, side, concrete, circle, turned, mirrored: true)));
                 return Math.Max(total, mMax + nd * ecc);
             }
             catch (InvalidOperationException)
@@ -2001,6 +2001,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
         };
     }
+
+    // A seção de cada arranjo testado, uma vez só: montar as fibras custava mais que a conta, em cada combinação.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ReinforcingBar>, System.Collections.Concurrent.ConcurrentDictionary<(ConcreteDesignParameters, bool Turned, bool Mirrored), RectangularColumnSection>> SharedSections = [];
+
+    // turned: a seção deitada, para a flexão na outra direção; mirrored: com a outra face comprimida.
+    private static RectangularColumnSection Shared(IReadOnlyList<ReinforcingBar> bars, double width, double height, ConcreteDesignParameters concrete, bool circle, bool turned, bool mirrored) =>
+        SharedSections.GetOrCreateValue(bars).GetOrAdd((concrete, turned, mirrored), _ =>
+        {
+            ReinforcingBar[] placed = [.. bars.Select(r => turned ? r with { X = r.Y, Y = r.X } : r).Select(r => mirrored ? r with { Y = -r.Y } : r)];
+            return circle ? RectangularColumnSection.Circular(height, placed, concrete) : new RectangularColumnSection(width, height, placed, concrete);
+        });
 
     // 8 barras iguais: cantos e meios dos lados, a "edge" das faces; a seção trabalha em Mx com altura "height".
     // No círculo, 8 barras a 45° no raio D/2 − edge.
