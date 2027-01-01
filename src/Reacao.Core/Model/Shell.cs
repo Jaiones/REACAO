@@ -266,6 +266,13 @@ public sealed record ShellModifiers(double Membrane = 1.0, double Bending = 1.0,
     public bool Ribbed { get; init; }
 
     /// <summary>
+    /// Direção em que valem <see cref="Twist"/> e <see cref="Ribbed"/> (a das nervuras, ou a das barras da laje), em eixos globais,
+    /// projetada no plano do elemento; nulo = o eixo x local dele. Só do modelo de análise; não vai ao arquivo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Vector3? Direction { get; init; }
+
+    /// <summary>
     /// Capa sobre nervuras ou faixas: a flexão verdadeira está nas barras, e a <see cref="Bending"/> daqui só prende os nós
     /// soltos. Na 2ª ordem e na flambagem, a força no plano não muda a rigidez normal ao plano: com a flexão reduzida, a capa
     /// "flambava" com uma fração da carga real. Só do modelo de análise; não vai ao arquivo.

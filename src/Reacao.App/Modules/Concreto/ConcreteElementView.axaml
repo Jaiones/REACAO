@@ -77,6 +77,7 @@
     <ScrollViewer Grid.Column="2">
       <!-- Folga para a barra de rolagem, que ficava por cima dos campos e dos valores (percurso de novato, 26/12). -->
       <StackPanel Spacing="6" Margin="0,0,18,0">
+        <TextBlock Text="{Binding WorkingText}" IsVisible="{Binding WorkingText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextWrapping="Wrap" FontSize="12.5" />
         <TextBlock Text="{Binding ElementMessage}" Foreground="{DynamicResource R.Danger}" TextWrapping="Wrap" FontSize="12.5" />
         <StackPanel Spacing="6">
           <TextBlock Text="{l:Tr concreteModule.bars.title}" FontWeight="SemiBold" />

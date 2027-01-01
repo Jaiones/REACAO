@@ -164,6 +164,70 @@ public sealed class FlatSlabServiceTests
         }
     }
 
+    [Fact]
+    public void A_column_beside_a_narrow_beam_does_not_pry_the_slab()
+    {
+        // Comparação com o Eberick (31/12): pilar encostado na viga de borda de 20 cm, com o nó 18 cm fora do eixo dela. A laje presa
+        // ao pilar e à viga reprovava na cortante (1,81 de aproveitamento, contra 0,82 com o pilar no eixo).
+        RibbedSlabRow Row(double off)
+        {
+            var m = new StructuralModel();
+            for (var i = 0; i < 4; i++)
+                Column(m, i + 1, i % 2 * 5, i / 2 * 9 + (i == 1 ? off : 0));
+            var narrow = new Section("20x50", 0.1, 0.2 * 0.125 / 12, 0.5 * 0.008 / 12, 0.001) { Bounds = new SectionBounds(-0.1, 0.1, -0.25, 0.25) };
+            foreach (var (id, a, b) in new[] { (11, 1, 2), (12, 2, 4), (13, 3, 4), (14, 1, 3) })
+                m.AddMember(new Member(id, m.GetNode(a), m.GetNode(b), narrow, C40) { OffsetAtEnd = new(0, id == 11 ? -off : 0, 0), Design = new MemberDesign { Role = MemberRole.Beam } });
+            m.SetPlate(new Plate(1, [new(0, 0, 0), new(5, 0, 0), new(5, 9, 0), new(0, 9, 0)], 0.35, C40, 0.75)
+            {
+                LocalAxisX = new Vector3(1, 0, 0), Hinged = true,
+                System = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.8, RibWidth = 0.125, TotalHeight = 0.35, Topping = 0.05 },
+            });
+            Assert.Equal(off > 0, Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Pr == 1723).Applies(m)); // aviso ao abrir
+            return Assert.Single(SlabChecks.Ribbed(m, Solve(m, 8)));
+        }
+
+        Assert.InRange(Row(0.18).ShearUtilization / Row(0).ShearUtilization, 0.95, 1.05);
+    }
+
+    [Fact]
+    public void Rib_hogging_over_a_column_is_the_one_of_a_rib_and_not_the_peak_of_the_mesh()
+    {
+        // Nervurada direto no pilar, sem maciço: o momento de uma casca sobre o nó cresce sem limite com a malha; o da nervura é a
+        // média no entre-eixo dela (0,8 m).
+        double M(double mesh) => Slab(2, 8, 0.35, 4, p => Ribbed(2, 8, 1.2)(p) with { Regions = null }, mesh) is var (model, set) ? SlabChecks.Ribbed(model, set).Single().MdNegative : 0;
+        Assert.InRange(M(0.25) / M(0.5), 0.9, 1.15);
+    }
+
+    [Fact]
+    public void Shear_of_the_solid_region_over_a_band_beam_is_read_at_the_face_of_the_beam()
+    {
+        // Duas vigas-faixa de 2,0 × 0,6 m a 7,5 m, maciço até 1,3 m do eixo. Dentro da largura da viga a cortante é dela: lida ali,
+        // ao lado do pilar, a do maciço crescia com a malha (num prédio, 139, 182 e 243 kN/m com 0,75, 0,50 e 0,25 m).
+        RibbedSlabRow Row(double mesh)
+        {
+            var m = new StructuralModel();
+            for (var i = 0; i < 4; i++)
+                Column(m, i + 1, i / 2 * 7.5, i % 2 * 9);
+            var band = new Section("200x60", 1.2, 2 * 0.216 / 12, 0.6 * 8 / 12, 0.1168) { Bounds = new SectionBounds(-1, 1, -0.3, 0.3) };
+            m.AddMember(new Member(11, m.GetNode(1), m.GetNode(2), band, C40) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            m.AddMember(new Member(12, m.GetNode(3), m.GetNode(4), band, C40) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            SlabRegion Solid(double x0, double x1) => new(SlabRegionKind.Solid, [new(x0, 0, 0), new(x1, 0, 0), new(x1, 9, 0), new(x0, 9, 0)]) { Thickness = 0.35 };
+            m.SetPlate(new Plate(1, [new(0, 0, 0), new(7.5, 0, 0), new(7.5, 9, 0), new(0, 9, 0)], 0.35, C40, mesh)
+            {
+                LocalAxisX = new Vector3(1, 0, 0),
+                System = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.8, RibWidth = 0.125, TotalHeight = 0.35, Topping = 0.05 },
+                Regions = [Solid(0, 1.3), Solid(6.2, 7.5)],
+            });
+            return Assert.Single(SlabChecks.Ribbed(m, Solve(m, 8)));
+        }
+
+        // Equilíbrio: a laje leva a cada viga a carga até a face, 1,4·(pp + 8)·(7,5/2 − 1). Antes, 109 e 127 kN/m com 0,5 e 0,2 m.
+        var average = 1.4 * (0.35 * 25 + 8) * (7.5 / 2 - 1);
+        foreach (var mesh in new[] { 0.5, 0.2 })
+            Assert.InRange(Row(mesh).SolidVd / average, 0.85, 1.15);
+        Assert.InRange(Row(0.75).SolidVd / average, 0.85, 1.5); // nenhuma casca do maciço com o centro fora da viga: vale a última
+    }
+
     private static void Column(StructuralModel m, int id, double x, double y)
     {
         var (top, foot) = (m.AddNode(id, x, y, 0), m.AddNode(100 + id, x, y, -3));

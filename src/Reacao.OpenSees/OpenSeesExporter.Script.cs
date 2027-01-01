@@ -622,8 +622,13 @@ public static partial class OpenSeesExporter
                     var args = new[] { S(s.Shell.IsTriangle ? "ASDShellT3" : "ASDShellQ4"), I(s.Tag) }.Concat(s.Shell.Nodes.Select(n => I(_nodeTag[n.Id]))).Append(I(1000 + s.Section));
                     if (s.Shell.Modifiers is { } modifiers && (modifiers.Twist != 1 || modifiers.Ribbed))
                     {
-                        // A torção reduzida vale nos eixos do elemento, e o x do ASDShellQ4 não é o lado 1–2 em malha distorcida.
-                        var x = s.Shell.LocalAxes().X;
+                        // A torção reduzida vale na direção das nervuras ou no x do elemento, que não é o do ASDShellQ4 em malha distorcida.
+                        var (x, _, normal, _) = s.Shell.LocalAxes();
+                        if (modifiers.Direction is { } d && (d - normal * Vector3.Dot(d, normal)) is var inPlane && inPlane.Length > 1e-9 * d.Length)
+                        {
+                            x = inPlane;
+                        }
+
                         args = args.Concat(new[] { S("-local"), D(Clean(x.X)), D(Clean(x.Y)), D(Clean(x.Z)) });
                     }
 

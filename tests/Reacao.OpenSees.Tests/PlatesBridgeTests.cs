@@ -138,7 +138,8 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
     [Theory]
     [InlineData(0.1, false)]
     [InlineData(0.3, true)]
-    public async Task Torcao_reduzida_em_malha_distorcida(double twist, bool ribbed)
+    [InlineData(0.1, true, 30.0)]
+    public async Task Torcao_reduzida_em_malha_distorcida(double twist, bool ribbed, double? angle = null)
     {
         var model = new StructuralModel();
         var nodes = new Node[9, 9];
@@ -159,14 +160,15 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
                     var turn = (i + j) % 4;
                     model.AddShell(new ShellElement(model.Shells.Count + 1, ring[turn], ring[(turn + 1) % 4], ring[(turn + 2) % 4], ring[(turn + 3) % 4], 0.15, Concrete)
                     {
-                        Modifiers = new ShellModifiers(0.7, 0.4, 0.9) { Twist = twist, Ribbed = ribbed },
+                        Modifiers = new ShellModifiers(0.7, 0.4, 0.9) { Twist = twist, Ribbed = ribbed, Direction = angle is { } a ? new Vector3(Math.Cos(a * Math.PI / 180), Math.Sin(a * Math.PI / 180), 0) : null },
                     });
                 }
             }
         }
 
         var load = model.AddLoadCase(new LoadCase("q", includeSelfWeight: true).Add(new NodalLoad(nodes[8, 8], Fx: 20, Fz: 15)));
-        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, 3e-2);
+        // Deslocamentos em 3·10⁻⁴; a tolerância é da divisão da reação entre os nós do engaste.
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, angle is null ? 3e-2 : 6e-2);
     }
 
     /// <summary>

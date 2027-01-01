@@ -32,7 +32,12 @@ public static class IfcExporter
             building,
             name,
             model.Space == ModelSpace.PlaneXZ ? IfcAnalysisModelTypeEnum.IN_PLANE_LOADING_2D : IfcAnalysisModelTypeEnum.LOADING_3D);
-        _ = new IfcPropertySet(analysis, IfcNames.ModelSet, new IfcPropertySingleValue(db, IfcNames.Settings, new IfcText(IfcModelSettings.Write(model))));
+        var settings = IfcModelSettings.Write(model);
+        var modelSet = new List<IfcProperty> { new IfcPropertySingleValue(db, IfcNames.Settings, new IfcText(settings)) };
+        // Em pedaços: a GeometryGym grava e lê texto longo em tempo quadrático (95 kB levavam 2 s na ida e 5 s na volta).
+        if (IfcModelSettings.Elements(model, settings) is { } elements)
+            modelSet.AddRange(IfcNames.Chunks(elements).Select((c, i) => new IfcPropertySingleValue(db, $"{IfcNames.Elements}.{i + 1}", new IfcText(c))));
+        _ = new IfcPropertySet(analysis, IfcNames.ModelSet, modelSet);
 
         // Só os nós das barras: o IFC exige que o nó analítico ligue ao menos uma barra (os de cascas e sólidos não vão).
         var used = model.Members.SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
@@ -62,7 +67,6 @@ public static class IfcExporter
         var members = new Dictionary<int, IfcStructuralCurveMember>();
         foreach (var m in model.Members.OrderBy(m => m.Id))
         {
-            Warn(m, warnings);
             if (!usages.TryGetValue((m.Section, m.Material), out var usage))
             {
                 if (!materials.TryGetValue(m.Material, out var material))
@@ -109,11 +113,20 @@ public static class IfcExporter
                 ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Modifiers, new IfcText(IfcNames.Json(modifiers))));
             if (m.Criterion is { } criterion)
                 ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Criterion, new IfcText(IfcNames.Json(criterion))));
+            if (!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero)
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Offsets, new IfcText(IfcNames.Json(new[] { m.OffsetAtStart, m.OffsetAtEnd }))));
+            if (m.Foundation is { IsActive: true } foundation)
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Foundation, new IfcText(IfcNames.Json(foundation))));
             if (m.Placement is { } placement)
                 ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Placement, new IfcText(IfcNames.Json(placement))));
             if (ownMember.Count > 0)
                 _ = new IfcPropertySet(member, IfcNames.MemberSet, ownMember);
         }
+
+        var ordered = model.Members.OrderBy(m => m.Id).ToList();
+        Warn(ordered, m => !m.IsPrismatic, "seção variável exportada com a seção inicial.", warnings);
+        Warn(ordered, m => !m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero, "trecho rígido só no conjunto Reacao_Member, que outros programas não leem (a barra vai de nó a nó).", warnings);
+        Warn(ordered, m => m.Foundation is { IsActive: true }, "base elástica só no conjunto Reacao_Member, que outros programas não leem.", warnings);
 
         // Lajes e paredes: superfície do modelo analítico (contorno, aberturas, espessura e material).
         var plates = new Dictionary<int, IfcStructuralSurfaceMember>();
@@ -169,31 +182,23 @@ public static class IfcExporter
         }
 
         // O IFC leva o pórtico de barras com placas, apoios, cargas e combinações; o resto é avisado, para não sumir em silêncio.
-        if (ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates | ExchangeParts.Settings) is { } left)
+        if (ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates | ExchangeParts.Settings | ExchangeParts.Elements) is { } left)
         {
             warnings.Insert(0, left); // primeiro: a barra de mensagens mostra só os três primeiros avisos
         }
 
+        if (ExchangeLosses.OnlyForReacao(model) is { } reacaoOnly)
+            warnings.Insert(warnings.Count > 0 && warnings[0].StartsWith("Não exportados", StringComparison.Ordinal) ? 1 : 0, reacaoOnly);
+
         return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
     }
 
-    private static void Warn(Member m, List<string> warnings)
+    /// <summary>Um aviso por tipo, com as barras: um por barra encheria a barra de mensagens.</summary>
+    private static void Warn(IEnumerable<Member> members, Func<Member, bool> has, string what, List<string> warnings)
     {
-        if (!m.IsPrismatic)
-        {
-            warnings.Add($"Barra {m.Id}: seção variável exportada com a seção inicial.");
-        }
-
-        if (!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero)
-        {
-            warnings.Add($"Barra {m.Id}: trecho rígido não exportado.");
-        }
-
-        if (m.Foundation is { IsActive: true })
-        {
-            warnings.Add($"Barra {m.Id}: base elástica não exportada.");
-        }
-
+        var ids = members.Where(has).Select(m => m.Id).ToList();
+        if (ids.Count > 0)
+            warnings.Add($"{(ids.Count == 1 ? "Barra" : "Barras")} {string.Join(", ", ids.Take(10))}{(ids.Count > 10 ? $" e mais {ids.Count - 10}" : "")}: {what}");
     }
 
     private static IfcStructuralLoadCase ExportCase(
@@ -263,7 +268,7 @@ public static class IfcExporter
                         default: force.PlanarForceZ = sign * v; break;
                     }
 
-                    _ = new IfcStructuralPlanarAction(lc, plates[plate.Id], force, l.Direction is LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ, false);
+                    _ = new IfcStructuralPlanarAction(lc, plates[plate.Id], force, l.Direction is LoadDirection.GlobalX or LoadDirection.GlobalY or LoadDirection.GlobalZ, false) { Name = IfcNames.PanelTag };
                     covered += PlaneGeometry.Area(plate.Outline);
                 }
 
@@ -276,6 +281,7 @@ public static class IfcExporter
             }
         }
 
+        var panelShare = fromPanels.ToHashSet(ReferenceEqualityComparer.Instance);
         foreach (var l in c.DistributedLoads.Concat(fromPanels))
         {
             var (a, b) = (Vector(l.Direction, l.StartValue * Kilo), Vector(l.Direction, l.EndValue * Kilo));
@@ -284,7 +290,10 @@ public static class IfcExporter
                 l.StartPosition,
                 new IfcStructuralLoadLinearForce(db, b.V[0], b.V[1], b.V[2], 0, 0, 0),
                 l.EndPosition ?? l.Member.Length);
-            _ = new IfcStructuralCurveAction(lc, members[l.Member.Id], configuration, a.Global, l.Projected, IfcStructuralCurveActivityTypeEnum.POLYGONAL);
+            var action = new IfcStructuralCurveAction(lc, members[l.Member.Id], configuration, a.Global, l.Projected, IfcStructuralCurveActivityTypeEnum.POLYGONAL);
+            // A parte de um pano leva a marca: o Reação a troca de volta pelo pano quando o conjunto Reacao_Model traz os panos.
+            if (panelShare.Contains(l))
+                action.Name = IfcNames.PanelTag;
         }
 
         foreach (var l in c.PointLoads)
@@ -545,10 +554,21 @@ internal static class IfcNames
     public const string Criterion = "Criterion";
     public const string Placement = "Placement";
     public const string Bounds = "Bounds";
+    public const string Offsets = "Offsets";
+    public const string Foundation = "Foundation";
     public const string CaseSet = "Reacao_LoadCase";
     public const string Case = "Case";
     public const string ModelSet = "Reacao_Model";
     public const string Settings = "Settings";
+    public const string Elements = "Elements";
+    public const string PanelTag = "Reacao:pano";
+
+    /// <summary>Texto em pedaços de até 4 000 caracteres, na ordem.</summary>
+    public static IEnumerable<string> Chunks(string text)
+    {
+        for (var i = 0; i < text.Length; i += 4000)
+            yield return text.Substring(i, Math.Min(4000, text.Length - i));
+    }
 
     /// <summary>O que o caso tem além das cargas; a imperfeição aponta o caso de origem pelo nome.</summary>
     internal sealed record CaseData(

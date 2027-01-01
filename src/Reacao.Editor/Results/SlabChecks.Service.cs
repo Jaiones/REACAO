@@ -441,16 +441,24 @@ public static partial class SlabChecks
             ? ribIds.SelectMany(id => new[] { ribModel.GetMember(id).Start.Id, ribModel.GetMember(id).End.Id }).Distinct().ToList() : [];
         // As regiões maciças têm outra seção: ficam fora da nervura e são verificadas como laje de altura total.
         var solid = gridNodes.Count > 0 ? [] : AnalysisRunner.SolidShellsOf(set.Plumb)?.GetValueOrDefault(plate.Id)?.ToHashSet() ?? [];
+        // Cada nervura leva a média do entre-eixo dela, como no dimensionamento (RibbedOf), e não o pico de uma casca.
+        var byShell = shells.ToDictionary(x => x.Id);
+        var strips = gridNodes.Count > 0 ? [] : RibStrips([.. shells.Where(x => !solid.Contains(x.Id))], ribs, (plate with { LocalAxisX = ribs }).DesignAxes().Y, s);
+        double Strongest(bool alongX, Func<ShellElement, double> value)
+        {
+            var own = strips.Keys.ToDictionary(id => id, id => value(byShell[id]));
+            return s * strips.Values.Select(r => (alongX ? r.X : r.Y).Sum(p => p.Width * own[p.Shell])).DefaultIfEmpty(0).Max();
+        }
         // Maior momento positivo de uma nervura: grelha pelas estações das nervuras; casca equivalente por metro × entre-eixo.
         double MaxPositive(string combination, Reacao.Solver.IResultState state, bool? alongX = null) => gridNodes.Count > 0
             ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => topping * f.My).DefaultIfEmpty(0).Max()
-            : shells.Where(x => !solid.Contains(x.Id)).Select(x => Along(state.Shell(x.Id), x, ribs)).Select(f => (alongX switch { true => f.Mx, false => f.My, _ => Math.Max(f.Mx, f.My) }) * s).DefaultIfEmpty(0).Max();
+            : new[] { true, false }.Where(x => alongX is null || alongX == x).Max(way => Math.Max(0, Strongest(way, x => { var f = Along(state.Shell(x.Id), x, ribs); return way ? f.Mx : f.My; })));
         // Maior negativo de uma nervura, em valor absoluto: na casca equivalente, na face dos apoios e fora das regiões maciças.
         var inside = new Dictionary<int, Vector3?>();
         var toFace = gridNodes.Count > 0 ? [] : ToSupportFace(document, set.Plumb, plate, shells, inside, solid);
         double MaxNegative(string combination, Reacao.Solver.IResultState state, bool alongX) => gridNodes.Count > 0
             ? alongX ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => -topping * f.My).DefaultIfEmpty(0).Max() : 0
-            : shells.Where(x => !solid.Contains(x.Id)).SelectMany(x => AtFaces(state.Shell(x.Id), x, toFace.GetValueOrDefault(x.Id), ribs)).Select(f => -(alongX ? f.Mx : f.My) * s).DefaultIfEmpty(0).Max();
+            : Math.Max(0, Strongest(alongX, x => AtFaces(state.Shell(x.Id), x, toFace.GetValueOrDefault(x.Id), ribs).Max(f => -(alongX ? f.Mx : f.My))));
         try
         {
             var concrete = new ConcreteDesignParameters(fck);

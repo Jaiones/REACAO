@@ -268,8 +268,11 @@ public static class SafetyFixes
         new(1699, 62, BeamsOffTheMesh, "lajes com a borda a milímetros do eixo da viga ou com viga torta em planta: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava solta da viga, sem aviso: a viga saía com até metade do momento)"),
         new(1703, 63, FreeTops, "pilares de concreto com o topo sem viga nem laje em alguma direção: verifique de novo e refaça as barras (a flambagem usava ℓe = ℓ, e não 2ℓ, NBR 6118:2023, 15.6: pilar de 25 × 60 com 13,90 m, λ = 385, saía como atendido, e um de 6 m pede 4 vezes o aço)"),
         new(1703, 63, SolidRegions, "lajes nervuradas em duas direções com região maciça: verifique de novo e refaça as barras (o momento de cima da nervura era lido no centro da casca, e não na borda do maciço: 26 no lugar de 35 kN·m por nervura; e a cortante da região maciça muda com a malha: com malha grossa sai uma pendência)"),
-        new(1704, 63, m => Reacao.Core.Preprocessing.AnalysisModel.ColumnsToBeamAxis(m).Select(x => new EntityRef(EntityKind.Node, x.Node)), "lajes de concreto sobre pilar fora do eixo da viga, mas na largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa viga de fachada, 436 no lugar de 77 kN de cortante, e o momento do meio da laje até 16 % menor)"),
+        new(1704, 63, m => Reacao.Core.Preprocessing.AnalysisModel.ColumnsToBeamAxis(m).Where(x => !x.Beside).Select(x => new EntityRef(EntityKind.Node, x.Node)), "lajes de concreto sobre pilar fora do eixo da viga, mas na largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa viga de fachada, 436 no lugar de 77 kN de cortante, e o momento do meio da laje até 16 % menor)"),
         new(1710, 63, m => m.Members.Where(x => x.WarpingRestraint != WarpingRestraint.None).Select(x => new EntityRef(EntityKind.Member, x.Id)), "barras com o empenamento impedido e torque no vão: calcule e verifique de novo (o torque se dividia entre as pontas pela distância, como sem empenamento: com o torque a L/4 de uma W14×68 de 3,45 m, a ponta perto dele levava 0,75 do torque em vez de 0,84)"),
+        new(1723, 64, m => Reacao.Core.Preprocessing.AnalysisModel.ColumnsToBeamAxis(m).Where(x => x.Beside).Select(x => new EntityRef(EntityKind.Node, x.Node)), "lajes de concreto sobre pilar encostado na viga, com o nó dele além da largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa nervurada, 1,81 no lugar de 0,82 de aproveitamento na cortante)"),
+        new(1736, 64, RotatedRibs, "lajes de concreto nervuradas em duas direções, ou com fator de torção, com as nervuras (ou as barras) giradas em relação ao contorno: calcule e verifique de novo e refaça as barras (a laje era calculada como se as nervuras seguissem a malha: num painel de 8 × 8 m com elas a 45°, flecha de 17,9 no lugar de 9,8 mm e os momentos de cada direção de outro modelo)"),
+        new(1736, 64, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes de concreto nervuradas em duas direções: verifique de novo e refaça as barras (a tração no plano da laje não entrava na armadura nem baixava a cortante resistente: num prédio com nervuradas, a barra de cima da nervura sobe até um terço; nas maciças medidas, no máximo 2 %)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -425,6 +428,14 @@ public static class SafetyFixes
                 && n.X > p.Outline.Min(v => v.X) - 0.01 && n.X < p.Outline.Max(v => v.X) + 0.01 && n.Y > p.Outline.Min(v => v.Y) - 0.01 && n.Y < p.Outline.Max(v => v.Y) + 0.01) > 4)
             .Select(p => new EntityRef(EntityKind.Plate, p.Id));
     }
+
+    // Algum lado do contorno fora das duas direções das nervuras: a malha segue os lados.
+    private static IEnumerable<EntityRef> RotatedRibs(StructuralModel m) => m.Plates
+        .Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true } || (p.Kind == PlateKind.Slab && p.TwistFactor < 1))
+        .Where(p => (p with { LocalAxisX = p.System is { Type: SlabType.Ribbed } rib ? rib.Direction ?? p.LocalAxisX ?? p.Outline[1] - p.Outline[0] : p.LocalAxisX }).DesignAxes() is var (x, y, _)
+            && p.Outline.Zip(p.Outline.Skip(1).Append(p.Outline[0]), (a, b) => b - a).Any(e => e.Length > 1e-6
+                && Math.Min(Math.Abs(Vector3.Dot(e, x)), Math.Abs(Vector3.Dot(e, y))) > 0.01 * e.Length))
+        .Select(p => new EntityRef(EntityKind.Plate, p.Id));
 
     private static IEnumerable<EntityRef> SolidRegions(StructuralModel m) => m.Plates
         .Where(p => p.System is { Type: SlabType.Ribbed } && p.Regions?.Any(r => r.Kind == SlabRegionKind.Solid) == true).Select(p => new EntityRef(EntityKind.Plate, p.Id));

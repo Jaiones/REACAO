@@ -165,7 +165,7 @@ public sealed class AnalysisModel
         var moves = model.Foundations.Where(IsOffCenter).Where(f => model.Supports.Any(s => s.Node.Id == f.Columns[0].Node))
             .GroupBy(f => f.Columns[0].Node).ToDictionary(g => g.Key, g => (X: g.First().OffsetX, Y: g.First().OffsetY));
         var centred = moves.Count > 0;
-        foreach (var (id, move) in ColumnsToBeamAxis(model, tolerance).Where(x => !moves.ContainsKey(x.Node)))
+        foreach (var (id, move, _) in ColumnsToBeamAxis(model, tolerance).Where(x => !moves.ContainsKey(x.Node)))
             moves[id] = (move.X, move.Y);
         if (moves.Count == 0)
             return json;
@@ -216,11 +216,12 @@ public sealed class AnalysisModel
     }
 
     /// <summary>
-    /// Nós de pilar dentro da laje e fora do eixo da viga que chega neles por trecho rígido, com o pilar ainda na largura dela: o
-    /// passo do nó até o eixo (no cruzamento de duas vigas, até o encontro dos eixos). A laje presa ao nó do pilar e, a centímetros
+    /// Nós de pilar dentro da laje e fora do eixo da viga que chega neles por trecho rígido, com o corpo do pilar e o da viga ainda
+    /// encostados: o passo do nó até o eixo (no cruzamento de duas vigas, até o encontro dos eixos). <c>Beside</c> diz que o nó está
+    /// além da largura da viga, e só o corpo do pilar alcança ela. A laje presa ao nó do pilar e, a centímetros
     /// dali, à viga, formava um binário que não existe na obra. O pilar fica no lugar: quem recebe o trecho rígido é ele.
     /// </summary>
-    public static IEnumerable<(int Node, Vector3 Move)> ColumnsToBeamAxis(StructuralModel model, double tolerance = 1e-6)
+    public static IEnumerable<(int Node, Vector3 Move, bool Beside)> ColumnsToBeamAxis(StructuralModel model, double tolerance = 1e-6)
     {
         ArgumentNullException.ThrowIfNull(model);
         static bool Touches(Plate p, Vector3 at) => PlaneGeometry.Normal(p.Outline) is var normal
@@ -241,19 +242,20 @@ public sealed class AnalysisModel
             var on = slabs.Where(p => Touches(p, at)).ToList();
             if (on.Count == 0 || plates[true].Any(w => Touches(w, at)))
                 continue;
+            var columns = ends.Where(x => Math.Abs(x.Member.End.Z - x.Member.Start.Z) > 0.9 * x.Member.Length).ToList();
             // De cada viga, a normal ao eixo no plano da laje e a distância do nó até ele; a mais larga manda.
             var beams = ends.Where(x => Carries(x.Member) && x.Member.Section.Bounds is not null
                 && Math.Abs(x.Member.EndPoint.Z - x.Member.StartPoint.Z) <= PanelLoadDistribution.PlaneTolerance).Select(x =>
             {
                 var axis = (x.Member.EndPoint - x.Member.StartPoint).Normalized();
                 var side = new Vector3(-axis.Y, axis.X, 0);
-                return (Side: side, Off: Vector3.Dot(x.Offset, side), Half: HalfWidth(x.Member, side));
-            }).Where(b => Math.Abs(b.Off) <= b.Half + EdgeSnap).OrderByDescending(b => b.Half).ToList();
+                return (Side: side, Off: Vector3.Dot(x.Offset, side), Half: HalfWidth(x.Member, side), Column: columns.Max(c => HalfWidth(c.Member, side)));
+            }).Where(b => Math.Abs(b.Off) <= b.Half + Math.Max(b.Column, EdgeSnap)).OrderByDescending(b => b.Half).ToList();
             if (beams.Count == 0)
                 continue;
             var first = beams[0];
             var move = first.Side * first.Off;
-            foreach (var (side, off, _) in beams.Where(b => Math.Abs(Vector3.Cross(first.Side, b.Side).Z) > 0.5).Take(1))
+            foreach (var (side, off, _, _) in beams.Where(b => Math.Abs(Vector3.Cross(first.Side, b.Side).Z) > 0.5).Take(1))
             {
                 var sine = Vector3.Cross(first.Side, side).Z;
                 move = new Vector3((first.Off * side.Y - off * first.Side.Y) / sine, (off * first.Side.X - first.Off * side.X) / sine, 0);
@@ -261,7 +263,7 @@ public sealed class AnalysisModel
 
             // Fora da laje (borda na linha dos pilares, viga por fora dela), o nó segue segurando a borda.
             if (move.Length > tolerance && on.All(p => OnOutline(p, at + move, PlaneGeometry.Normal(p.Outline))))
-                yield return (n.Id, move);
+                yield return (n.Id, move, beams.Any(b => Math.Abs(b.Off) > b.Half + EdgeSnap));
         }
     }
 
@@ -714,8 +716,8 @@ public sealed class AnalysisModel
             {
                 BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
                 Modifiers = ribs is not null && (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck || plate.System.PinnedRibs) ? new ShellModifiers(Bending: 0.001, Shear: 0.001) { Topping = true }
-                    : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist, Ribbed = true }
-                    : ribs is null && plate.TwistFactor < 1 ? new ShellModifiers { Twist = plate.TwistFactor } : null,
+                    : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist, Ribbed = true, Direction = plate.System!.Direction ?? plate.LocalAxisX ?? polygon[1] - polygon[0] }
+                    : ribs is null && plate.TwistFactor < 1 ? new ShellModifiers { Twist = plate.TwistFactor, Direction = plate.DesignAxes().X } : null,
             };
             var shells = QuadMesh(model, plate, properties, tolerance)
                 ?? OrthogonalMesh(model, plate, properties, tolerance)
@@ -1506,7 +1508,7 @@ public sealed class AnalysisModel
             var t = hit.Thickness!.Value;
             // Maciça: trabalha como placa, sem o fator de torção nem o Poisson nulo da nervurada, só com o fator da laje.
             var solid = shell.WithThickness(t, Reduced(plate, t));
-            var twisted = (solid.Modifiers ?? new ShellModifiers()) with { Twist = plate.TwistFactor, Ribbed = false };
+            var twisted = (solid.Modifiers ?? new ShellModifiers()) with { Twist = plate.TwistFactor, Ribbed = false, Direction = plate.TwistFactor < 1 ? plate.DesignAxes().X : null };
             solid = solid.WithModifiers(twisted == new ShellModifiers() ? null : twisted);
 
             result.Add(model.AddShell(solid));
