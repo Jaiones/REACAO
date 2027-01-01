@@ -60,7 +60,7 @@ public static class PendingChecks
         "SOBRECARGA_SEM_ALTERNANCIA", // viga contínua com sobrecarga alta em todos os vãos ao mesmo tempo (14.6.6.3)
         "VIGA_ROTULADA_NO_EIXO", // pilar com viga rotulada no eixo: o momento da reação excêntrica não está na conta
         "NO_ABRINDO", // canto de cobertura com momento que abre o nó: faltam as barras inclinadas
-        "VIGA_PARALELA_VIGOTA", // viga paralela a vigotas biapoiadas: o cálculo não leva a ela a parte da laje que a capa transmite
+        "VIGA_PARALELA_VIGOTA", // viga paralela a vigotas biapoiadas: laje fora do retângulo ou sem viga nas pontas das vigotas, em que o cálculo não leva a ela a parte da capa
         "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", // coluna com presilhas: presilhas e ligações não dimensionadas
         "COMPOSTA_FLUXO_CISALHAMENTO", // composta com presilhas ou solda intermitente fletida no eixo de simetria
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1

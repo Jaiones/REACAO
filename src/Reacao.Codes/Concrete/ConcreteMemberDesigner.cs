@@ -1181,14 +1181,21 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
     /// <summary>
     /// Viga paralela às vigotas biapoiadas (<see cref="SlabSystem.PinnedRibs"/>, ADR 00200): a capa do cálculo não tem flexão e leva a
-    /// ela só a faixa vizinha. Carvalho e Figueiredo Filho (3. ed., cap. 2) dão às duas paralelas (42 − 17λ) % da carga da laje, com
-    /// λ = largura/vão das vigotas até 2: a nota diz a faixa de laje que cabe a esta viga.
+    /// ela só a faixa vizinha. O cálculo soma a ela a faixa de <see cref="Reacao.Core.Preprocessing.JoistEdgeShare"/>, com a nota FAIXA_DA_VIGOTA; na laje em que
+    /// isso não é feito (fora do retângulo, sem viga na ponta das vigotas), a pendência diz a faixa a somar.
     /// </summary>
     private static IEnumerable<CriteriaIssue> BesidePinnedRibs(StructuralModel model, Member m)
     {
         var (dir, middle) = ((m.EndPoint - m.StartPoint).Normalized(), (m.StartPoint + m.EndPoint) * 0.5);
         var strips = new List<(int Plate, double Width)>();
-        foreach (var p in model.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { PinnedRibs: true, TwoWay: false }))
+        var pinned = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { PinnedRibs: true, TwoWay: false }).ToList();
+        if (pinned.Count == 0)
+            yield break;
+        var carried = Reacao.Core.Preprocessing.JoistEdgeShare.Of(model).Where(s => s.Member == m.Id && s.Width > 0).ToList();
+        if (carried.Count > 0)
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "FAIXA_DA_VIGOTA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+                $"As vigotas da laje {string.Join(" e da ", carried.Select(s => s.Plate).Distinct())} correm paralelas a esta viga. O cálculo já soma a ela a carga de uma faixa de {carried.GroupBy(s => s.Plate).Sum(g => g.Max(s => s.Width)):0.00} m, que a capa leva, e a tira das vigas em que as vigotas se apoiam."));
+        foreach (var p in pinned.Where(p => carried.All(s => s.Plate != p.Id)))
         {
             var ribs = (p.System!.Direction ?? (p.Outline[1] - p.Outline[0])).Normalized();
             if (Math.Abs(Vector3.Dot(ribs, dir)) < 0.999 || !p.Outline.Select((a, i) => (A: a, B: p.Outline[(i + 1) % p.Outline.Count]))
@@ -1196,7 +1203,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 continue;
             double Extent(Vector3 axis) => p.Outline.Max(o => Vector3.Dot(o, axis)) - p.Outline.Min(o => Vector3.Dot(o, axis));
             var (span, width) = (Extent(ribs), Extent(Vector3.Cross(PlaneGeometry.Normal(p.Outline), ribs)));
-            strips.Add((p.Id, width * (0.42 - 0.17 * Math.Min(width / span, 2)) / 2));
+            strips.Add((p.Id, Reacao.Core.Preprocessing.JoistEdgeShare.Width(width, span)));
         }
 
         if (strips.Count == 0)
