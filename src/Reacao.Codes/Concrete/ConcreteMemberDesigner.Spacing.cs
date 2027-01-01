@@ -269,7 +269,7 @@ public sealed partial class ConcreteMemberDesigner
                         ? $"tem {height * 100:0} cm de altura, contra {d.Height * 100:0} cm desta, e as barras de baixo passam sob ela. Aumente a altura da peça {on.Id}, diminua a desta viga ou ponha um pilar no nó"
                         : "não segue dos dois lados do nó ou não cobre a altura desta, e as barras de baixo não têm concreto dela para o gancho. Confira a seção e a posição das duas ou ponha um pilar no nó";
                     return new CriteriaIssue(CriteriaIssueKind.Error, "ANCORAGEM_APOIO_PENDENTE", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-                        $"Ancoragem das barras de baixo não verificada no nó {n.Id}: a peça {on.Id}, que apoia esta viga, {why}. Pedidos {d.Result.Checks.First(c => double.IsNaN(c.Provided)).Required * 100:0.0} cm."), Norm with { Item = "18.3.2.4.1" });
+                        $"Ancoragem das barras de baixo não verificada no nó {n.Id}: a peça {on.Id}, que apoia esta viga, {why}. Pedidos {d.Result.Checks.First(c => double.IsNaN(c.Provided)).Required * 100:0.0} cm.{DappedEnd(model, m, n, on, d, forces)}"), Norm with { Item = "18.3.2.4.1" });
                 }), .. new[] { m.Start, m.End }.Where(n => ContinuesAt(model, m, n) is null && EndSupportOf(model, m, n, forces) is { Width: <= 0, Unknown: false } && (model.GetSupport(n.Id) is not null || WallBelow(model, n)) && EndShear(m, n, forces) > 0)
                     .Select(n => new CriteriaIssue(CriteriaIssueKind.Note, "ANCORAGEM_APOIO_SEM_LARGURA", $"A ancoragem das barras de baixo{(d.Envelope[n == m.Start ? 0 : ^1].MNegative < 0.02 * d.Envelope.Min(p => p.MNegative) ? " e de cima" : "")} no nó {n.Id} não foi conferida: a largura do apoio não está no modelo. Confira à mão ou lance o pilar.", Norm with { Item = "18.3.2.4.1" })), .. AlmostAligned(model, m)],
                 Checks = [.. r.Checks, .. d.Result.Checks.Where(c => !c.Ok && c.Id == "RAMOS_ESTRIBO")
@@ -298,6 +298,33 @@ public sealed partial class ConcreteMemberDesigner
                         { Forces = at.Forces })],
             };
         })];
+    }
+
+    // A saída sem mudar as seções na ponta que passa sob a peça de apoio: um dente Gerber (22.5.2) da altura que as duas têm em comum, com a reação no
+    // eixo da peça de apoio. Vazio se ela não está assim ou se o dente não passa.
+    // shortcut: só as áreas, sem desenho nem lista de ferros, e a ponta segue pendente; gerar as barras se aparecer projeto com muitas pontas assim.
+    private static string DappedEnd(StructuralModel model, Member m, Node node, Member on, ConcreteBeamDetail d, IDesignForces forces)
+    {
+        if (WebOf(on) is not var (width, height) || IsRole(model, on, MemberRole.Column))
+            return "";
+        double Level(Member o) => (AxisOffsets(o) is var (start, end) && o.Start == node ? o.OffsetAtStart + start : o.OffsetAtEnd + end).Z;
+        var nib = Math.Min(Level(m) + d.Height / 2 - (Level(on) - height / 2), height);
+        if (nib >= d.Height - 1e-3)
+            return "";
+        var side = d.Cover + d.Stirrups.Diameter;
+        try
+        {
+            var g = Corbels.Corbel.Gerber(EndShear(m, node, forces), 0, width / 2, side + 0.05, d.Width, nib, nib - side - 0.005, width, new ConcreteDesignParameters(Fck(m.Material) ?? 25));
+            if (!g.AngleOk || !g.StrutOk)
+                return "";
+            var (phi, legs) = (d.Stirrups.Diameter, Math.Max(2, d.Stirrups.Legs));
+            return string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $" Sem mudar as seções, a ponta pode trabalhar como dente Gerber de {nib * 100:0} cm (22.5.2): {Math.Ceiling(g.Suspension / (legs * Math.PI * phi * phi / 4) - 1e-9):0} estribos φ {phi * 1000:0.#} juntos na ponta da viga ({g.Suspension * 1e4:0.00} cm², para suspender a reação toda), tirante de {g.TieSteel * 1e4:0.00} cm² no nível de baixo da peça {on.Id}, ancorado nas duas, e {g.Stitching * 1e4:0.00} cm² de costura em laços deitados. Essas barras não saem no desenho nem na lista de ferros.");
+        }
+        catch (ArgumentException)
+        {
+            return ""; // o dente não cabe: resta mudar a seção ou o apoio
+        }
     }
 
     // Vigas da mesma largura que seguem uma da outra com um desvio pequeno em planta (planta traçada à mão, nó fora de lugar): para o detalhamento são duas
