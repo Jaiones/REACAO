@@ -114,6 +114,45 @@ public sealed class SlabChecksTests
         Assert.Equal(expected <= 1, row.MeshOk);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Precast_plank_spans_with_the_whole_depth_and_crosses_the_joints_with_the_topping(bool along)
+    {
+        // Pré-laje de 5 cm com capa de 11 cm, a mesma faixa biapoiada de 4 m. Contato (NBR 9062:2017, 6.3.3 e Tabela 10 sem costura): do apoio ao
+        // meio do vão, Fd = Md/(0,9·d) em av = L/2, ou τSd = q·L/4/(0,9·d), contra 0,3·fctd. A conta é na direção das placas: atravessada, a faixa
+        // só tem a cortante desprezível da outra direção, e a flexão do vão fica só com a capa.
+        const double L = 4, B = 2;
+        var (m, _) = Slab(L, B);
+        m.SetPlate(m.Plates.Single() with
+        {
+            System = new SlabSystem(SlabType.PrecastPlank) { Direction = along ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0), RibSpacing = 0.5, Topping = 0.11, Product = "TR 08645" },
+        });
+        var id = 1;
+        for (var y = 0.0; y <= B + 1e-9; y += 0.5)
+            foreach (var x in new[] { 0.0, L })
+                m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [x == 0, true, true, false, false, false]));
+        var post = m.AddNode(100, 0, 0, -1);
+        m.AddSupport(new Support(post, [true, true, true, false, false, false]));
+        m.AddMember(new Member(100, post, m.GetNode(1), new Section("fio", 1e-4, 1e-10, 1e-10, 1e-10), C30));
+
+        var set = Run(m);
+        var row = Assert.Single(SlabChecks.Flexure(m, set));
+        Assert.True(row.Ok, row.Error);
+        Assert.InRange(row.MdBottomX, 19.0, 21.0); // a análise é a da maciça
+        var cover = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
+        var concrete = new ConcreteDesignParameters(30);
+        var (h, d) = along ? (H, H - cover - 0.005) : (0.11, 0.11 - cover - 0.005);
+        Assert.Equal(d, row.D, 9);
+        Assert.Equal(Math.Max(WoodArmer.SteelPerMeter(row.MdBottomX, h, d, concrete), row.AsMinBottom), row.AsBottomX, 9);
+        var expected = Q * L / 4 / (0.9 * d) / (0.3 * 0.7 * concrete.Fctm / 1.4);
+        if (along)
+            Assert.Equal(expected, row.InterfaceUtilization, 0.10 * expected);
+        else
+            Assert.True(row.InterfaceUtilization < 0.3 * expected, $"{row.InterfaceUtilization} / {expected}");
+        Assert.True(row.MeshOk);
+    }
+
     [Fact]
     public void Shear_is_not_checked_inside_a_support_beam_split_off_the_mesh()
     {

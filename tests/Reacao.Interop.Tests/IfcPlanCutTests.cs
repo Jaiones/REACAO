@@ -39,15 +39,91 @@ public sealed class IfcPlanCutTests
         Assert.Equal(24, table.Count);
         Assert.All(table, l => Assert.Equal(0.5, double.Hypot(l.X1 - 1, l.Y1 - 1.5), 9));
 
-        // Faces 3D para o fundo transparente: a parede extrudada é uma caixa de 6 faces, no pavimento dela.
+        // Faces 3D para o fundo transparente: a parede extrudada é uma caixa no pavimento dela, com a porta (0,90 × 2,10 m) e a
+        // janela (1,00 × 0,60 m) vazadas nas duas faces grandes, para a viga que passa pelo vão aparecer.
         var wall = plan.Faces.Where(f => f.Layer == "Térreo · IfcWall").ToList();
-        Assert.Equal(6, wall.Count);
+        var height = wall.SelectMany(f => f.Points).Max(p => p[2]) - wall.SelectMany(f => f.Points).Min(p => p[2]);
+        var sides = wall.Where(f => f.Points.All(p => Math.Abs(p[1]) < 1e-9) || f.Points.All(p => Math.Abs(p[1] - 0.2) < 1e-9)).ToList();
+        Assert.Equal(2 * (4 * height - 0.9 * 2.1 - 1.0 * 0.6), sides.Sum(f => Area(f.Points)), 6);
+        Assert.Equal(4, wall.Count - sides.Count); // topo, base e as duas pontas continuam inteiros
         Assert.All(wall, f => Assert.Equal(0, f.Floor));
         Assert.All(wall.SelectMany(f => f.Points), p => Assert.True(p[0] is > -1e-9 and < 4 + 1e-9 && p[1] is > -1e-9 and < 0.2 + 1e-9));
         Assert.All(plan.Faces.Where(f => f.Layer == "Pavimento 1 · IfcWall"), f => Assert.Equal(3, f.Floor));
 
         Assert.Contains(plan.Warnings, w => w.Contains("IFCSWEPTDISKSOLID", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(plan.Lines, l => l.Layer.EndsWith("IfcBuildingElementProxy", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A mesma casa em coordenadas UTM (terreno a 538 km e 6.591 km e 14,3 m acima do zero, como no Esplanades): volta para perto da origem pelo
+    /// ponto do terreno, igual à original, com o deslocamento no aviso; com o deslocamento de outro IFC da obra, fica
+    /// alinhada a ele mesmo sem o terreno.
+    /// </summary>
+    [Fact]
+    public void Geographic_ifc_comes_near_the_origin_by_the_site()
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"));
+        var far = text.Replace("#11=IFCLOCALPLACEMENT($,#6);",
+            "#11=IFCLOCALPLACEMENT($,#990);\n#990=IFCAXIS2PLACEMENT3D(#991,$,$);\n#991=IFCCARTESIANPOINT((538451170.,6591615320.,14300.));", StringComparison.Ordinal);
+        Assert.NotEqual(text, far);
+        var (near, plan) = (Plan(), IfcPlanCut.Read(far));
+        Assert.Equal((0.0, 0.0), near.Offset);
+        Assert.Equal(-538451.17, plan.Offset.X, 6);
+        Assert.Equal(-6591615.32, plan.Offset.Y, 6);
+        Assert.StartsWith("IFC em coordenadas geográficas", plan.Warnings[0], StringComparison.Ordinal);
+        Assert.Equal(near.Lines.Count, plan.Lines.Count);
+        Assert.All(near.Lines.Zip(plan.Lines), p => Assert.Equal(p.First.X1, p.Second.X1, 4));
+        Assert.Equal(near.Walls[0].Y1, plan.Walls[0].Y1, 4);
+        // O terreno também sobe 14,3 m (como no Esplanades): a geometria desce até as cotas dos pavimentos, e as paredes
+        // continuam reconhecidas (antes, nenhuma chegava ao piso do corte e a proposta não tinha eixo).
+        Assert.Contains(plan.Warnings, w => w.Contains("acima das cotas dos pavimentos", StringComparison.Ordinal));
+        Assert.Equal(near.Walls.Count, plan.Walls.Count);
+        Assert.Equal(near.Walls[0].Base, plan.Walls[0].Base, 4);
+        Assert.Equal(near.Faces.Max(f => f.Points.Max(q => q[0])), plan.Faces.Max(f => f.Points.Max(q => q[0])), 4);
+
+        // Outro arquivo da obra, sem o terreno (a casa deslocada pelo edifício): o deslocamento do primeiro o alinha.
+        var other = text.Replace("#13=IFCLOCALPLACEMENT(#11,#6);",
+            "#13=IFCLOCALPLACEMENT(#11,#990);\n#990=IFCAXIS2PLACEMENT3D(#991,$,$);\n#991=IFCCARTESIANPOINT((538451170.,6591615320.,0.));", StringComparison.Ordinal);
+        var aligned = IfcPlanCut.Read(other, (-plan.Offset.X, -plan.Offset.Y));
+        Assert.Equal(plan.Lines[0].X1, aligned.Lines[0].X1, 4);
+        Assert.Equal(plan.Offset, aligned.Offset);
+        // Sozinho, vai pelo canto arredondado ao quilômetro: perto da origem, mas sem garantia de casar com o outro.
+        var alone = IfcPlanCut.Read(other);
+        Assert.Equal((-538000.0, -6591000.0), alone.Offset);
+        Assert.All(alone.Lines, l => Assert.InRange(Math.Abs(l.X1) + Math.Abs(l.Y1), 0, 2000));
+    }
+
+    /// <summary>Área de um polígono plano (m²), pelo produto vetorial.</summary>
+    private static double Area(IReadOnlyList<double[]> p)
+    {
+        var (x, y, z) = (0.0, 0.0, 0.0);
+        for (var i = 0; i < p.Count; i++)
+        {
+            var (a, b) = (p[i], p[(i + 1) % p.Count]);
+            x += a[1] * b[2] - a[2] * b[1];
+            y += a[2] * b[0] - a[0] * b[2];
+            z += a[0] * b[1] - a[1] * b[0];
+        }
+
+        return Math.Sqrt(x * x + y * y + z * z) / 2;
+    }
+
+    /// <summary>
+    /// Vão no meio da face da parede (5 × 3 m, janela de 1,2 × 1,0 m com peitoril 1,1 m): quatro retângulos em volta; vão
+    /// que não cruza a face (do outro lado da parede) não muda nada.
+    /// </summary>
+    [Fact]
+    public void Wall_face_is_pierced_by_the_opening_that_crosses_it()
+    {
+        List<double[]> face = [[0, 0, 0], [5, 0, 0], [5, 0, 3], [0, 0, 3]];
+        List<double[]> Box(double y0, double y1) => [[2, y0, 1.1], [3.2, y0, 1.1], [3.2, y1, 2.1], [2, y1, 2.1]];
+        var pieces = IfcPlanCut.Pierce(face, [Box(-0.1, 0.3)]);
+        Assert.Equal(4, pieces.Count);
+        Assert.Equal(15 - 1.2, pieces.Sum(Area), 9);
+        Assert.All(pieces.SelectMany(p => p), q => Assert.Equal(0, q[1], 9));
+        Assert.Single(IfcPlanCut.Pierce(face, [Box(0.1, 0.3)]));
+        // porta (vão saindo do piso): três pedaços
+        Assert.Equal(3, IfcPlanCut.Pierce(face, [[[1, -0.1, 0], [2, 0.3, 2.1]]]).Count);
     }
 
     [Fact]

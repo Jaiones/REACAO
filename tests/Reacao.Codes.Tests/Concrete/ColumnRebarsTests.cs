@@ -15,11 +15,11 @@ namespace Reacao.Codes.Tests.Concrete;
 /// </summary>
 public class ColumnRebarsTests
 {
-    private sealed class Forces : IDesignForces
+    private sealed class Forces(double scale = 1) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
-            [new SectionForces(0, -800, 0, 0, 0, 0, 0), new SectionForces(3, -800, 0, 0, 0, 0, 0)];
+            [new SectionForces(0, -800 * scale, 0, 0, 0, 0, 0), new SectionForces(3, -800 * scale, 0, 0, 0, 0, 0)];
     }
 
     private static StructuralModel Model(Section section)
@@ -248,6 +248,7 @@ public class ColumnRebarsTests
         Assert.Equal(Math.Max(0.4519 * Math.Min(1, detail.RequiredArea / detail.Bars.Area), 0.3 * 0.4519), check.Required, 3);
         Assert.Equal(height - 0.0725, check.Provided, 9);
         Assert.Equal(ok, check.Ok);
+        Assert.Equal(!ok, check.Title.Contains($"com estas barras ancora com {100 * ConcreteMemberDesigner.HeightToAnchor(model.Foundations[0], check.Required + 0.0225):0} cm", StringComparison.Ordinal));
         // O ajuste automático parte da altura que ancora: a menor de 5 em 5 cm a partir da gravada.
         model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012) }];
         var starters = ConcreteMemberDesigner.StarterHeight(model, model.Foundations[0], new Forces());
@@ -487,6 +488,12 @@ public class ColumnRebarsTests
         var shallow = ConcreteMemberDesigner.DetailColumn(Of(0.20, 0.25), 1, new Forces(), new(6, 0.020), new(0.005, 0.15))!;
         Assert.False(Check(shallow).Ok);
         Assert.True(Check(ConcreteMemberDesigner.DetailColumn(Of(0.20, 0.50), 1, new Forces())!).Ok);
+
+        // Viga em que nenhum arranjo ancora: até 25 % mais aço que o mais leve, o que pede menos altura dela, e não as barras grossas.
+        var near = ConcreteMemberDesigner.DetailColumn(Of(0.20, 0.25), 1, new Forces(1.6))!;
+        Assert.Equal(new(16, 0.0125), near.Bars);
+        Assert.False(Check(near).Ok);
+        Assert.True(Check(near).Required < 0.75 * Check(ConcreteMemberDesigner.DetailColumn(Of(0.20, 0.25), 1, new Forces(1.6), new(4, 0.025))!).Required);
 
         // Sem viga embaixo, nada muda.
         Assert.DoesNotContain(ConcreteMemberDesigner.DetailColumn(Model(new RectangleSection(0.20, 0.40).ToCoreSection()), 1, new Forces())!.Checks, x => x.Id == "ANCORAGEM_PILAR_NA_VIGA");

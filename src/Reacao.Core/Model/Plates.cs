@@ -46,6 +46,13 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// <summary>Sistema da laje (formato 19, ADR 0243); nulo = maciça. Só na laje.</summary>
     public SlabSystem? System { get; init; }
 
+    /// <summary>Na pré-laje, as placas correm ao longo de x das armaduras (<see cref="DesignAxes"/>)? Senão, de y; nulo nas outras lajes.</summary>
+    public bool? PlanksAlongX => System is { Type: SlabType.PrecastPlank, Direction: { } d } && DesignAxes() is var (x, y, _)
+        ? Math.Abs(Vector3.Dot(d, x)) >= Math.Abs(Vector3.Dot(d, y)) : null;
+
+    /// <summary>Espessura da placa pré-moldada, embaixo da capa (m); zero fora da pré-laje.</summary>
+    public double PlankThickness => System is { Type: SlabType.PrecastPlank, Topping: { } capa } ? Thickness - capa : 0;
+
     /// <summary>Regiões dentro da laje: maciça, capitel ou ábaco e rebaixo (formato 19). Só na laje.</summary>
     public IReadOnlyList<SlabRegion>? Regions { get; init; }
 
@@ -167,6 +174,16 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
                 yield return e;
             if (system.Direction is { } d && d.Length > 0 && Math.Abs(Vector3.Dot(d.Normalized(), normal)) > 1e-3)
                 yield return $"Laje {Id}: a direção principal precisa estar no plano da laje.";
+            if (system.Type == SlabType.PrecastPlank)
+            {
+                if (system.Topping >= Thickness)
+                    yield return $"Laje {Id}: na pré-laje a capa precisa ser mais fina que a laje (a placa é a diferença).";
+                if (Tendons is { Count: > 0 })
+                    yield return $"Laje {Id}: cabo de protensão não vale na pré-laje.";
+                if (system.Direction is { Length: > 0 } p && DesignAxes() is var (x, y, _)
+                    && Math.Max(Math.Abs(Vector3.Dot(p.Normalized(), x)), Math.Abs(Vector3.Dot(p.Normalized(), y))) < 0.999)
+                    yield return $"Laje {Id}: as placas da pré-laje correm ao longo de um dos eixos das armaduras; gire o eixo local da laje.";
+            }
         }
 
         // Ponto dentro do contorno (borda inclusive), no plano projetado tirando o eixo mais perto da normal.
@@ -328,7 +345,60 @@ public sealed record LoadPanel(int Id, IReadOnlyList<Vector3> Outline, PanelDist
 /// (<see cref="LoadDirection.LocalZ"/>: a normal do contorno pela regra da mão direita, <see cref="PlaneGeometry.Normal"/>),
 /// que serve ao pano inclinado (vento no telhado). Sinal como nas cargas de barra: gravidade é negativa em Z.
 /// </summary>
-public sealed record PanelLoad(int Panel, double Value, LoadDirection Direction = LoadDirection.GlobalZ);
+public sealed record PanelLoad(int Panel, double Value, LoadDirection Direction = LoadDirection.GlobalZ)
+{
+    /// <summary>
+    /// Faixas da carga no pano (formato 65, ADR 0122): a pressão muda em degraus ao longo de um eixo, como as zonas das
+    /// Tabelas 6 e 7 da NBR 6123. <see cref="Value"/> continua sendo a média no pano. Nula = carga uniforme.
+    /// </summary>
+    public PanelLoadBands? Bands { get; init; }
+
+    /// <summary>Pressão no ponto <paramref name="position"/> (coordenada ao longo do eixo das faixas), na escala de <see cref="Value"/>.</summary>
+    public double At(double position) => Bands is { } b ? b.At(position) * Value / b.Reference : Value;
+
+    public bool Equals(PanelLoad? other) =>
+        other is not null && Panel == other.Panel && Value.Equals(other.Value) && Direction == other.Direction && Equals(Bands, other.Bands);
+
+    public override int GetHashCode() => HashCode.Combine(Panel, Value, Direction);
+}
+
+/// <summary>
+/// Degraus da carga do pano ao longo de <see cref="Axis"/> (vetor unitário global). Cada faixa vale de <c>From</c> (coordenada
+/// p·Axis, m) até o <c>From</c> da próxima; antes da primeira vale a primeira. <see cref="Reference"/> é o valor médio do pano
+/// quando as faixas foram calculadas: a carga escalada (combinações, edição do valor) escala as faixas junto.
+/// </summary>
+public sealed record PanelLoadBands(
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(Reacao.Core.IO.Vector3ArrayConverter))] Vector3 Axis,
+    IReadOnlyList<PanelLoadBand> Steps, double Reference)
+{
+    public double At(double position)
+    {
+        var value = Steps[0].Value;
+        foreach (var s in Steps)
+        {
+            if (position < s.From) break;
+            value = s.Value;
+        }
+        return value;
+    }
+
+    public bool Equals(PanelLoadBands? other) =>
+        other is not null && Axis == other.Axis && Reference.Equals(other.Reference) && Steps.SequenceEqual(other.Steps);
+
+    public override int GetHashCode() => HashCode.Combine(Axis, Reference, Steps.Count);
+
+    /// <summary>Problemas nos valores (vazio quando estão certos).</summary>
+    public string? Error() =>
+        Steps.Count == 0 ? "faixas sem degrau"
+        : Math.Abs(Axis.Length - 1) > 1e-6 ? "eixo das faixas não é unitário"
+        : !(Reference != 0 && double.IsFinite(Reference)) ? "valor de referência das faixas nulo"
+        : Steps.Any(s => !double.IsFinite(s.From) || !double.IsFinite(s.Value)) ? "faixa com número inválido"
+        : Steps.Zip(Steps.Skip(1)).Any(p => p.Second.From <= p.First.From) ? "faixas fora de ordem"
+        : null;
+}
+
+/// <summary>Uma faixa: começa em <paramref name="From"/> (m ao longo do eixo) e vale <paramref name="Value"/> (kN/m², sinal do pano).</summary>
+public sealed record PanelLoadBand(double From, double Value);
 
 /// <summary>Contas de geometria plana usadas por placas e panos.</summary>
 public static class PlaneGeometry

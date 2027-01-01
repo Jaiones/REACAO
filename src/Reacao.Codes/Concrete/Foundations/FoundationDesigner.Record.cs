@@ -37,6 +37,8 @@ public static partial class FoundationDesigner
             loadsAt = n => [.. centered(n).Select(l => l with { Ma = l.Ma - oa * l.PedestalWeight, Mb = l.Mb - ob * l.PedestalWeight })];
 
         var result = CheckRecord(f, loadsAt, nodeXY, seismic, criteria ?? ConcreteCriteria.Default);
+        if (f.Kind != FoundationKind.PileCap)
+            result = WithTop(f, result, seismic);
         if (f.Columns.Count > 0)
             result = WithPile(f, result, loadsAt(f.Columns[0].Node), criteria ?? ConcreteCriteria.Default);
         if (result.Checks.Count > 0)
@@ -127,9 +129,13 @@ public static partial class FoundationDesigner
     {
         if (f.Bars is not { Count: > 0 } bars || result.Checks.Count == 0)
             return result;
-        // A sapata puxada também tem As,sup na trilha, mas não posição gravável para ela.
+        // Na sapata, as de cima são conferidas por WithTop.
         if (f.Kind == FoundationKind.PileCap)
-            result = result with { Checks = [.. result.Checks, .. ExtraCapBars(bars, result)] };
+            result = result with
+            {
+                Checks = [.. result.Checks, .. ExtraCapBars(bars, result)],
+                Notes = bars.Any(b => CapBars.Is(b, CapBars.Hoops) && b.Count > 0) ? [.. result.Notes.Where(n => n.Id != "BLOCO_UMA_ESTACA")] : result.Notes,
+            };
         double Have(string position) => bars.Where(b => b.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase)
             || (position == "a" && b.Position.Trim().Equals("tirante", StringComparison.OrdinalIgnoreCase)))
             .Sum(b => b.Count * Math.PI * b.Diameter * b.Diameter / 4);
@@ -255,16 +261,21 @@ public static partial class FoundationDesigner
         var soil = f.SoilPressure!.Value;
         // O trecho da viga alavanca fora da sapata apoia metade do peso nela.
         var weight = WeightOf(f) + Pedestal(loads) + (f.LeverBeam is { } lever ? ConcreteUnitWeight * lever.Width * lever.Height * Math.Max(span - length, 0) / 2 : 0);
+        // Na divisa o peso segura o pilar pela viga alavanca, com o braço menor: −R1d = (|Nd|·ℓ + |M|)/(ℓ − e), não |Nd|.
+        double Pull(FoundationLoad l) => e < span ? (-l.N * span + Math.Abs(l.AtBase(f.H) is var (ma, mb) ? (alongA ? ma : mb) : 0)) / (span - e) : double.PositiveInfinity;
+        MemberCheck? Lifted() => f.Kind == FoundationKind.EdgeFooting
+            ? Uplift([.. loads.Select(l => l.N < 0 ? l with { N = -Pull(l) } : l)], weight, "a sapata de divisa, com a reação da viga alavanca", "−(|Nd|·ℓ + |M|)/(ℓ − e), com Nd a tração do pilar")
+            : Uplift(loads, weight, "a sapata");
         // A associada fica com todas: o pilar 1 tracionado com o 2 comprimido é o caso de maior excentricidade.
         var combined = f.Kind == FoundationKind.CombinedFooting;
         var service = loads.Where(l => !l.Ultimate && (combined || l.N > 0)).ToList();
         if (service.Count == 0)
-            return new(node, null, Uplift(loads, weight, "a sapata") is { } up ? [up] : [],
+            return new(node, null, Lifted() is { } up ? [up] : [],
                 [new(loads.Any(l => !l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_SERVICO", "Sem combinação de serviço com compressão: o solo não foi verificado.")]);
 
         // Força centrada que dá em toda a base a maior pressão com o momento transversal, como na sapata isolada; nula se a sapata tomba.
         double? Equivalent(double n, double mAcross) =>
-            SpreadFooting.SoilPressureUniaxial(n + 0.9 * weight, mAcross, width, length) is { } q ? Math.Max(n, q.Max * length * width - 0.9 * weight) : null;
+            n + 0.9 * weight > 0 && SpreadFooting.SoilPressureUniaxial(n + 0.9 * weight, mAcross, width, length) is { } q ? Math.Max(n, q.Max * length * width - 0.9 * weight) : null;
         var concrete = new ConcreteDesignParameters(fck);
         var d = combined ? CombinedDepth(f, width, criteria.Aggregate) : f.H - f.Cover - 0.01;
         if (f.Kind == FoundationKind.EdgeFooting)
@@ -275,7 +286,7 @@ public static partial class FoundationDesigner
             // Momento do pilar no plano da viga (vai para a viga alavanca) e no plano transversal (fica na sapata).
             (double Along, double Across) Moments(FoundationLoad l) => l.AtBase(f.H) is var (ma, mb) ? (alongA ? (ma, mb) : (mb, ma)) : default;
             var edgeChecks = new List<MemberCheck>();
-            if (Uplift(loads, weight, "a sapata") is { } up)
+            if (Lifted() is { } up)
                 edgeChecks.Add(up);
             // Serviço: R1 = (N1·ℓ + |M|)/(ℓ − e) com o momento do pilar no plano da viga (a favor da segurança no sinal),
             // mais o peso da sapata e do aterro e o momento transversal, com descolamento quando sai do núcleo.
@@ -318,15 +329,17 @@ public static partial class FoundationDesigner
             // 22.6.3, com a largura do pilar no lugar da viga) e a compressão junto ao pilar em três faces (22.6.2.2).
             // A viga alavanca leva os esforços de AssociatedFootings.LeverForces; sem a seção gravada, fica como pendência.
             var edgeUltimate = loads.Where(l => l.Ultimate).Select(OnStruts).Where(l => l.N > 0).ToList();
+            var pulledUltimate = loads.Where(l => l.Ultimate && l.N < 0).ToList();
             var edgeNotes = new List<CriteriaIssue>();
             if (edgeUltimate.Count == 0)
-                edgeNotes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: a sapata e a viga alavanca não foram verificadas."));
+                edgeNotes.Add(new(loads.Any(l => l.Ultimate) && pulledUltimate.Count == 0 ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão: a sapata e a viga alavanca não foram verificadas."));
             else
             {
                 var e1 = length / 2 - Math.Max(gap, 0) - side / 2;
                 LeverLoad? Lever(FoundationLoad l)
                 {
-                    try { return AssociatedFootings.LeverForces(l.N, Math.Abs(Moments(l).Along), span, length, side, Math.Max(gap, 0)) is var v ? new(l.Combination, v.EdgeShear, v.SpanShear, v.Moment, v.X, Math.Max(gap, 0) + side / 2 + span) : null; }
+                    // Pilar tracionado: o peso faz o papel do solo, para baixo, com os mesmos esforços e a tração embaixo.
+                    try { return AssociatedFootings.LeverForces(Math.Abs(l.N), Math.Abs(Moments(l).Along), span, length, side, Math.Max(gap, 0)) is var v ? new(l.Combination, v.EdgeShear, v.SpanShear, v.Moment, v.X, Math.Max(gap, 0) + side / 2 + span) : null; }
                     catch (ArgumentException) { return null; }
                 }
 
@@ -354,7 +367,7 @@ public static partial class FoundationDesigner
                 var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
                 if (f.LeverBeam is not null && levers.Count == edgeUltimate.Count)
                 {
-                    var (own, pending) = LeverChecks(f, levers, criteria.Aggregate);
+                    var (own, pending) = LeverChecks(f, levers, [.. pulledUltimate.Select(Lever).OfType<LeverLoad>()], criteria.Aggregate);
                     edgeChecks.AddRange(own);
                     var lasting = service.Where(l => l.QuasiPermanent).ToList();
                     if (LeverDeflection(f, own[0], (lasting.Count > 0 ? lasting : service).Select(l => (l.Combination, l.N, Math.Abs(Moments(l).Along))),
@@ -373,22 +386,51 @@ public static partial class FoundationDesigner
                         + $"e {levers.Max(l => l.SpanShear).ToString("0.0", pt)} kN da sapata ao pilar interno; a fundação está sem a seção dela: informe a largura e a altura e grave.", Norm with { Item = "22.6" }));
             }
 
-            // Empuxo do pórtico da viga alavanca com o pilar, que a análise não tem porque a viga não está nela.
-            (double Moment, double Thrust) Frame(FoundationLoad l) => f.LeverBeam is { } s && column.Lift is { } lift
+            // Pilar de divisa tracionado: a sapata trabalha invertida, com o peso para baixo, como BIELA_TRACAO na isolada.
+            if (pulledUltimate.Count > 0)
+            {
+                edgeChecks.Add(Enveloped(pulledUltimate.Select(l =>
+                {
+                    var (pull, tauRd2) = (Pull(l), Slabs.Punching.TauRd2(concrete));
+                    var tau = -l.N / ((across + 2 * side) * d);
+                    var tie = width > across && double.IsFinite(pull) ? SpreadFooting.Tie(pull, width, across, d) : null;
+                    var u = tie is null ? double.PositiveInfinity : tau / tauRd2;
+                    return new MemberCheck("BIELA_TRACAO", "Pilar de divisa tracionado: bielas e tirante de cima", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
+                        Step("BIELA_TRACAO", "Sapata invertida, segura pelo peso e pela viga alavanca", "τSd ≤ τRd2", u,
+                            Sym("Nd", l.N, "kN", "força normal de cálculo (tração)"), Sym("Pd", pull, "kN", "peso que precisa pendurar na sapata, (|Nd|·ℓ + |M|)/(ℓ − e)"),
+                            Sym("τSd", tau, "kPa", "|Nd|/((b⊥ + 2·a∥)·d)"), Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
+                            Sym(alongA ? "As,sup,b" : "As,sup,a", tie is { } t ? StrutAndTie.TieSteel(t) * 1e4 : double.NaN, "cm²", "tirante de cima transversal à viga, Pd·(b − b⊥)/(8d)")));
+                }), alongA ? "As,sup,b" : "As,sup,a"));
+                if (f.LeverBeam is null)
+                    edgeNotes.Add(new(CriteriaIssueKind.Note, "VIGA_ALAVANCA_TRACAO", "O pilar de divisa fica tracionado e a viga alavanca inverte: sem a seção gravada, ela não foi verificada com a tração embaixo.",
+                        Norm with { Item = "9.4.2" }));
+            }
+
+            // Pórtico da viga alavanca com o pilar, que a análise não tem porque a viga não está nela: o do prédio inteiro, já somado nos
+            // esforços, ou a estimativa de um lance só, engastado em cima, que falta somar.
+            (double Moment, double Thrust) Frame(FoundationLoad l) => l.LeverFrame ?? Estimate(l);
+            (double Moment, double Thrust) Estimate(FoundationLoad l) => f.LeverBeam is { } s && column.Lift is { } lift
                 ? AssociatedFootings.LeverFrame(l.N, e, span, Reacao.Catalogs.Materials.Concrete.FromFck(fck).SecantModulus * s.Width * Math.Pow(s.Height, 3) / 12,
                     lift.Modulus * (column.Round ? Math.PI * Math.Pow(side, 4) / 64 : across * Math.Pow(side, 3) / 12), lift.Length) : default;
-            var pushes = edgeUltimate.Where(l => l.N > 0).Select(l => (l.Combination, Frame: Frame(l))).ToList();
-            if (pushes.Count > 0 && pushes.MaxBy(p => p.Frame.Thrust) is { Frame.Thrust: > 0.05 } push)
-                edgeNotes.Add(new(CriteriaIssueKind.Note, "EMPUXO_VIGA_ALAVANCA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-                    $"A viga alavanca não está no pórtico da análise. Engastado nela, o pilar de divisa seguraria parte do giro: até {push.Frame.Moment:0.0} kN·m no pé do pilar e {push.Frame.Thrust:0.0} kN de empuxo na base ({push.Combination}), com as seções brutas. "
-                    + $"O empuxo {(f.SoilFriction is null ? "entra no deslizamento quando houver o atrito base–solo" : "já está somado no deslizamento")}; o momento não está na armadura do pilar."),
+            var pushes = edgeUltimate.Where(l => l.N > 0).Select(l => (l.Combination, Frame: Frame(l), Whole: l.LeverFrame is not null)).ToList();
+            if (pushes.Count > 0 && pushes.MaxBy(p => Math.Abs(p.Frame.Moment)) is var push && Math.Abs(push.Frame.Moment) > 0.05)
+            {
+                var (moment, thrust) = (Number(push.Frame.Moment), Number(push.Frame.Thrust));
+                edgeNotes.Add(new(CriteriaIssueKind.Note, "EMPUXO_VIGA_ALAVANCA",
+                    push.Whole
+                        ? $"Engastado na viga alavanca, o pilar de divisa segura parte do giro dela: {moment} kN·m no pé do pilar e {thrust} kN de empuxo na base ({push.Combination}). A viga não está no modelo de análise: esses esforços são calculados à parte, com a rigidez do prédio inteiro, e já estão somados na armadura dos pilares e das vigas e nas cargas das fundações; os diagramas da análise não os mostram."
+                        : $"A viga alavanca não está no pórtico da análise. Engastado nela, o pilar de divisa seguraria parte do giro: até {moment} kN·m no pé do pilar e {thrust} kN de empuxo na base ({push.Combination}), estimados com as seções brutas e a outra ponta do lance engastada. "
+                            + $"O empuxo {(f.SoilFriction is null ? "entra no deslizamento quando houver o atrito base–solo" : "já está somado no deslizamento")}; o momento não está na armadura do pilar.",
                     Norm with { Item = "14.6.7 e 22.6" }));
+            }
+
+            static string Number(double v) => Math.Abs(v).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
 
             // Na base entra a menor reação do solo, com o momento do pilar tirando compressão; toda a horizontal fica nesta
-            // sapata, sem a parte que a viga alavanca levaria à do pilar interno. O empuxo do pórtico soma no sentido da força da análise.
+            // sapata, sem a parte que a viga alavanca levaria à do pilar interno. O empuxo estimado soma no sentido da força da análise.
             FoundationLoad OnSoil(FoundationLoad l)
             {
-                var thrust = Frame(l).Thrust;
+                var thrust = l.LeverFrame is null ? Estimate(l).Thrust : 0;
                 return l with
                 {
                     N = e < span ? (l.N * span - Math.Abs(Moments(l).Along)) / (span - e) : 0,
@@ -397,7 +439,7 @@ public static partial class FoundationDesigner
                 };
             }
 
-            if (f.SoilFriction is { } friction && Sliding([.. loads.Select(OnSoil)], weight, friction, "menor reação do solo sem o peso, (N1d·ℓ − |M|)/(ℓ − e)", l => Frame(loads.First(x => x.Ultimate && x.Combination == l.Combination)).Thrust) is { } edgeSliding)
+            if (f.SoilFriction is { } friction && Sliding([.. loads.Select(OnSoil)], weight, friction, "menor reação do solo sem o peso, (N1d·ℓ − |M|)/(ℓ − e)", l => Math.Abs(Frame(loads.First(x => x.Ultimate && x.Combination == l.Combination)).Thrust)) is { } edgeSliding)
                 edgeChecks.Add(edgeSliding);
             return new(node, null, edgeChecks, [.. edgeNotes, .. Across()]);
         }
@@ -447,15 +489,15 @@ public static partial class FoundationDesigner
         var other2 = Square(f.Columns[1], f.Kind);
         var (side2, across1, across2) = (alongA ? other2.Ap : other2.Bp, alongA ? column.Bp : column.Ap, alongA ? other2.Bp : other2.Ap);
         var ultimatePairs = loads.Where(l => l.Ultimate).Select(l => (L1: l, L2: loads2.FirstOrDefault(x => x.Ultimate && x.Combination == l.Combination)))
-            .Where(p => p.L2 is not null && p.L1.N + p.L2!.N > 0).Select(p => (p.L1, L2: p.L2!)).ToList();
+            .Where(p => p.L2 is not null).Select(p => (p.L1, L2: p.L2!)).ToList();
         if (ultimatePairs.Count == 0)
-            notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem combinação última com compressão nos dois pilares: a sapata associada não foi dimensionada."));
+            notes.Add(new(loads.Any(l => l.Ultimate) ? CriteriaIssueKind.Note : CriteriaIssueKind.Error, "SEM_ELU", "Sem a mesma combinação última nos dois pilares: a sapata associada não foi dimensionada."));
         else
             checks.Add(Enveloped(ultimatePairs.Select(p =>
             {
                 double Along(FoundationLoad l) => l.AtBase(f.H) is var (ma, mb) ? (alongA ? ma : mb) : 0;
                 (double MaxPositive, double MaxNegative, double MaxShear)? beam = null;
-                try { beam = AssociatedFootings.CombinedUltimate(p.L1.N, Along(p.L1), s1, p.L2!.N, Along(p.L2), s2, length); }
+                try { beam = AssociatedFootings.CombinedUltimate(p.L1.N, Along(p.L1), s1, p.L2!.N, Along(p.L2), s2, length, FavorableWeight * weight); }
                 catch (ArgumentException) { }
                 Beams.BeamFlexureResult? Bend(double md)
                 {
@@ -469,11 +511,14 @@ public static partial class FoundationDesigner
                 // Mais estreita que 5d, é viga: estribo mínimo sempre (17.4.1.1.1).
                 var stirrups = vd > vrd1 || width < 5 * d ? shear.AswPerS : 0;
                 var tauRd2 = Slabs.Punching.TauRd2(concrete);
-                var (tau1, tau2) = (Math.Max(p.L1.N, 0) / (2 * (side + across1) * d), Math.Max(p.L2.N, 0) / (2 * (side2 + across2) * d));
-                // O momento transversal dos dois pilares aumenta os tirantes na razão da maior pressão para a média.
+                var (tau1, tau2) = (Math.Abs(p.L1.N) / (2 * (side + across1) * d), Math.Abs(p.L2.N) / (2 * (side2 + across2) * d));
+                // O momento transversal dos dois pilares aumenta os tirantes de baixo na razão da maior pressão para a média; o pilar tracionado
+                // pendura o peso e pede o tirante em cima, como BIELA_TRACAO na isolada.
                 double Side(FoundationLoad l) => l.AtBase(f.H) is var (ma, mb) ? (alongA ? mb : ma) : 0;
-                var total = p.L1.N + p.L2.N;
-                var uneven = Equivalent(total, Side(p.L1) + Side(p.L2) + p.L1.N * (alongA ? p1b : p1a) + p.L2.N * (alongA ? p2b : p2a)) / total;
+                var (total, pressed) = (p.L1.N + p.L2.N, Math.Max(p.L1.N, 0) + Math.Max(p.L2.N, 0));
+                var uneven = Equivalent(total, Side(p.L1) + Side(p.L2) + p.L1.N * (alongA ? p1b : p1a) + p.L2.N * (alongA ? p2b : p2a)) is { } eq
+                    ? pressed > 0 ? 1 + (eq - total) / pressed : 1 : (double?)null;
+                double Top(double n, double cross) => n < 0 && width > cross && SpreadFooting.Tie(-n, width, cross, d) is { } tie ? StrutAndTie.TieSteel(tie) * 1e4 : 0;
                 var t1 = width > across1 && uneven is { } k1 ? SpreadFooting.Tie(Math.Max(p.L1.N, 0) * k1, width, across1, d) : null;
                 var t2 = width > across2 && uneven is { } k2 ? SpreadFooting.Tie(Math.Max(p.L2.N, 0) * k2, width, across2, d) : null;
                 var asMax = 0.04 * width * f.H;
@@ -490,10 +535,11 @@ public static partial class FoundationDesigner
                         Sym(alongA ? "As,a" : "As,b", (bottom?.As ?? double.NaN) * 1e4, "cm²", "longitudinal de baixo, na largura toda"),
                         Sym("As,sup", (top?.As ?? double.NaN) * 1e4, "cm²", "longitudinal de cima, na largura toda"),
                         Sym(alongA ? "As,b" : "As,a", transverse, "cm²", "tirantes transversais dos dois pilares, Nd·(b − b⊥)/(8d) vezes a razão da maior pressão transversal para a média"),
+                        Sym(alongA ? "As,sup,b" : "As,sup,a", Top(p.L1.N, across1) + Top(p.L2.N, across2), "cm²", "tirantes transversais de cima, dos pilares tracionados"),
                         Sym("VSd", vd, "kN", "maior cortante"), Sym("VRd1", vrd1, "kN", "sem estribos (19.4.1), só com bw ≥ 5d"), Sym("VRd2", shear.VRd2, "kN", "bielas"),
                         Sym("Asw/s", stirrups * 1e4, "cm²/m", "estribos, com VSd > VRd1 ou, ao menos os mínimos, bw < 5d"),
                         Sym("τSd,1", tau1, "kPa", "junto ao pilar 1"), Sym("τSd,2", tau2, "kPa", "junto ao pilar 2"), Sym("τRd2", tauRd2, "kPa", "19.5.3.1")));
-            }), "Md+", "Md−", "As,a", "As,b", "As,sup", "VSd", "Asw/s"));
+            }), "Md+", "Md−", "As,a", "As,b", "As,sup", "As,sup,a", "As,sup,b", "VSd", "Asw/s"));
 
         if (checks.FirstOrDefault(c => c.Id == "VIGA_ASSOCIADA") is { } inverted)
         {
@@ -600,6 +646,16 @@ public static partial class FoundationDesigner
             return new(node, null, checks, notes);
         }
 
+        // Uma estaca só, com a carga centrada nela: o bloco é de transição entre o pilar e a estaca.
+        if (piles.Length == 1 && ultimate.All(l => Reactions(l, 0) is not null))
+        {
+            var (check, hoops) = SinglePileCap(ultimate.MaxBy(l => l.N)!, column, f.PileDiameter.Value, pileArea, concrete);
+            checks.Add(check);
+            if (hoops is not null)
+                notes.Add(hoops);
+            return new(node, null, checks, notes);
+        }
+
         var results = ultimate.Select(l =>
         {
             PileCapGeneralResult? g = null;
@@ -616,7 +672,7 @@ public static partial class FoundationDesigner
         // O modelo de bielas não se aplica (uma estaca só, momento fora da linha delas): pendência visível em vez do infinito calado.
         if (results.Any(x => x.G is null))
             notes.Add(new(CriteriaIssueKind.Error, "BIELAS_NAO_APLICAVEIS", piles.Length < 2
-                ? "Bloco de uma estaca: o modelo de bielas não se aplica; verifique como bloco de transição (fretagem) à parte."
+                ? "Bloco de uma estaca com momento ou com o pilar fora do eixo da estaca: sozinha ela não equilibra o momento; trave o bloco com vigas nas duas direções ou use duas estacas ou mais."
                 : "Em alguma combinação o modelo de bielas não se aplicou (arranjo sem reações): bielas e tirantes dela sem verificação.", Norm with { Item = "22.7" }));
         if (AngleNote([.. results.SelectMany(x => x.G?.TanTheta ?? [])], criteria.PileCap) is { } angle)
             notes.Add(angle);

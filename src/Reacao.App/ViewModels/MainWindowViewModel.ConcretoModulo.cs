@@ -15,6 +15,12 @@ public sealed partial class MainWindowViewModel
     /// <summary>A janela principal mostra (ou traz para a frente) a janela das configurações do concreto.</summary>
     public event Action<ConcreteModuleViewModel>? ConcreteSettingsRequested;
 
+    /// <summary>
+    /// Roda o detalhe da peça fora da tela (a janela principal liga). Vai ao módulo já na criação: a primeira abertura escolhe
+    /// uma peça antes de a janela do módulo existir e, sem isto, travava a tela no detalhe dela.
+    /// </summary>
+    public Action<Action, Action>? RunInBackground { get; set; }
+
     public void OpenConcreteSettings()
     {
         var vm = RefreshedConcrete();
@@ -45,6 +51,7 @@ public sealed partial class MainWindowViewModel
                 PickQuantitiesPath = () => Files.PickCsvSaveAsync((Session.FileName is { } f ? Path.GetFileNameWithoutExtension(f) : ExampleName ?? _l["title.untitled"]) + "-quantitativo-concreto"),
                 OpenSettings = OpenConcreteSettings,
                 OpenFoundations = OpenFoundations,
+                RunInBackground = RunInBackground,
             };
             Session.Changed += (_, _) => ConcreteModule.Refresh(Session.Document);
         }

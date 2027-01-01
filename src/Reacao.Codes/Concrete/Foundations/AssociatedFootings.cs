@@ -73,11 +73,13 @@ public static class AssociatedFootings
     /// cortantes pela integração da pressão menos as cargas e os momentos dos pilares (kN, m; s a partir do centro).
     /// </summary>
     /// <param name="m1">Momento do pilar 1 no plano do eixo, com o sinal que soma N·s no momento da base.</param>
+    /// <param name="weight">Peso da sapata e do aterro, uniforme no comprimento: com a base toda em contato não muda os esforços; com
+    /// descolamento ou pilar tracionado, é ele que segura a parte sem solo embaixo.</param>
     public static (double MaxPositive, double MaxNegative, double MaxShear) CombinedUltimate(double n1, double m1, double s1, double n2, double m2,
-        double s2, double length)
+        double s2, double length, double weight = 0)
     {
-        var n = n1 + n2;
-        if (!(n > 0 && length > 0)) throw new ArgumentException("Exige N1 + N2 > 0 e L > 0.");
+        var n = n1 + n2 + weight;
+        if (!(n > 0 && length > 0)) throw new ArgumentException("Exige N1 + N2 + W > 0 e L > 0.");
         var e = (n1 * s1 + n2 * s2 + m1 + m2) / n;
         if (Math.Abs(e) >= length / 2) throw new ArgumentException("A resultante sai da sapata.");
         // Pressão por metro em x de −L/2 a L/2.
@@ -106,7 +108,7 @@ public static class AssociatedFootings
                 vMax = Math.Max(vMax, Math.Abs(v));
                 (mPos, mNeg) = (Math.Max(mPos, m), Math.Min(mNeg, m));
             }
-            var q = (p(x0) + p(x1)) / 2;
+            var q = (p(x0) + p(x1)) / 2 - weight / length;
             m += v * dx + q * dx * dx / 2;
             v += q * dx;
             vMax = Math.Max(vMax, Math.Abs(v));

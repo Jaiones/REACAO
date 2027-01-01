@@ -291,7 +291,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -377,6 +377,39 @@ public static class AnalysisRunner
     /// Panos escolhidos para o vento que nenhum caso gerado carrega (telhado fora das tabelas da norma, por exemplo): o
     /// aviso do gerador só aparece na hora de gerar, e sem ele a sucção que falta passa despercebida no resultado.
     /// </summary>
+    /// <summary>
+    /// Lajes sem nenhuma carga em caso variável (LAJE_SEM_SOBRECARGA): a NBR 6120:2019 pede carga de uso em todo piso
+    /// (6.1, Tabela 10) e, na cobertura, a de manutenção (6.4). Conta a pressão e a carga em linha da laje e o pano de carga
+    /// cujo centro fica no plano e dentro da caixa da laje. Sem caso variável no modelo, não avisa (modelo de estudo).
+    /// </summary>
+    public static IReadOnlyList<int> SlabsWithoutLiveLoad(StructuralModel model)
+    {
+        var live = model.LoadCases.Where(c => c.Nature == LoadNature.Variable).ToList();
+        if (live.Count == 0) return [];
+        var loaded = live.SelectMany(c => c.PlatePressures.Select(l => l.Plate).Concat(c.PlateLineLoads.Select(l => l.Plate))).ToHashSet();
+        var panels = live.SelectMany(c => c.PanelLoads.Select(l => l.Panel)).Distinct()
+            .Select(model.FindLoadPanel).OfType<LoadPanel>().Select(p => p.Outline.Aggregate(Vector3.Zero, (a, b) => a + b) * (1.0 / p.Outline.Count)).ToList();
+        return model.Plates.Where(p => p.Kind == PlateKind.Slab && Math.Abs(PlaneGeometry.Normal(p.Outline).Z) > 0.5 && !loaded.Contains(p.Id)
+                && !panels.Any(c => OnPlate(p, c)))
+            .Select(p => p.Id).ToList();
+
+        // shortcut: caixa da laje em vez do contorno; laje em L com pano no recorte passa por carregada.
+        static bool OnPlate(Plate plate, Vector3 c)
+        {
+            var n = PlaneGeometry.Normal(plate.Outline);
+            if (Math.Abs(Vector3.Dot(c - plate.Outline[0], n)) > 0.01) return false;
+            return c.X >= plate.Outline.Min(q => q.X) - 0.01 && c.X <= plate.Outline.Max(q => q.X) + 0.01
+                && c.Y >= plate.Outline.Min(q => q.Y) - 0.01 && c.Y <= plate.Outline.Max(q => q.Y) + 0.01;
+        }
+    }
+
+    private static IEnumerable<ResultMessage> SlabsWithoutLiveLoadMessages(StructuralModel model)
+    {
+        var bare = SlabsWithoutLiveLoad(model);
+        return bare.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "LAJE_SEM_SOBRECARGA",
+            $"Laje(s) sem carga em nenhum caso variável: {string.Join(", ", bare.Take(12).Select(id => $"L{id}"))}{(bare.Count > 12 ? "…" : "")}. Contra a segurança: a NBR 6120 pede a carga de uso do piso (Tabela 10) e, na cobertura, a de manutenção (6.4). Ponha a carga num caso de natureza variável, ou confira se ela veio por outro caminho (cargas nos nós).", [])];
+    }
+
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
     {
         var bare = UnloadedWindPanels(model);
@@ -472,7 +505,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
@@ -605,6 +638,8 @@ public static class AnalysisRunner
                 $"2ª ordem: cada barra de pórtico foi dividida em {SecondOrderDivisions} trechos só nesta análise, para pegar o efeito P-δ dentro da barra.", []));
         if (MissingPhysicalNonlinearity(document) is { } nlf)
             messages.Add(nlf);
+        if (CantileverColumns(document) is { } cantilevers)
+            messages.Add(cantilevers);
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -1043,6 +1078,37 @@ public static class AnalysisRunner
         return new ResultMessage(MessageSeverity.Warning, "CONCRETO_SEM_NAO_LINEARIDADE_FISICA",
             "Pórtico de concreto sem a não linearidade física aproximada (NBR 6118:2023, 15.7.3: 0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes) em todas as peças: "
             + "o γz, os deslocamentos e os esforços saíram com rigidez acima da que a norma aceita, contra a segurança. Ligue-a na aba Concreto e calcule de novo.", []);
+    }
+
+    /// <summary>
+    /// Prumadas de concreto com todas as vigas rotuladas e fator acima de 0,4: o pilar trabalha em balanço, engastado só na
+    /// base, e El Debs (Concreto pré-moldado, 2000, 3.7) usa 0,4·EI no lugar do fator de pórtico. Parede ou barra de
+    /// contraventamento no modelo calam o aviso.
+    /// </summary>
+    internal static ResultMessage? CantileverColumns(ModelDocument document)
+    {
+        var roles = document.Members.Values.Select(m => (Member: m, Editing.CriterionEdits.Effective(document, m).Role)).ToList();
+        if (roles.Any(r => r.Role == MemberRole.Brace) || document.Plates.Values.Any(p => p.Kind == PlateKind.Wall))
+            return null;
+        static (double, double) Plan(Node n) => (Math.Round(n.X, 3), Math.Round(n.Y, 3));
+        var ends = roles.Where(r => r.Role != MemberRole.Column)
+            .SelectMany(r => new[] { (At: Plan(r.Member.Start), r.Member.Start.Z, r.Member.ConnectionAtStart.My), (At: Plan(r.Member.End), r.Member.End.Z, r.Member.ConnectionAtEnd.My) }).ToLookup(e => e.At);
+        var slabs = document.Plates.Values.Where(p => p is { Kind: PlateKind.Slab, Hinged: false }).ToList();
+        var soft = new List<Member>();
+        foreach (var line in roles.Where(r => r.Role == MemberRole.Column && r.Member.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete && Plan(r.Member.Start) == Plan(r.Member.End))
+                     .Select(r => r.Member).GroupBy(m => Plan(m.Start)))
+        {
+            var nodes = line.SelectMany(m => new[] { m.Start, m.End }).DistinctBy(n => n.Id).ToList();
+            var (low, high) = (nodes.Min(n => n.Z), nodes.Max(n => n.Z));
+            var beams = ends[line.Key].Where(e => e.Z > low + 1e-3 && e.Z <= high + 1e-3).ToList();
+            if (beams.Count > 0 && beams.All(b => b.My == 0) && !nodes.Any(n => n.Z > low + 1e-3 && slabs.Any(p => SlabChecks.OnPlane(p, n))))
+                soft.AddRange(line.Where(m => Math.Max(m.Modifiers?.BendingY ?? 1, m.Modifiers?.BendingZ ?? 1) > 0.4 + 1e-9));
+        }
+
+        return soft.Count == 0 ? null : new ResultMessage(MessageSeverity.Warning, "PILAR_EM_BALANCO_RIGIDEZ",
+            $"{(soft.Count == 1 ? "Um pilar de concreto recebe" : $"{soft.Count} pilares de concreto recebem")} só vigas rotuladas e {(soft.Count == 1 ? "trabalha" : "trabalham")} em balanço, com a rigidez à flexão acima de 0,4·EcIc. "
+            + "O 0,8 da NBR 6118:2023, 15.7.3, vale para pilares de pórtico; no engastado só na base, El Debs (Concreto pré-moldado, 2000, 3.7) usa 0,4, e com 0,8 o γz e os deslocamentos saem menores, contra a segurança. "
+            + "Se nada mais trava o prédio, digite 0,4 nos pilares, na configuração do concreto, e calcule de novo.", [.. soft.Select(m => new EntityRef(EntityKind.Member, m.Id))]);
     }
 
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)

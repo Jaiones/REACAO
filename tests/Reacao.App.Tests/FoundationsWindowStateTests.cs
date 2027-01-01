@@ -162,6 +162,75 @@ public sealed class FoundationsWindowStateTests : IDisposable
         Assert.All(f.Checks.Where(c => c.Item is "Barras de cima em a" or "Barras de cima em b" or "Estribos de suspensão"), c => Assert.True(c.Ok, c.Item));
     }
 
+    // Bloco de uma estaca: os estribos horizontais do fendilhamento são sugeridos, conferidos, e a pendência some.
+    [Fact]
+    public void Hoops_of_a_cap_on_one_pile_are_suggested_and_checked()
+    {
+        var f = Open();
+        f.Kind = f.Kinds[1];
+        (f.Piles, f.PileDiameter, f.PileCapacity, f.H, f.A, f.B, f.Ap, f.Bp) = ("1", "0,4", "900", "0,55", "0,6", "0,6", "0,2", "0,3");
+        f.Loads.Clear();
+        f.Loads.Add(new FootingLoadRow("ELS", "400", "0", "0", false));
+        f.Loads.Add(new FootingLoadRow("ELU", "560", "0", "0", true));
+        f.CheckCommand.Execute(null);
+        Assert.Contains(f.Notes, n => n.Contains("estribo horizontal", StringComparison.Ordinal));
+        f.SuggestBarsCommand.Execute(null);
+        Assert.Equal(("6,3", "4"), (f.Bars.Single(b => b.Position == "estribo horizontal").Diameter, f.Bars.Single(b => b.Position == "estribo horizontal").Count));
+        f.CheckCommand.Execute(null);
+        Assert.True(f.Checks.Single(c => c.Item == "Estribos horizontais do bloco").Ok);
+        Assert.DoesNotContain(f.Notes, n => n.Contains("estribo horizontal", StringComparison.Ordinal));
+    }
+
+    // Sapata com o pilar tracionado: o concreto simples da face de cima costuma bastar; quem põe a posição a tem sugerida como malha e conferida.
+    [Fact]
+    public void Top_bars_of_a_footing_in_tension_are_suggested_and_checked()
+    {
+        var f = Open();
+        f.Kind = f.Kinds[0];
+        (f.A, f.B, f.H, f.FillHeight) = ("2,0", "2,0", "0,6", "1,0");
+        f.Loads.Clear();
+        f.Loads.Add(new FootingLoadRow("ELS", "300", "0", "0", false));
+        f.Loads.Add(new FootingLoadRow("ELU", "420", "0", "0", true));
+        f.Loads.Add(new FootingLoadRow("VENTO", "-60", "0", "0", true));
+        f.CheckCommand.Execute(null);
+        Assert.DoesNotContain(f.Bars, b => b.Position == "superior a");
+        f.Bars.Add(new FootingBarRow("superior a", "10", "1", ""));
+        f.CheckCommand.Execute(null);
+        f.SuggestBarsCommand.Execute(null);
+        var row = f.Bars.Single(b => b.Position == "superior a");
+        Assert.True(row.Required > 0 && int.Parse(row.Count, CultureInfo.InvariantCulture) >= 10, row.Count); // 1,9 m a no máximo 20 cm
+        f.CheckCommand.Execute(null);
+        Assert.True(f.Checks.Single(c => c.Item == "Barras de cima em a").Ok);
+
+        // Na piramidal também, com uma chamada só para a malha que acompanha a rampa.
+        (f.EdgeHeight, f.TopMargin) = ("0,3", "0,05");
+        f.CheckCommand.Execute(null);
+        f.SuggestBarsCommand.Execute(null);
+        f.CheckCommand.Execute(null);
+        Assert.True(f.Checks.Single(c => c.Item == "Barras de cima em a").Ok);
+        Assert.NotNull(f.Detail);
+        Assert.Contains(f.Detail.Labels.Values, x => x.Contains('–'));
+    }
+
+    // Base que descola com fck acima de 40 MPa (sem concreto simples, 24.3): a malha de cima aparece sozinha, e sugerida tira a pendência.
+    [Fact]
+    public void Top_mesh_of_a_lifted_base_is_suggested()
+    {
+        var f = Open();
+        f.Kind = f.Kinds[0];
+        (f.A, f.B, f.H, f.FillHeight, f.Ap, f.Bp, f.Fck) = ("2,0", "1,2", "0,6", "1,4", "0,3", "0,2", "45");
+        f.Loads.Clear();
+        f.Loads.Add(new FootingLoadRow("ELS", "30", "0", "0", false));
+        f.Loads.Add(new FootingLoadRow("ELU", "40", "85", "0", true));
+        f.CheckCommand.Execute(null);
+        Assert.Contains(f.Notes, n => n.Contains("A base descola", StringComparison.Ordinal));
+        f.SuggestBarsCommand.Execute(null);
+        Assert.True(int.Parse(f.Bars.Single(b => b.Position == "superior a").Count, CultureInfo.InvariantCulture) >= 7);
+        f.CheckCommand.Execute(null);
+        Assert.True(f.Checks.Single(c => c.Item == "Barras de cima em a").Ok);
+        Assert.DoesNotContain(f.Notes, n => n.Contains("A base descola", StringComparison.Ordinal));
+    }
+
     // NBR 6118:2023, 20.1: barras da armadura de flexão a no máximo 20 cm.
     [Fact]
     public void Suggested_footing_bars_cover_the_base_at_no_more_than_20_cm()

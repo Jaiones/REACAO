@@ -236,6 +236,49 @@ public static class PlateEdits
             return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.Add(new PlatePressure(plateId, value, direction)) }) };
         }, plateId);
 
+    /// <summary>
+    /// Laje horizontal que tem em planta as duas pontas da linha (até 1 cm fora do contorno conta), a de cota mais perto da
+    /// primeira ponta; nula se nenhuma tem as duas.
+    /// </summary>
+    public static Plate? SlabUnder(ModelDocument d, Vec3 a, Vec3 b) =>
+        d.Plates.Values.Where(p => p.Kind == PlateKind.Slab && Math.Abs(PlaneGeometry.Normal(p.Outline).Z) > 0.999
+                && InPlan(p.Outline, a) && InPlan(p.Outline, b))
+            .OrderBy(p => Math.Abs(p.Outline[0].Z - a.Z)).ThenBy(p => p.Id).FirstOrDefault();
+
+    private static bool InPlan(IReadOnlyList<Vector3> outline, Vec3 q, double tolerance = 0.01)
+    {
+        var inside = false;
+        for (int i = 0, j = outline.Count - 1; i < outline.Count; j = i++)
+        {
+            var (pi, pj) = (outline[i], outline[j]);
+            var (ex, ey) = (pi.X - pj.X, pi.Y - pj.Y);
+            var len2 = ex * ex + ey * ey;
+            var t = len2 > 0 ? Math.Clamp(((q.X - pj.X) * ex + (q.Y - pj.Y) * ey) / len2, 0, 1) : 0;
+            if (Math.Pow(q.X - pj.X - t * ex, 2) + Math.Pow(q.Y - pj.Y - t * ey, 2) <= tolerance * tolerance)
+                return true; // sobre o lado
+            if ((pi.Y > q.Y) != (pj.Y > q.Y) && q.X < pj.X + (q.Y - pj.Y) * ex / ey)
+                inside = !inside;
+        }
+
+        return inside;
+    }
+
+    /// <summary>
+    /// Carga em linha (kN/m, vertical: negativa para baixo) na laje que tem as duas pontas, no caso, como a parede sobre a laje
+    /// sem viga (formato 60). As pontas vão para a cota da laje. Sem laje com as duas pontas, nada muda.
+    /// </summary>
+    public static EditCommand AddLineLoad(int caseKey, Vec3 a, Vec3 b, double value, Action<Plate>? placed = null) =>
+        new("edit.addPlateLineLoad", d =>
+        {
+            var i = d.LoadCases.FindIndex(c => c.Key == caseKey);
+            if (value == 0 || i < 0 || Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2)) < 1e-3 || SlabUnder(d, a, b) is not { } slab)
+                return d;
+            var z = slab.Outline[0].Z;
+            placed?.Invoke(slab);
+            var c = d.LoadCases[i];
+            return d with { LoadCases = d.LoadCases.SetItem(i, c with { Loads = c.Loads.Add(new PlateLineLoad(slab.Id, new Vector3(a.X, a.Y, z), new Vector3(b.X, b.Y, z), value)) }) };
+        });
+
     /// <summary>A mesma carga por área em várias lajes, num passo de desfazer.</summary>
     public static EditCommand AddPlatePressure(IReadOnlyCollection<int> plateIds, int caseKey, double value, ShellLoadDirection direction = ShellLoadDirection.GlobalZ) =>
         new("edit.addPlatePressure", d => plateIds.Aggregate(d, (x, id) => AddPlatePressure(id, caseKey, value, direction).Apply(x)), plateIds.Count);

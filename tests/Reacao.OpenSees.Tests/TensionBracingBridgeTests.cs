@@ -28,7 +28,16 @@ public class TensionBracingBridgeTests : BridgeTestBase
         ModelFile.FromJson(Regex.Replace(ShedJson(), "(\"behavior\": \"Truss\",(?:[^{}]*?))\"axialLimit\": \"None\"", "$1\"axialLimit\": \"TensionOnly\""));
 
     internal static StaticAnalysis Elu02(StructuralModel m, bool secondOrder) =>
-        new(LoadCase.FromCombination(m.Combinations.Single(c => c.Name.StartsWith("ELU 02", StringComparison.Ordinal))), secondOrder);
+        new(LoadCase.FromCombination(Elu02(m)), secondOrder);
+
+    /// <summary>
+    /// Metade do ELU 02, para os grandes deslocamentos: as travessas do exemplo não têm travamento lateral no modelo e
+    /// flambam com torção entre 0,62 e 0,65 da carga (a flambagem linear dá 0,515), e a análise para ali.
+    /// </summary>
+    internal static LoadCase HalfElu02(StructuralModel m) =>
+        LoadCase.FromCombination(new LoadCombination("ELU 02 pela metade", Elu02(m).Terms.Select(t => (t.Case, t.Factor / 2)).ToArray()));
+
+    private static LoadCombination Elu02(StructuralModel m) => m.Combinations.Single(c => c.Name.StartsWith("ELU 02", StringComparison.Ordinal));
 
     /// <summary>Pórtico plano com um par de tirantes em X e vento: o da esquerda trabalha, o outro fica frouxo.</summary>
     private static (StructuralModel Model, LoadCase Load) TiedPortal()
@@ -258,7 +267,7 @@ public class TensionBracingBridgeTests : BridgeTestBase
 
     /// <summary>
     /// Grandes deslocamentos (verificação pedida pelo João em 06/12/2026): o galpão todo corrotacional concorda com o
-    /// Reação (<see cref="LargeDisplacementBridgeTests.Galpao_com_tirantes"/>). A força de 4 vezes que a corotTruss dá
+    /// Reação (<see cref="LargeDisplacementBridgeTests.Galpao_com_tirantes"/>). A força mais de 2 vezes maior (4 no ELU 02 inteiro) que a corotTruss dá
     /// na 2ª ordem vem de misturá-la com pórticos de transformação PDelta (linearizados), não de falha do Reação: a
     /// deformação dela é a de grandes deslocamentos (quadrática nos deslocamentos transversais das pontas), e a 2ª
     /// ordem do Reação é linearizada. Por isso a ponte não a usa na 2ª ordem (roteiro 7.3c, medido de novo em 19/12).
@@ -268,7 +277,7 @@ public class TensionBracingBridgeTests : BridgeTestBase
     {
         var python = OpenSeesAvailability.Require();
         var shed = Shed();
-        var load = NodalOnly(shed, Elu02(shed, true).LoadCase);
+        var load = NodalOnly(shed, HalfElu02(shed));
         var reacao = LargeDisplacementAnalysis.Run(shed, load, steps: 10)[^1];
 
         var analyses = new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) };
@@ -278,6 +287,6 @@ public class TensionBracingBridgeTests : BridgeTestBase
         var run = await OpenSeesRunner.RunAsync(python, script, cancellationToken: Token);
         Assert.True(run.Succeeded, string.Join(" | ", run.Diagnostics.Select(d => d.Message)));
         var mixed = OpenSeesResultReader.Read(run.ResultJson!, analyses, python);
-        Assert.True(mixed.Statics[0].EndForces[40].FxJ > 3 * reacao.Members[40].Axial);
+        Assert.True(mixed.Statics[0].EndForces[40].FxJ > 2 * reacao.Members[40].Axial);
     }
 }

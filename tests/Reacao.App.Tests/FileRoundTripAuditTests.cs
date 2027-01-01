@@ -73,6 +73,8 @@ public sealed class FileRoundTripAuditTests
         ];
         Assert.True(Counts(model).SequenceEqual(Counts(back)), $"{string.Join(",", Counts(model))} -> {string.Join(",", Counts(back))}; {string.Join(" | ", import.Warnings)}");
         Assert.Equal(model.LoadCases.Sum(c => c.DistributedLoads.Count), back.LoadCases.Sum(c => c.DistributedLoads.Count));
+        // As faixas do vento (formato 65) voltam junto com a carga do pano.
+        Assert.Equal(model.LoadCases.SelectMany(c => c.PanelLoads), back.LoadCases.SelectMany(c => c.PanelLoads));
     }
 
     [Fact]
@@ -90,6 +92,9 @@ public sealed class FileRoundTripAuditTests
             Assert.Contains("2 peça(s) composta(s) e ligação(ões) de madeira", text);
             Assert.Contains("1 sólido(s)", text);
         }
+
+        Assert.Contains("1 faixa(s) do vento em carga de pano", csv);
+        Assert.DoesNotContain("faixa(s) do vento", ifc);
 
         // O IFC leva ligações, fundações e o resto que aponta para nós e barras no conjunto Reacao_Model, só para o Reação.
         Assert.Contains("1 sólido(s)", ifc);
@@ -149,6 +154,10 @@ public sealed class FileRoundTripAuditTests
         m.Stairs = [new StairRun(1, new(0, 0, 0), new(0, 4, 2), 1.2, 12, 0.12) { Name = "E1", OnGround = true }];
         m.LoadCases[0].Add(new StairLoad(1, 1, 0));
         m.LoadCases[0].Add(new PlatePressure(plate.Id, 0) { Gradient = 9, Surface = 3 });
+        m.LoadCases[0].Add(new PanelLoad(panel.Id, -0.3, LoadDirection.LocalZ)
+        {
+            Bands = new PanelLoadBands(new Vector3(1, 0, 0), [new PanelLoadBand(0, -0.5), new PanelLoadBand(5, -0.2)], -0.35),
+        });
         m.AddUnderlay(new ModelUnderlay("C:/obra/arq.dwg", 0.01, [100, 200], [0, 0, 3]));
 
         // Casca, sólido e vínculos num canto afastado, para não mexer na estrutura do exemplo.

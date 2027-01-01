@@ -8,10 +8,33 @@ namespace Reacao.Codes.Concrete.Foundations;
 
 public static partial class FoundationDesigner
 {
-    /// <summary>Esforços de cálculo da viga alavanca numa combinação (kN, m); X e Inner, da divisa à seção do maior momento e ao eixo do pilar interno.</summary>
-    internal sealed record LeverLoad(string Combination, double EdgeShear, double SpanShear, double Moment, double X, double Inner);
+    /// <summary>Esforços de cálculo da viga alavanca numa combinação (kN, m); X e Inner, da divisa à seção do maior momento e ao eixo do pilar interno; Below, o momento com tração embaixo, do pilar tracionado, e BelowX, a seção dele; Support, o lado do pilar interno que ancora.</summary>
+    internal sealed record LeverLoad(string Combination, double EdgeShear, double SpanShear, double Moment, double X, double Inner, double Below = 0, double Support = 0.20, double BelowX = 0);
 
     private const double LeverStirrup = 0.008;
+
+    /// <summary>
+    /// O que a viga alavanca da sapata de divisa <paramref name="f"/> faz na fundação do pilar interno, kN: o maior alívio, (N1·e + |M|)/(ℓ − e), e a maior
+    /// carga a mais, (|M| − N1·e)/(ℓ − e), com N1 e o momento na base no plano da viga. Zero no que não acontece.
+    /// </summary>
+    public static (double Relief, double Push) LeverReaction(Foundation f, FoundationLoad l, Func<int, (double X, double Y)> nodeXY)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(l);
+        ArgumentNullException.ThrowIfNull(nodeXY);
+        if (f.Kind != FoundationKind.EdgeFooting || f.LeverNode is not { } inner)
+            return default;
+        var (p1, p2) = (nodeXY(f.Columns[0].Node), nodeXY(inner));
+        var (dx, dy) = (p2.X - p1.X, p2.Y - p1.Y);
+        var span = Math.Sqrt(dx * dx + dy * dy);
+        var e = span > 0 ? Math.Abs(f.OffsetX * dx + f.OffsetY * dy) / span : 0;
+        if (!(e < span))
+            return default;
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        var (ma, mb) = l.AtBase(f.H);
+        var m = Math.Abs(Math.Abs(dx * cos + dy * sin) >= Math.Abs(-dx * sin + dy * cos) ? ma : mb);
+        return (Math.Max((m + l.N * e) / (span - e), 0), Math.Max((m - l.N * e) / (span - e), 0));
+    }
 
     /// <summary>
     /// Barras da viga alavanca para os esforços da verificação VIGA_ALAVANCA_SECAO de <paramref name="check"/>: superior, inferior
@@ -24,7 +47,7 @@ public static partial class FoundationDesigner
         if (f.LeverBeam is not { } s || check.Checks.FirstOrDefault(c => c.Id == "VIGA_ALAVANCA_SECAO") is not { } governing)
             return [];
         double Of(string name) => governing.Trail.Symbols.First(x => x.Name == name).Value;
-        var load = new LeverLoad("", Of("Vd,sapata"), Of("Vd,vão"), Of("Md"), Of("x"), Of("xi"));
+        var load = new LeverLoad("", Of("Vd,sapata"), Of("Vd,vão"), Of("Md"), Of("x"), Of("xi"), Of("Md,inf"), Of("ap,int"), Of("x,inf"));
         // Estribo mais grosso que o suposto encurta a altura útil: refaz com ele.
         var bars = LeverBars(f, s, load, LeverStirrup, aggregate, diameters);
         var thickest = bars.Where(b => b.Spacing is not null).Select(b => b.Diameter).DefaultIfEmpty(0).Max();
@@ -47,7 +70,7 @@ public static partial class FoundationDesigner
                 {
                     var tried = new AdoptedBars(n, phi);
                     var need = LeverNeed(s, f.Cover, tried, stirrup, load, concrete, aggregate);
-                    if (need.TooMuch || load.Moment > need.MRd || load.EdgeShear > need.VRd2 || tried.Area < need.Top - 1e-9 || CutTop(f, tried, stirrup, load, need.D, concrete) is not { } cut)
+                    if (need.TooMuch || Math.Max(load.Moment, load.Below) > need.MRd || load.EdgeShear > need.VRd2 || tried.Area < need.Top - 1e-9 || CutTop(f, tried, stirrup, load, need.D, concrete) is not { } cut)
                         continue;
                     options.Add((tried, cut.Bars, cut.Steel));
                     break;
@@ -59,7 +82,13 @@ public static partial class FoundationDesigner
             var lightest = options.Min(o => o.Steel);
             var (top, laid, _) = options.Where(o => o.Steel <= 1.05 * lightest).MinBy(o => o.Top.Count);
             var final = LeverNeed(s, f.Cover, top, stirrup, load, concrete, aggregate);
-            var bottom = BarChoice.ForArea(final.Bottom, s.Width, f.Cover, stirrup, aggregate, diameters);
+            var least = BarChoice.ForArea(final.Bottom, s.Width, f.Cover, stirrup, aggregate, diameters);
+            var bottom = new AdoptedBars(least.Count, least.Diameter);
+            // Pilar tracionado: mais barras até ancorar na divisa; se nenhuma cabe, fica a da área e a verificação reprova.
+            if (BottomCoverage(f, bottom, top.Diameter, stirrup, load, final.D, concrete) > 1)
+                bottom = (sizes.Count > 0 ? sizes : [.. BarChoice.Standard.Where(p => p is >= 0.010 and <= 0.025)])
+                    .SelectMany(phi => Enumerable.Range(2, 2 * BeamDetailing.PerLayer(phi, s.Width, f.Cover, stirrup, aggregate) - 1).Select(n => new AdoptedBars(n, phi)))
+                    .Where(b => b.Area >= final.Bottom - 1e-9 && BottomCoverage(f, b, top.Diameter, stirrup, load, final.D, concrete) <= 1).MinBy(b => b.Area) ?? bottom;
             var list = new List<FoundationBars>([.. laid, new(LeverPositions.Bottom, bottom.Diameter, bottom.Count)]);
             if (final.Skin > 0)
             {
@@ -92,29 +121,37 @@ public static partial class FoundationDesigner
         var d = s.Height - edge;
         var flexure = RectangularBeamFlexure.Design(s.Width, s.Height, d, cover + stirrup + 0.010, load.Moment, concrete);
         var minimum = RectangularBeamFlexure.MinimumSteel(s.Width, s.Height, d, concrete, Nbr6118.Fyd(500_000));
+        // Com o pilar de divisa tracionado a viga inverte: a de baixo passa da mínima.
+        var below = RectangularBeamFlexure.Design(s.Width, s.Height, d, cover + stirrup + 0.010, load.Below, concrete);
         var y = concrete.Lambda * flexure.XLimit;
         var (v1, v2) = (BeamShear.ModelI(s.Width, d, load.EdgeShear, concrete), BeamShear.ModelI(s.Width, d, load.SpanShear, concrete));
-        return (d, flexure.As, minimum, s.Height > 0.60 + 1e-9 ? 0.001 * s.Width * s.Height : 0, v1.AswPerS, v2.AswPerS, v1.VRd2,
-            concrete.RectangleStress() * s.Width * y * (d - y / 2), flexure.ExceedsMaximum);
+        return (d, flexure.As, Math.Max(minimum, load.Below > 0 ? below.As : 0), s.Height > 0.60 + 1e-9 ? 0.001 * s.Width * s.Height : 0, v1.AswPerS, v2.AswPerS, v1.VRd2,
+            concrete.RectangleStress() * s.Width * y * (d - y / 2), flexure.ExceedsMaximum || below.ExceedsMaximum);
     }
+
+    // As de baixo com o pilar de divisa tracionado: gancho na divisa, por dentro da perna das de cima, e reta no pilar interno. Decalagem d (a favor da segurança).
+    private static double BottomCoverage(Foundation f, AdoptedBars bottom, double topDiameter, double stirrup, LeverLoad load, double d, ConcreteDesignParameters concrete) =>
+        load.Below > 0 ? LeverCoverage(f, [new(LeverPositions.Bottom, bottom.Diameter, bottom.Count)], stirrup,
+            load with { Moment = load.Below, X = load.BelowX, EdgeShear = 0 }, d, concrete, topDiameter) : 0;
 
     /// <summary>
     /// Cobertura do diagrama pelas barras de cima, da face de dentro do pilar de divisa à do pilar interno: a força decalada
     /// (17.4.2.2 c) não passa do que as barras já ancoraram desde cada ponta (18.3.2.3.1 e 9.4.2.5; com gancho nas pontas da viga, α = 0,7 só com 3φ de
     /// cobrimento lateral; reta na ponta da barra curta, que passa 10φ do ponto em que deixa de ser pedida e ao menos ℓb da face do pilar). Devolve o maior pedido sobre o disponível.
-    /// shortcut: o lado do pilar interno não chega aqui; vale o do pilar de divisa, até 20 cm. Pilar interno mais estreito que isso pede conferir a ancoragem nele.
+    /// No pilar interno conta o menor entre o menor lado dele, o do pilar de divisa e 20 cm.
+    /// Com <paramref name="below"/>, são as de baixo, que começam esse tanto para dentro e vão retas ao pilar interno.
     /// </summary>
-    private static double LeverCoverage(Foundation f, IReadOnlyList<FoundationBars> top, double stirrup, LeverLoad load, double d, ConcreteDesignParameters concrete)
+    private static double LeverCoverage(Foundation f, IReadOnlyList<FoundationBars> top, double stirrup, LeverLoad load, double d, ConcreteDesignParameters concrete, double? below = null)
     {
         var side = AlongLever(f);
         var gap = Math.Max(side.Length / 2 - side.Column / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY), 0);
-        var support = Math.Min(side.Column, 0.20) / 2;
+        var support = Math.Min(side.Column, load.Support) / 2;
         var (from, near, far) = (gap + side.Column, load.Inner - support, load.Inner + support - f.Cover);
         var layers = top.Select(b =>
         {
-            var basic = Anchorage.Basic(b.Diameter, concrete, goodBond: f.LeverBeam!.Height - f.Cover <= 0.30);
+            var basic = Anchorage.Basic(b.Diameter, concrete, goodBond: below is not null || f.LeverBeam!.Height - f.Cover <= 0.30);
             var hooked = basic * (f.Cover + stirrup >= 3 * b.Diameter - 1e-9 ? 0.7 : 1);
-            return (Steel: b.Count * Area(b.Diameter), Start: hooked, End: b.Length is null ? hooked : basic, Tip: b.Length ?? far, b.Diameter, Short: b.Length is not null);
+            return (Steel: b.Count * Area(b.Diameter), Start: hooked, End: b.Length is null && below is null ? hooked : basic, Tip: b.Length ?? far, b.Diameter, Short: b.Length is not null);
         }).ToList();
         // Decalagem do modelo I (17.4.2.2 c), entre 0,5d e d.
         var vc = 0.6 * 0.7 * concrete.Fctm / concrete.GammaC * f.LeverBeam!.Width * d;
@@ -126,7 +163,7 @@ public static partial class FoundationDesigner
         double Ratio(double need, double have) => need <= 0 ? 0 : have > 0 ? need / have : double.PositiveInfinity;
         var steps = Math.Max((int)Math.Ceiling((near - from) / 0.025), 20);
         var sections = Enumerable.Range(0, steps + 1).Select(i => from + (near - from) * i / steps).ToList();
-        var worst = sections.Max(x => Ratio(Steel(x), layers.Sum(b => b.Steel * Math.Clamp(Math.Min((x - f.Cover) / b.Start, (b.Tip - x) / b.End), 0, 1))));
+        var worst = sections.Max(x => Ratio(Steel(x), layers.Sum(b => b.Steel * Math.Clamp(Math.Min((x - f.Cover - (below ?? 0)) / b.Start, (b.Tip - x) / b.End), 0, 1))));
         var full = layers.Where(b => !b.Short).Sum(b => b.Steel);
         return layers.Where(b => b.Short).Select(b => Math.Max(sections.Where(x => Steel(x) > full).DefaultIfEmpty(from).Max() + 10 * b.Diameter, from + b.End) / b.Tip).Append(worst).Max();
     }
@@ -213,11 +250,13 @@ public static partial class FoundationDesigner
     }
 
     /// <summary>Verificação da seção da viga alavanca e, com as barras gravadas, delas; os esforços são os máximos de cada um entre as combinações.</summary>
-    internal static (IReadOnlyList<MemberCheck> Checks, CriteriaIssue? Pending) LeverChecks(Foundation f, IReadOnlyList<LeverLoad> loads, double aggregate)
+    internal static (IReadOnlyList<MemberCheck> Checks, CriteriaIssue? Pending) LeverChecks(Foundation f, IReadOnlyList<LeverLoad> loads, IReadOnlyList<LeverLoad> pulled, double aggregate)
     {
         var (s, concrete) = (f.LeverBeam!, new ConcreteDesignParameters(f.Fck / 1000));
         var worst = loads.MaxBy(l => l.Moment)!;
-        var load = new LeverLoad(worst.Combination, loads.Max(l => l.EdgeShear), loads.Max(l => l.SpanShear), worst.Moment, worst.X, worst.Inner);
+        var lifted = pulled.MaxBy(l => l.Moment);
+        var load = new LeverLoad(worst.Combination, loads.Concat(pulled).Max(l => l.EdgeShear), loads.Concat(pulled).Max(l => l.SpanShear), worst.Moment, worst.X, worst.Inner,
+            lifted?.Moment ?? 0, Math.Min(f.Columns[0].LeverSupport ?? 0.20, 0.20), lifted?.X ?? 0);
         AdoptedBars? Longitudinal(string position) => f.Bars?.FirstOrDefault(b => Is(b, position)) is { } b ? new(b.Count, b.Diameter) : null;
         AdoptedStirrups? Hoops(string position) => f.Bars?.FirstOrDefault(b => Is(b, position)) is { Spacing: { } gap } b ? new(b.Diameter, gap, b.Count) : null;
         var (top, bottom, edge, span) = (Longitudinal(LeverPositions.Top) is not null && TopBars(f) is var laid ? new AdoptedBars(laid.Sum(b => b.Count), laid.Max(b => b.Diameter)) : null, Longitudinal(LeverPositions.Bottom), Hoops(LeverPositions.EdgeStirrups), Hoops(LeverPositions.SpanStirrups));
@@ -227,14 +266,14 @@ public static partial class FoundationDesigner
         try { need = LeverNeed(s, f.Cover, top, stirrup, load, concrete, aggregate); }
         catch (ArgumentException) { need = (double.NaN, double.NaN, double.NaN, 0, double.NaN, double.NaN, double.NaN, double.NaN, true); }
         // Só armadura simples: a comprimida não entra no detalhamento da viga alavanca.
-        var u = need.TooMuch ? double.PositiveInfinity : Math.Max(load.EdgeShear / need.VRd2, load.Moment / need.MRd);
+        var u = need.TooMuch ? double.PositiveInfinity : Math.Max(load.EdgeShear / need.VRd2, Math.Max(load.Moment, load.Below) / need.MRd);
         var section = new MemberCheck("VIGA_ALAVANCA_SECAO", "Viga alavanca: flexão e bielas", norm, load.Combination, 0, u,
             Step("VIGA_ALAVANCA_SECAO", "Seção da viga alavanca com armadura simples", "Md ≤ MRd,lim, Vd ≤ VRd2", u,
                 Sym("bw", s.Width, "m", "largura"), Sym("h", s.Height, "m", "altura"), Sym("d", need.D, "m", "altura útil"),
-                Sym("Md", load.Moment, "kN·m", "maior momento, tração em cima, onde a cortante se anula"), Sym("x", load.X, "m", "da divisa à seção de Md"), Sym("xi", load.Inner, "m", "da divisa ao eixo do pilar interno"),
+                Sym("Md", load.Moment, "kN·m", "maior momento, tração em cima, onde a cortante se anula"), Sym("Md,inf", load.Below, "kN·m", "maior momento com tração embaixo, com o pilar de divisa tracionado"), Sym("x,inf", load.BelowX, "m", "da divisa à seção de Md,inf"), Sym("x", load.X, "m", "da divisa à seção de Md"), Sym("xi", load.Inner, "m", "da divisa ao eixo do pilar interno"), Sym("ap,int", load.Support, "m", "menor lado do pilar interno, até 20 cm, para a ancoragem"),
                 Sym("Vd,sapata", load.EdgeShear, "kN", "cortante na face de dentro do pilar de divisa"), Sym("Vd,vão", load.SpanShear, "kN", "cortante da sapata ao pilar interno"),
                 Sym("MRd,lim", need.MRd, "kN·m", "momento com x no limite de 14.6.4.3"), Sym("VRd2", need.VRd2, "kN", "bielas, modelo I"),
-                Sym("As,viga", need.Top * 1e4, "cm²", "armadura de cima"), Sym("As,inf", need.Bottom * 1e4, "cm²", "armadura de baixo, a mínima"),
+                Sym("As,viga", need.Top * 1e4, "cm²", "armadura de cima"), Sym("As,inf", need.Bottom * 1e4, "cm²", "armadura de baixo, a mínima ou a de Md,inf"),
                 Sym("As,pele", need.Skin * 1e4, "cm²", "de pele, por face (17.3.5.2.3), com h > 60 cm"),
                 Sym("Asw/s,sapata", need.EdgeStirrups * 1e4, "cm²/m", "estribos no comprimento da sapata"),
                 Sym("Asw/s,vão", need.SpanStirrups * 1e4, "cm²/m", "estribos da sapata ao pilar interno")));
@@ -248,13 +287,15 @@ public static partial class FoundationDesigner
         var (uTop, uBottom, uSkin) = (need.Top / TopBars(f).Sum(b => b.Count * Area(b.Diameter)), need.Bottom / bottom.Area, need.Skin > 0 ? need.Skin / (skin!.Count * Area(skin.Diameter)) : 0);
         var (uEdge, uSpan) = (need.EdgeStirrups / (edge.Legs * Area(edge.Diameter) / edge.Spacing), need.SpanStirrups / (span.Legs * Area(span.Diameter) / span.Spacing));
         var (gaps, anchorage) = (Math.Max(Spacing(edge, load.EdgeShear), Spacing(span, load.SpanShear)), LeverCoverage(f, TopBars(f), stirrup, load, need.D, concrete));
-        var bars = new[] { uTop, uBottom, uSkin, uEdge, uSpan, gaps, anchorage }.Max();
+        var low = BottomCoverage(f, bottom, top.Diameter, stirrup, load, need.D, concrete);
+        var bars = new[] { uTop, uBottom, uSkin, uEdge, uSpan, gaps, anchorage, low }.Max();
         return ([section, new MemberCheck("VIGA_ALAVANCA_BARRAS", "Viga alavanca: barras gravadas", Norm with { Item = "17.3.5.2, 17.4.2.2, 18.3.2.3, 18.3.3.2 e 9.4.2.5" }, load.Combination, 0, bars,
             Step("VIGA_ALAVANCA_BARRAS", "Barras gravadas contra as pedidas, espaçamentos e cobertura do diagrama", "pedido ≤ gravado", bars,
-                Sym("superior", uTop, "", "As pedida sobre a gravada, em cima"), Sym("inferior", uBottom, "", "As mínima sobre a gravada, embaixo"),
+                Sym("superior", uTop, "", "As pedida sobre a gravada, em cima"), Sym("inferior", uBottom, "", "As pedida sobre a gravada, embaixo"),
                 Sym("pele", uSkin, "", "As de pele sobre a gravada, por face"), Sym("estribo sapata", uEdge, "", "Asw/s pedida sobre a gravada, na sapata"),
                 Sym("estribo vão", uSpan, "", "Asw/s pedida sobre a gravada, no vão"), Sym("espaçamento", gaps, "", "maior espaçamento ou distância entre ramos sobre o máximo (18.3.3.2)"),
-                Sym("ancoragem", anchorage, "", "força decalada sobre a ancorada desde as pontas das barras (9.4.2.5 e 18.3.2.3.1)")))], null);
+                Sym("ancoragem", anchorage, "", "força decalada sobre a ancorada desde as pontas das barras (9.4.2.5 e 18.3.2.3.1)"),
+                Sym("ancoragem inferior", low, "", "o mesmo nas de baixo, com o pilar de divisa tracionado")))], null);
 
         static bool Is(FoundationBars b, string position) => b.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase);
     }

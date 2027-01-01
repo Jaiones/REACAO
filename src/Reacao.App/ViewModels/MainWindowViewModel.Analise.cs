@@ -277,6 +277,15 @@ public sealed partial class MainWindowViewModel
                 notes += " " + _l.Format("analysis.foundationsFail", failing);
         }
 
+        // Pilar de concreto em apoio rotulado (o padrão da ferramenta de apoio): a base sai sem momento e a sapata só com a
+        // normal. Pode ser intenção, então só avisa (casa lançada do zero pela tela, 01/01/2027).
+        var core = Reacao.Editor.Document.ModelBridge.ToModel(doc);
+        var pinned = core.Supports.Count(sp => sp.Fixes.Skip(3).All(f => !f) && sp.Springs.Skip(3).All(k => k == 0)
+            && core.Members.Any(m => (m.Start == sp.Node || m.End == sp.Node) && core.EffectiveDesign(m).Role == Reacao.Core.Model.MemberRole.Column
+                                     && Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(m.Material)));
+        if (pinned > 0)
+            notes += " " + _l.Format("analysis.pinnedConcreteColumns", pinned);
+
         if (doc.PileGroups.Count > 0 && set.Model is not null)
         {
             var failing = Reacao.Editor.Results.SlabChecks.PileGroups(Reacao.Editor.Document.ModelBridge.ToModel(doc), set)

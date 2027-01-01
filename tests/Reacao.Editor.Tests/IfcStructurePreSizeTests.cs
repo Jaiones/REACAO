@@ -48,10 +48,12 @@ public sealed class IfcStructurePreSizeTests
         // Pilar do térreo com dois pavimentos acima: Nd = 1,4·Ai·(12·2,7 + 1,5) = 47,46·Ai.
         // Intermediário, Ai = 36 m²: Ac = 1,4·1708,6/23275 = 0,1028 m² → 35 × 35.
         Assert.Equal("Ret 35x35", Section(ops, 6, 6, 0, 3));
-        // Extremidade, Ai = 18 m²: Ac = 2,2·854,3/23275 = 0,0808 m² → 30 × 30.
-        Assert.Equal("Ret 30x30", Section(ops, 6, 0, 0, 3));
-        // Canto, Ai = 9 m²: Ac = 3,4·427,1/23275 = 0,0624 m² → 25 × 25.
-        Assert.Equal("Ret 25x25", Section(ops, 0, 0, 0, 3));
+        // Extremidade, Ai = 18 m²: Ac = 2,2·854,3/23275 = 0,0808 m² → 30 × 30; a viga em Y termina nele, e o lado em Y cresce
+        // para as barras de cima dela dobrarem no pilar: gancho de φ10 em C25, 0,7·ℓb = 0,7·(10/4)·(434,8/2,885) = 26,4 cm,
+        // + 5 cm → 35 (NBR 6118:2023, 9.4.2.5). Com giro zero, b fica em Y: Ret 35x30.
+        Assert.Equal("Ret 35x30", Section(ops, 6, 0, 0, 3));
+        // Canto, Ai = 9 m²: Ac = 3,4·427,1/23275 = 0,0624 m² → 25 × 25, e as duas vigas terminam nele: 35 × 35.
+        Assert.Equal("Ret 35x35", Section(ops, 0, 0, 0, 3));
         // Último pavimento, intermediário: Nd = 1,4·36·(12·0,7 + 1,5) = 499 kN, Ac = 0,030 < 0,036 m² (13.2.3) → 20 × 20.
         Assert.Equal("Ret 20x20", Section(ops, 6, 6, 6, 9));
 
@@ -101,5 +103,94 @@ public sealed class IfcStructurePreSizeTests
         // seções trocadas pelo usuário ficam como estão
         var (fixedOps, _) = IfcStructureProposal.Build(ModelDocument.Empty(), Grid(), IfcStructureChoice.Steel with { Column = "W 310 x 97,0" }, preSize: false);
         Assert.All(fixedOps.OfType<AddMemberOp>().Where(o => o.Funcao == "pilar"), o => Assert.Equal("W 310 x 97,0", o.Secao));
+    }
+
+    /// <summary>
+    /// Pontos de partida que a verificação do Duplex reprovava (01/01/2027): vigas de 25 cm onde as barras do pilar precisam
+    /// ancorar, viga que apoia outra mais baixa que ela, pilar quadrado de 20 cm no fim de uma viga, laje de 8 cm e pilar em
+    /// parede torta. Ancoragem de φ10 em C25 (NBR 6118:2023, 9.4.2.4 e 9.4.2.5): fctd = 0,21·25^(2/3)/1,4 = 1,282 MPa,
+    /// fbd = 2,25·1,282 = 2,885 MPa, ℓb = (10/4)·434,8/2,885 = 37,7 cm; com gancho, 0,7·ℓb = 26,4 cm.
+    /// </summary>
+    [Fact]
+    public void Starting_sections_leave_room_for_anchorage()
+    {
+        // Sala de 3 × 3 m, dois pavimentos; o pilar do meio da viga de cima (1,5; 3) nasce nela, e a viga em x = 1,5 chega na
+        // de y = 0 sem pilar embaixo.
+        IfcProposedColumn C(string s, double x, double y, double b, double t) => new(s, x, y, b, t);
+        IfcProposedBeam B(string s, double x1, double y1, double x2, double y2, double z) => new(s, x1, y1, x2, y2, z, 0.2);
+        var layout = new IfcStructureLayout(
+            [C("T", 0, 0, 0, 3), C("T", 3, 0, 0, 3), C("T", 0, 3, 0, 3), C("T", 3, 3, 0, 3), C("S", 1.5, 3, 3, 6)],
+            [B("T", 0, 0, 1.5, 0, 3), B("T", 1.5, 0, 3, 0, 3), B("T", 0, 3, 1.5, 3, 3), B("T", 1.5, 3, 3, 3, 3), B("T", 0, 0, 0, 3, 3), B("T", 3, 0, 3, 3, 3),
+             B("T", 1.5, 0, 1.5, 3, 3), B("S", 1.5, 3, 1.5, 4, 6)],
+            [new IfcProposedSlab("T", [(0, 0), (1.5, 0), (1.5, 3), (0, 3)], 3, 1.5, 3)], []);
+        var (ops, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete, preSize: true);
+        string Beam(double x1, double y1, double x2, double y2, double z) => ops.OfType<AddMemberOp>()
+            .Single(o => o.Funcao == "viga" && o.Zi == z && o.Xi == x1 && o.Yi == y1 && o.Xf == x2 && o.Yf == y2).Secao!;
+        AddMemberOp Column(double x, double y, double z) => ops.OfType<AddMemberOp>().Single(o => o.Funcao == "pilar" && o.Xi == x && o.Yi == y && o.Zi == z);
+
+        // o pilar de cima nasce nesta viga: ℓb + 6,5 cm = 44,2 → 45 cm (o vão de 1,5 m daria 25)
+        Assert.Equal("Ret 20x45", Beam(1.5, 3, 3, 3, 3));
+        // topo do último lance do pilar de cima: gancho + 6,5 cm = 32,9 → 35 cm
+        Assert.Equal("Ret 20x35", Beam(1.5, 3, 1.5, 4, 6));
+        // a viga de x = 1,5 apoia na de y = 0 sem pilar: a de y = 0 fica com a altura dela (45, pelo pilar que nasce na ponta de cima)
+        Assert.Equal("Ret 20x45", Beam(0, 0, 1.5, 0, 3));
+        // pilar de canto de 20 cm em que as duas vigas terminam: lado de gancho + 5 cm = 31,4 → 35 cm nas duas direções
+        Assert.Equal("Ret 35x35", Column(0, 0, 0).Secao);
+        // laje de 1,5 m daria 8 cm; fica em 9 (duas camadas de φ10 e 2,5 cm de cobrimento nas duas faces)
+        Assert.Equal(0.09, Assert.Single(ops.OfType<PlateOp>()).Espessura, 6);
+    }
+
+    /// <summary>Pilar em parede torta (30°) sai deitado nela: o lado maior ao longo da viga, com o giro.</summary>
+    [Fact]
+    public void Column_in_a_skewed_wall_is_turned_along_it()
+    {
+        var (c, s) = (Math.Cos(Math.PI / 6), Math.Sin(Math.PI / 6));
+        var layout = new IfcStructureLayout([new("T", 0, 0, 0, 3), new("T", 4 * c, 4 * s, 0, 3)], [new("T", 0, 0, 4 * c, 4 * s, 3, 0.2)], [], []);
+        var (ops, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete, preSize: true);
+        var column = ops.OfType<AddMemberOp>().First(o => o.Funcao == "pilar" && o.Xi == 0);
+        // a viga termina nele: 35 cm ao longo dela (h, no x local girado de 30°), 20 de través
+        Assert.Equal("Ret 20x35", column.Secao);
+        Assert.Equal(30, column.Rotacao!.Value, 6);
+    }
+
+    /// <summary>
+    /// Pilar embutido em parede fina (NBR 6118:2023, 13.2.3 e Tabela 13.1: lado de 14 a 19 cm com os esforços majorados por
+    /// γn = 1,95 − 0,05·b, b em cm, e área de ao menos 360 cm²). Casa de dois pavimentos de 2,8 m, sala de 8 × 4 m, paredes de
+    /// 12 cm, pilar no meio das paredes compridas. No térreo, em (4; 0): laje de 32 m² por 6 pilares = 5,33 m², extremidade,
+    /// um pavimento acima: Nd = 1,4·5,33·(12·1,7 + 1,5) = 163,5 kN, Ac = 2,2·163,5/23275 = 0,0155 m² (Pelizaro e Cunha, 2017,
+    /// Eq. 2 e 3, Tabela 10); × γn(14) = 1,25 → 0,0193 m², abaixo de 0,036: 0,036/0,14 = 25,7 → 30 cm. λ = 3,46·2,8/0,14 = 69,2,
+    /// até <see cref="IfcStructureProposal.ThinSlenderness"/>. Conferido na verificação do concreto (análise da casa com 4 kN/m
+    /// de parede nas vigas e 1 + 1,5 kN/m² na laje): o 14 × 30 passa com aproveitamento 0,78.
+    /// </summary>
+    [Fact]
+    public void Column_in_a_thin_wall_is_14_cm_with_gamma_n()
+    {
+        var columns = new List<IfcProposedColumn>();
+        var beams = new List<IfcProposedBeam>();
+        var slabs = new List<IfcProposedSlab>();
+        foreach (var (s, bottom, top) in new[] { ("T", 0.0, 2.8), ("S", 2.8, 5.6) })
+        {
+            foreach (var (x, y) in new[] { (0.0, 0.0), (4.0, 0.0), (8.0, 0.0), (0.0, 4.0), (4.0, 4.0), (8.0, 4.0) })
+                columns.Add(new(s, x, y, bottom, top));
+            foreach (var y in new[] { 0.0, 4.0 })
+            {
+                beams.Add(new(s, 0, y, 4, y, top, 0.12));
+                beams.Add(new(s, 4, y, 8, y, top, 0.12));
+            }
+            beams.Add(new(s, 0, 0, 0, 4, top, 0.12));
+            beams.Add(new(s, 8, 0, 8, 4, top, 0.12));
+            slabs.Add(new(s, [(0, 0), (4, 0), (8, 0), (8, 4), (4, 4), (0, 4)], top, 8, 4));
+        }
+
+        var layout = new IfcStructureLayout(columns, beams, slabs, []);
+        var (ops, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete, preSize: true);
+        // b (14) de través, em Y; h (30) ao longo da parede, em X
+        Assert.Equal("Ret 14x30", Section(ops, 4, 0, 0, 2.8));
+        // no topo do último lance a viga de 12 cm não recebe as barras de um pilar mais largo: fica o mínimo de 19 → 20 cm
+        Assert.Equal("Ret 20x20", Section(ops, 4, 0, 2.8, 5.6));
+
+        // a alternativa: lado mínimo de 19 cm, saliente na parede de 12
+        var (wide, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete with { ThinColumns = false }, preSize: true);
+        Assert.Equal("Ret 20x20", Section(wide, 4, 0, 0, 2.8));
     }
 }

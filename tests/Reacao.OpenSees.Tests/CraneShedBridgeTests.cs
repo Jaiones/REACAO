@@ -30,8 +30,14 @@ public class CraneShedBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
     {
         var path = Environment.GetEnvironmentVariable("REACAO_OPENSEES_GALPAO_PONTE");
         var document = ModelBridge.FromModel(path is null ? Shed() : ModelFile.FromJson(File.ReadAllText(path)));
-        // Pares de contraventamento: o Reação dá meia rigidez a cada diagonal, e a ponte não os exporta (catálogo, "pares-contraventamento").
-        document = document with { BracingPairs = [] };
+        if (!secondOrder && path is null)
+        {
+            // Na 1ª ordem a conferência é de 1e-9, e o par 365 × 366, quase sem esforço (0,02 kN na "ponte 4"), tem dois equilíbrios:
+            // os dois com meia rigidez ou só um trabalhando. Cada motor para num deles (até 2e-3). Os pares são conferidos na 2ª ordem
+            // e nos galpões de exemplo.
+            document = document with { BracingPairs = [] };
+        }
+
         var set = AnalysisRunner.Run(document, 1, Token, secondOrder: secondOrder);
         var model = set.Model!;
         var solved = set.States.Where(s => s.Kind == ResultKind.Combination).ToDictionary(s => s.Name, s => (AnalysisResult)s.State!);
@@ -74,9 +80,7 @@ public class CraneShedBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
 
         Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.NotCompared or BridgeDiagnostics.AnalysisFailed);
 
-        // Tirante em 2ª ordem: no OpenSees são treliças articuladas no meio, sem momento ali; o Reação mostra o do peso próprio da barra.
-        var ties = model.Members.Where(m => m.Behavior == MemberBehavior.Truss).Select(m => m.Id).ToHashSet();
-        var wrong = report.Items.Where(i => !i.WithinTolerance && !(secondOrder && i.Quantity == ComparedQuantity.DiagramMoment && ties.Contains(i.Entity!.Value.Number))).ToList();
+        var wrong = report.Items.Where(i => !i.WithinTolerance).ToList();
         Assert.True(!report.IsEmpty && wrong.Count == 0, string.Join(" | ", wrong.Take(5).Select(i => $"{i.Analysis}: {i.Location} {i.Reference:G9} × {i.Other:G9}")));
     }
 

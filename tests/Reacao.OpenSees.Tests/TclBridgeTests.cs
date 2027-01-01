@@ -37,7 +37,7 @@ public class TclBridgeTests : BridgeTestBase
         return (model, load);
     }
 
-    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "radier", "2ª ordem com cortante", "parede", "histórico com engastamento", "nó mestre com apoio parcial", "dinâmica com tirantes", "cabos", "estaca comprimida", "casca com corpo rígido" };
+    public static TheoryData<string> Models => new() { "rótula", "apoio inclinado", "um sentido", "flambagem", "placa", "chapa dobrada", "sólidos", "tirantes", "cargas na barra", "seção variável", "espectro", "histórico pela base", "histórico com carga", "grandes deslocamentos", "base elástica", "radier", "2ª ordem com cortante", "parede", "histórico com engastamento", "nó mestre com apoio parcial", "dinâmica com tirantes", "cabos", "estaca comprimida", "casca com corpo rígido", "flambagem com tirantes", "laje em grandes deslocamentos" };
 
     private static (StructuralModel Model, EngineAnalysis[] Analyses) Case(string name)
     {
@@ -54,6 +54,18 @@ public class TclBridgeTests : BridgeTestBase
             {
                 var (m, l, s) = PendingFeaturesBridgeTests.InclinedPlane();
                 return (m, new EngineAnalysis[] { new StaticAnalysis(l), new StaticAnalysis(s) });
+            }
+
+            case "laje em grandes deslocamentos":
+            {
+                var (m, load) = PlatesBridgeTests.Floor(p => p with { Thickness = 0.06 });
+                return (m, new EngineAnalysis[] { new LargeDisplacementRequest(load, 4) });
+            }
+
+            case "flambagem com tirantes":
+            {
+                var m = ExampleModelsBridgeTests.Example("galpao-20x18");
+                return (m, ExampleModelsBridgeTests.Ultimate(m).Take(2).Select(c => (EngineAnalysis)new BucklingRequest(c, 2)).ToArray());
             }
 
             case "um sentido":
@@ -133,7 +145,7 @@ public class TclBridgeTests : BridgeTestBase
             {
                 // Galpão com tirantes: barras corrotacionais, corotTruss bilinear e cargas de barra levadas aos nós.
                 var m = TensionBracingBridgeTests.Shed();
-                return (m, new EngineAnalysis[] { new LargeDisplacementRequest(TensionBracingBridgeTests.Elu02(m, true).LoadCase) });
+                return (m, new EngineAnalysis[] { new LargeDisplacementRequest(TensionBracingBridgeTests.HalfElu02(m)) });
             }
 
             case "cabos":

@@ -3,6 +3,7 @@ using Reacao.Codes;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Codes.Concrete.Slabs;
 using Reacao.Codes.Design;
 using Reacao.Codes.Memorial;
 using Reacao.Codes.Nbr;
@@ -726,17 +727,30 @@ public static partial class ProjectMemorial
         var tables = new List<MemorialTable>();
         if (flexure.Count > 0)
         {
-            tables.Add(new MemorialTable("Lajes maciças: armadura de flexão (Wood e Armer, direções locais da malha)",
+            tables.Add(new MemorialTable("Lajes maciças e pré-lajes: armadura de flexão (Wood e Armer, direções locais da malha)",
                 ["Laje", "h (cm)", "Md inf. x / y (kN·m/m)", "Md sup. x / y (kN·m/m)", "As inf. x / y (cm²/m)", "As sup. x / y (cm²/m)", "As,mín inf. / sup. (cm²/m)", "Situação"],
                 flexure.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(r.Thickness * 100, "0.#"),
                     $"{N(r.MdBottomX)} / {N(r.MdBottomY)}", $"{N(-r.MdTopX)} / {N(-r.MdTopY)}",
                     $"{Cm2(r.AsBottomX)} / {Cm2(r.AsBottomY)}", $"{Cm2(r.AsTopX)} / {Cm2(r.AsTopY)}", $"{Cm2(r.AsMinBottom)} / {Cm2(r.AsMinTop)}",
                     r.Error ?? (r.MeshOk ? "atende" + (r.RoofOnly ? " só como cobertura: piso pede 8 cm (13.2.4.1)" : "") : !r.ThicknessOk ? $"NÃO ATENDE: espessura mínima de {N(r.MinimumThickness * 100, "0.#")} cm (13.2.4.1)" : r.NeedsCompressionSteel ? "NÃO ATENDE: pede armadura de compressão (14.6.4.3)"
                         : r.NoBars ? "NÃO ATENDE: nenhuma bitola até h/8 cobre a armadura (20.1)"
-                        : r.ShearUtilization > 1 + 1e-9 ? $"NÃO ATENDE: cortante sem estribos ({N(r.ShearUtilization, "0.00")} em {r.ShearCombination}, 19.4.1)" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")
+                        : r.ShearUtilization > 1 + 1e-9 ? $"NÃO ATENDE: cortante sem estribos ({N(r.ShearUtilization, "0.00")} em {r.ShearCombination}, 19.4.1)"
+                        : r.InterfaceUtilization > 1 + 1e-9 ? $"NÃO ATENDE: contato da pré-laje com a capa ({N(r.InterfaceUtilization, "0.00")} em {r.InterfaceCombination}, NBR 9062:2017, 6.3.3)" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")
                         + (r.GammaN > 1 ? $"; esforços com γn = {N(r.GammaN, "0.00")} de laje em balanço (Tabela 13.2)" : "")]).ToList())
             {
                 Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.MeshOk).Select(t => t.i).ToHashSet(),
+            });
+        }
+
+        if (flexure.Where(r => r.Ok && r.InterfaceUtilization > 0).ToList() is { Count: > 0 } planks)
+        {
+            tables.Add(new MemorialTable("Pré-lajes: cisalhamento no contato com a capa (NBR 9062:2017, 6.3.3 e 6.3.4; face de cima da placa com rugosidade de 0,5 cm em 3 cm, sem costura)",
+                ["Laje", "Placa / capa (cm)", "τSd/τRd", "Combinação", "Situação"],
+                planks.Select(r => (r, plate: model.Plates.First(p => p.Id == r.Plate))).Select(x => (IReadOnlyList<string>)[Slab(x.r.Plate, x.r.Name),
+                    $"{N(x.plate.PlankThickness * 100, "0.#")} / {N((x.plate.Thickness - x.plate.PlankThickness) * 100, "0.#")}", N(x.r.InterfaceUtilization, "0.00"), x.r.InterfaceCombination,
+                    x.r.InterfaceUtilization <= 1 + 1e-9 ? "atende" : "NÃO ATENDE"]).ToList())
+            {
+                Failing = planks.Select((r, i) => (r, i)).Where(t => t.r.InterfaceUtilization > 1 + 1e-9).Select(t => t.i).ToHashSet(),
             });
         }
 
@@ -847,6 +861,19 @@ public static partial class ProjectMemorial
                 Failing = ribbed.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
                 Pending = ribbed.Select((r, i) => (r, i)).Where(t => t.r.Ok && t.r.Error is null && t.r.GeometryOk && t.r.Pending.Count > 0).Select(t => t.i).ToHashSet(),
             });
+        }
+
+        var shoring = model.Plates.Where(p => p.System is { Type: SlabType.PrecastPlank } || p.System is { Type: SlabType.Lattice } && ribbed.Any(r => r.Plate == p.Id))
+            .OrderBy(p => p.Id).Select(p => (Plate: p, Plan: LatticeShoring.Of(p))).ToList();
+        if (shoring.Count > 0)
+        {
+            tables.Add(new MemorialTable("Lajes treliçadas e pré-lajes: escoramento na concretagem (sobrecarga de obra de "
+                    + $"{N(LatticeShoring.ConstructionLoad, "0.0")} kN/m² na vigota ou na placa; carga na linha de escoras com 2,0 kN/m² e total de ao menos 4,0 kN/m², NBR 15696). Vale também o limite do fabricante da treliça, se for menor",
+                ["Laje", "Vão (m)", "Peso da laje fresca (kN/m²)", "Linhas de escoras", "Distância entre linhas (m)", "O que limita", "Aproveitamento", "Flecha entre linhas (mm)", "Carga por linha (kN/m)"],
+                shoring.Select(x => (IReadOnlyList<string>)(x.Plan is { } e
+                    ? [Slab(x.Plate.Id, x.Plate.Name ?? ""), N(e.Span), N(e.Weight), e.Lines == 0 ? "dispensa" : e.Lines.ToString(PtBr), e.Lines == 0 ? "" : N(e.Spacing), e.Governing, N(e.Utilization, "0.00"),
+                        N(e.Deflection * 1000, "0.0"), e.Lines == 0 ? "" : N(e.LineLoad, "0.0")]
+                    : [Slab(x.Plate.Id, x.Plate.Name ?? ""), "", "", "não calculado: a treliça não está no catálogo ou falta medida da laje", "", "", "", "", ""])).ToList()));
         }
 
         if (punching.Count > 0)

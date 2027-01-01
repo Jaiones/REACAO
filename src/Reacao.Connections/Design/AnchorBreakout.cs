@@ -293,6 +293,46 @@ internal static class AnchorBreakout
         }
     }
 
+    /// <summary>
+    /// Posição dos chumbadores (ACI 318-19, 17.9.2(a), concretados no lugar e sem torque): 4·d_a entre eixos e, com a fundação no
+    /// modelo, o cobrimento dela entre o chumbador e a face do topo. Vale também sem tração nem cortante.
+    /// </summary>
+    public static CalcStep Layout(StructuralModel model, int node, double diameter, TensionGroup g, Member? column = null)
+    {
+        var s = Math.Min(g.PerRow > 1 ? g.S2 / (g.PerRow - 1) : double.MaxValue, g.S1 > 0 ? g.S1 : double.MaxValue);
+        var step = new CalcStep
+        {
+            Id = "ligacao.chumbador.posicao",
+            Title = "Espaçamento e borda mínimos dos chumbadores",
+            Formula = "s ≥ 4·d_a; c_a ≥ c + d_a/2",
+            Symbols =
+            [
+                new TrailSymbol("d_a", diameter, "m", "chumbador"),
+                new TrailSymbol("s", s, "m", "menor distância entre eixos"),
+            ],
+            Value = 4 * diameter,
+            Unit = "m",
+            Norm = new NormReference("ACI 318", "2019", "17.9.2"),
+            Comment = s < 4 * diameter - 1e-9 ? "Afaste os chumbadores entre si ou use menos chumbadores." : null,
+        };
+        var use = 4 * diameter / s;
+        if (Under(model, node) is { } f && Edges(model, node) is not null)
+        {
+            var (arm, line) = RowEdges(model, node, g, column);
+            var (edge, needed) = (Math.Min(arm, line), f.Cover + diameter / 2);
+            step.Symbols = [.. step.Symbols, new TrailSymbol("c_a", edge, "m", $"do eixo do chumbador à face do topo (fundação {f.Id})"), new TrailSymbol("c", f.Cover, "m", "cobrimento")];
+            use = Math.Max(use, edge > 0 ? Math.Min(needed / edge, 99) : 99);
+            if (edge < needed - 1e-9)
+            {
+                step.Comment = $"O chumbador fica a {edge * 1000:0} mm da face do concreto, e o cobrimento pede {needed * 1000:0} mm: aumente o pilarete ou o topo da fundação, ou aproxime os chumbadores do pilar.";
+            }
+        }
+
+        // Medida atendida não é aproveitamento: com a razão dela, a base leve esconderia o esforço que a governa.
+        step.Verdict = new TrailVerdict(use <= 1 + 1e-9, use <= 1 + 1e-9 ? 0 : use);
+        return step;
+    }
+
     /// <summary>φ do dente de cisalhamento, contato e quebra da borda (17.11.1.1).</summary>
     public const double LugPhi = 0.65;
 

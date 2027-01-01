@@ -102,6 +102,61 @@ public sealed class NewFeaturesToolsTests
 public sealed class HowToPassTests
 {
     [Fact]
+    public void Barra_que_ja_atende_responde_sem_refazer_o_calculo()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico","vaos":[6],"alturas":[3],"secaoPilar":"W 310 x 32,7","secaoViga":"W 310 x 32,7","material":"MR250","apoio":"engaste"},
+             {"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var path = Save(s);
+        try
+        {
+            var r = DesignTools.HowToPass(s.Document.Members.Keys.First(), path: path);
+            Assert.Equal("atende", r.Agora!.Situacao);
+            Assert.Empty(r.Opcoes);
+            Assert.Contains("já atende", r.Aviso);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Pilar_de_concreto_que_nao_passa_cresce_um_lado_por_vez()
+    {
+        var s = new DocumentSession();
+        Approve(s, """
+            [{"tipo":"gerar_portico","vaos":[6],"alturas":[3],"secaoPilar":"Ret 20x20","secaoViga":"Ret 20x60","material":"C30","apoio":"engaste"},
+             {"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
+             {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"}]
+            """);
+        var beam = s.Document.Members.Values.Single(m => m.Section.Name == "Ret 20x60").Id;
+        Approve(s, $$"""
+            [{"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{beam}}],"valor":-40},
+             {"tipo":"gerar_combinacoes"}]
+            """);
+        var column = s.Document.Members.Values.First(m => m.Section.Name == "Ret 20x20").Id;
+        var path = Save(s);
+        try
+        {
+            var r = DesignTools.HowToPass(column, path: path);
+            TestContext.Current.TestOutputHelper?.WriteLine(r.Agora?.Situacao + " " + r.Aviso + " " + string.Join("; ", r.Opcoes.Select(o => $"{o.Perfil} {o.Aproveitamento}")));
+            Assert.Equal("não atende", r.Agora!.Situacao);
+            Assert.Contains("pilar", r.Aviso);
+            Assert.NotEmpty(r.Opcoes);
+            Assert.All(r.Opcoes, o => Assert.NotEqual("não atende", o.Situacao));
+            Assert.Contains(r.Opcoes, o => !o.Perfil.StartsWith("Ret 20x")); // a largura também cresce no pilar
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Viga_que_nao_passa_traz_o_porque_e_perfis_que_passam_com_o_calculo_refeito()
     {
         var s = new DocumentSession();
