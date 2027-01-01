@@ -369,11 +369,12 @@ public sealed class Cholesky
         frontOf = new int[n];
         var fronts = new Front[starts.Count];
         var incoming = new List<int>[fronts.Length];
+        var below = new List<int>();
         Array.Fill(seen, -1);
         for (var s = 0; s < fronts.Length; s++)
         {
             var end = s + 1 < fronts.Length ? starts[s + 1] : n;
-            var below = new List<int>();
+            below.Clear();
             void Take(int row)
             {
                 if (row >= end && seen[row] != s)

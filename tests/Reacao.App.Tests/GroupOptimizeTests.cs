@@ -48,7 +48,7 @@ public sealed class GroupOptimizeTests : IDisposable
 
         public Task ShowErrorAsync(string title, string message) => Task.CompletedTask;
 
-        public Task<Section?> PickSectionAsync(string? current, CatalogReference? composite = null) => Task.FromResult<Section?>(null);
+        public Task<Section?> PickSectionAsync(string? current, CatalogReference? composite = null, bool lying = false) => Task.FromResult<Section?>(null);
 
         public async Task<bool> ConfirmGroupOptimizationAsync(GroupOptimizeViewModel optimize)
         {

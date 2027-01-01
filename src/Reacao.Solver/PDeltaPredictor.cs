@@ -234,20 +234,27 @@ internal sealed class PDeltaPredictor
             }
 
             var local = MemberMatrices.Multiply(cache.NodeToLocal, element);
-            var (kc, fc, recover, recover0) = Connected(_members[m], p.AxialForce[m],
-                data.MemberLoads.ContainsKey(member.Id) ? data.FixedEnd(member, cache) : new double[MemberMatrices.Size]);
-            var forces = MemberMatrices.Multiply(kc, local);
-            for (var i = 0; i < 12; i++)
+            var fixedEnd = data.MemberLoads.ContainsKey(member.Id) ? data.FixedEnd(member, cache) : new double[MemberMatrices.Size];
+            var axial = p.AxialForce[m];
+            if (_members[m].Geometric is null)
             {
-                ends[12 * m + i] = forces[i] + fc[i];
+                // Com ligação: forças e deslocamentos do lado da barra resolvendo os graus internos, sem condensar a matriz.
+                var (forces, side) = MemberMatrices.ConnectedForces(member, cache.Stiffness.GJ, cache.Local, cache.GeometricLocal, axial, fixedEnd, local);
+                forces.CopyTo(ends, 12 * m);
+                local = side;
             }
-
-            if (recover is not null)
+            else
             {
-                local = MemberMatrices.Multiply(recover, local);
+                var (k, geometric) = (cache.Local, cache.GeometricLocal);
                 for (var i = 0; i < 12; i++)
                 {
-                    local[i] += recover0![i];
+                    var v = fixedEnd[i];
+                    for (var j = 0; j < 12; j++)
+                    {
+                        v += (k[i, j] + axial * geometric[i, j]) * local[j];
+                    }
+
+                    ends[12 * m + i] = v;
                 }
             }
 
@@ -256,22 +263,6 @@ internal sealed class PDeltaPredictor
         }
 
         return _recovery.Result(loadCase.Name, p, data, terms, _memberIds, ends, PackedRows.SecondOrder(_memberIds, second), [.. terms.Select(t => _cases.GetValue(t.Result, Read).U)]);
-    }
-
-    /// <summary>Rigidez local com o esforço normal, engastamento e recuperação das pontas, com as ligações condensadas.</summary>
-    private static (double[,] K, double[] F, double[,]? Recover, double[]? Recover0) Connected(Bars bar, double axial, double[] fixedEnd)
-    {
-        var k = (double[,])bar.Cache.Local.Clone();
-        var geometric = bar.Cache.GeometricLocal;
-        for (var i = 0; i < MemberMatrices.Size; i++)
-        {
-            for (var j = 0; j < MemberMatrices.Size; j++)
-            {
-                k[i, j] += axial * geometric[i, j];
-            }
-        }
-
-        return bar.Geometric is not null ? (k, fixedEnd, null, null) : MemberMatrices.ApplyConnections(bar.Member, bar.Cache.Stiffness.GJ, k, fixedEnd);
     }
 
     /// <summary>Normal de cada barra (na ordem do modelo) e, por casca, a menor membrana principal nos nós (quadrilátero) ou no centro.</summary>
@@ -420,15 +411,14 @@ internal sealed class PDeltaPredictor
             // Ligação condensada: a diferença para a barra de 1ª ordem, na rigidez e no engastamento, depois de condensar.
             var fixedEnd = data.MemberLoads.ContainsKey(member.Id) ? data.FixedEnd(member, cache) : new double[MemberMatrices.Size];
             var linear = MemberMatrices.Multiply(cache.LoadMap, fixedEnd);
-            var (kc, fc, _, _) = Connected(_members[m], n, fixedEnd);
             var local = MemberMatrices.Multiply(cache.NodeToLocal, element);
-            var difference = new double[MemberMatrices.Size];
+            var difference = MemberMatrices.ConnectedForces(member, cache.Stiffness.GJ, cache.Local, cache.GeometricLocal, n, fixedEnd, local).Forces;
             for (var i = 0; i < MemberMatrices.Size; i++)
             {
-                difference[i] = fc[i] - linear[i];
+                difference[i] -= linear[i];
                 for (var j = 0; j < MemberMatrices.Size; j++)
                 {
-                    difference[i] += (kc[i, j] - cache.Connected[i, j]) * local[j];
+                    difference[i] -= cache.Connected[i, j] * local[j];
                 }
             }
 

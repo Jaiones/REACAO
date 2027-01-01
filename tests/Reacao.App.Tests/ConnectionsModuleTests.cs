@@ -106,6 +106,8 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal((3, 1), (b.Node, b.Column));
         Assert.StartsWith("Ligação 1 · nó 3 · Base de pilar", c.Rows[0].Label);
         c.Fields.Single(f => f.Key == "base.tp").Text = "31,5";
+        Assert.Equal("Placa de base · filete do pilar na placa (mm)", c.Fields.Single(f => f.Key == "base.weldLeg").Label);
+        c.Fields.Single(f => f.Key == "base.weldLeg").Text = "8";
         c.Fields.Single(f => f.Key == "lug.depth").Text = "100";
         c.Fields.Single(f => f.Key == "lug.w").Text = "150";
         c.Fields.Single(f => f.Key == "lug.t").Text = "19";
@@ -113,6 +115,7 @@ public sealed class ConnectionsModuleTests : IDisposable
         Assert.Equal("", c.Error);
         b = Assert.IsType<ColumnBaseConnection>(Only());
         Assert.Equal(0.0315, b.PlateThickness, 9);
+        Assert.Equal(0.008, b.WeldLeg, 9);
         Assert.Equal(new ShearLug(0.1, 0.15, 0.019), b.ShearLug);
         Assert.Null(b.AnchorArm);
 

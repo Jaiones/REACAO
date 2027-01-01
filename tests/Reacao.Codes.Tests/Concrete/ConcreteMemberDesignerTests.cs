@@ -456,6 +456,13 @@ public class ConcreteMemberDesignerTests
         Assert.DoesNotContain(deep.Checks, c => c.Id is "FLEXAO" or "CORTANTE");
         Assert.Equal(11.52, stm.Trail.All().SelectMany(t => t.Symbols).Single(x => x.Name == "As").Value * 1e4, 1);
         Assert.Equal(CheckStatus.Ok, deep.Status);
+        // Com torção, as bielas levam também a dela: VSd/VRd2 + TSd/TRd2 (NBR 6118:2023, 17.7.2.2), na seção do apoio. Com 400 kN·m não passa.
+        MemberCheck Twisted(double t) => new ConcreteMemberDesigner().Check(Simple(2), new Forces([new(0, 0, 0, 1000, t, 0, 0), new(1, 0, 0, 0, t, 500, 0), new(2, 0, 0, -1000, t, 0, 0)]))
+            .Single().Checks.Single(c => c.Id == "TORCAO");
+        double Value(MemberCheck k, string name) => k.Trail.All().SelectMany(t => t.Symbols).Single(x => x.Name == name).Value;
+        var twist = Twisted(100);
+        Assert.Equal(1000 / BeamShear.ModelI(0.30, 1.95, 0, new ConcreteDesignParameters(30)).VRd2 + 100 / Value(twist, "TRd2"), twist.Utilization, 0.01);
+        Assert.True(Twisted(400).Utilization > 1);
         Assert.Contains(deep.Pending(), n => n.Id == "VIGA_PAREDE_DETALHAMENTO");
         Assert.Contains(deep.Pending(), n => n.Id == "VIGA_PAREDE_APOIO");
         Assert.True(RectangularBeamFlexure.Design(0.30, 2, 1.94, 0.06, 500, new ConcreteDesignParameters(30)).As * 1e4 < 0.8 * 11.52);
@@ -654,18 +661,59 @@ public class ConcreteMemberDesignerTests
         }
     }
 
-    [Theory]
-    [InlineData(0.30, 0.70, true)]
-    [InlineData(0.50, 0.60, false)]
-    [InlineData(0.30, 0.40, false)]
-    public void Column_with_a_wider_storey_above_is_pending(double b, double h, bool pending)
+    private static StructuralModel Storeys(double b, double h, double roll = 0)
     {
         var m = Model(0.50, 0.60, MemberRole.Column, 3);
         m.AddSupport(Support.Fixed(m.GetNode(1)));
         m.AddNode(3, 0, 0, 6);
-        m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), new RectangleSection(b, h).ToCoreSection(), m.Members.First().Material) { Design = new MemberDesign { Role = MemberRole.Column } });
-        var r = new ConcreteMemberDesigner().Check(m, new Forces([new(0, -100, 0, 0, 0, 0, 0), new(3, -100, 0, 0, 0, 0, 0)]), [1]).Single();
-        Assert.Equal(pending, r.Pending().Any(n => n.Id == "PILAR_LANCE_MAIOR" && n.Message.Contains("5 cm")));
+        foreach (var n in new[] { 2, 3 }) // travado nos pisos
+            m.AddSupport(new Support(m.GetNode(n), [true, true, false, false, false, false]));
+        m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), new RectangleSection(b, h).ToCoreSection(), m.Members.First().Material) { RollAngle = roll, Design = new MemberDesign { Role = MemberRole.Column } });
+        return m;
+    }
+
+    [Theory]
+    [InlineData(0.30, 0.70, 0, false, true)]
+    [InlineData(0.50, 0.60, 0, false, false)]
+    [InlineData(0.30, 0.40, 0, false, false)]
+    [InlineData(0.30, 0.90, 0, true, false)] // 15 cm para fora: longe demais para a espera alcançar a barra
+    [InlineData(0.30, 0.70, 0.3, true, false)] // girado: sem seção comum retangular
+    public void Column_with_a_wider_storey_above_is_checked_or_pending(double b, double h, double roll, bool pending, bool check)
+    {
+        var r = new ConcreteMemberDesigner().Check(Storeys(b, h, roll), new Forces([new(0, -100, 0, 0, 0, 0, 0), new(3, -100, 0, 0, 0, 0, 0)]), [1]).Single();
+        Assert.Equal(pending, r.Pending().Any(n => n.Id == "PILAR_LANCE_MAIOR"));
+        Assert.Equal(check, r.Checks.Any(c => c.Id == "LANCE_DE_CIMA_MAIOR"));
+    }
+
+    [Fact]
+    public void Wider_storey_above_passes_through_the_common_section()
+    {
+        // Lance de 30 × 70 sobre o de 50 × 60: seção comum 30 × 60 no nó, com as esperas dentro dela.
+        var m = Storeys(0.30, 0.70);
+        MemberCheck At(double n, double my) => new ConcreteMemberDesigner().Check(m, new Forces([new(0, -n, 0, 0, 0, my, 0), new(3, -n, 0, 0, 0, my, 0)]), [1]).Single()
+            .Checks.Single(c => c.Id == "LANCE_DE_CIMA_MAIOR");
+        double Get(MemberCheck c, string name) => c.Trail.Symbols.Single(s => s.Name == name).Value;
+        var c = At(2000, 0);
+        Assert.Equal((0.30, 0.60), (Math.Round(Get(c, "b"), 9), Math.Round(Get(c, "h"), 9)));
+        // Compressão com o momento mínimo: 0,015 + 0,03·0,60 = 3,3 cm e 0,015 + 0,03·0,30 = 2,4 cm (NBR 6118:2023, 11.3.3.4.3).
+        Assert.Contains(new[] { Math.Abs(Get(c, "Md,y")) / 2000, Math.Abs(Get(c, "Md,z")) / 2000 }, e => Math.Abs(e - 0.033) < 1e-9 || Math.Abs(e - 0.024) < 1e-9);
+        // Mörsch, por equilíbrio: cada metade de N desvia de a0/4 para a/4 na altura a/2, Z = (N/2)·(a − a0)/4/(a/2) = 0,25·2000·(1 − 60/70).
+        Assert.Equal(0.25 * 2000 * (1 - 60.0 / 70), Get(c, "Zd"), 6);
+        Assert.Equal(Get(c, "Zd") / 435e3 * 1e4, Get(c, "Ast,nec"), 6);
+        Assert.True(c.Ok);
+
+        // Concreto de 30 × 60 no limite: η cresce com a carga e reprova.
+        Assert.False(At(6500, 0).Ok);
+
+        // As esperas ficam dentro dos dois contornos: nenhuma barra sai do pilar de baixo.
+        var bars = ConcreteMemberDesigner.ColumnRebars(m, 1, new Forces([new(0, -2000, 0, 0, 0, 0, 0), new(3, -2000, 0, 0, 0, 0, 0)]))!.Bars;
+        Assert.Contains(bars, x => x.Mark == "N4");
+        var ys = m.GetMember(1).LocalAxes();
+        foreach (var p in bars.Where(x => x.Mark is "N1" or "N4").SelectMany(x => x.Points))
+        {
+            var (y, z) = (p.X * ys[1, 0] + p.Y * ys[1, 1], p.X * ys[2, 0] + p.Y * ys[2, 1]);
+            Assert.True(Math.Abs(y) < 0.25 - 0.03 && Math.Abs(z) < 0.30 - 0.03, $"{y:0.000} {z:0.000}");
+        }
     }
 
     [Fact]

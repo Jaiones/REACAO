@@ -58,19 +58,26 @@ public static class ConnectionGroups
             var fit = group.Where(Passes).OrderByDescending(c => details.FindIndex(d => Equals(ConnectionChoices.Detail(d), ConnectionChoices.Detail(c)))).ToList();
             bool Serves(SteelConnection d) => fit.All(c => ConnectionChoices.Transplant(c, d) is { } moved && Passes(moved));
             var one = fit.Count == 0 ? null : details.FirstOrDefault(Serves);
-            for (var (d, round) = (details[^1], 0); one is null && round < 4 && d is SpliceConnection or ColumnBaseConnection && fit.Count > 0; round++)
+            // Parte do mais pesado entre os que atendem: o de uma base que não passa já vem do fim da escada, e cada volta a
+            // aumentaria de novo, até placas de metros e uma malha que não termina.
+            for (var (d, round) = (fit.FirstOrDefault(), 0); one is null && round < 4 && d is SpliceConnection or ColumnBaseConnection && fit.Count > 0; round++)
             {
                 foreach (var c in fit)
                 {
-                    d = ConnectionChoices.Transplant(c, d)! switch
+                    d = ConnectionChoices.Transplant(c, d!)! switch
                     {
                         ColumnBaseConnection b => SpliceBaseSizing.Size(model, forces, b),
                         SpliceConnection s => SpliceBaseSizing.Size(model, forces, s),
                         var x => x,
                     };
+                    if (!SpliceBaseSizing.Holds(model, forces, d))
+                    {
+                        d = null; // o último degrau não serve a esta: não há um detalhe só para todas.
+                        break;
+                    }
                 }
 
-                one = Serves(d) ? d : null;
+                one = d is not null && Serves(d) ? d : null;
             }
 
             foreach (var c in one is null ? [] : fit)

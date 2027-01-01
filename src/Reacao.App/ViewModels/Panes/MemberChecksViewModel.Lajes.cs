@@ -214,6 +214,9 @@ public sealed partial class MemberChecksViewModel
         OnPropertyChanged(nameof(HasService));
     }
 
+    private sealed record SlabResults((IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching, IReadOnlyList<DeckSlabRow> Deck,
+        IReadOnlyList<SlabServiceRow> Service, IReadOnlyList<PrestressedSlabRow> Prestress) Value);
+
     private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching, IReadOnlyList<DeckSlabRow> Deck, IReadOnlyList<SlabServiceRow> Service, IReadOnlyList<PrestressedSlabRow> Prestress) CheckSlabs(
         ResultSet set, StructuralModel model) =>
         IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.Ribbed(model, set), SlabChecks.PunchingChecks(model, set), SlabChecks.SteelDeck(model, set), SlabChecks.Serviceability(model, set),
@@ -244,6 +247,8 @@ public sealed partial class MemberChecksViewModel
             Add(s.Plate, s.Name, "Fails", "LAJE_SEM_BARRAS", _l["slab.status.noBars"]);
         foreach (var s in slabs.Where(s => s.Ok && s.ShearUtilization > 1 + 1e-9))
             Add(s.Plate, s.Name, "Fails", "LAJE_CORTANTE", Fails(_l["slab.status.solidShear"], s.ShearUtilization, s.ShearCombination));
+        foreach (var s in slabs.Where(s => s.Ok && s.InterfaceUtilization > 1 + 1e-9))
+            Add(s.Plate, s.Name, "Fails", "PRE_LAJE_CONTATO", Fails(_l["slab.status.plankContact"], s.InterfaceUtilization, s.InterfaceCombination));
         foreach (var s in slabs.Where(s => s.Ok && s.MeshUtilization > 1 + 1e-9))
             Add(s.Plate, s.Name, "Fails", "LAJE_MALHA", _l.Format("slab.status.mesh", s.MeshUtilization.ToString("0.00", c)));
         foreach (var r in ribbed.Where(r => !r.Ok))

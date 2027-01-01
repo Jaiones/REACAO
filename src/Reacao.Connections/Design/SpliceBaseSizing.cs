@@ -48,12 +48,64 @@ public static class SpliceBaseSizing
     }
 
     /// <summary>
-    /// Base tipo 1: 4, 6 e 8 chumbadores (mesma largura da placa), para cada número os diâmetros e para cada diâmetro
+    /// Base tipo 1: 4, 6 e 8 chumbadores (mesma largura da placa, se cabem a 4·d_a), para cada número os diâmetros e para cada diâmetro
     /// as espessuras da placa.
     /// </summary>
     /// Quando só a cortante não passa (atrito insuficiente, 6.7.2.3), a mesma placa ganha um dente de cisalhamento
     /// (6.7.2.4), em vez de subir a escada inteira à toa.
+    /// A base que passa na conta fechada ainda sobe pelo que a malha dos elementos finitos reprova (momento no eixo
+    /// fraco e torção, <see cref="ConnectionChecks.MeshFailures"/>): a peça que falhou engrossa até passar.
     public static ColumnBaseConnection Size(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    {
+        var x = Closed(model, forces, ColumnBaseDesign.WithWeldLeg(model, forces, c));
+        for (var round = 0; round < 12 && Passes(model, forces, x); round++)
+        {
+            var failures = ConnectionChecks.MeshFailures(model, forces, x);
+            if (failures.Count == 0)
+            {
+                return x;
+            }
+
+            // Solda: a perna seguinte. Chumbador: o diâmetro seguinte e, esgotado, mais chumbadores. Chapa ou pressão de
+            // contato: a placa seguinte.
+            var anchors = failures.Any(f => f.Contains("Chumbador", StringComparison.Ordinal) && !f.Contains("contato", StringComparison.Ordinal));
+            var thicker = BasePlates.FirstOrDefault(t => t > x.PlateThickness + 1e-9);
+            var wider = AnchorDiameters.FirstOrDefault(d => d > x.AnchorDiameter + 1e-9);
+            var leg = failures.Any(f => f.StartsWith("Solda", StringComparison.Ordinal)) ? ColumnBaseDesign.WeldLegs.FirstOrDefault(a => a > x.WeldLeg + 1e-9) : 0;
+            var next = (anchors, wider, x.Type, x.Anchors) switch
+            {
+                _ when leg > 0 => x with { WeldLeg = leg },
+                (true, > 0, _, _) => With(x, diameter: wider),
+                (true, _, 1, < 8) => With(x, anchors: x.Anchors + 2),
+                _ when thicker > 0 => With(x, plate: thicker),
+                _ => null,
+            };
+            if (next is null || !Passes(model, forces, next))
+            {
+                break;
+            }
+
+            x = next;
+        }
+
+        return x;
+    }
+
+    /// <summary>A base com outro chumbador ou outra placa, na mesma largura se os chumbadores cabem a 4·d_a entre eixos (ACI 318-19, 17.9.2).</summary>
+    private static ColumnBaseConnection With(ColumnBaseConnection c, double? diameter = null, int? anchors = null, double? plate = null)
+    {
+        var (n, d) = (anchors ?? c.Anchors, diameter ?? c.AnchorDiameter);
+        var share = (0.5 * c.Anchors - 1) * c.A2 / (0.5 * n - 1);
+        return new(c.Id, c.Node, c.Column, c.Type, n, d, c.A1, share < 4 * d - 1e-9 ? Math.Ceiling(4 * d / 0.005 - 1e-9) * 0.005 : share, plate ?? c.PlateThickness,
+            c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
+        {
+            AnchorArm = c.AnchorArm,
+            ShearLug = c.ShearLug,
+            WeldLeg = c.WeldLeg,
+        };
+    }
+
+    private static ColumnBaseConnection Closed(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
         var bf = model.Members.FirstOrDefault(m => m.Id == c.Column) is { } column ? ConnectionChecks.BaseShape(column)?.Bf : null;
         ColumnBaseConnection last = c;
@@ -66,8 +118,9 @@ public static class SpliceBaseSizing
             }
 
             // Os dentes só entram quando a cortante passa do atrito; o mais raso que passar (dente fundo pede chapa grossa).
-            if (c.ShearLug is null && bf is { } w && check is { } k && k.Shear > k.Result.ShearResistance
-                && Lugs(w).Select(l => WithLug(x, l)).FirstOrDefault(y => Passes(model, forces, y)) is { } lugged)
+            // O dente que a base já tem e não leva a cortante dá lugar ao seguinte da série.
+            if (bf is { } w && check is { } k && k.Shear > k.Result.ShearResistance
+                && Lugs(w).Where(l => c.ShearLug is not { } own || l.Depth >= own.Depth && l.Thickness >= own.Thickness).Select(l => WithLug(x, l)).FirstOrDefault(y => Passes(model, forces, y)) is { } lugged)
             {
                 return lugged;
             }
@@ -104,7 +157,7 @@ public static class SpliceBaseSizing
     /// <summary>Dentes da largura da mesa do pilar, do menor ao maior: altura e espessura.</summary>
     private static IEnumerable<ShearLug> Lugs(double width) =>
         from depth in new[] { 0.10, 0.15, 0.20 }
-        from t in new[] { 0.016, 0.019, 0.025 }
+        from t in new[] { 0.016, 0.019, 0.025, 0.0315, 0.0375, 0.050 }
         select new ShearLug(depth, width, t);
 
     /// <summary>A mesma base com o dente e, se dada, outra espessura de placa.</summary>
@@ -113,6 +166,7 @@ public static class SpliceBaseSizing
         {
             AnchorArm = c.AnchorArm,
             ShearLug = lug,
+            WeldLeg = c.WeldLeg,
         };
 
     private static ColumnBaseCheck? Check(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
@@ -126,6 +180,14 @@ public static class SpliceBaseSizing
             return null;
         }
     }
+
+    /// <summary>A emenda ou a base passa na conta fechada que a escada usa; <see cref="Size(StructuralModel, IDesignForces, ColumnBaseConnection)"/> devolve o último degrau mesmo quando nenhum passa.</summary>
+    internal static bool Holds(StructuralModel model, IDesignForces forces, SteelConnection c) => c switch
+    {
+        ColumnBaseConnection b => Passes(model, forces, b),
+        SpliceConnection s => SpliceDesign.Governing(model, forces, s).Trail is { Verdict.Ok: true },
+        _ => true,
+    };
 
     private static bool Passes(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
@@ -180,20 +242,23 @@ public static class SpliceBaseSizing
     {
         // Placa maior em planta (a_1 maior: ℓ_x = d + 4·a_1 e ℓ_y cresce junto) só depois de esgotar chumbadores e
         // espessuras: é o que resolve o contato no concreto (6.7.1.5-d), que nenhum dos outros degraus muda.
+        // Por último, os chumbadores que só cabem a 4·d_a entre eixos (AnchorBreakout.Layout) alargando a placa.
+        foreach (var widen in new[] { false, true })
         foreach (var a1 in new[] { 0.0, 0.025, 0.05, 0.075, 0.10 }.Select(x => c.A1 + x))
         {
-            var width = (0.5 * c.Anchors - 1) * c.A2 + 2 * a1;
             foreach (var n in new[] { 4, 6, 8 }.Where(x => c.Type == 1 ? x >= c.Anchors : x == 4))
             {
-                var a2 = c.Type == 1 ? (width - 2 * a1) / (0.5 * n - 1) : c.A2;
-                foreach (var d in AnchorDiameters.Where(x => x >= c.AnchorDiameter - 1e-9))
+                var share = c.Type == 1 ? (0.5 * c.Anchors - 1) * c.A2 / (0.5 * n - 1) : c.A2;
+                foreach (var d in AnchorDiameters.Where(x => x >= c.AnchorDiameter - 1e-9 && (n > c.Anchors && share < 4 * x - 1e-9) == widen))
                 {
+                    var a2 = share < 4 * d - 1e-9 ? Math.Ceiling(4 * d / 0.005 - 1e-9) * 0.005 : share;
                     foreach (var t in BasePlates.Where(x => x > c.PlateThickness + 1e-9).Prepend(c.PlateThickness))
                     {
                         yield return new ColumnBaseConnection(c.Id, c.Node, c.Column, c.Type, n, d, a1, a2, t, c.PlateSteel, c.AnchorSteel, c.Fck, c.ConcreteAreaRatio)
                         {
                             AnchorArm = c.AnchorArm is { } arm ? arm + (a1 - c.A1) : null,
                             ShearLug = c.ShearLug,
+                            WeldLeg = c.WeldLeg,
                         };
                     }
                 }

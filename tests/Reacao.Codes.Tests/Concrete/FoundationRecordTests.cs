@@ -220,6 +220,10 @@ public class FoundationRecordTests
         // Aqui as inteiras já levam o momento e as curtas só dividem a ancoragem na divisa: passam ℓb da face de dentro do pilar, com
         // fbd = 2,25·0,7·fctd na má aderência (NBR 6118:2023, 9.3.2.1 e 9.4.2.4): ℓb = φ/4·434,8/2,281 = 47,65φ.
         Assert.Equal(Math.Ceiling((0.30 + 47.65 * cut.Diameter) / 0.05) * 0.05, cut.Length!.Value, 9);
+        // Pilar interno de 14 cm: a barra para 3 cm antes e a face fica 3 cm depois, e a cobertura só pode piorar.
+        var thin = f with { Columns = [f.Columns[0] with { LeverSupport = 0.14 }] };
+        Assert.Equal(0.14, FoundationDesigner.Check(thin, StrapLoads, At).Checks.Single(k => k.Id == "VIGA_ALAVANCA_SECAO").Trail.Symbols.Single(s => s.Name == "ap,int").Value, 9);
+        Assert.NotEmpty(FoundationDesigner.LeverBars(thin, FoundationDesigner.Check(thin, StrapLoads, At)));
         // Só as inteiras, sem as curtas, não cobrem; todas inteiras, sim.
         Assert.True(Bars(whole, null) > 1);
         Assert.InRange(Bars(whole with { Count = whole.Count + cut.Count }, null), 0.5, 1);
@@ -267,6 +271,9 @@ public class FoundationRecordTests
         Assert.Equal(moment / 2, sliding.Symbols.Single(s => s.Name == "H,alavanca").Value, 6);
         Assert.Equal(Math.Sqrt(Math.Pow(10 + moment / 2, 2) + 25), sliding.Symbols.Single(s => s.Name == "Hd").Value, 6);
         Assert.Single(r.Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA");
+        // Linha digitada ao lado das do cálculo: o texto segue a origem dos números citados.
+        var mixed = FoundationDesigner.Check(framed, _ => [.. loads, new("ELU2", true, 1, Ha: -10) { LeverFrame = (0.1, 0.05) }], At);
+        Assert.Contains("estimados com as seções brutas", Assert.Single(mixed.Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA").Message);
         // Bastos, Sapatas de fundação, UNESP, 2023, 1.10.4: a rigidez é conferida só na direção transversal à viga, e o memorial diz isso.
         Assert.Contains("quem leva a flexão nessa direção é a viga alavanca", Assert.Single(r.Notes, n => n.Id == "RIGIDEZ_VIGA_ALAVANCA").Message);
 
@@ -463,6 +470,55 @@ public class FoundationRecordTests
         Assert.Equal(0.60, r.After.B, 9);
     }
 
+    [Theory]
+    [InlineData(-30, true)]
+    [InlineData(-45, false)] // 45 ≤ W/1,2 = 50, mas pela viga alavanca são 54,2
+    public void EdgeColumnInTensionHangsItsWeightThroughTheLeverBeam(double n, bool holds)
+    {
+        // ℓ = 5, e = 0,85: o equilíbrio em torno do pilar interno pede |N|·5/4,15 de peso no centro da sapata. W = 45 da sapata e 15 da metade
+        // do trecho livre da viga 40 × 100. A viga recebe os esforços da compressão de 1120 kN na proporção das cargas, com a tração embaixo.
+        var f = Strap with { LeverBeam = new(0.40, 1.00) };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 800), new("ELU", true, 1120), new("VENTO", true, n)], At);
+        double Sym(string check, string name) => r.Checks.Single(k => k.Id == check).Trail.Symbols.Single(x => x.Name == name).Value;
+        var pull = -n * 5 / 4.15;
+        Assert.Equal(pull / 50, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 6);
+        Assert.Equal(holds, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Ok);
+        Assert.Equal(StrutAndTie.TieSteel(pull * (1.5 - 0.3) / (8 * 0.54)) * 1e4, Sym("BIELA_TRACAO", "As,sup,b"), 6);
+        Assert.Equal(Sym("VIGA_ALAVANCA_SECAO", "Md") * -n / 1120, Sym("VIGA_ALAVANCA_SECAO", "Md,inf"), 6);
+        // Com a seção, a viga é verificada invertida, e as barras sugeridas embaixo ancoram na divisa com gancho; sem a seção, fica a nota.
+        Assert.DoesNotContain(r.Notes, x => x.Id == "VIGA_ALAVANCA_TRACAO");
+        Assert.Contains(FoundationDesigner.Check(Strap, _ => [new("ELS", false, 800), new("ELU", true, 1120), new("VENTO", true, n)], At).Notes, x => x.Id == "VIGA_ALAVANCA_TRACAO");
+        double Low(IReadOnlyList<FoundationBars> bars, double pulled) => FoundationDesigner.Check(f with { Bars = bars }, _ => [new("ELS", false, 800), new("ELU", true, 1120), new("VENTO", true, pulled)], At)
+            .Checks.Single(k => k.Id == "VIGA_ALAVANCA_BARRAS").Trail.Symbols.Single(x => x.Name == "ancoragem inferior").Value;
+        var strong = FoundationDesigner.LeverBars(f, FoundationDesigner.Check(f, _ => [new("ELS", false, 800), new("ELU", true, 1120), new("VENTO", true, 20 * n)], At));
+        Assert.Equal(0, Low(strong, 1)); // sem tração
+        // No pilar de 30 cm a barra com gancho entra 30 − 5 − φ de cima; a força é Md,inf decalado de d sobre 0,9·d. A seção de Md,inf fica a menos de d da face.
+        var (low, top) = (strong.Single(b => b.Position == LeverPositions.Bottom), strong.Where(b => b.Position == LeverPositions.Top || b.Position == LeverPositions.TopShort).Max(b => b.Diameter));
+        Assert.InRange(Low(strong, 20 * n), 0.5, 1);
+        Assert.Equal(Low(strong, 20 * n) * low.Count, Low([.. strong.Select(b => b == low ? b with { Count = 2 * low.Count } : b)], 20 * n) * 2 * low.Count, 6);
+    }
+
+    [Fact]
+    public void CombinedFootingWithBothColumnsInTensionBendsTheOtherWay()
+    {
+        // A viga de CombinedFootingIsDesignedAsAnInvertedBeam com −30 e −20 kN, segura pelo peso (120/1,2 = 100 kN): a base segue toda em contato
+        // e os momentos são os de 840 e 560 kN na proporção das cargas, com o sinal trocado. Antes a combinação era descartada sem aviso.
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1, 0.8, 0.05, 30_000)
+        { SoilPressure = 200, OffsetX = 1.6, FillHeight = 0 };
+        FoundationCheckOf(-30, -20, out var beam);
+        double Sym(string n) => beam.Trail.Symbols.Single(x => x.Name == n).Value;
+        Assert.Equal(336.0 * 30 / 840, Sym("Md+"), 0.05);
+        Assert.Equal(-228.67 * 30 / 840, Sym("Md−"), 0.05);
+        Assert.True(Sym("As,sup,b") > 0);
+        Assert.True(beam.Ok);
+        // Puxando mais do que o peso segura, reprova.
+        FoundationCheckOf(-70, -40, out beam);
+        Assert.False(beam.Ok);
+
+        void FoundationCheckOf(double n1, double n2, out MemberCheck check) => check = FoundationDesigner.Check(f,
+            n => [new("ELS", false, n == 1 ? 600 : 400), new("ELU", true, n == 1 ? n1 : n2)], At).Checks.Single(k => k.Id == "VIGA_ASSOCIADA");
+    }
+
     [Fact]
     public void ColumnInTensionChecksTheInvertedStrutsAndMissingFillIsPending()
     {
@@ -473,6 +529,46 @@ public class FoundationRecordTests
         var pulled = r.Checks.Single(k => k.Id == "BIELA_TRACAO");
         Assert.Equal("VENTO", pulled.Combination);
         Assert.Equal(StrutAndTie.TieSteel(40 * 1.6 / (8 * 0.54)) * 1e4, pulled.Trail.Symbols.Single(x => x.Name == "As,sup,a").Value, 9);
+        // M = 40·1,6/8 = 8 kN·m em 2 m: cabe no concreto simples da face de cima (σct,Rd·h²/6 por metro), sem pendência. Com sismo o concreto
+        // simples não vale (24.2) e a sapata pede a posição de cima, que gravada entra na verificação.
+        Assert.DoesNotContain(r.Notes, n => n.Id == "TIRANTE_DE_CIMA");
+        // Base que descola com sismo: a malha de cima é pedida nas duas posições que tiverem tração, e gravada tira a pendência.
+        FoundationLoad[] tilted = [new("ELS", false, 30), new("ELU", true, 40, 85)];
+        var flat = f with { A = 2.0, B = 1.2, FillHeight = 1.4 };
+        var open = FoundationDesigner.Check(flat, _ => tilted, At, seismic: true);
+        Assert.Contains("\"superior a\"", open.Notes.Single(n => n.Id == "SAPATA_FACE_SUPERIOR").Message);
+        var face = open.Checks.Single(k => k.Id == "FLEXAO_FACE_SUPERIOR").Trail.Symbols;
+        Assert.Equal(face.Single(s => s.Name == "As,sup").Value * 1.2, face.Single(s => s.Name == "As,sup,a").Value, 9);
+        var meshed = FoundationDesigner.Check(flat with { Bars = [new("superior a", 0.0125, 12), new("superior b", 0.0125, 20)] }, _ => tilted, At, seismic: true);
+        Assert.DoesNotContain(meshed.Notes, n => n.Id == "SAPATA_FACE_SUPERIOR");
+        Assert.Equal(face.Single(s => s.Name == "As,sup,a").Value / (12 * Math.PI * 1.25 * 1.25 / 4), meshed.Checks.Single(k => k.Id == "ARMADURA_SUPERIOR_A").Utilization, 9);
+
+        var wide = f with { A = 3, B = 3, H = 0.87, FillHeight = 6 };
+        FoundationLoad[] Strong(int _) => [new("ELS", false, 500), new("ELU", true, 700), new("VENTO", true, -600)];
+        var bare = FoundationDesigner.Check(wide, Strong, At, seismic: true);
+        Assert.Equal(2, bare.Notes.Count(n => n.Id == "TIRANTE_DE_CIMA"));
+        var armed = FoundationDesigner.Check(wide with { Bars = [new("superior a", 0.0125, 16), new("superior b", 0.0125, 16)] }, Strong, At, seismic: true);
+        Assert.DoesNotContain(armed.Notes, n => n.Id == "TIRANTE_DE_CIMA");
+        Assert.True(armed.Checks.Single(k => k.Id == "ARMADURA_SUPERIOR_A").Ok);
+        // E sai no desenho e na lista, junto ao topo, a em cima de b.
+        var model = new StructuralModel { Foundations = [wide with { Bars = [new("superior a", 0.0125, 16), new("superior b", 0.0125, 16)] }] };
+        model.AddNode(1, 0, 0, 0);
+        var laid = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+        Assert.Equal([-0.05 - 0.00625, -0.05 - 0.01875], laid.Select(b => Math.Round(b.Points.Max(x => x.Z), 9)));
+        // Piramidal: a mesma posição, com o tirante na altura média da seção, e cada barra acompanhando a face de cima sem sair do concreto.
+        var sloped = wide with { EdgeHeight = 0.40, TopMargin = 0.05 };
+        double Need(Foundation x) => FoundationDesigner.Check(x, _ => [new("ELS", false, 500), new("ELU", true, 700), new("VENTO", true, -400)], At, seismic: true)
+            .Checks.Single(k => k.Id == "BIELA_TRACAO").Trail.Symbols.Single(s => s.Name == "As,sup,a").Value;
+        // Mesa de 0,5 m: altura média (3·0,40 + (3 + 0,5)/2·0,47)/3 = 0,6742 m, contra 0,87.
+        Assert.Equal(Need(wide) * (0.87 - 0.06) / (0.40 + 1.75 * 0.47 / 3 - 0.06), Need(sloped), 6);
+        sloped = sloped with { Bars = [new("superior a", 0.0125, 16), new("superior b", 0.0125, 16)] };
+        Assert.DoesNotContain(FoundationDesigner.Check(sloped, Strong, At, seismic: true).Notes, n => n.Id == "TIRANTE_DE_CIMA");
+        model.Foundations = [sloped];
+        var ramped = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+        Assert.Equal(32, ramped.Sum(b => b.Count));
+        double Face(double x) => 0.40 + 0.47 * Math.Clamp((1.5 - Math.Abs(x)) / 1.25, 0, 1);
+        Assert.All(ramped, b => Assert.All(b.Points, p => Assert.InRange(p.Z + 0.87, 0.05 - 1e-9, Math.Min(Face(p.X), Face(p.Y)) - 0.05 - 0.00625 + 1e-9)));
+        Assert.Equal(0.87 - 0.05625 * Math.Sqrt(1 + 0.376 * 0.376), ramped.Max(b => b.Points.Max(p => p.Z)) + 0.87, 9);
         var fill = Assert.Single(r.Notes, n => n.Id == "ATERRO_NAO_INFORMADO");
         Assert.True(PendingChecks.IsPending(fill));
         Assert.DoesNotContain(FoundationDesigner.Check(f with { FillHeight = 0 }, _ => [new("ELS", false, 500)], At).Notes, n => n.Id == "ATERRO_NAO_INFORMADO");

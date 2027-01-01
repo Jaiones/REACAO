@@ -29,6 +29,11 @@ internal sealed class ShellConstitutive
     // a 90°, em que as duas direções da nervurada trocam de lugar sem mudar a rigidez).
     private double _ribAngle;
 
+    // A última rigidez de flexão com fatores, lida em cada elemento por todas as combinações (referência: a troca é atômica).
+    private KeptBending? _bendingQ;
+
+    private sealed record KeptBending(ShellModifiers Modifiers, double[,] Q);
+
     public static ShellConstitutive For(ShellElement shell)
     {
         var result = Of(shell);
@@ -101,25 +106,12 @@ internal sealed class ShellConstitutive
     /// <summary>Rigidez de flexão: Q·t³/12·<paramref name="bending"/>, com os fatores de torção e de nervurada de <paramref name="modifiers"/>.</summary>
     public double[,] Bending(double bending, ShellModifiers modifiers) => Scale(BendingQ(modifiers), bending);
 
-    // A última matriz com fatores, pedida a cada ponto de Gauss em cada combinação (nervurada girada: cópia e dois giros).
-    // Registro (não tupla): trocar a referência é atômico entre as combinações que rodam em paralelo.
-    private sealed record Kept(ShellModifiers Modifiers, double[,] Q);
-
-    private Kept? _bending;
-
     private double[,] BendingQ(ShellModifiers modifiers)
     {
         if (modifiers.Twist == 1 && !modifiers.Ribbed)
             return Q;
-        if (_bending is { } kept && ReferenceEquals(kept.Modifiers, modifiers))
+        if (_bendingQ is { } kept && kept.Modifiers == modifiers)
             return kept.Q;
-        var q = WithModifiers(modifiers);
-        _bending = new Kept(modifiers, q);
-        return q;
-    }
-
-    private double[,] WithModifiers(ShellModifiers modifiers)
-    {
         // Os fatores valem nos eixos das nervuras (ou das barras), e não nos do elemento: gira, aplica e volta.
         var d = _ribAngle == 0 ? (double[,])Q.Clone() : Rotated(Q, -_ribAngle);
         if (modifiers.Ribbed)
@@ -131,7 +123,9 @@ internal sealed class ShellConstitutive
         }
 
         d[2, 2] *= modifiers.Twist;
-        return _ribAngle == 0 ? d : Rotated(d, _ribAngle);
+        d = _ribAngle == 0 ? d : Rotated(d, _ribAngle);
+        _bendingQ = new(modifiers, d);
+        return d;
     }
 
     // Rigidez 3 × 3 vista de eixos em que a direção 1 dela está a angle (Jones, seção 2.6): Tᵀ·Q·T, com T de deformações de engenharia.

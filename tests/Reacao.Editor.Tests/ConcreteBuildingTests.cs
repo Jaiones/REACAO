@@ -94,6 +94,29 @@ public sealed class ConcreteBuildingTests
         Assert.Equal(4, report.Fundacoes.Count);
         Assert.All(report.Fundacoes, r => Assert.NotEmpty(r.Verificacoes!));
         Assert.All(report.Fundacoes, r => Assert.All(r.Verificacoes!, v => Assert.True(v.Atende, $"sapata {r.Fundacao}: {v.Verificacao} {v.Aproveitamento}")));
+
+        // Sapata baixa demais para as barras do pilar: a nota traz a altura, e com ela a nota some.
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(4, 0.010) }];
+        string[] Notes(double h)
+        {
+            model.Foundations = [.. model.Foundations.Select(f => f with { H = h })];
+            return [.. FoundationChecks.WithStarters(model, model.Foundations[0], new(1, null, [], []), forces).Notes.Where(n => n.Id == "ANCORAGEM_ESPERAS").Select(n => n.Message)];
+        }
+
+        var wanted = System.Text.RegularExpressions.Regex.Match(Assert.Single(Notes(0.10)), @"Use h = (\d+) cm").Groups[1].Value;
+        Assert.Empty(Notes(int.Parse(wanted, System.Globalization.CultureInfo.InvariantCulture) / 100.0));
+        Assert.Single(Notes(int.Parse(wanted, System.Globalization.CultureInfo.InvariantCulture) / 100.0 - 0.05));
+
+        // Com as barras automáticas, que mudam com a altura, a pedida é a menor em que as que saem nela ancoram: toda altura abaixo dela reprova.
+        model.Reinforcements = [];
+        StructuralModel At(double h) => model.WithFoundations([.. model.Foundations.Select(f => f with { H = h })]);
+        bool Anchors(double h) => ConcreteMemberDesigner.DetailColumn(At(h), 1, forces)!.Checks.Single(c => c.Id == "ANCORAGEM_FUNDACAO").Ok;
+        var footing = model.Foundations.Single(f => f.Columns[0].Node == model.GetMember(1).Start.Id) with { H = 0.10 };
+        var lowest = ConcreteMemberDesigner.HeightToAnchor(footing, ConcreteMemberDesigner.StarterHeight(At(0.10), footing, forces));
+        Assert.InRange(lowest, 0.15, 0.80);
+        Assert.True(Anchors(lowest));
+        for (var h = 0.10; h < lowest - 0.01; h += 0.05)
+            Assert.False(Anchors(h), $"{h:0.00} < {lowest:0.00}");
     }
 
     [Fact]
