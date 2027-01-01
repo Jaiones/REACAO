@@ -1789,6 +1789,14 @@ public static class BracingDesign
     {
         ArgumentNullException.ThrowIfNull(forces);
         ArgumentNullException.ThrowIfNull(m);
+        return Axials.GetValue(forces, _ => []).GetOrAdd((m.Id, m.Start.Id == node), _ => FindGoverningAxial(forces, m, node));
+    }
+
+    // Por fonte de esforços e ponta: a verificação, a força mínima e o aviso dela percorriam as combinações todas de novo.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IDesignForces, System.Collections.Concurrent.ConcurrentDictionary<(int Member, bool AtStart), (string, double, double)>> Axials = [];
+
+    private static (string Combination, double Tension, double Compression) FindGoverningAxial(IDesignForces forces, Member m, int node)
+    {
         var (name, tension, compression, max) = ("", 0.0, 0.0, -1.0);
         foreach (var c in forces.Combinations.Where(c => c.Ultimate))
         {

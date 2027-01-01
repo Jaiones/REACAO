@@ -49,9 +49,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     // Vez de cada peça: o pilar usa a armadura do lance de cima, a viga a dos pilares e a que passa por dentro no nó a das que a
-    // cruzam. Pilares de cima para baixo, vigas de fora e vigas de dentro.
+    // cruzam. Pilares de cima para baixo, vigas de fora e vigas de dentro; primeiro uma de cada corrida, que acha a bitola de todas as dela.
     private static double Turn(StructuralModel model, Member m) => !IsConcrete(m.Material) ? 0
-        : model.EffectiveDesign(m).Role == MemberRole.Column ? -1e9 - Math.Max(m.Start.Z, m.End.Z) : Inner(m) ? 1 : 0;
+        : model.EffectiveDesign(m).Role == MemberRole.Column ? -1e9 - Math.Max(m.Start.Z, m.End.Z) : (Inner(m) ? 1 : 0) + (RunMembers(model, m, anyWidth: true).Min() == m.Id ? 0 : 0.5);
 
     /// <summary>Material de concreto: pelo tipo ou, sem tipo, pela classe Cxx no campo de classe ou no nome.</summary>
     public static bool IsConcrete(Material material) =>
