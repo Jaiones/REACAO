@@ -81,16 +81,18 @@ public sealed class SlabChecksTests
     }
 
     [Theory]
-    [InlineData(1.0)]
-    [InlineData(10.0)]
-    public void One_way_slab_shear_is_checked_without_stirrups(double factor)
+    [InlineData(1.0, 0.5)]
+    [InlineData(10.0, 0.5)]
+    [InlineData(1.0, 1.0)]
+    public void One_way_slab_shear_is_checked_without_stirrups(double factor, double mesh)
     {
-        // NBR 6118:2023, 19.4.1: laje biapoiada de 4 m, V = q·(L/2 − x) no centro da casca junto ao apoio (x = 0,25 m na
+        // NBR 6118:2023, 19.4.1: laje biapoiada de 4 m, V = q·(L/2 − x) a x = d da face do apoio (centro da casca a 0,25 m na
         // malha de 0,5 m; Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), contra VRd1 com a armadura mínima, que
         // governa junto ao apoio sem momento. A cortante própria do elemento dava até 2,6 vezes isso nesta laje; a do
         // equilíbrio dos momentos fica a 5 %. Com 10 kN/m² passa folgado; com 100 kN/m² a laje de 16 cm pede estribos.
         const double L = 4, B = 2;
         var (m, q) = Slab(L, B);
+        m.SetPlate(m.Plates.Single() with { MeshSize = mesh });
         m.RemoveCombinations(_ => true);
         m.AddCombination("ELU", (q, factor));
         var id = 1;
@@ -109,8 +111,9 @@ public sealed class SlabChecksTests
 
         var row = Assert.Single(SlabChecks.Flexure(m, Run(m)));
         Assert.True(row.Ok, row.Error);
-        var expected = factor * Q * (L / 2 - 0.25) / SlabShear.VRd1(1, row.D, row.AsMinBottom, new ConcreteDesignParameters(30));
-        Assert.Equal(expected, row.ShearUtilization, 0.05 * expected);
+        var expected = factor * Q * (L / 2 - row.D) / SlabShear.VRd1(1, row.D, row.AsMinBottom, new ConcreteDesignParameters(30));
+        // Com 100 kN/m² a casca junto ao apoio já pede mais que a mínima, e VRd1 sobe.
+        Assert.InRange(row.ShearUtilization, (factor > 1 ? 0.88 : 0.95) * expected, 1.05 * expected);
         Assert.Equal("ELU", row.ShearCombination);
         Assert.Equal(expected <= 1, row.MeshOk);
     }

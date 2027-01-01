@@ -1310,11 +1310,13 @@ public static partial class SlabChecks
         // vem do equilíbrio dos momentos (Qx = ∂Mx/∂x + ∂Mxy/∂y), com uma superfície de 2º grau ajustada por mínimos
         // quadrados nos centros das cascas de duas voltas em torno desta e derivada no centro dela: a cortante própria do
         // elemento chega a errar o dobro junto aos apoios.
-        // shortcut: cortante no centro da casca (a meia malha do apoio) e face de maior armadura como tracionada; trocar pela
-        // cortante levada à face do apoio e pela face tracionada se aparecer laje que passa por pouco.
+        // Ao lado do apoio vale a cortante a d da face dele (19.4.1), e não a do centro da casca, que com malha de 1 m fica a uns 40 cm.
+        // shortcut: a face de maior armadura conta como a tracionada; trocar se aparecer laje que passa por pouco.
         var (shearU, shearCombination) = (0.0, "");
         var punched = Punched(shells, columns, axes, across, d - Bar / 2);
-        var q = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all, punched);
+        var toD = toFace.Where(x => !inside.ContainsKey(x.Key)).ToDictionary(x => x.Key, x => x.Value.Where(v => v.Length > d).Select(v => v * (1 - d / v.Length)).ToList());
+        var nearFace = new Dictionary<(string Combination, int Shell), List<(double Qx, double Qy)>>();
+        var q = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all, punched, toD, nearFace);
         foreach (var sh in shells.Where(sh => !inside.ContainsKey(sh.Id) && !punched.Contains(sh.Id)))
         {
             var a = perShell[sh.Id];
@@ -1322,13 +1324,15 @@ public static partial class SlabChecks
             var vy = SlabShear.VRd1(1, dy, Math.Max(Math.Max(a.By, a.Ty), minBottom), concrete);
             foreach (var st in states)
             {
-                var (qx, qy) = (GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qx, GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qy);
-                // Nas direções da armadura (a de x com d, a de y com d − φ).
-                var r = Along(all[(st.Name, sh.Id)] with { Qx = qx, Qy = qy }, sh, axes);
                 // A tração no plano da laje baixa a resistência (0,15·σcp, com a compressão desprezada).
                 double Lower(double v, double n, double dd) => Math.Max(v - 0.15 * Math.Max(n, 0) / h * dd, 1e-6);
-                if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
-                    (shearU, shearCombination) = (u, st.Name);
+                foreach (var (qx, qy) in nearFace.GetValueOrDefault((st.Name, sh.Id), []).Prepend(q[(st.Name, sh.Id)]))
+                {
+                    // Nas direções da armadura (a de x com d, a de y com d − φ).
+                    var r = Along(all[(st.Name, sh.Id)] with { Qx = GammaOf(sh.Id) * qx, Qy = GammaOf(sh.Id) * qy }, sh, axes);
+                    if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
+                        (shearU, shearCombination) = (u, st.Name);
+                }
             }
         }
 
@@ -1354,10 +1358,11 @@ public static partial class SlabChecks
     }
 
     // Cortante por metro de cada casca em cada combinação pelo equilíbrio dos momentos (Qx = ∂Mx/∂x + ∂Mxy/∂y), com uma
-    // superfície de 2º grau ajustada nos centros das cascas de duas voltas em torno dela; a do elemento se faltar vizinho.
+    // superfície de 2º grau ajustada nos centros das cascas de duas voltas em torno dela; a do elemento se faltar vizinho. Em
+    // atPoints, a mesma superfície nos pontos points, medidos do centro da casca.
     private static Dictionary<(string Combination, int Shell), (double Qx, double Qy)> EquilibriumShear(
         IReadOnlyList<Reacao.Core.Model.ShellElement> shells, IReadOnlyList<string> states, Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces> all,
-        IReadOnlySet<int>? punched = null)
+        IReadOnlySet<int>? punched = null, IReadOnlyDictionary<int, List<Vector3>>? points = null, Dictionary<(string Combination, int Shell), List<(double Qx, double Qy)>>? atPoints = null)
     {
         var result = new Dictionary<(string, int), (double, double)>();
         var around = shells.SelectMany(sh => sh.Nodes.Select(n => (n.Id, sh))).ToLookup(x => x.Id, x => x.sh);
@@ -1373,6 +1378,9 @@ public static partial class SlabChecks
                 var own = all[(st, sh.Id)];
                 result[(st, sh.Id)] = Gradient(near.Select(o => (o.X, o.Y, all[(st, o.Shell.Id)])).ToList()) is { } g
                     ? (g.Mx.X + g.Mxy.Y, g.Mxy.X + g.My.Y) : (own.Qx, own.Qy);
+                if (points?.GetValueOrDefault(sh.Id) is { Count: > 0 } steps)
+                    atPoints![(st, sh.Id)] = [.. steps.Select(v => Gradient(near.Select(o => (o.X - Vector3.Dot(v, ex), o.Y - Vector3.Dot(v, ey), all[(st, o.Shell.Id)])).ToList()) is { } p
+                        ? (p.Mx.X + p.Mxy.Y, p.Mxy.X + p.My.Y) : (own.Qx, own.Qy))];
             }
         }
 
