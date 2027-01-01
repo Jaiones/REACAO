@@ -35,16 +35,18 @@ programas ou com a planilha.
 | Apoios e molas de apoio | sim | sim | não |
 | Casos e peso próprio | sim | sim | não |
 | Cargas de nó e de barra | sim (gradiente de temperatura vira só a parte uniforme) | sim | não |
-| Cargas de casca, placa, pano e sólido | pressão de placa | pressão e temperatura de casca, pressão de placa e carga de pano | não |
+| Cargas de casca, placa, pano e sólido | pressão de placa; pano repartido nas barras (o pano e a carga de escada só na volta ao Reação) | pressão e temperatura de casca, pressão de placa e carga de pano | não |
 | Combinações | sim | sim | não |
 | Cascas, placas e panos | placas (lajes e paredes, com aberturas; tipo de laje, regiões e cabos só na volta ao Reação) | sim (sem aberturas, tipo de laje, regiões e cabos) | não |
 | Critérios de projeto, níveis e eixos | sim (só na volta ao Reação) | não | não |
-| Ligações, sólidos, vínculos entre nós | não | não | não |
+| Ligações | sim (só na volta ao Reação) | não | não |
+| Sólidos, vínculos entre nós | não | não | não |
 | Vento, vizinhança e túnel | sim (só na volta ao Reação) | não | não |
-| Fundações, armaduras, madeira, grupos de barras e sismo | não | não | não |
+| Fundações, escadas, armaduras, madeira, grupos e sismo | sim (só na volta ao Reação) | não | não |
 
 Ao exportar, a barra de mensagens conta o que ficou só no `.reacao` (por exemplo "76 ligação(ões), 1 fundação(ões)"),
-nos três formatos.
+nos três formatos. No IFC, o que vai "só na volta ao Reação" fica num conjunto próprio que outros programas não
+leem, e a exportação conta esses itens num aviso à parte ("Só o Reação lê de volta…").
 
 **Arquivo > Exportar IFC físico** grava outro arquivo (`<nome>-fisico.ifc`), para compatibilizar com arquitetura e
 instalações: cada barra vira pilar, viga ou barra inclinada com o perfil real do catálogo, cortada onde a ligação

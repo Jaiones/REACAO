@@ -55,6 +55,26 @@ public sealed class FileRoundTripAuditTests
         }
     }
 
+    /// <summary>
+    /// O IFC do Reação volta com fundações, escadas, ligações, grupos, armaduras, madeira, sismo e panos (com as cargas
+    /// de pano no lugar das partes repartidas nas barras), pelo conjunto Reacao_Model.
+    /// </summary>
+    [Fact]
+    public void Ifc_brings_back_what_points_to_nodes_and_members()
+    {
+        var model = Full();
+        var import = Reacao.Interop.Ifc.IfcImporter.Import(Reacao.Interop.Ifc.IfcExporter.Export(model).Text);
+        var back = import.Model;
+        int[] Counts(StructuralModel m) =>
+        [
+            m.Foundations.Count, m.Stairs.Count, m.PileGroups.Count, m.Connections.Count, m.Reinforcements.Count, m.SlabReinforcements.Count,
+            m.TimberBuiltUps.Count, m.TimberJoints.Count, m.MemberGroups.Count, m.Pieces.Count, m.DeflectionGroups.Count, m.BracingPairs.Count,
+            m.LoadGroups.Count, m.SeismicCases.Count, m.LoadPanels.Count, m.LoadCases.Sum(c => c.PanelLoads.Count), m.LoadCases.Sum(c => c.StairLoads.Count),
+        ];
+        Assert.True(Counts(model).SequenceEqual(Counts(back)), $"{string.Join(",", Counts(model))} -> {string.Join(",", Counts(back))}; {string.Join(" | ", import.Warnings)}");
+        Assert.Equal(model.LoadCases.Sum(c => c.DistributedLoads.Count), back.LoadCases.Sum(c => c.DistributedLoads.Count));
+    }
+
     [Fact]
     public void Every_exchange_format_counts_what_it_leaves_out()
     {
@@ -63,13 +83,21 @@ public sealed class FileRoundTripAuditTests
         var csv = ExchangeLosses.Warning(model, ExchangeParts.Supports | ExchangeParts.Loads | ExchangeParts.Combinations | ExchangeParts.Plates | ExchangeParts.LoadPanels | ExchangeParts.Shells)!;
         var ifc = Assert.Single(Reacao.Interop.Ifc.IfcExporter.Export(model).Warnings, w => w.StartsWith("Não exportados", StringComparison.Ordinal));
 
-        foreach (var text in new[] { dxf, csv, ifc })
+        foreach (var text in new[] { dxf, csv })
         {
             Assert.Contains($"{model.Connections.Count} ligação(ões)", text);
             Assert.Contains("1 fundação(ões)", text);
             Assert.Contains("2 peça(s) composta(s) e ligação(ões) de madeira", text);
             Assert.Contains("1 sólido(s)", text);
         }
+
+        // O IFC leva ligações, fundações e o resto que aponta para nós e barras no conjunto Reacao_Model, só para o Reação.
+        Assert.Contains("1 sólido(s)", ifc);
+        Assert.DoesNotContain("ligação(ões)", ifc);
+        var own = Assert.Single(Reacao.Interop.Ifc.IfcExporter.Export(model).Warnings, w => w.StartsWith("Só o Reação lê de volta", StringComparison.Ordinal));
+        Assert.Contains($"{model.Connections.Count} ligação(ões)", own);
+        Assert.Contains("1 fundação(ões)", own);
+        Assert.Contains("2 peça(s) composta(s) e ligação(ões) de madeira", own);
 
         Assert.Contains("apoio(s)", dxf);
         Assert.DoesNotContain("apoio(s)", csv);

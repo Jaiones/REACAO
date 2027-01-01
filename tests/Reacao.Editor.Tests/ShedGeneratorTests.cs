@@ -71,6 +71,25 @@ public sealed class ShedGeneratorTests
         Assert.Empty(s.Document.Members);
     }
 
+    // Galpão de uma água pelo assistente (limitação do Catálogo: a proposta não tinha a opção da tela): uma nave, beiral
+    // alto à direita na altura da cumeeira, como GeneratorEdits.ShedLines com monoSlope.
+    [Fact]
+    public void Galpao_de_uma_agua_pelo_assistente_sai_igual_ao_da_tela()
+    {
+        var op = new ShedOp(20, [6, 6], 6, 8, 2, Profile, Profile, Profile, Profile, "MR250", UmaAgua: true);
+        var s = new DocumentSession();
+        Assert.True(Proposal.Create(s.Document, "script", "galpão", [op]).Apply(s.History, [0]));
+        var d = s.Document;
+        var w = d.Members.Values.First();
+        var screen = GeneratorEdits.Shed(new Reacao.Editor.Scene.Vec3(0, 0, 0), 20, [6, 6], 6, 8, 2, w.Section, w.Section, w.Section, w.Section, w.Material,
+            SupportType.Fixed, monoSlope: true).Apply(ModelDocument.Empty());
+        Assert.Equal(screen.Members.Count, d.Members.Count);
+        var left = d.Nodes.Values.Where(n => Math.Abs(n.X) < 1e-9).Max(n => n.Z);
+        var right = d.Nodes.Values.Where(n => Math.Abs(n.X - 20) < 1e-9).Max(n => n.Z);
+        Assert.Equal((6.0, 8.0), (left, right));
+        Assert.Throws<ProposalException>(() => Proposal.Create(ModelDocument.Empty(), "teste", "", [op with { Naves = 2 }]));
+    }
+
     // Com panos, o galpão gerado já recebe o vento: seis panos (2 laterais, 2 oitões, 2 águas) formam o volume que o
     // gerador da NBR 6123 pede (antes o usuário tinha de desenhar cada pano à mão).
     [Fact]

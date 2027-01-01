@@ -4,6 +4,8 @@ using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
 using Reacao.Editor.Assistant;
+using Reacao.Editor.Document;
+using Reacao.Editor.Editing;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -177,6 +179,18 @@ public sealed partial class ProposalCard : ObservableObject
     [RelayCommand]
     private void Dismiss() => _owner.Cards.Remove(this);
 
+    /// <summary>Seleciona na vista o que a proposta toca e ainda existe no modelo (issue #89).</summary>
+    [RelayCommand]
+    private void ShowInView()
+    {
+        if (_owner.Current is not { } current || _owner.Select is not { } select)
+            return;
+        var touched = ProposalSelection.Touched(Proposal.Base, Proposal.Preview, current());
+        if (!touched.IsEmpty)
+            select(touched);
+        _owner.Report(touched.IsEmpty ? _owner.L["assistant.showInView.none"] : _owner.L.Format("assistant.showInView.done", touched.Count));
+    }
+
     /// <summary>Antes e depois pelo solver (todas as operações da proposta), estado a estado; a envoltória primeiro.</summary>
     public ObservableCollection<ComparisonRow> Comparison { get; } = [];
 
@@ -252,6 +266,14 @@ public sealed partial class AssistantProposalsViewModel : Document
 
     /// <summary>Chamado quando a última proposta pendente foi aprovada: a tela mostra o modelo, em vez do quadro vazio.</summary>
     public Action<Proposal>? AllApproved { get; init; }
+
+    /// <summary>Documento aberto agora, para o "Mostrar na vista".</summary>
+    public Func<ModelDocument>? Current { get; init; }
+
+    /// <summary>Troca a seleção da vista.</summary>
+    public Action<SelectionSet>? Select { get; init; }
+
+    internal void Report(string message) => _report(message);
 
     public bool NothingPending => Cards.Count == 0;
 

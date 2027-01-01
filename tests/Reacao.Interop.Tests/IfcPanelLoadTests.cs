@@ -33,7 +33,10 @@ public sealed class IfcPanelLoadTests
         var export = IfcExporter.Export(model);
         Assert.Contains(export.Warnings, w => w.Contains("repartida nas barras"));
         Assert.DoesNotContain(export.Warnings, w => w.Contains("sem equivalente"));
-        var back = IfcImporter.Import(export.Text).Model;
+        // O Reação lê o pano de volta do conjunto Reacao_Model; outro programa (aqui, o arquivo sem esse conjunto) fica com a carga nas barras.
+        var own = IfcImporter.Import(export.Text).Model.LoadCases[0];
+        Assert.Equal((1, 0, 0), (own.PanelLoads.Count, own.DistributedLoads.Count, own.UniformLoads.Count));
+        var back = IfcImporter.Import(IfcReacaoSetsTests.WithoutReacaoElements(export.Text)).Model;
         Assert.InRange(back.LoadCases[0].DistributedLoads.Count + back.LoadCases[0].UniformLoads.Count, 2, 16);
 
         var a = AnalysisModel.Build(model).Model;

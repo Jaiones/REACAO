@@ -177,6 +177,9 @@ public sealed class GroupOptimizeTests : IDisposable
         Assert.True(optimize.SecondOrder);
         optimize.Cancel();
         await optimize.RunAsync(TestContext.Current.CancellationToken);
+        // O X da cobertura atravessa a alma da tesoura, não a da terça: contado como corrente, ele engrossava a terça de
+        // Ue 300 x 100 x 25 x 2,65 para Ue 200 x 100 x 25 x 4,25, mais pesada que a da galeria.
+        Assert.All(optimize.Rows.Where(r => r.Choice.Ok && r.Name.StartsWith("Purlin")), r => Assert.True(r.Choice.MassAfter <= r.Choice.MassBefore, $"{r.Name}: {r.Before} -> {r.After}"));
         vm.Session.History.Execute(optimize.Accept()!);
         await vm.RunAnalysisAsync();
         await vm.OpenMemberChecksAsync();
