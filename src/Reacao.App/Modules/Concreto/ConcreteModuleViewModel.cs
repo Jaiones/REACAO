@@ -797,7 +797,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         Recalculate(useEdited: true);
     }
 
-    private void Recalculate(bool useEdited)
+    private void Recalculate(bool useEdited, bool onlyClear = false)
     {
         ElementMessage = "";
         Checks.Clear();
@@ -809,6 +809,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         ForcesText = StirrupText = TotalText = "";
         IsBeam = SelectedMember is { IsColumn: false };
         ClearCharts();
+        if (onlyClear)
+            return;
         if (SelectedMember is not { } item)
         {
             if (Members.Count == 0)
