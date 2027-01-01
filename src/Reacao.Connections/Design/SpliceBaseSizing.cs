@@ -127,6 +127,14 @@ public static class SpliceBaseSizing
         }
     }
 
+    /// <summary>A emenda ou a base passa na conta fechada que a escada usa; <see cref="Size(StructuralModel, IDesignForces, ColumnBaseConnection)"/> devolve o último degrau mesmo quando nenhum passa.</summary>
+    internal static bool Holds(StructuralModel model, IDesignForces forces, SteelConnection c) => c switch
+    {
+        ColumnBaseConnection b => Passes(model, forces, b),
+        SpliceConnection s => SpliceDesign.Governing(model, forces, s).Trail is { Verdict.Ok: true },
+        _ => true,
+    };
+
     private static bool Passes(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
         try
