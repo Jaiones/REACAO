@@ -1,3 +1,6 @@
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Detailing;
+using Reacao.Editor.Editing;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -56,7 +59,62 @@ public sealed partial class ConcreteModuleViewModel
     {
         if (value is not null)
             Remember(value);
-        Recalculate(useEdited: true);
+        if (RunInBackground is null || value is null)
+            Recalculate(useEdited: true);
+        else
+            Prepare(value);
+    }
+
+    /// <summary>
+    /// Roda a conta fora da tela e volta a ela ao terminar (a janela liga isto). Sem ele, a peça escolhida é detalhada na hora,
+    /// como nos testes.
+    /// </summary>
+    public Action<Action, Action>? RunInBackground { get; set; }
+
+    private int _prepareTicket;
+
+    /// <summary>Aviso enquanto a peça escolhida é detalhada fora da tela.</summary>
+    [ObservableProperty] private string _workingText = "";
+
+    // O primeiro detalhe de uma peça pode levar dezenas de segundos (pilares de apoio com todas as combinações): detalha fora
+    // da tela, com aviso, e mostra pelo caminho de sempre, que então acha a conta pronta. Um clique novo vence o anterior.
+    private void Prepare(ConcreteMemberItem item)
+    {
+        var set = _results();
+        if (!set.HasResults)
+        {
+            Recalculate(useEdited: true);
+            return;
+        }
+
+        var (model, ticket) = (Model(), ++_prepareTicket);
+        var forces = Forces(model, set);
+        var saved = ReinforcementEdits.Of(_document, item.Id);
+        Recalculate(useEdited: true, onlyClear: true);
+        WorkingText = _l["concreteModule.working"];
+        RunInBackground!(() =>
+        {
+            try
+            {
+                if (item.IsColumn)
+                    ConcreteMemberDesigner.DetailColumn(model, item.Id, forces, Adopted(saved?.Longitudinal),
+                        saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null);
+                else
+                    ConcreteMemberDesigner.DetailBeam(model, item.Id, forces, Adopted(saved?.Bottom), Adopted(saved?.Top),
+                        saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null);
+            }
+            catch (Exception)
+            {
+                // O caminho de sempre detalha de novo e mostra o erro.
+            }
+        }, () =>
+        {
+            if (ticket != _prepareTicket)
+                return;
+            WorkingText = "";
+            if (ReferenceEquals(SelectedMember, item))
+                Recalculate(useEdited: true);
+        });
     }
 
     private void Remember(ConcreteMemberItem item)
