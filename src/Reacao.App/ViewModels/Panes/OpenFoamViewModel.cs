@@ -146,6 +146,15 @@ public sealed partial class OpenFoamViewModel : Document
     [ObservableProperty]
     private string _freeWarning = "";
 
+    private const string BareSuffix = "_sem";
+
+    /// <summary>O projeto tem edificações vizinhas (formato 41): a tela oferece rodar também sem elas.</summary>
+    public bool HasNeighbors => _document.NeighborBuildings.Count > 0;
+
+    /// <summary>Rodar cada direção também sem os vizinhos e ficar com a maior carga por pano (ligado por padrão).</summary>
+    [ObservableProperty]
+    private bool _withoutNeighbors = true;
+
     partial void OnCloseGapsChanged(bool value) => FreeWarning = FreeText(_document);
 
     private string FreeText(ModelDocument d)
@@ -197,6 +206,7 @@ public sealed partial class OpenFoamViewModel : Document
             ShowTunnel();
         OnPropertyChanged(nameof(CanApply));
         OnPropertyChanged(nameof(IsReady));
+        OnPropertyChanged(nameof(HasNeighbors));
         if (first)
         {
             Directions.Clear();
@@ -280,7 +290,8 @@ public sealed partial class OpenFoamViewModel : Document
             for (var i = 0; i < cases.Count; i++)
             {
                 var (folder, c) = cases[i];
-                var running = _l.Format("openfoam.running", i + 1, cases.Count, Angle(c.Direction), folder);
+                var bareRun = folder.EndsWith(BareSuffix, StringComparison.Ordinal);
+                var running = _l.Format("openfoam.running", i + 1, cases.Count, Angle(c.Direction) + (bareRun ? " " + _l["openfoam.running.bare"] : ""), folder);
                 Status = running;
                 var done = i;
                 var end = OpenFoamRunner.EndTime(c);
@@ -301,6 +312,16 @@ public sealed partial class OpenFoamViewModel : Document
                 });
                 var run = await solve(c, folder, step);
                 live = false;
+                if (bareRun)
+                {
+                    // Rodada sem os vizinhos: junta à da mesma direção, já gravada, e regrava.
+                    var with = _document.WindTunnel.Single(t => t.Direction == c.Direction);
+                    var merged = OpenFoamWindTunnel.WithoutNeighbors(with, run, _document.Wind?.Cpi ?? []);
+                    notes.AddRange((merged.Messages ?? []).Skip(with.Messages?.Count ?? 0).Select(m => $"{Angle(c.Direction)}: {m}"));
+                    _edit(WindEdits.SetTunnel([merged]));
+                    continue;
+                }
+
                 var direction = OpenFoamWindTunnel.ToDirection(installation, c, run, ReadFlow(c, folder));
                 notes.AddRange((direction.Messages ?? []).Select(m => $"{Angle(c.Direction)}: {m}")); // com as frestas fechadas, se houve
                 _edit(WindEdits.SetTunnel([direction]));
@@ -308,7 +329,7 @@ public sealed partial class OpenFoamViewModel : Document
             }
 
             Percent = 100;
-            Status = _l.Format("openfoam.done", cases.Count);
+            Status = _l.Format("openfoam.done", cases.Select(x => x.Case.Direction).Distinct().Count());
         }
         catch (OperationCanceledException)
         {
@@ -504,8 +525,11 @@ public sealed partial class OpenFoamViewModel : Document
         try
         {
             var model = ModelBridge.ToModel(_document);
+            // Com vizinhos, cada direção roda também sem eles logo depois (pasta dir_XXX_sem), e o pano fica com a maior carga.
+            var bare = HasNeighbors && WithoutNeighbors ? ModelBridge.ToModel(_document with { NeighborBuildings = [] }) : null;
             var list = directions
-                .Select(a => (System.IO.Path.Combine(CaseFolder.Trim(), $"dir_{a:000}"), OpenFoamCaseBuilder.Build(model, a, line, Mesh.Value, Iterations.Value, CloseGaps)))
+                .SelectMany(a => new[] { (Model: model, Suffix: "") }.Concat(bare is null ? [] : [(bare, BareSuffix)])
+                    .Select(m => (System.IO.Path.Combine(CaseFolder.Trim(), $"dir_{a:000}{m.Suffix}"), OpenFoamCaseBuilder.Build(m.Model, a, line, Mesh.Value, Iterations.Value, CloseGaps))))
                 .ToList();
             Messages = string.Join(Environment.NewLine, list[0].Item2.Warnings);
             return list;

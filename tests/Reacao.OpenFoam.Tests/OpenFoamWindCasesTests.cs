@@ -104,6 +104,22 @@ public class OpenFoamWindCasesTests
         }
     }
 
+    /// <summary>
+    /// Rodada sem os vizinhos: cada pano fica com o Cp de maior |Cp − Cpi| no pior Cpi. Com Cpi +0,2 e −0,3, o pano 2
+    /// fica com +0,1 (carga 0,4 com Cpi −0,3) e não troca por −0,15 (0,35); o pano 3 troca −0,2 por −0,6.
+    /// </summary>
+    [Fact]
+    public void Run_without_neighbours_keeps_the_larger_load_per_panel()
+    {
+        var with = new WindTunnelDirection(0, "OpenCfd v2506", 27, new WindTunnelMesh(1, 10, 10, 10, 2),
+            [new(1, 0.8, 0.01), new(2, 0.1, 0.01), new(3, -0.2, 0.01)]) { Messages = ["x"] };
+        var bare = new OpenFoamRun([new(1, 0, 0.7, 0.02), new(2, 0, -0.15, 0.02), new(3, 0, -0.6, 0.02)], true, ["y"]);
+        var d = OpenFoamWindTunnel.WithoutNeighbors(with, bare, [0.2, -0.3]);
+        Assert.Equal([0.8, 0.1, -0.6], d.Panels.Select(p => p.Cp));
+        Assert.Equal(0.02, d.Panels[2].StandardDeviation);
+        Assert.Equal(["x", "Rodada também sem os vizinhos: sem eles a carga foi maior nos panos 3, que ficam com o Cp dessa rodada (o abrigo do vizinho pode sumir).", "Sem os vizinhos: y"], d.Messages);
+    }
+
     [Fact]
     public void Refuses_unstable_results()
     {
