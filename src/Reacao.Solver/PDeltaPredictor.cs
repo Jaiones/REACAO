@@ -27,6 +27,8 @@ internal sealed class PDeltaPredictor
     private readonly int[] _nodeIds;
     private readonly Bars[] _members;
     private readonly PDeltaRecovery _recovery;
+    // Um vetor só para todas as combinações: as chaves dos resultados não se repetem na memória.
+    private readonly int[] _memberIds;
     // Membrana de todas as cascas num vetor só: a da casca s começa em _at[s].
     private readonly int[] _at;
     private readonly double[][] _rows;
@@ -66,6 +68,7 @@ internal sealed class PDeltaPredictor
                 ? MemberCache.Of(m).GeometricGlobal.Cast<double>().ToArray() : null,
             AxialRow(MemberCache.Of(m)))).ToArray();
         _recovery = new PDeltaRecovery(model, _nodeIds, shared);
+        _memberIds = Array.ConvertAll(_members, m => m.Member.Id);
         _rows = new double[_recovery.Shells.Length][];
         Parallel.For(0, _rows.Length, s => _rows[s] = MembraneRows(_recovery.Shells[s].Matrices));
         _at = new int[_rows.Length + 1];
@@ -259,7 +262,7 @@ internal sealed class PDeltaPredictor
             local.CopyTo(second, 13 * m + 1);
         }
 
-        return _recovery.Result(loadCase.Name, p, data, terms, Array.ConvertAll(_members, m => m.Member.Id), ends, second);
+        return _recovery.Result(loadCase.Name, p, data, terms, _memberIds, ends, PackedRows.SecondOrder(_memberIds, second), [.. terms.Select(t => _cases.GetValue(t.Result, Read).U)]);
     }
 
     /// <summary>Normal de cada barra (na ordem do modelo) e, por casca, a menor membrana principal nos nós (quadrilátero) ou no centro.</summary>

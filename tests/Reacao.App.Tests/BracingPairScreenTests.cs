@@ -1,5 +1,7 @@
 using Reacao.App.ViewModels.Panes;
+using Reacao.Core.Model;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Scene;
 using Xunit;
 
 namespace Reacao.App.Tests;
@@ -38,5 +40,31 @@ public sealed class BracingPairScreenTests : IDisposable
         var frame = _s.Vm.Session.Document.Members.Values.First(m => m.Behavior != Reacao.Core.Model.MemberBehavior.Truss).Id;
         _s.Vm.Interaction.Selection = SelectionSet.Of(members: [frame, ids[0]]);
         Assert.DoesNotContain(_s.Vm.Dock.Properties.Fields, f => f is ActionField { Action: "Declarar par" });
+    }
+
+    [Fact]
+    public void Two_compressed_diagonals_drawn_by_hand_are_joined_at_the_crossing()
+    {
+        _s.Vm.Registry.Run("file.new");
+        var sec = new Section("L 50x5", 4.8e-4, 1.1e-7, 1.1e-7, 4e-10);
+        var mat = new Material("A36", 200e6, 78.5, 250e3);
+        var h = _s.Vm.Session.History;
+        h.Execute(DrawEdits.AddMember(new Vec3(0, 0, 0), new Vec3(4, 0, 3), sec, mat, MemberKind.Truss));
+        h.Execute(DrawEdits.AddMember(new Vec3(4, 0, 0), new Vec3(0, 0, 3), sec, mat, MemberKind.Truss));
+        var ids = _s.Vm.Session.Document.Members.Keys.ToList();
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: ids);
+
+        var join = _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single(f => f.Action == "Ligar no cruzamento");
+        join.RunCommand.Execute(null);
+        var d = _s.Vm.Session.Document;
+        Assert.Equal(4, d.Members.Count); // cada diagonal em dois trechos
+        Assert.Contains(d.Nodes.Values, n => Math.Abs(n.X - 2) < 1e-6 && Math.Abs(n.Z - 1.5) < 1e-6);
+        Assert.Equal("edit.bracingJoin", h.UndoCommand?.NameKey);
+
+        // Tirantes só de tração não se ligam: sem o botão.
+        _s.Vm.Registry.Run("edit.undo");
+        h.Execute(MemberKinds.Set(ids, MemberKind.Bracing));
+        _s.Vm.Interaction.Selection = SelectionSet.Of(members: ids);
+        Assert.DoesNotContain(_s.Vm.Dock.Properties.Fields, f => f is ActionField { Action: "Ligar no cruzamento" });
     }
 }

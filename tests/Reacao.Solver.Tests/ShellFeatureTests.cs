@@ -64,6 +64,58 @@ public class ShellFeatureTests
         Near(p / 2, Math.Abs(r.ShellAverageAtNode(Id(2, 2)).Mxy), relative: 0.01);
     }
 
+    /// <summary>
+    /// Nervuras giradas em relação à malha: a casca equivalente flete e torce nos eixos das nervuras, e não nos do elemento. Confere com
+    /// o material ortotrópico de mesma rigidez girado (E nas duas direções, ν₁₂ = 0 e G reduzido; Jones, Mechanics of Composite
+    /// Materials, 2ª ed., seção 2.6). Painel de 8 × 8 m apoiado nos quatro lados: antes a flecha era a mesma em qualquer direção.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)]
+    [InlineData(45)]
+    [InlineData(-60)]
+    public void Nervuras_giradas_fletem_na_direcao_delas(double degrees)
+    {
+        const double a = 8, t = 0.2, twist = 0.1;
+        var material = new Material("C30", 27e6, ShearModulus: 11.25e6);
+        var direction = new Vector3(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180), 0);
+        (double Uz, double Mx, double Mxy) Centre(bool orthotropic)
+        {
+            var model = new StructuralModel();
+            int Id(int i, int j) => 9 * j + i + 1;
+            for (var j = 0; j <= 8; j++)
+                for (var i = 0; i <= 8; i++)
+                {
+                    var n = model.AddNode(Id(i, j), a * i / 8, a * j / 8, 0);
+                    if (i % 8 == 0 || j % 8 == 0)
+                        model.AddSupport(new Support(n, [i + j == 0, i + j == 0 || (i, j) == (8, 0), true, false, false, false]));
+                }
+
+            var load = model.AddLoadCase(new LoadCase("q"));
+            for (var j = 0; j < 8; j++)
+                for (var i = 0; i < 8; i++)
+                {
+                    Node N(int di, int dj) => model.GetNode(Id(i + di, j + dj));
+                    var g = material.ShearModulus;
+                    var shell = orthotropic
+                        ? new ShellElement(8 * j + i + 1, N(0, 0), N(1, 0), N(1, 1), N(0, 1), t, material)
+                            { Orthotropy = new OrthotropicMaterial(material.ElasticModulus, material.ElasticModulus, 0, twist * g, g, g), MaterialDirection = direction }
+                        : new ShellElement(8 * j + i + 1, N(0, 0), N(1, 0), N(1, 1), N(0, 1), t, material)
+                            { Modifiers = new ShellModifiers { Twist = twist, Ribbed = true, Direction = direction } };
+                    load.Add(new ShellPressure(model.AddShell(shell), -10));
+                }
+
+            var r = LinearStaticAnalysis.Run(model, load);
+            var m = r.Shell(8 * 2 + 2 + 1);
+            return (r.Displacement(Id(4, 4)).Uz, m.Mx, m.Mxy);
+        }
+
+        var (ribs, reference) = (Centre(false), Centre(true));
+        Near(reference.Uz, ribs.Uz, relative: 1e-6);
+        Near(reference.Mx, ribs.Mx, relative: 1e-6);
+        Near(reference.Mxy, ribs.Mxy, relative: 1e-6);
+    }
+
     private static Material Iso(double e, double nu, double density = 0, double alpha = 0) =>
         new("isotrópico", e, 0, e / (2 * (1 + nu)), alpha, density);
 
