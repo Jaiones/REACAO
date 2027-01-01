@@ -75,6 +75,29 @@ public sealed class AssistantProposalTests
     }
 
     [Fact]
+    public void Mostrar_na_vista_seleciona_o_que_a_proposta_toca()
+    {
+        var s = Galpao();
+        var d = s.Document;
+        var member = FirstMember(s);
+        var node = d.Nodes.Keys.Last();
+        var p = Proposal.Create(d, "Claude", "trocar a seção, pôr uma carga e um nó", [
+            new SetSectionOp([member], "W 150 x 13,0"),
+            new AddNodalLoadOp("G — permanente", [node], 0, 0, -5),
+            new AddNodeOp(100, 100, 0),
+        ]);
+
+        var before = ProposalSelection.Touched(p.Base, p.Preview, d);
+        Assert.Equal([member], before.Members);
+        Assert.Equal([node], before.Nodes); // o nó novo ainda não existe
+
+        Assert.True(p.Apply(s.History, [0, 1, 2]));
+        var after = ProposalSelection.Touched(p.Base, p.Preview, s.Document);
+        Assert.Equal(2, after.Nodes.Count);
+        Assert.True(ProposalSelection.Touched(d, d, d).IsEmpty);
+    }
+
+    [Fact]
     public void Edicao_do_usuario_continua_marcada_como_do_usuario()
     {
         var s = Galpao();

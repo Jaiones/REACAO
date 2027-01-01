@@ -919,7 +919,7 @@ public static class AnalysisRunner
     /// <summary>
     /// Lajes de concreto armado puxadas no próprio plano além de fctd na combinação última: transferência entre paredes de
     /// contraventamento, laje que trabalha como viga deitada. A verificação das lajes só olha momentos e cortantes fora do
-    /// plano, e a tração passava sem aviso. As de baixo de fctd ficam caladas: o concreto não fissura só por ela.
+    /// plano, e a tração passava sem aviso. Hoje ela entra nas barras das maciças e das nervuradas em duas direções. As de baixo de fctd ficam caladas: o concreto não fissura só por ela.
     /// </summary>
     internal static IEnumerable<ResultMessage> PulledSlabs(StructuralModel model, IReadOnlyList<(string Name, IResultState State)> combined)
     {
@@ -948,7 +948,10 @@ public static class AnalysisRunner
                 })).DefaultIfEmpty().MaxBy(x => x.Ratio);
             if (worst.Ratio > 1)
                 yield return new ResultMessage(MessageSeverity.Warning, "LAJE_TRACIONADA_NO_PLANO", string.Create(br,
-                    $"Laje {plate.Name ?? plate.Id.ToString(br)}: tração no próprio plano de até {worst.Force:0} kN/m na combinação \"{worst.Name}\", acima do que o concreto resiste sem fissurar, e a verificação da laje só olha a flexão e a cortante. Some à armadura da laje, nas duas faces juntas, {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força."),
+                    $"Laje {plate.Name ?? plate.Id.ToString(br)}: tração no próprio plano de até {worst.Force:0} kN/m na combinação \"{worst.Name}\", acima do que o concreto resiste sem fissurar. ")
+                    + (plate.System is null or { Type: SlabType.Solid } or { Type: SlabType.Ribbed, TwoWay: true }
+                        ? string.Create(br, $"As barras pedidas na verificação já levam essa tração ({worst.Force / 43.478:0.0} cm²/m nas duas faces juntas, N/fyd com CA-50): ancore e emende para ela junto das paredes e dos pilares que recebem a força.")
+                        : string.Create(br, $"A verificação deste tipo de laje só olha a flexão e a cortante: some à armadura, nas duas faces juntas, {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força.")),
                     [new EntityRef(EntityKind.Plate, plate.Id)]);
         }
     }

@@ -271,7 +271,10 @@ public static class SafetyFixes
         new(1704, 63, m => Reacao.Core.Preprocessing.AnalysisModel.ColumnsToBeamAxis(m).Where(x => !x.Beside).Select(x => new EntityRef(EntityKind.Node, x.Node)), "lajes de concreto sobre pilar fora do eixo da viga, mas na largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa viga de fachada, 436 no lugar de 77 kN de cortante, e o momento do meio da laje até 16 % menor)"),
         new(1710, 63, m => m.Members.Where(x => x.WarpingRestraint != WarpingRestraint.None).Select(x => new EntityRef(EntityKind.Member, x.Id)), "barras com o empenamento impedido e torque no vão: calcule e verifique de novo (o torque se dividia entre as pontas pela distância, como sem empenamento: com o torque a L/4 de uma W14×68 de 3,45 m, a ponta perto dele levava 0,75 do torque em vez de 0,84)"),
         new(1723, 64, m => Reacao.Core.Preprocessing.AnalysisModel.ColumnsToBeamAxis(m).Where(x => x.Beside).Select(x => new EntityRef(EntityKind.Node, x.Node)), "lajes de concreto sobre pilar encostado na viga, com o nó dele além da largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa nervurada, 1,81 no lugar de 0,82 de aproveitamento na cortante)"),
-        new(1716, 64, m => m.Connections.Where(c => c is ColumnBaseConnection || m.Foundations.Any(f => f.Columns.Any(x => x.Node == c.Node))).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "bases de aço com chumbadores: verifique de novo e, nas de 6 ou 8 chumbadores, dimensione de novo (o espaçamento e a borda mínimos do ACI 318-19, 17.9.2, não eram verificados, e em placa estreita o dimensionamento automático podia pôr chumbadores de 19 mm a 24 mm um do outro)"),
+        new(1736, 64, RotatedRibs, "lajes de concreto nervuradas em duas direções, ou com fator de torção, com as nervuras (ou as barras) giradas em relação ao contorno: calcule e verifique de novo e refaça as barras (a laje era calculada como se as nervuras seguissem a malha: num painel de 8 × 8 m com elas a 45°, flecha de 17,9 no lugar de 9,8 mm e os momentos de cada direção de outro modelo)"),
+        new(1736, 64, m => m.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes de concreto nervuradas em duas direções: verifique de novo e refaça as barras (a tração no plano da laje não entrava na armadura nem baixava a cortante resistente: num prédio com nervuradas, a barra de cima da nervura sobe até um terço; nas maciças medidas, no máximo 2 %)"),
+        new(1717, 65, Wind, "vento gerado: gere de novo e verifique terças, longarinas e pilares do vão da ponta (o pano levava a média das zonas, e a faixa de borda, EG na cobertura e A1/B1 nas paredes, saía diluída: no galpão IBLab da v1.0, terças da ponta com 10 % a mais de sucção na envoltória, e até 1,8 vez num caso só)"),
+        new(1716, 65, m => m.Connections.Where(c => c is ColumnBaseConnection || m.Foundations.Any(f => f.Columns.Any(x => x.Node == c.Node))).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "bases de aço com chumbadores: verifique de novo e, nas de 6 ou 8 chumbadores, dimensione de novo (o espaçamento e a borda mínimos do ACI 318-19, 17.9.2, não eram verificados, e em placa estreita o dimensionamento automático podia pôr chumbadores de 19 mm a 24 mm um do outro)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
@@ -427,6 +430,14 @@ public static class SafetyFixes
                 && n.X > p.Outline.Min(v => v.X) - 0.01 && n.X < p.Outline.Max(v => v.X) + 0.01 && n.Y > p.Outline.Min(v => v.Y) - 0.01 && n.Y < p.Outline.Max(v => v.Y) + 0.01) > 4)
             .Select(p => new EntityRef(EntityKind.Plate, p.Id));
     }
+
+    // Algum lado do contorno fora das duas direções das nervuras: a malha segue os lados.
+    private static IEnumerable<EntityRef> RotatedRibs(StructuralModel m) => m.Plates
+        .Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true } || (p.Kind == PlateKind.Slab && p.TwistFactor < 1))
+        .Where(p => (p with { LocalAxisX = p.System is { Type: SlabType.Ribbed } rib ? rib.Direction ?? p.LocalAxisX ?? p.Outline[1] - p.Outline[0] : p.LocalAxisX }).DesignAxes() is var (x, y, _)
+            && p.Outline.Zip(p.Outline.Skip(1).Append(p.Outline[0]), (a, b) => b - a).Any(e => e.Length > 1e-6
+                && Math.Min(Math.Abs(Vector3.Dot(e, x)), Math.Abs(Vector3.Dot(e, y))) > 0.01 * e.Length))
+        .Select(p => new EntityRef(EntityKind.Plate, p.Id));
 
     private static IEnumerable<EntityRef> SolidRegions(StructuralModel m) => m.Plates
         .Where(p => p.System is { Type: SlabType.Ribbed } && p.Regions?.Any(r => r.Kind == SlabRegionKind.Solid) == true).Select(p => new EntityRef(EntityKind.Plate, p.Id));

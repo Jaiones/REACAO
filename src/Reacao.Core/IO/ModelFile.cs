@@ -190,6 +190,11 @@ namespace Reacao.Core.IO;
 /// <c>soil</c> de cada metro), omitida quando só há a carga digitada.
 /// </para>
 /// <para>
+/// Versão 65 (ADR 0122): faixas da carga do pano (<c>loadCases[].panelLoads[].bands</c>: <c>axis</c>, <c>steps</c> com
+/// <c>from</c> e <c>value</c>, e <c>reference</c>), com que o gerador de vento leva as zonas das Tabelas 6 e 7 até as barras;
+/// omitidas na carga uniforme.
+/// </para>
+/// <para>
 /// Versão 63 (ADR 0287): barras de cima curtas da viga alavanca, na posição "viga superior curta" de <c>foundations[].bars</c>, com
 /// <c>length</c> (m, da divisa à ponta), omitido nas demais.
 /// </para>
@@ -243,7 +248,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 64;
+    public const int FormatVersion = 65;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -890,6 +895,8 @@ public static class ModelFile
 
                 foreach (var l in c.PanelLoads ?? new())
                 {
+                    if (l.Bands?.Error() is { } bandError)
+                        throw new InvalidDataException($"Caso \"{lc.Name}\", pano {l.Panel}: {bandError}.");
                     lc.Add(l);
                 }
 
