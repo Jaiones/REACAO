@@ -1364,12 +1364,12 @@ public static partial class OpenSeesExporter
                 // Momentos ao longo da barra, temperatura e variação de comprimento: o OpenSees não tem essas cargas no
                 // elemento; vão aos nós pelas forças de engastamento e voltam às pontas no resultado (ImposedFixedEnd),
                 // o que só vale na estática de 1ª ordem.
+                var firstOrderOnly = !HasGeometricStiffness
+                    && !_analyses.OfType<LargeDisplacementRequest>().Any(a => ReferenceEquals(a.LoadCase, c))
+                    && !_analyses.OfType<TimeHistoryRequest>().Any(t => ReferenceEquals(t.History.Load, c));
                 var imposed = _members.Where(m => HasImposedLoads(m, c)).ToArray();
                 if (imposed.Length > 0)
                 {
-                    var firstOrderOnly = !HasGeometricStiffness
-                        && !_analyses.OfType<LargeDisplacementRequest>().Any(a => ReferenceEquals(a.LoadCase, c))
-                        && !_analyses.OfType<TimeHistoryRequest>().Any(t => ReferenceEquals(t.History.Load, c));
                     if (!firstOrderOnly)
                     {
                         BlockLoad("momento, temperatura ou variação de comprimento na barra fora da estática de 1ª ordem", "Essas cargas vão aos nós pelas forças de engastamento, que voltam às pontas só no resultado da estática de 1ª ordem.", imposed.Select(m => EntityRef.Member(m.Id)).ToArray());
@@ -1383,9 +1383,9 @@ public static partial class OpenSeesExporter
                     }
                 }
 
-                if (c.ShellTemperatures.Count > 0)
+                if (c.ShellTemperatures.Count > 0 && !firstOrderOnly)
                 {
-                    BlockLoad("temperatura em casca", "A seção elástica de casca do OpenSees não tem carga de temperatura.", c.ShellTemperatures.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
+                    BlockLoad("temperatura em casca fora da estática de 1ª ordem", "A dilatação impedida vai aos nós, e a rigidez geométrica do OpenSees não a desconta da força de membrana.", c.ShellTemperatures.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
                 }
 
                 var outside = c.ShellPointLoads.Where(l => ShellShapeAt(l.Shell, l.Point) is null).Select(l => EntityRef.Shell(l.Shell.Id)).Distinct().ToArray();
@@ -1428,9 +1428,7 @@ public static partial class OpenSeesExporter
                     _slaveDofs.Keys.Order().Select(EntityRef.Node).ToArray());
             }
 
-            var oneSided = _members.Where(m => m.AxialLimit != AxialLimit.None).Select(m => EntityRef.Member(m.Id)).ToArray();
             var solids = _model.Solids.Select(s => EntityRef.Solid(s.Id)).ToArray();
-            var continuum = _model.Shells.Select(s => EntityRef.Shell(s.Id)).Concat(_model.Solids.Select(s => EntityRef.Solid(s.Id))).ToArray();
             foreach (var b in _analyses.OfType<BucklingRequest>())
             {
                 if (b.Modes < 1)
@@ -1454,11 +1452,6 @@ public static partial class OpenSeesExporter
             if (HasSecondOrder && solids.Length > 0)
             {
                 Block("2ª ordem (P-Delta) com sólidos", "Os elementos de sólido do OpenSees exportados não têm rigidez geométrica.", solids);
-            }
-
-            if (oneSided.Length > 0 && _analyses.Any(a => a is BucklingRequest))
-            {
-                Block("barra de um só sentido em análise de flambagem", "O estado das barras frouxas é de uma análise não linear, que a extração das matrizes de flambagem não acompanha.", oneSided);
             }
 
             // O cabo troca o elemento da barra no modelo inteiro, que é um só para todas as análises do script.
@@ -1490,9 +1483,15 @@ public static partial class OpenSeesExporter
                         detached);
                 }
 
-                if (continuum.Length > 0)
+                if (_model.Solids.Count > 0)
                 {
-                    Block("grandes deslocamentos com cascas ou sólidos", "A ponte exporta a análise corrotacional só de barras.", continuum);
+                    Block("grandes deslocamentos com sólidos", "A ponte exporta a análise corrotacional só de barras e cascas.", _model.Solids.Select(s => EntityRef.Solid(s.Id)).ToArray());
+                }
+
+                var following = c.ShellPressures.Where(l => l.Follower).Select(l => EntityRef.Shell(l.Shell.Id)).Distinct().ToArray();
+                if (following.Length > 0)
+                {
+                    Block($"pressão que acompanha a casca deformada (caso \"{c.Name}\")", "A pressão vai aos nós na geometria inicial, sem girar com a casca.", following);
                 }
             }
 

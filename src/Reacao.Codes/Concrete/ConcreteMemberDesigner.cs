@@ -143,7 +143,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Viga baixa demais para as duas faces de armadura (d' ≥ d): reprova só esta barra, com o motivo.
         if (design.Role != MemberRole.Column && h <= 2 * edge + 1e-9)
             return Refuse(m, "SECAO_BAIXA", $"Altura de {h * 100:0.#} cm não comporta o cobrimento, o estribo e a armadura nas duas faces (precisa passar de {2 * edge * 100:0.#} cm): aumente a altura da viga.");
-        var (lists, delta) = design.Role == MemberRole.Column ? (combinations.Select(c => (Combination: c, Stations: forces.Stations(m.Id, c))).ToList(), 1.0)
+        var (lists, delta, floor) = design.Role == MemberRole.Column ? (combinations.Select(c => (Combination: c, Stations: forces.Stations(m.Id, c))).ToList(), 1.0, false)
             : UltimateStations(model, m, forces, combinations, criteria);
         var stations = lists.SelectMany(l => l.Stations.Select(f => (l.Combination, F: f))).ToList();
         if (stations.Count == 0)
@@ -168,8 +168,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             result = result with { Notes = [.. result.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "MOMENTO_REDISTRIBUIDO",
                 $"Momento negativo no pilar interno reduzido até δ = {delta:0.##}, com o positivo do vão e a cortante refeitos pelo equilíbrio (NBR 6118, 14.6.4.3)."
                 + (delta < MomentRedistribution.MinimumDelta(swayFrame: true) - 1e-9 ? " δ abaixo de 0,90 só vale em estrutura de nós fixos: confira a estabilidade global." : ""))] };
-        // UltimateStations repete a combinação com o piso quando ele passa do momento da análise.
-        if (lists.Count > combinations.Count)
+        if (floor)
             result = result with { Notes = [.. result.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "MOMENTO_POSITIVO_MINIMO",
                 "Momento positivo do vão aumentado para o que ele teria com engastamento perfeito nos apoios internos, porque a viga contínua está sobre apoios simples, sem pilares no modelo (NBR 6118, 14.6.6.1).")] };
         return WithAdopted(model, m, result, flexures);
@@ -192,8 +191,18 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var d = h - edge;
         // A mesa não muda a conta da viga-parede: tirante e bielas ficam na alma, e o banzo comprimido na largura dela é a favor da segurança.
         if (DeepBeam(model, m, h, d).Span is { } deepSpan)
+<<<<<<< HEAD
             return DeepBeamChecks(model, m, deepSpan, b, h, edge, concrete, stations, forces, criteria) is var deepBeam && criteria.FireMinutes is { } required
                 ? deepBeam with { Notes = [.. deepBeam.Notes, FirePending(required, "viga-parede")] } : deepBeam;
+=======
+        {
+            var deepBeam = DeepBeamChecks(model, m, deepSpan, b, h, concrete, stations, forces, criteria);
+            if (criteria.FireMinutes is { } required)
+                deepBeam = deepBeam with { Notes = [.. deepBeam.Notes, FirePending(required, "viga-parede")] };
+            return criteria.Precast is null ? deepBeam : deepBeam with { Notes = [.. deepBeam.Notes, new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_COM_CAPA",
+                "Viga-parede com capa: a montagem e o contato entre os dois concretos não são verificados (viga com capa não verificada).", Precast with { Item = "6.3" })] };
+        }
+>>>>>>> origin/main
         var ac = flange is null ? b * h : b * h + (flange.Width - b) * flange.Thickness;
         var maxAs = 0.04 * ac;
         var checks = new List<MemberCheck>();
@@ -246,6 +255,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("θ", criteria.StrutAngle ?? double.NaN, "°", "inclinação das bielas, do critério"),
                 Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("VSd,t", pulled > 0 ? pulled : double.NaN, "kN", "maior cortante com a seção toda tracionada, onde Vc = 0"), Sym("Asw,calc/s", shear.Required * 1e4, "cm²/m", "estribos calculados, sem a mínima"),
                 Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = shearAt.F });
+
+        var staged = StageChecks(model, m, forces, criteria, b, h, flange, edge, concrete);
+        checks.AddRange(staged.Checks);
+        notes.AddRange(staged.Notes);
 
         if (flange is not null && FlangeInterface(flange, b, d, concrete, stations) is { } joint)
         {
@@ -491,6 +504,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         var immediate = (whole - turn) * factor + turn * support.Factor;
         var total = (whole - turn) * factor * (1 + own.Creep) + turn * support.Factor * (1 + support.Creep);
+        // Viga com capa sem escora: o que a peça sozinha desce a mais, antes da parede.
+        var erected = overhang || own.Steel(true).As <= 0 ? 0 : ErectionDeflection(model, m, forces, criteria, b, h, edge, own.Steel(true).As, concrete, ecs, L, middle.EI,
+            [.. service.Select(s => (own.Along(s.Member, s.X), s.Member, s.X))]);
+        total += erected;
         // No balanço, a média das duas partes: δ = δimediata·(1 + αf).
         var creep = turn > 0 && immediate > 0 ? total / immediate - 1 : own.Creep;
         // Balanço: o vão equivalente é o dobro do comprimento (Tabela 13.3).
@@ -500,7 +517,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var camber = criteria.Camber ? BeamDeflection.Camber(total, allowed, spanL) : 0;
         var u = (total - camber) / allowed;
         List<MemberCheck> checks = [new MemberCheck("FLECHA", camber > 0 ? $"Flecha total, com contraflecha de {(camber * 1000).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"))} mm" : "Flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, m.Length / 2, u,
-            Step("FLECHA", "Flecha total com fissuração e fluência", (turn > 0 ? "δ = [(δel − δg)·Ecs·Ic/(EI)eq + δg·kv]·(1 + αf)" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf)") + (camber > 0 ? "; δ − δc ≤ δlim" : " ≤ δlim"), u,
+            Step("FLECHA", "Flecha total com fissuração e fluência", (turn > 0 ? "δ = [(δel − δg)·Ecs·Ic/(EI)eq + δg·kv]·(1 + αf)" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf)") + (erected > 0 ? " + δ1" : "") + (camber > 0 ? "; δ − δc ≤ δlim" : " ≤ δlim"), u,
                 Sym("δel", whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
                 Sym("δg", turn > 0 ? turn : double.NaN, "m", "parte da flecha elástica que vem do giro do apoio do balanço"),
                 Sym("kv", turn > 0 ? support.Factor : double.NaN, "", support.Member > 0 ? $"Ecs·Ic/(EI)eq do vão vizinho, barra {support.Member}" : "giro do apoio sem viga que continue o balanço"),
@@ -515,7 +532,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("a1", overhang && a1 > 0 ? a1 : double.NaN, "m", "trecho negativo a partir do apoio inicial"), Sym("a2", overhang && a2 > 0 ? a2 : double.NaN, "m", "trecho negativo a partir do apoio final"),
                 Sym("(EI)eq", ei, "kN·m²", a1 + a2 > 0 ? "rigidez ponderada (Figura 17.3)" : "rigidez equivalente"),
                 Sym("ρ'", own.RhoCompression > 0 ? own.RhoCompression * 100 : double.NaN, "%", overhang ? "armadura comprimida adotada no apoio do balanço" : "armadura comprimida adotada no meio do vão"),
-                Sym("αf", creep, "", criteria.FixedCreep is not null ? "fator da flecha diferida, digitado no critério" : turn > 0 ? "fator da flecha diferida, média do balanço e do giro" : "fator da flecha diferida"), Sym("δ", total, "m", "flecha total"),
+                Sym("αf", creep, "", criteria.FixedCreep is not null ? "fator da flecha diferida, digitado no critério" : turn > 0 ? "fator da flecha diferida, média do balanço e do giro" : "fator da flecha diferida"), Sym("δ1", erected > 0 ? erected : double.NaN, "m", "a mais da montagem sem escora, com o peso próprio na peça pré-moldada sozinha"), Sym("δ", total, "m", "flecha total"),
                 Sym("δc", camber > 0 ? camber : double.NaN, "m", "contraflecha, até ℓ/350 (Tabela 13.3)"), Sym("δlim", allowed, "m", "flecha limite")))];
 
         // Depois da parede (Tabela 13.3, efeitos em elementos não estruturais): da flecha final sai só o que com certeza veio
@@ -549,6 +566,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
         }
 
+        before += erected;
         var late = Math.Max(total - before, 0);
         checks.Add(new MemberCheck("FLECHA_PAREDE", "Flecha depois da parede", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, m.Length / 2, late / after,
             Step("FLECHA_PAREDE", "Flecha depois da construção da parede", "δp = δ − δ0,pp ≤ δp,lim", late / after,
@@ -764,7 +782,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Todas as frequentes: em cada face governa o maior momento de qualquer delas (a de vento pode passar da primeira).
         var available = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToHashSet();
         var service = model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent && available.Contains(c.Name))
-            .SelectMany(c => forces.Stations(m.Id, c.Name).Select(f => (Combination: c.Name, F: f))).ToList();
+            .SelectMany(c => ServiceWithErection(model, m, forces, criteria, forces.Stations(m.Id, c.Name)).Select(f => (Combination: c.Name, F: f))).ToList();
         if (service.Count == 0)
             return null;
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);

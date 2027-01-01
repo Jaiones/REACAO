@@ -186,7 +186,10 @@ public sealed partial class ConcreteMemberDesigner
         var hung = HungBeams(model, m, h, forces).ToList();
         var suspension = hung.GroupBy(x => x.Node.Id).Select(g => g.Sum(x => x.Area / x.Zone)).DefaultIfEmpty(0).Max();
         double HungReach(Node n) => hung.Where(x => x.Node.Id == n.Id).Select(x => x.Reach).DefaultIfEmpty(0).Max();
-        double Hoops(BeamShearResult shear, int legs) => (deepTie > 0 ? DeepHoops(b, legs, concrete) + legs * torsion.A90PerS : shear.Hoops(legs, torsion.A90PerS)) + suspension;
+        double staged; // viga com capa: estribos da montagem e do contato
+        try { staged = StageHoops(model, m, forces, criteria, b, h, concrete); }
+        catch (ArgumentException) { return null; }
+        double Hoops(BeamShearResult shear, int legs) => (deepTie > 0 ? DeepHoops(b, legs, concrete) + legs * torsion.A90PerS : Math.Max(shear.Hoops(legs, torsion.A90PerS), staged)) + suspension;
         try
         {
             // Antes das barras, porque o φ do estribo muda a altura útil delas. Do φ do critério para cima (até bw/10,
@@ -232,7 +235,7 @@ public sealed partial class ConcreteMemberDesigner
 
         // Momento da combinação frequente por face, para as barras atenderem também a abertura de fissuras (como a verificação).
         var frequent = model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent
-            && forces.Combinations.Any(f => !f.Ultimate && f.Name == c.Name)).SelectMany(fc => forces.Stations(m.Id, fc.Name)).ToList();
+            && forces.Combinations.Any(f => !f.Ultimate && f.Name == c.Name)).SelectMany(fc => ServiceWithErection(model, m, forces, criteria, forces.Stations(m.Id, fc.Name))).ToList();
         var limit = criteria.CrackWidthLimit;
 
         // As de cada face pela flexão com a normal e a mesa, como na verificação, com os centros reais das barras: a tração de um
@@ -374,7 +377,7 @@ public sealed partial class ConcreteMemberDesigner
                     Math.Max(criteria.SplitNegatives, 2 * criteria.BarLengthStep), criteria.FullBottomBars, torsion, needs, criteria.MaxLayers, criteria.VibratorGap, fireNegatives: criteria.FireMinutes >= 90,
                     openings: [.. holes.Select(o => (o.Opening.Position - o.Opening.Width / 2 - o.Upper.Height, o.Opening.Position + o.Opening.Width / 2 + o.Upper.Height, false, o.Upper.FaceAt(topEdge))),
                         .. holes.Select(o => (o.Opening.Position - o.Opening.Width / 2 - o.Lower.Height, o.Opening.Position + o.Opening.Width / 2 + o.Lower.Height, true, o.Lower.FaceAt(bottomEdge)))],
-                    deepTie: deepTie, runningTop: inBands ? (top!.Count + 1) / 2 : 2, transverse: deepTie > 0 || suspension > 0 ? Hoops : null, equalWithin: criteria.EqualBars, hanger: constructive.Diameter);
+                    deepTie: deepTie, runningTop: inBands ? (top!.Count + 1) / 2 : 2, transverse: deepTie > 0 || suspension > 0 || staged > 0 ? Hoops : null, equalWithin: criteria.EqualBars, hanger: constructive.Diameter);
             var detailed = Detailed(stirrups);
             // O passo saiu com o d de uma barra de 20 mm; onde o centro real das camadas pede mais estribo, ele fecha até cobrir.
             if (autoStirrups && detailed.Checks.Where(k => !k.Ok).Select(k => k.Id == "ESTRIBOS" ? stirrups.Spacing * k.Provided / k.Required : k.Id == "ESPACAMENTO" ? k.Required : double.PositiveInfinity)

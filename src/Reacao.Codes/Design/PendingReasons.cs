@@ -62,6 +62,8 @@ public static class PendingReasons
         ["ESPACAMENTO_LIVRE"] = D("Ajuste as barras do trecho (bitola, número de camadas ou posição da emenda) até a folga mínima de 18.3.2.2."),
         ["ARMADURA_SUSPENSAO"] = D("Detalhe os estribos de suspensão do apoio indireto."),
         ["LIGACAO_MESA_ALMA"] = D("Confira se as barras da laje que cruzam a viga cobrem a armadura transversal pedida na mesa; se não, acrescente."),
+        ["MONTAGEM_SEM_SOBRECARGA"] = U("Informe a sobrecarga de obra da viga com capa na aba Norma do tipo de barra (0 se não houver), ou marque a viga como escorada."),
+        ["MONTAGEM_ARMADURA_DE_CIMA"] = U("Acrescente na face de cima da peça pré-moldada as barras indicadas, aumente a altura dela ou escore a viga."),
         ["SOBRECARGA_SEM_ALTERNANCIA"] = U("Gere as combinações de novo: os casos da sobrecarga alternada saem com elas. Se o aviso continuar, lance a laje dividida por vão, com viga ou parede entre as partes."),
         ["VIGA_ROTULADA_NO_EIXO"] = U("Leve a rótula da viga até o ponto de apoio pela excentricidade da ponta da barra, considerada no cálculo, ou digite o momento no nó, e calcule de novo."),
         ["NO_ABRINDO"] = D("Confira o canto de cobertura que abre: as barras inclinadas da nota, ancoradas na viga e no pilar, e a barra de baixo da viga fechada em laço dentro do nó."),

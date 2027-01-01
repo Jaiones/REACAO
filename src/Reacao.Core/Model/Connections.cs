@@ -434,6 +434,12 @@ public sealed record ColumnBaseConnection : SteelConnection
     /// <summary>a, da linha de chumbadores mais externa ao eixo da placa (m); nulo = o cálculo deduz da geometria.</summary>
     public double? AnchorArm { get; init => field = value is null or > 0 ? value : throw new ArgumentException($"Ligação {Id}, base de pilar: o braço a precisa ser positivo."); }
 
+    /// <summary>Perna do filete do pilar na placa, todo o contorno (m, formato 66).</summary>
+    public double WeldLeg { get; init => field = value > 0 ? value : throw new ArgumentException($"Ligação {Id}, base de pilar: a perna da solda precisa ser positiva."); } = DefaultWeldLeg;
+
+    /// <summary>6 mm: o filete de todas as bases até o formato 65.</summary>
+    public const double DefaultWeldLeg = 0.006;
+
     /// <summary>Dente de cisalhamento; nulo = sem dente.</summary>
     public ShearLug? ShearLug
     {
