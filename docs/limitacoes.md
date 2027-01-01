@@ -720,7 +720,8 @@ Troca do modelo analítico por IFC4 (`Reacao.Interop`, biblioteca GeometryGymIFC
 | Momento distribuído, alongamento imposto e recalque | Não vão; aviso na exportação |
 | Combinações | Vão como `IfcStructuralLoadGroup` LOAD_COMBINATION com os casos ligados por `IfcRelAssignsToGroupByFactor` (um por termo; o tipo da combinação no `Purpose`); combinação que aponta para outro grupo que não seja caso fica de fora, com aviso |
 | Cascas, sólidos, diafragmas e restrições entre nós | Não vão; aviso na exportação |
-| Seção variável, trecho rígido e base elástica | Não vão; a barra vai com a seção inicial, com aviso |
+| Seção variável | Não vai; a barra vai com a seção inicial, com um aviso que lista as barras |
+| Trecho rígido e base elástica | Vão em `Reacao_Member` e voltam no Reação; outros programas leem a barra de nó a nó e sem base, e a exportação avisa uma vez por tipo, com as barras. Barra de outro programa com a ponta fora do nó continua virando trecho rígido pela geometria |
 | Modificadores de rigidez, critério e inserção da barra | Vão em `Reacao_Member` (e as dimensões externas da seção em `Reacao_Profile`) e voltam no Reação; outros programas leem a barra com a rigidez cheia e o eixo nos nós. A inserção que conta no cálculo (trecho rígido) só vale na volta ao Reação |
 | Apoio inclinado | Vai nos eixos globais, com aviso |
 | Peso específico do material | Sem propriedade padrão no IFC4: vai em conjunto próprio `Reacao_Material.UnitWeight`; em arquivo de outro programa sai da massa específica (γ = ρ·g), com aviso quando ela está fora de escala (Karamba e IfcOpenShell gravam 1000 vezes menor) |
