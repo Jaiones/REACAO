@@ -176,6 +176,33 @@ public sealed class AssistantProposalTests
         Assert.Single(inbox.Proposals); // a recusada na validação não entra na caixa
     }
 
+    /// <summary>
+    /// Um pedido que demora (modelo grande, proposta pesada, ou duas ferramentas chamadas juntas) ocupava o canal, e o
+    /// pedido seguinte desistia em 1,5 s dizendo que o aplicativo não estava aberto (1/1/2027). Agora cada conexão é
+    /// atendida à parte, e uma segunda janela continua sem canal.
+    /// </summary>
+    [Fact]
+    public async Task Pedido_demorado_nao_tira_o_canal_de_quem_chega_depois()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var s = Galpao();
+        var inbox = new AssistantInbox(s);
+        var pipe = "reacao-teste-" + Guid.NewGuid().ToString("N")[..8];
+        await using var host = new AssistantChannelHost(inbox, s, pipe);
+        Assert.Null(host.Error);
+
+        // Um cliente conectado que ainda não terminou o pedido.
+        await using var slow = new System.IO.Pipes.NamedPipeClientStream(".", pipe, System.IO.Pipes.PipeDirection.InOut,
+            System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
+        await slow.ConnectAsync(5000, ct);
+        var window = await AssistantChannel.SendAsync(new ChannelRequest("janela"), pipe, 1500, ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.NotNull(window);
+        Assert.True(window.Ok);
+
+        await using var other = new AssistantChannelHost(new AssistantInbox(s), s, pipe);
+        Assert.NotNull(other.Error);
+    }
+
     [Fact]
     public async Task Sem_app_aberto_o_cliente_recebe_nulo()
     {
