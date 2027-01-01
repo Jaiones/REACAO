@@ -37,5 +37,84 @@ public sealed class LeverFrameTests
         Assert.Equal(1, Math.Max(Math.Abs(foot.Vy), Math.Abs(foot.Vz)) / thrust, 0.02);
     }
 
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(0, 1)]
+    [InlineData(0.6, -0.8)]
+    public void Lever_moments_outside_the_model_match_the_frame_with_the_beam(double dx, double dy)
+    {
+        // Pórtico 30 × 30 de dois vãos com vigas alavanca nas duas pontas do mesmo pilar interno (5 m e 4 m), calculado com as vigas no
+        // modelo (apoio no centro da sapata) e sem elas (apoio no pilar e LeverFrames): os mesmos esforços e reações.
+        var whole = new ResultDesignForces(AnalysisRunner.Run(ModelBridge.FromModel(Frame(dx, dy, true)), 1, TestContext.Current.CancellationToken));
+        var split = new ResultDesignForces(AnalysisRunner.Run(ModelBridge.FromModel(Frame(dx, dy, false)), 1, TestContext.Current.CancellationToken));
+        foreach (var member in Enumerable.Range(1, 5))
+        {
+            foreach (var x in new[] { 0.0, 1.5 })
+            {
+                var (a, b) = (whole.ForcesAt(member, "ELU", x)!, split.ForcesAt(member, "ELU", x)!);
+                foreach (var (p, q) in new[] { (a.N, b.N), (a.Vy, b.Vy), (a.Vz, b.Vz), (a.My, b.My), (a.Mz, b.Mz) })
+                    Assert.Equal(p, q, 0.02);
+            }
+        }
+
+        Assert.InRange(Math.Abs(split.ForcesAt(1, "ELU", 0)!.My) + Math.Abs(split.ForcesAt(1, "ELU", 0)!.Mz), 3, 60);
+        var (foundation, state) = (split.Set.Model!.Foundations[0], split.Set.States.Single(s => s.Name == "ELU").State!);
+        var r = FoundationChecks.Reaction(split.Set, state, "ELU", 1);
+        var expected = whole.Set.States.Single(s => s.Name == "ELU").State!.Reaction(7);
+        Assert.Equal(expected.Fx, r.Fx, 0.02);
+        Assert.Equal(expected.Fy, r.Fy, 0.02);
+        // O empuxo do quadro é a diferença para a reação da análise, no sentido do pilar interno.
+        var push = FoundationChecks.LeverFrame(split.Set, foundation, "ELU")!.Value.Thrust;
+        var raw = state.Reaction(1);
+        Assert.Equal((raw.Fx - r.Fx) * dx + (raw.Fy - r.Fy) * dy, push, 1e-6);
+        // A viga mudada depois do cálculo não aproveita o quadro antigo.
+        Assert.Null(FoundationChecks.LeverFrame(split.Set, foundation with { LeverBeam = new(0.30, 0.60) }, "ELU"));
+    }
+
+    // Pilares 1, 2 (divisa) e 3 (interno) com os topos 4, 5 e 6, vigas 4 (1–interno) e 5 (2–interno); sapatas centradas em 7 e 8.
+    private static StructuralModel Frame(double dx, double dy, bool levers)
+    {
+        var m = new StructuralModel();
+        var ecs = Reacao.Catalogs.Materials.Concrete.FromFck(30).SecantModulus;
+        var c30 = new Material("C30", ecs, 0, ecs / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
+        Node At(int id, double s, double z) => m.AddNode(id, s * dx, s * dy, z);
+        var (n1, n2, n3) = (At(1, -5, 0), At(2, 4, 0), At(3, 0, 0));
+        var (t1, t2, t3) = (At(4, -5, 3), At(5, 4, 3), At(6, 0, 3));
+        Node[] tops = [t1, t2, t3];
+        var bar = Rectangle(0.30, 0.30);
+        foreach (var (id, a, b) in new[] { (1, n1, t1), (2, n2, t2), (3, n3, t3), (4, t1, t3), (5, t2, t3) })
+            m.AddMember(new Member(id, a, b, bar, c30));
+        m.AddSupport(Support.Pinned(n3));
+        // Travado fora do plano.
+        m.AddSupport(new Support(t3, [false, true, false, false, false, false]) { Axes = new[,] { { dx, dy, 0 }, { -dy, dx, 0 }, { 0, 0, 1 } } });
+        double[] offsets = [0.40, -0.35];
+        Node[] edges = [n1, n2];
+        for (var i = 0; i < 2; i++)
+        {
+            if (!levers)
+            {
+                m.AddSupport(Support.Pinned(edges[i]));
+                continue;
+            }
+
+            var center = At(7 + i, (i == 0 ? -5 : 4) + offsets[i], 0);
+            m.AddSupport(Support.Pinned(center));
+            m.AddMember(new Member(6 + 2 * i, edges[i], center, Rectangle(0.25, 0.50), c30));
+            m.AddMember(new Member(7 + 2 * i, center, n3, Rectangle(0.25, 0.50), c30));
+        }
+
+        if (!levers)
+            m.Foundations = [.. Enumerable.Range(0, 2).Select(i => new Foundation(i + 1, FoundationKind.EdgeFooting, [new(i + 1, 0.3, 0.3)], 1.2, 1.2, 0.5, 0.05, 30000)
+            {
+                LeverNode = 3, LeverBeam = new(0.25, 0.50), OffsetX = offsets[i] * dx, OffsetY = offsets[i] * dy, SoilPressure = 200,
+            })];
+        var g = new LoadCase("G");
+        for (var i = 0; i < 3; i++)
+            g.Add(new NodalLoad(tops[i], 5 * dx, 5 * dy, -200 - 100 * i));
+        m.AddLoadCase(g);
+        m.AddCombination(new LoadCombination("ELU", [(g, 1.4)]) { Kind = CombinationKind.UltimateNormal });
+        return m;
+    }
+
     private static Section Rectangle(double b, double h) => new($"{b}x{h}", b * h, b * h * h * h / 12, h * b * b * b / 12, 0.2 * b * b * b * h);
 }

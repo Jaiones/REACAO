@@ -165,7 +165,23 @@ public sealed class RectangularColumnSection
         (double N, double M) At(double e0)
         {
             double sn = 0, sm = 0;
-            for (var i = 0; i < _rowA.Length; i++)
+            var i = 0;
+            if (_concrete.FckMPa <= 50 && Vector.IsHardwareAccelerated) // como em Resultant
+            {
+                var (ec2, peak) = (_concrete.EpsC2, scale * _concrete.Stress(_concrete.EpsC2));
+                Vector<double> vn = default, vm = default;
+                for (; i + Vector<double>.Count <= _rowA.Length; i += Vector<double>.Count)
+                {
+                    var y = new Vector<double>(_rowY, i);
+                    var q = Vector<double>.One - Vector.Min(Vector.Max(new Vector<double>(e0) + curvature * y, Vector<double>.Zero) / ec2, Vector<double>.One);
+                    var f = (Vector<double>.One - q * q) * new Vector<double>(_rowA, i);
+                    (vn, vm) = (vn + f, vm + f * y);
+                }
+
+                (sn, sm) = (peak * Vector.Sum(vn), peak * Vector.Sum(vm));
+            }
+
+            for (; i < _rowA.Length; i++)
             {
                 var f = scale * _concrete.Stress(Math.Min(e0 + curvature * _rowY[i], ecu)) * _rowA[i];
                 (sn, sm) = (sn + f, sm + f * _rowY[i]);
@@ -181,35 +197,9 @@ public sealed class RectangularColumnSection
         }
 
         var (lo, hi) = (-0.05, ecu - curvature * _h / 2);
-        if (hi <= lo) return null;
-        var (flo, fhi) = (At(lo).N - n, At(hi).N - n);
-        if (fhi < 0 || flo > 0) return null;
-        // N cresce com e0: falsa posição com o passo de Illinois acha o equilíbrio em ~8 contas, contra ~32 da bissecção
-        // (a rigidez secante e a curva do método geral pedem centenas destas por pilar; a janela Concreto esperava por elas).
-        var tol = 1e-12 * (fhi - flo);
-        var side = 0;
-        for (var i = 0; i < 100 && hi - lo > 1e-11; i++)
-        {
-            var x = fhi > flo ? (lo * fhi - hi * flo) / (fhi - flo) : (lo + hi) / 2;
-            if (!(x > lo && x < hi)) x = (lo + hi) / 2;
-            var at = At(x);
-            var fx = at.N - n;
-            if (Math.Abs(fx) <= tol) return at.M;
-            if (fx < 0)
-            {
-                (lo, flo) = (x, fx);
-                if (side == -1) fhi /= 2;
-                side = -1;
-            }
-            else
-            {
-                (hi, fhi) = (x, fx);
-                if (side == 1) flo /= 2;
-                side = 1;
-            }
-        }
-
-        return At((lo + hi) / 2).M;
+        if (hi <= lo || At(hi).N - n is not (>= 0 and var above) || At(lo).N - n is not (<= 0 and var below)) return null;
+        // 1e-11 de deformação já não muda o momento.
+        return At(Root(e => At(e).N - n, lo, below, hi, above, 1e-11)).M;
     }
 
     /// <summary>
@@ -229,7 +219,31 @@ public sealed class RectangularColumnSection
         {
             double a = 0, ax = 0, ay = 0, axx = 0, ayy = 0, axy = 0;
             void Add(double k, double x, double y) => (a, ax, ay, axx, ayy, axy) = (a + k, ax + k * x, ay + k * y, axx + k * x * x, ayy + k * y * y, axy + k * x * y);
-            for (var i = 0; i < _a.Length; i++)
+            var i = 0;
+            if (_concrete.FckMPa <= 50 && Vector.IsHardwareAccelerated) // como em Resultant
+            {
+                var (ec2, peak) = (_concrete.EpsC2, _concrete.Stress(_concrete.EpsC2));
+                Vector<double> v = default, vx = default, vy = default, vxx = default, vyy = default, vxy = default;
+                for (; i + Vector<double>.Count <= _a.Length; i += Vector<double>.Count)
+                {
+                    var (x, y, k) = (new Vector<double>(_x, i), new Vector<double>(_y, i), new Vector<double>(e1));
+                    if (step > 0)
+                    {
+                        var strain = new Vector<double>(e0) + kx * y + ky * x;
+                        var r = Vector<double>.One - Vector.Min(strain / ec2, Vector<double>.One);
+                        var secant = Vector.ConditionalSelect(Vector.LessThan(strain, new Vector<double>(1e-6)), k, peak * (Vector<double>.One - r * r) / strain);
+                        k = Vector.ConditionalSelect(Vector.GreaterThan(strain, Vector<double>.Zero), secant, Vector<double>.Zero);
+                    }
+
+                    k *= new Vector<double>(_a, i);
+                    var (sx, sy) = (k * x, k * y);
+                    (v, vx, vy, vxx, vyy, vxy) = (v + k, vx + sx, vy + sy, vxx + sx * x, vyy + sy * y, vxy + sx * y);
+                }
+
+                (a, ax, ay, axx, ayy, axy) = (Vector.Sum(v), Vector.Sum(vx), Vector.Sum(vy), Vector.Sum(vxx), Vector.Sum(vyy), Vector.Sum(vxy));
+            }
+
+            for (; i < _a.Length; i++)
             {
                 var strain = e0 + kx * _y[i] + ky * _x[i];
                 if (step == 0 || strain > 0)
@@ -259,6 +273,15 @@ public sealed class RectangularColumnSection
         return 1;
     }
 
+    /// <summary>A maior <see cref="SteelTension(double, double, double)"/> dos esforços dados; para na primeira barra que escoa.</summary>
+    public double SteelTension(IEnumerable<(double N, double Mx, double My)> forces)
+    {
+        var most = 0.0;
+        foreach (var (n, mx, my) in forces)
+            if ((most = Math.Max(most, SteelTension(n, mx, my))) >= 1) break;
+        return most;
+    }
+
     /// <summary>
     /// Rigidez secante (EI)sec da reta AB da Figura 15.1 (15.3.1): na curva com 1,10·fcd e N = Nd/γf3, o ponto B tem
     /// M = MRd/γf3, com MRd o resistente de cálculo sob Nd (17.2.2). kN·m². Null se a curva não chega a B.
@@ -275,14 +298,8 @@ public sealed class RectangularColumnSection
             if ((MomentAtCurvature(n, hi) ?? 0) < target) return null;
         }
 
-        // Até 1e-9 da curvatura: a rigidez sai com 9 algarismos (antes eram 60 passos, ~18 deles sem efeito).
-        for (var i = 0; i < 60 && hi - lo > 1e-9 * hi; i++)
-        {
-            var mid = (lo + hi) / 2;
-            if ((MomentAtCurvature(n, mid) ?? double.PositiveInfinity) < target) lo = mid; else hi = mid;
-        }
-
-        return target / ((lo + hi) / 2);
+        if (!(MomentAtCurvature(n, lo) < target)) return double.PositiveInfinity; // barras tortas: o momento de B já existe sem curvatura
+        return target / Root(k => (MomentAtCurvature(n, k) ?? double.PositiveInfinity) - target, lo, MomentAtCurvature(n, lo)!.Value - target, hi, MomentAtCurvature(n, hi)!.Value - target, 1e-12);
     }
 
     /// <summary>Altura da seção, em Y, m.</summary>
@@ -307,38 +324,41 @@ public sealed class RectangularColumnSection
         var (lo, hi) = (Math.Log(1e-6 * _h), Math.Log(1e4 * (_b + _h)));
         var (below, above) = (Resultant(theta, Math.Exp(lo)).N - nd, Resultant(theta, Math.Exp(hi)).N - nd);
         if (above < 0 || below > 0) return null;
-        // Tração máxima: a raiz é a própria ponta, e o sinal de f não a separa do resto.
-        if (below == 0) hi = lo;
-        // Chandrupatla (1997): interpolação quadrática inversa quando ela é confiável, senão bissecção.
+        var (_, mx, my) = Resultant(theta, Math.Exp(Root(u => Resultant(theta, Math.Exp(u)).N - nd, lo, below, hi, above, 1e-11)));
+        return (mx, my);
+    }
+
+    /// <summary>
+    /// Raiz de f entre <paramref name="lo"/> (f ≤ 0) e <paramref name="hi"/> (f ≥ 0) por Chandrupatla (1997): interpolação quadrática
+    /// inversa quando ela é confiável, senão bissecção.
+    /// </summary>
+    private static double Root(Func<double, double> function, double lo, double below, double hi, double above, double tolerance)
+    {
+        // A raiz na própria ponta: o sinal de f não a separa do resto.
+        if (below == 0) return lo;
         var (x1, f1, x2, f2) = (lo, below, hi, above);
         var t = 0.5;
-        while (hi > lo)
+        while (true)
         {
             var x = x1 + t * (x2 - x1);
-            var f = Resultant(theta, Math.Exp(x)).N - nd;
+            var f = function(x);
             // x1 é sempre o ponto novo, x2 o do outro lado da raiz e x3 o que saiu.
             double x3, f3;
             if (f < 0 == f1 < 0) (x3, f3) = (x1, f1);
             else (x3, f3, x2, f2) = (x2, f2, x1, f1);
             (x1, f1) = (x, f);
             var width = Math.Abs(x2 - x1);
-            if (width <= 1e-11)
-            {
-                lo = hi = Math.Abs(f1) < Math.Abs(f2) ? x1 : x2;
-                break;
-            }
+            if (width <= tolerance)
+                return Math.Abs(f1) < Math.Abs(f2) ? x1 : x2;
 
             var (xi, phi) = ((x1 - x2) / (x3 - x2), (f1 - f2) / (f3 - f2));
             t = phi * phi < xi && (1 - phi) * (1 - phi) < 1 - xi
                 ? f1 / (f2 - f1) * f3 / (f2 - f3) + (x3 - x1) / (x2 - x1) * f1 / (f3 - f1) * f2 / (f3 - f2)
                 : 0.5;
             // Perto da raiz o passo cai logo do outro lado dela, e o intervalo fecha.
-            var edge = Math.Min(0.5, 0.5e-11 / width);
+            var edge = Math.Min(0.5, tolerance / 2 / width);
             t = Math.Clamp(t, edge, 1 - edge);
         }
-
-        var (_, mx, my) = Resultant(theta, Math.Exp((lo + hi) / 2));
-        return (mx, my);
     }
 
     /// <summary>
@@ -408,9 +428,10 @@ public sealed class RectangularColumnSection
         var at = (nd - low) / step;
         // Perto da tração e da compressão máximas a envoltória fecha: vale a conta inteira.
         if (!(at >= 1 && at < Slices - 1)) return false;
-        var k = (int)at;
         double? Reach(int i) => EdgeAcross(_slices[i] ??= new Ring(low + i * step, new Corner?[72]), mxd / m, myd / m, 72);
-        return Reach(k) is { } p && Reach(k + 1) is { } q && m < 0.98 * utilization * (p + (at - k) * (q - p));
+        // Primeiro entre fatias espaçadas, que servem a muitas combinações e bastam para as folgadas; depois entre as vizinhas.
+        bool Inside(int wide) => (int)at / wide * wide is var k && Reach(k) is { } p && Reach(k + wide) is { } q && m < 0.98 * utilization * (p + (at - k) / wide * (q - p));
+        return Inside(8) || Inside(1);
     }
 
     // Vértices da envoltória sob a última normal: os casos de momento de uma combinação, nos dois sentidos, usam os mesmos.

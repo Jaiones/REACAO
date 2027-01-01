@@ -72,6 +72,8 @@
   "plate.slabFiller": "Cubeta",
   "plate.slabProduct": "Produto do catálogo",
   "plate.slabTotal": "Altura total",
+  "plate.slabSpacing": "Entre-eixo das vigotas",
+  "plate.slabRib": "Largura da nervura",
   "plate.slabTopping": "Capa ou mesa",
   "plate.slabDirection": "Direção",
   "plate.slabDirection.x": "Ao longo de X",

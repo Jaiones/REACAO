@@ -344,6 +344,13 @@ public static class FoundationChecks
         return (ma - ex * n, mb - ey * n);
     }
 
+    /// <summary>Momento no pé do pilar e empuxo na base que a viga alavanca da sapata de divisa dá nesta combinação, já dentro dos esforços.</summary>
+    public static (double Moment, double Thrust)? LeverFrame(ResultSet set, Foundation f, string combination) => LeverFrames.Of(set).At(f, combination);
+
+    /// <summary>Reação do nó na combinação, com a parcela das vigas alavanca (que não estão no modelo de análise).</summary>
+    /// <exception cref="KeyNotFoundException">O nó não tem apoio.</exception>
+    public static SupportReaction Reaction(ResultSet set, IResultState state, string combination, int node) => LeverFrames.Of(set).Reaction(state, combination, node);
+
     private static Func<int, IReadOnlyList<FoundationLoad>> Loads(StructuralModel model, Foundation f, ResultSet set, ResultDesignForces forces)
     {
         var increase = Criteria(model.DesignCriteria).WindSoilIncrease;
@@ -362,7 +369,7 @@ public static class FoundationChecks
                 SupportReaction r;
                 try
                 {
-                    r = state.Reaction(node);
+                    r = LeverFrames.Of(set).Reaction(state, c.Name, node);
                 }
                 catch (KeyNotFoundException)
                 {
@@ -373,7 +380,7 @@ public static class FoundationChecks
                 var (ma, mb) = center(model.FindNode(node) is { } at ? (at.X, at.Y) : (0, 0), r.Fz, -r.My, r.Mx);
                 double ha = -r.Fx, hb = -r.Fy;
                 loads.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos,
-                    ha * cos + hb * sin, -ha * sin + hb * cos) { SoilFactor = c.Ultimate ? 1 : SoilFactor(model, c.Name, increase), QuasiPermanent = IsQuasiPermanent(model, c.Name) });
+                    ha * cos + hb * sin, -ha * sin + hb * cos) { LeverFrame = LeverFrame(set, f, c.Name), SoilFactor = c.Ultimate ? 1 : SoilFactor(model, c.Name, increase), QuasiPermanent = IsQuasiPermanent(model, c.Name) });
             }
 
             return loads;

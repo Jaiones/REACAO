@@ -605,6 +605,8 @@ public static class AnalysisRunner
                 $"2ª ordem: cada barra de pórtico foi dividida em {SecondOrderDivisions} trechos só nesta análise, para pegar o efeito P-δ dentro da barra.", []));
         if (MissingPhysicalNonlinearity(document) is { } nlf)
             messages.Add(nlf);
+        if (CantileverColumns(document) is { } cantilevers)
+            messages.Add(cantilevers);
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;
@@ -917,7 +919,7 @@ public static class AnalysisRunner
     /// <summary>
     /// Lajes de concreto armado puxadas no próprio plano além de fctd na combinação última: transferência entre paredes de
     /// contraventamento, laje que trabalha como viga deitada. A verificação das lajes só olha momentos e cortantes fora do
-    /// plano, e a tração passava sem aviso. As de baixo de fctd ficam caladas: o concreto não fissura só por ela.
+    /// plano, e a tração passava sem aviso. Hoje ela entra nas barras das maciças e das nervuradas em duas direções. As de baixo de fctd ficam caladas: o concreto não fissura só por ela.
     /// </summary>
     internal static IEnumerable<ResultMessage> PulledSlabs(StructuralModel model, IReadOnlyList<(string Name, IResultState State)> combined)
     {
@@ -946,7 +948,10 @@ public static class AnalysisRunner
                 })).DefaultIfEmpty().MaxBy(x => x.Ratio);
             if (worst.Ratio > 1)
                 yield return new ResultMessage(MessageSeverity.Warning, "LAJE_TRACIONADA_NO_PLANO", string.Create(br,
-                    $"Laje {plate.Name ?? plate.Id.ToString(br)}: tração no próprio plano de até {worst.Force:0} kN/m na combinação \"{worst.Name}\", acima do que o concreto resiste sem fissurar, e a verificação da laje só olha a flexão e a cortante. Some à armadura da laje, nas duas faces juntas, {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força."),
+                    $"Laje {plate.Name ?? plate.Id.ToString(br)}: tração no próprio plano de até {worst.Force:0} kN/m na combinação \"{worst.Name}\", acima do que o concreto resiste sem fissurar. ")
+                    + (plate.System is null or { Type: SlabType.Solid } or { Type: SlabType.Ribbed, TwoWay: true }
+                        ? string.Create(br, $"As barras pedidas na verificação já levam essa tração ({worst.Force / 43.478:0.0} cm²/m nas duas faces juntas, N/fyd com CA-50): ancore e emende para ela junto das paredes e dos pilares que recebem a força.")
+                        : string.Create(br, $"A verificação deste tipo de laje só olha a flexão e a cortante: some à armadura, nas duas faces juntas, {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força.")),
                     [new EntityRef(EntityKind.Plate, plate.Id)]);
         }
     }
@@ -1040,6 +1045,37 @@ public static class AnalysisRunner
         return new ResultMessage(MessageSeverity.Warning, "CONCRETO_SEM_NAO_LINEARIDADE_FISICA",
             "Pórtico de concreto sem a não linearidade física aproximada (NBR 6118:2023, 15.7.3: 0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes) em todas as peças: "
             + "o γz, os deslocamentos e os esforços saíram com rigidez acima da que a norma aceita, contra a segurança. Ligue-a na aba Concreto e calcule de novo.", []);
+    }
+
+    /// <summary>
+    /// Prumadas de concreto com todas as vigas rotuladas e fator acima de 0,4: o pilar trabalha em balanço, engastado só na
+    /// base, e El Debs (Concreto pré-moldado, 2000, 3.7) usa 0,4·EI no lugar do fator de pórtico. Parede ou barra de
+    /// contraventamento no modelo calam o aviso.
+    /// </summary>
+    internal static ResultMessage? CantileverColumns(ModelDocument document)
+    {
+        var roles = document.Members.Values.Select(m => (Member: m, Editing.CriterionEdits.Effective(document, m).Role)).ToList();
+        if (roles.Any(r => r.Role == MemberRole.Brace) || document.Plates.Values.Any(p => p.Kind == PlateKind.Wall))
+            return null;
+        static (double, double) Plan(Node n) => (Math.Round(n.X, 3), Math.Round(n.Y, 3));
+        var ends = roles.Where(r => r.Role != MemberRole.Column)
+            .SelectMany(r => new[] { (At: Plan(r.Member.Start), r.Member.Start.Z, r.Member.ConnectionAtStart.My), (At: Plan(r.Member.End), r.Member.End.Z, r.Member.ConnectionAtEnd.My) }).ToLookup(e => e.At);
+        var slabs = document.Plates.Values.Where(p => p is { Kind: PlateKind.Slab, Hinged: false }).ToList();
+        var soft = new List<Member>();
+        foreach (var line in roles.Where(r => r.Role == MemberRole.Column && r.Member.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete && Plan(r.Member.Start) == Plan(r.Member.End))
+                     .Select(r => r.Member).GroupBy(m => Plan(m.Start)))
+        {
+            var nodes = line.SelectMany(m => new[] { m.Start, m.End }).DistinctBy(n => n.Id).ToList();
+            var (low, high) = (nodes.Min(n => n.Z), nodes.Max(n => n.Z));
+            var beams = ends[line.Key].Where(e => e.Z > low + 1e-3 && e.Z <= high + 1e-3).ToList();
+            if (beams.Count > 0 && beams.All(b => b.My == 0) && !nodes.Any(n => n.Z > low + 1e-3 && slabs.Any(p => SlabChecks.OnPlane(p, n))))
+                soft.AddRange(line.Where(m => Math.Max(m.Modifiers?.BendingY ?? 1, m.Modifiers?.BendingZ ?? 1) > 0.4 + 1e-9));
+        }
+
+        return soft.Count == 0 ? null : new ResultMessage(MessageSeverity.Warning, "PILAR_EM_BALANCO_RIGIDEZ",
+            $"{(soft.Count == 1 ? "Um pilar de concreto recebe" : $"{soft.Count} pilares de concreto recebem")} só vigas rotuladas e {(soft.Count == 1 ? "trabalha" : "trabalham")} em balanço, com a rigidez à flexão acima de 0,4·EcIc. "
+            + "O 0,8 da NBR 6118:2023, 15.7.3, vale para pilares de pórtico; no engastado só na base, El Debs (Concreto pré-moldado, 2000, 3.7) usa 0,4, e com 0,8 o γz e os deslocamentos saem menores, contra a segurança. "
+            + "Se nada mais trava o prédio, digite 0,4 nos pilares, na configuração do concreto, e calcule de novo.", [.. soft.Select(m => new EntityRef(EntityKind.Member, m.Id))]);
     }
 
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)

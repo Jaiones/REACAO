@@ -130,6 +130,12 @@ public sealed record IfcPlan(IReadOnlyList<IfcPlanStorey> Storeys, IReadOnlyList
     /// <summary>Faces 3D dos elementos (sem recortar as aberturas), para a vista 3D.</summary>
     public IReadOnlyList<IfcPlanFace> Faces { get; init; } = [];
 
+    /// <summary>
+    /// Deslocamento (m) já somado a todas as coordenadas, para trazer um IFC em coordenadas geográficas para perto da
+    /// origem; zero quando o desenho já estava perto. Ponto do arquivo = ponto da planta − deslocamento.
+    /// </summary>
+    public (double X, double Y) Offset { get; init; }
+
     /// <summary>Camada de uma linha do pavimento: "pavimento · classe".</summary>
     public static string Layer(string storey, string ifcClass) => storey + " · " + ifcClass;
 }
@@ -147,7 +153,14 @@ public static class IfcPlanCut
 
     private const string NoStorey = "Sem pavimento";
 
-    public static IfcPlan Read(string text)
+    /// <summary>Distância da origem (m) acima da qual o desenho é trazido para perto dela.</summary>
+    public const double FarAway = 10_000;
+
+    /// <param name="offset">
+    /// Deslocamento a usar num IFC longe da origem (o de outro IFC da mesma obra, para os dois ficarem alinhados); sem ele,
+    /// vale o ponto do terreno (IfcSite), o mesmo em todos os arquivos da obra, ou o canto do desenho arredondado ao quilômetro.
+    /// </param>
+    public static IfcPlan Read(string text, (double X, double Y)? offset = null)
     {
         DatabaseIfc db;
         using (var reader = new StringReader(IfcImporter.Normalized(text)))
@@ -158,6 +171,19 @@ public static class IfcPlanCut
         // Pavimento de cada elemento: o que o contém, ou o do elemento de que ele é parte (parede-cortina, escada).
         var storeys = db.OfType<IfcBuildingStorey>().Select(s => (Storey: s, Elevation: Elevation(s) * length))
             .OrderBy(s => s.Elevation).ToList();
+        // Cota do pavimento no arquivo (Elevation) contra a da geometria (posicionamento): no Esplanades o terreno sobe 14,3 m
+        // e as peças ficam 14,3 m acima das cotas dos pavimentos, e nenhuma parede chegava ao piso do corte. A geometria desce.
+        var dz = storeys.Where(s => s.Storey.ObjectPlacement is not null)
+            .Select(s => IfcImporter.Placement(s.Storey.ObjectPlacement)([0, 0, 0])[2] * length - s.Elevation).OrderBy(v => v).ToList() is { Count: > 0 } diffs
+            ? diffs[diffs.Count / 2] : 0;
+        if (Math.Abs(dz) < 1e-6)
+            dz = 0;
+        double[] Down(double[] p)
+        {
+            p[2] -= dz;
+            return p;
+        }
+
         string Name(IfcBuildingStorey s) => string.IsNullOrWhiteSpace(s.Name) ? $"Pavimento {storeys.FindIndex(x => x.Storey == s) + 1}" : s.Name.Trim();
         IfcBuildingStorey? StoreyOf(IfcObjectDefinition o)
         {
@@ -190,7 +216,7 @@ public static class IfcPlanCut
             var place = IfcImporter.Placement(element.ObjectPlacement);
             foreach (var rep in element.Representation.Representations.Where(r => r.RepresentationIdentifier is "Body" or "Facetation" or null or ""))
                 foreach (var item in rep.Items)
-                    Collect(item, p => Scale(place(p), length), faces, skipped);
+                    Collect(item, p => Down(Scale(place(p), length)), faces, skipped);
             if (faces.Count == 0)
                 continue;
 
@@ -204,8 +230,7 @@ public static class IfcPlanCut
                 cut = (zMin + zMax) / 2;
             var layer = IfcPlan.Layer(storey is null ? NoStorey : Name(storey), element.StepClassName);
             var color = Color(element);
-            // shortcut: só o contorno externo de cada face (portas e janelas não vazam a parede no 3D); recortar pelos vãos se pedirem.
-            solids.AddRange(faces.Where(f => f.Count > 0 && f[0].Count >= 3).Select(f => new IfcPlanFace(layer, color, f[0], floor)));
+            var holes3D = new List<List<double[]>>();
             var segments = faces.SelectMany(f => Cut(f, cut)).ToList();
             // Parede que começa acima do corte (sanca, testeira, fechamento sobre o forro) não desce ao piso: fica no desenho,
             // mas não tem eixo, para a proposta não pôr viga nem pilar sobre ela (no Duplex, pilar no meio da sala).
@@ -219,7 +244,8 @@ public static class IfcPlanCut
                 var at = IfcImporter.Placement(opening.ObjectPlacement);
                 foreach (var rep in opening.Representation.Representations)
                     foreach (var item in rep.Items)
-                        Collect(item, p => Scale(at(p), length), holeFaces, skipped);
+                        Collect(item, p => Down(Scale(at(p), length)), holeFaces, skipped);
+                holes3D.Add(holeFaces.SelectMany(f => f).SelectMany(l => l).ToList());
                 var hole = holeFaces.SelectMany(f => Cut(f, cut)).ToList();
                 if (hole.Count > 0)
                     segments = Subtract(segments, hole);
@@ -239,6 +265,11 @@ public static class IfcPlanCut
                     }
                 }
             }
+
+            // Faces do 3D: o contorno externo de cada face, com os vãos de porta e janela vazados nas faces verticais retangulares
+            // (parede), para a viga que passa pela janela aparecer. Face com furo próprio (B-rep) fica cheia.
+            foreach (var f in faces.Where(f => f.Count > 0 && f[0].Count >= 3))
+                solids.AddRange(Pierce(f[0], holes3D).Select(piece => new IfcPlanFace(layer, color, piece, floor)));
 
             if (axis is { } ax)
             {
@@ -263,11 +294,39 @@ public static class IfcPlanCut
                 });
         }
 
+        if (dz != 0)
+            warnings.Add($"As peças do IFC estavam {dz:0.###} m acima das cotas dos pavimentos (terreno ou edifício posicionado acima do zero): desceram para casar com os pavimentos.");
         foreach (var (kind, count) in skipped)
             warnings.Add($"{count} forma(s) {kind} não desenhada(s) na planta de referência.");
+
+        // Coordenadas geográficas (UTM a milhares de km): o desenho longe do modelo e com pouca precisão no 3D. Tudo anda junto
+        // (linhas, paredes, faces), para a proposta de estrutura e a interferência continuarem casando com o desenho.
+        var shift = (X: 0.0, Y: 0.0);
+        if (lines.Count > 0)
+        {
+            var (cx, cy) = ((lines.Min(l => Math.Min(l.X1, l.X2)) + lines.Max(l => Math.Max(l.X1, l.X2))) / 2,
+                (lines.Min(l => Math.Min(l.Y1, l.Y2)) + lines.Max(l => Math.Max(l.Y1, l.Y2))) / 2);
+            if (double.Hypot(cx, cy) > FarAway)
+            {
+                var site = db.OfType<IfcSite>().Select(x => IfcImporter.Placement(x.ObjectPlacement)([0, 0, 0])).Select(q => (X: q[0] * length, Y: q[1] * length))
+                    .FirstOrDefault(q => double.Hypot(cx - q.X, cy - q.Y) < FarAway);
+                var (ox, oy) = offset ?? (site != default ? site : (Math.Floor(lines.Min(l => Math.Min(l.X1, l.X2)) / 1000) * 1000,
+                    Math.Floor(lines.Min(l => Math.Min(l.Y1, l.Y2)) / 1000) * 1000));
+                shift = (-ox, -oy);
+                for (var i = 0; i < lines.Count; i++)
+                    lines[i] = lines[i] with { X1 = lines[i].X1 - ox, Y1 = lines[i].Y1 - oy, X2 = lines[i].X2 - ox, Y2 = lines[i].Y2 - oy };
+                for (var i = 0; i < walls.Count; i++)
+                    walls[i] = walls[i] with { X1 = walls[i].X1 - ox, Y1 = walls[i].Y1 - oy, X2 = walls[i].X2 - ox, Y2 = walls[i].Y2 - oy };
+                foreach (var point in solids.SelectMany(f => f.Points).Distinct(ReferenceEqualityComparer.Instance).Cast<double[]>())
+                    (point[0], point[1]) = (point[0] - ox, point[1] - oy);
+                warnings.Insert(0, $"IFC em coordenadas geográficas: o desenho foi trazido para perto da origem, deslocado de "
+                    + $"{-ox:0.###} m em x e {-oy:0.###} m em y ({(offset is not null ? "o mesmo do outro IFC da obra" : site != default ? "o ponto do terreno, IfcSite" : "canto do desenho arredondado ao quilômetro")}).");
+            }
+        }
+
         if (lines.Count == 0)
             warnings.Add("O arquivo não tem elementos com forma que o Reação saiba cortar (extrusão, malha de faces ou B-rep facetado).");
-        return new IfcPlan(storeys.Select(s => new IfcPlanStorey(Name(s.Storey), s.Elevation)).ToList(), lines, warnings) { Walls = walls, Faces = solids };
+        return new IfcPlan(storeys.Select(s => new IfcPlanStorey(Name(s.Storey), s.Elevation)).ToList(), lines, warnings) { Walls = walls, Faces = solids, Offset = shift };
     }
 
     /// <summary>Propriedade booleana do Pset_WallCommon na própria parede (vale primeiro) ou no tipo dela.</summary>
@@ -375,6 +434,28 @@ public static class IfcPlanCut
                     faces.Add(Loops(f, place));
                 break;
 
+#pragma warning disable CS0618 // obsoleta no IFC4, mas é a forma das janelas e portas de arquivos IFC2x3 (Duplex, Clínica)
+            case IfcFaceBasedSurfaceModel fb:
+                foreach (var shell in fb.FbsmFaces)
+                    foreach (var f in shell.CfsFaces)
+                        faces.Add(Loops(f, place));
+                break;
+#pragma warning restore CS0618
+
+            case IfcBoundingBox box:
+            {
+                // Caixa (objeto sem forma detalhada): as seis faces.
+                var corner = Point(box.Corner);
+                double[] P(int i, int j, int k) => place([corner[0] + i * box.XDim, corner[1] + j * box.YDim, corner[2] + k * box.ZDim]);
+                faces.Add([[P(0, 0, 0), P(1, 0, 0), P(1, 1, 0), P(0, 1, 0)]]);
+                faces.Add([[P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1)]]);
+                faces.Add([[P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1)]]);
+                faces.Add([[P(0, 1, 0), P(1, 1, 0), P(1, 1, 1), P(0, 1, 1)]]);
+                faces.Add([[P(0, 0, 0), P(0, 1, 0), P(0, 1, 1), P(0, 0, 1)]]);
+                faces.Add([[P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1)]]);
+                break;
+            }
+
             case IfcShellBasedSurfaceModel s:
                 foreach (var shell in s.SbsmBoundary.OfType<IfcConnectedFaceSet>())
                     foreach (var f in shell.CfsFaces)
@@ -400,6 +481,66 @@ public static class IfcPlanCut
                 skipped[name] = skipped.TryGetValue(name, out var c) ? c + 1 : 1;
                 break;
         }
+    }
+
+    /// <summary>
+    /// Face vertical retangular sem os vãos que a atravessam (caixa do vão no plano da face), em até quatro retângulos por
+    /// vão: esquerda, direita, abaixo e acima. Outra face volta inteira.
+    /// </summary>
+    internal static List<List<double[]>> Pierce(List<double[]> face, IReadOnlyList<List<double[]>> holes)
+    {
+        if (holes.Count == 0 || face.Count != 4)
+            return [face];
+        // Normal horizontal da face (Newell); face inclinada ou deitada fica inteira.
+        var (nx, ny, nz) = (0.0, 0.0, 0.0);
+        for (var i = 0; i < 4; i++)
+        {
+            var (a, b) = (face[i], face[(i + 1) % 4]);
+            nx += (a[1] - b[1]) * (a[2] + b[2]);
+            ny += (a[2] - b[2]) * (a[0] + b[0]);
+            nz += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+
+        var n = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+        if (n < 1e-12 || Math.Abs(nz / n) > 1e-6)
+            return [face];
+        (nx, ny) = (nx / n, ny / n);
+        var (ux, uy) = (-ny, nx);
+        double U(double[] p) => p[0] * ux + p[1] * uy;
+        double D(double[] p) => (p[0] - face[0][0]) * nx + (p[1] - face[0][1]) * ny;
+        var (u0, u1, v0, v1) = (face.Min(U), face.Max(U), face.Min(p => p[2]), face.Max(p => p[2]));
+        const double tol = 1e-6;
+        if (face.Any(p => (Math.Abs(U(p) - u0) > tol && Math.Abs(U(p) - u1) > tol) || (Math.Abs(p[2] - v0) > tol && Math.Abs(p[2] - v1) > tol)))
+            return [face];
+
+        // Ponto do plano com u = 0 e z = 0: dele sai cada canto (u, z).
+        var (ox, oy) = (face[0][0] - U(face[0]) * ux, face[0][1] - U(face[0]) * uy);
+        List<double[]> Rect(double a0, double a1, double b0, double b1) =>
+            [[ox + a0 * ux, oy + a0 * uy, b0], [ox + a1 * ux, oy + a1 * uy, b0], [ox + a1 * ux, oy + a1 * uy, b1], [ox + a0 * ux, oy + a0 * uy, b1]];
+
+        var pieces = new List<(double A0, double A1, double B0, double B1)> { (u0, u1, v0, v1) };
+        foreach (var hole in holes.Where(h => h.Count > 0 && h.Min(D) <= tol && h.Max(D) >= -tol))
+        {
+            var (h0, h1, k0, k1) = (hole.Min(U), hole.Max(U), hole.Min(p => p[2]), hole.Max(p => p[2]));
+            var next = new List<(double, double, double, double)>();
+            foreach (var (a0, a1, b0, b1) in pieces)
+            {
+                var (c0, c1, d0, d1) = (Math.Max(a0, h0), Math.Min(a1, h1), Math.Max(b0, k0), Math.Min(b1, k1));
+                if (c1 - c0 <= tol || d1 - d0 <= tol)
+                {
+                    next.Add((a0, a1, b0, b1));
+                    continue;
+                }
+
+                foreach (var r in new[] { (a0, c0, b0, b1), (c1, a1, b0, b1), (c0, c1, b0, d0), (c0, c1, d1, b1) })
+                    if (r.Item2 - r.Item1 > tol && r.Item4 - r.Item3 > tol)
+                        next.Add(r);
+            }
+
+            pieces = next;
+        }
+
+        return pieces.Count == 1 && pieces[0] == (u0, u1, v0, v1) ? [face] : pieces.Select(r => Rect(r.A0, r.A1, r.B0, r.B1)).ToList();
     }
 
     private static List<List<double[]>> Loops(IfcFace f, Func<double[], double[]> place) =>

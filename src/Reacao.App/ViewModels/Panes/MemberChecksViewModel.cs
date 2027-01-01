@@ -190,6 +190,25 @@ public sealed partial class MemberChecksViewModel : Document
     /// <summary>Tela fechada: a verificação em andamento não preenche nem pinta mais nada.</summary>
     public void Abandon() => _run++;
 
+    // Verificação das barras por resultado, modelo e tela: fechar e reabrir a faixa refazia tudo (38 s no concreto da casa
+    // Beach Life, 1 484 combinações). O modelo da tela é o mesmo objeto enquanto o documento não muda (MemorialModel).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ResultSet, List<(StructuralModel Model, string Key, object Value)>> Kept = new();
+
+    private static T? KeptOf<T>(ResultSet set, StructuralModel model, string key) where T : class
+    {
+        var kept = Kept.GetOrCreateValue(set);
+        lock (kept)
+            return kept.FirstOrDefault(k => ReferenceEquals(k.Model, model) && k.Key == key).Value as T;
+    }
+
+    private static T Keep<T>(ResultSet set, StructuralModel model, string key, T value) where T : class
+    {
+        var kept = Kept.GetOrCreateValue(set);
+        lock (kept)
+            kept.Add((model, key, value));
+        return value;
+    }
+
     /// <summary>
     /// Verifica todas as barras em segundo plano (algumas contas levam segundos) e mostra o resultado. As barras são as do
     /// documento (<paramref name="document"/>): a barra que o cálculo dividiu em trechos é verificada inteira, com o
@@ -222,7 +241,8 @@ public sealed partial class MemberChecksViewModel : Document
             }
 
             // Lajes e punção (só na tela do concreto) saem mesmo sem barras de concreto.
-            var (slabs, ribbed, punching, deck, service, prestress) = await Task.Run(() => CheckSlabs(set, model));
+            var (slabs, ribbed, punching, deck, service, prestress) = KeptOf<SlabResults>(set, model, "slabs" + IsConcrete)?.Value
+                ?? Keep(set, model, "slabs" + IsConcrete, new SlabResults(await Task.Run(() => CheckSlabs(set, model)))).Value;
             if (run != _run)
                 return;
             FillSlabs(slabs, ribbed, punching);
@@ -268,14 +288,19 @@ public sealed partial class MemberChecksViewModel : Document
             }
 
             var designer = _designer ?? Steel(model);
-            var results = await Work.RunAsync(_l["progress.stage.members"], (progress, token) =>
+            var key = $"members {IsConcrete} {IsTimber} {designer.GetType().FullName}"; // a madeira usa a fachada do aço com outras barras
+            var again = KeptOf<IReadOnlyList<MemberCheckResult>>(set, model, key);
+            var results = again ?? await Work.RunAsync(_l["progress.stage.members"], (progress, token) =>
             {
                 var done = 0;
+                using var profiles = Reacao.Editor.Catalog.ProfileScope.For(model); // perfis do usuário gravados no arquivo
                 var checks = Reacao.Editor.Reports.ProjectMemorial.CheckWithProgress(designer, model, forces, ids,
                     n => progress.Report(new AnalysisProgress(done += n, ids.Count, "")), token);
                 // Espaçamento livre (18.3.2.2) como pendência da viga, como no memorial e no assistente.
                 return IsConcrete ? ConcreteMemberDesigner.WithDetailing(checks, model, forces, ConcreteMemberDesigner.SpacingIssues(model, forces, token)) : checks;
             });
+            if (again is null)
+                Keep(set, model, key, results);
             if (run != _run)
                 return;
             var sections = model.Members.ToDictionary(m => m.Id, m => m.Section.Name);

@@ -19,7 +19,7 @@ public interface IDialogs
 
     /// <summary>Escolha de seção no catálogo; nulo se o usuário cancelar.</summary>
     /// <param name="composite">Seção composta atual (formato 11): a janela reabre na disposição gravada.</param>
-    Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null);
+    Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null, bool lying = false);
 
     /// <summary>Janelinha de troca de perfil pela família do catálogo; devolve a seção escolhida ou nulo.</summary>
     Task<Reacao.Core.Model.Section?> PickReplacementAsync(ViewModels.Panes.ProfileSwapViewModel swap) =>
@@ -64,7 +64,7 @@ public sealed class NullDialogs : IDialogs, IFileDialogs
 
     public Task ShowErrorAsync(string title, string message) => Task.CompletedTask;
 
-    public Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null) =>
+    public Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null, bool lying = false) =>
         Task.FromResult<Reacao.Core.Model.Section?>(null);
 
     public Task<string?> PickOpenAsync() => Task.FromResult<string?>(null);

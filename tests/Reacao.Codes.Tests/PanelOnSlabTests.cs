@@ -61,4 +61,28 @@ public class PanelOnSlabTests
         var r = LinearStaticAnalysis.Run(model.Model, model.Model.LoadCases[0]);
         Assert.Equal(48, r.Equilibrium.Reactions.Fz, 6);
     }
+
+    /// <summary>
+    /// Pano com faixas do vento (formato 65): 2 m de borda a −3 kN/m² e 4 m a −1,5 kN/m², média (2·3 + 4·1,5)/6 = 2. Os elementos da
+    /// borda levam a pressão da faixa deles e a força total continua 2·24 = 48 kN.
+    /// </summary>
+    [Fact]
+    public void Wind_bands_reach_the_slab_elements()
+    {
+        var load = new PanelLoad(1, -2)
+        {
+            Bands = new PanelLoadBands(new Vector3(1, 0, 0), [new PanelLoadBand(0, -3), new PanelLoadBand(2, -1.5)], -2),
+        };
+        var model = Build(new LoadPanel(1, Rectangle), load);
+        Assert.Empty(model.LostLoads);
+        var pressures = model.Model.LoadCases[0].ShellPressures.ToList();
+        double CenterX(ShellPressure p) => p.Shell.Nodes.Average(n => n.X);
+        var edge = pressures.Where(p => CenterX(p) < 1.5).Select(p => p.Value).ToList();
+        var far = pressures.Where(p => CenterX(p) > 2.5).Select(p => p.Value).ToList();
+        Assert.NotEmpty(edge);
+        Assert.All(edge, v => Assert.Equal(edge[0], v, 9));
+        Assert.Equal(2.0, edge[0] / far[0], 6);
+        var r = LinearStaticAnalysis.Run(model.Model, model.Model.LoadCases[0]);
+        Assert.Equal(48, r.Equilibrium.Reactions.Fz, 6);
+    }
 }

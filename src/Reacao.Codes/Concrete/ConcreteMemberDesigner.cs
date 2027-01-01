@@ -49,9 +49,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     // Vez de cada peça: o pilar usa a armadura do lance de cima, a viga a dos pilares e a que passa por dentro no nó a das que a
-    // cruzam. Pilares de cima para baixo, vigas de fora e vigas de dentro.
+    // cruzam. Pilares de cima para baixo, vigas de fora e vigas de dentro; primeiro uma de cada corrida, que acha a bitola de todas as dela.
     private static double Turn(StructuralModel model, Member m) => !IsConcrete(m.Material) ? 0
-        : model.EffectiveDesign(m).Role == MemberRole.Column ? -1e9 - Math.Max(m.Start.Z, m.End.Z) : Inner(m) ? 1 : 0;
+        : model.EffectiveDesign(m).Role == MemberRole.Column ? -1e9 - Math.Max(m.Start.Z, m.End.Z) : (Inner(m) ? 1 : 0) + (RunMembers(model, m, anyWidth: true).Min() == m.Id ? 0 : 0.5);
 
     /// <summary>Material de concreto: pelo tipo ou, sem tipo, pela classe Cxx no campo de classe ou no nome.</summary>
     public static bool IsConcrete(Material material) =>
@@ -143,7 +143,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Viga baixa demais para as duas faces de armadura (d' ≥ d): reprova só esta barra, com o motivo.
         if (design.Role != MemberRole.Column && h <= 2 * edge + 1e-9)
             return Refuse(m, "SECAO_BAIXA", $"Altura de {h * 100:0.#} cm não comporta o cobrimento, o estribo e a armadura nas duas faces (precisa passar de {2 * edge * 100:0.#} cm): aumente a altura da viga.");
-        var (lists, delta) = design.Role == MemberRole.Column ? (combinations.Select(c => (Combination: c, Stations: forces.Stations(m.Id, c))).ToList(), 1.0)
+        var (lists, delta, floor) = design.Role == MemberRole.Column ? (combinations.Select(c => (Combination: c, Stations: forces.Stations(m.Id, c))).ToList(), 1.0, false)
             : UltimateStations(model, m, forces, combinations, criteria);
         var stations = lists.SelectMany(l => l.Stations.Select(f => (l.Combination, F: f))).ToList();
         if (stations.Count == 0)
@@ -168,8 +168,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             result = result with { Notes = [.. result.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "MOMENTO_REDISTRIBUIDO",
                 $"Momento negativo no pilar interno reduzido até δ = {delta:0.##}, com o positivo do vão e a cortante refeitos pelo equilíbrio (NBR 6118, 14.6.4.3)."
                 + (delta < MomentRedistribution.MinimumDelta(swayFrame: true) - 1e-9 ? " δ abaixo de 0,90 só vale em estrutura de nós fixos: confira a estabilidade global." : ""))] };
-        // UltimateStations repete a combinação com o piso quando ele passa do momento da análise.
-        if (lists.Count > combinations.Count)
+        if (floor)
             result = result with { Notes = [.. result.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "MOMENTO_POSITIVO_MINIMO",
                 "Momento positivo do vão aumentado para o que ele teria com engastamento perfeito nos apoios internos, porque a viga contínua está sobre apoios simples, sem pilares no modelo (NBR 6118, 14.6.6.1).")] };
         return WithAdopted(model, m, result, flexures);
@@ -192,8 +191,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var d = h - edge;
         // A mesa não muda a conta da viga-parede: tirante e bielas ficam na alma, e o banzo comprimido na largura dela é a favor da segurança.
         if (DeepBeam(model, m, h, d).Span is { } deepSpan)
-            return DeepBeamChecks(model, m, deepSpan, b, h, concrete, stations, forces, criteria) is var deepBeam && criteria.FireMinutes is { } required
-                ? deepBeam with { Notes = [.. deepBeam.Notes, FirePending(required, "viga-parede")] } : deepBeam;
+        {
+            var deepBeam = DeepBeamChecks(model, m, deepSpan, b, h, concrete, stations, forces, criteria);
+            if (criteria.FireMinutes is { } required)
+                deepBeam = deepBeam with { Notes = [.. deepBeam.Notes, FirePending(required, "viga-parede")] };
+            return criteria.Precast is null ? deepBeam : deepBeam with { Notes = [.. deepBeam.Notes, new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_COM_CAPA",
+                "Viga-parede com capa: a montagem e o contato entre os dois concretos não são verificados (viga com capa não verificada).", Precast with { Item = "6.3" })] };
+        }
         var ac = flange is null ? b * h : b * h + (flange.Width - b) * flange.Thickness;
         var maxAs = 0.04 * ac;
         var checks = new List<MemberCheck>();
@@ -246,6 +250,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("θ", criteria.StrutAngle ?? double.NaN, "°", "inclinação das bielas, do critério"),
                 Sym("Vc", shear.Vc, "kN", "parcela do concreto"), Sym("VSd,t", pulled > 0 ? pulled : double.NaN, "kN", "maior cortante com a seção toda tracionada, onde Vc = 0"), Sym("Asw,calc/s", shear.Required * 1e4, "cm²/m", "estribos calculados, sem a mínima"),
                 Sym("Asw/s", shear.AswPerS * 1e4, "cm²/m", "estribos (já com a mínima)"))) { Forces = shearAt.F });
+
+        var staged = StageChecks(model, m, forces, criteria, b, h, flange, edge, concrete);
+        checks.AddRange(staged.Checks);
+        notes.AddRange(staged.Notes);
 
         if (flange is not null && FlangeInterface(flange, b, d, concrete, stations) is { } joint)
         {
@@ -487,6 +495,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         var immediate = (whole - turn) * factor + turn * support.Factor;
         var total = (whole - turn) * factor * (1 + own.Creep) + turn * support.Factor * (1 + support.Creep);
+        // Viga com capa sem escora: o que a peça sozinha desce a mais, antes da parede.
+        var erected = overhang || own.Steel(true).As <= 0 ? 0 : ErectionDeflection(model, m, forces, criteria, b, h, edge, own.Steel(true).As, concrete, ecs, L, middle.EI,
+            [.. service.Select(s => (own.Along(s.Member, s.X), s.Member, s.X))]);
+        total += erected;
         // No balanço, a média das duas partes: δ = δimediata·(1 + αf).
         var creep = turn > 0 && immediate > 0 ? total / immediate - 1 : own.Creep;
         // Balanço: o vão equivalente é o dobro do comprimento (Tabela 13.3).
@@ -496,7 +508,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var camber = criteria.Camber ? BeamDeflection.Camber(total, allowed, spanL) : 0;
         var u = (total - camber) / allowed;
         List<MemberCheck> checks = [new MemberCheck("FLECHA", camber > 0 ? $"Flecha total, com contraflecha de {(camber * 1000).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"))} mm" : "Flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, m.Length / 2, u,
-            Step("FLECHA", "Flecha total com fissuração e fluência", (turn > 0 ? "δ = [(δel − δg)·Ecs·Ic/(EI)eq + δg·kv]·(1 + αf)" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf)") + (camber > 0 ? "; δ − δc ≤ δlim" : " ≤ δlim"), u,
+            Step("FLECHA", "Flecha total com fissuração e fluência", (turn > 0 ? "δ = [(δel − δg)·Ecs·Ic/(EI)eq + δg·kv]·(1 + αf)" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf)") + (erected > 0 ? " + δ1" : "") + (camber > 0 ? "; δ − δc ≤ δlim" : " ≤ δlim"), u,
                 Sym("δel", whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
                 Sym("δg", turn > 0 ? turn : double.NaN, "m", "parte da flecha elástica que vem do giro do apoio do balanço"),
                 Sym("kv", turn > 0 ? support.Factor : double.NaN, "", support.Member > 0 ? $"Ecs·Ic/(EI)eq do vão vizinho, barra {support.Member}" : "giro do apoio sem viga que continue o balanço"),
@@ -511,7 +523,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("a1", overhang && a1 > 0 ? a1 : double.NaN, "m", "trecho negativo a partir do apoio inicial"), Sym("a2", overhang && a2 > 0 ? a2 : double.NaN, "m", "trecho negativo a partir do apoio final"),
                 Sym("(EI)eq", ei, "kN·m²", a1 + a2 > 0 ? "rigidez ponderada (Figura 17.3)" : "rigidez equivalente"),
                 Sym("ρ'", own.RhoCompression > 0 ? own.RhoCompression * 100 : double.NaN, "%", overhang ? "armadura comprimida adotada no apoio do balanço" : "armadura comprimida adotada no meio do vão"),
-                Sym("αf", creep, "", criteria.FixedCreep is not null ? "fator da flecha diferida, digitado no critério" : turn > 0 ? "fator da flecha diferida, média do balanço e do giro" : "fator da flecha diferida"), Sym("δ", total, "m", "flecha total"),
+                Sym("αf", creep, "", criteria.FixedCreep is not null ? "fator da flecha diferida, digitado no critério" : turn > 0 ? "fator da flecha diferida, média do balanço e do giro" : "fator da flecha diferida"), Sym("δ1", erected > 0 ? erected : double.NaN, "m", "a mais da montagem sem escora, com o peso próprio na peça pré-moldada sozinha"), Sym("δ", total, "m", "flecha total"),
                 Sym("δc", camber > 0 ? camber : double.NaN, "m", "contraflecha, até ℓ/350 (Tabela 13.3)"), Sym("δlim", allowed, "m", "flecha limite")))];
 
         // Depois da parede (Tabela 13.3, efeitos em elementos não estruturais): da flecha final sai só o que com certeza veio
@@ -545,6 +557,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
         }
 
+        before += erected;
         var late = Math.Max(total - before, 0);
         checks.Add(new MemberCheck("FLECHA_PAREDE", "Flecha depois da parede", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, m.Length / 2, late / after,
             Step("FLECHA_PAREDE", "Flecha depois da construção da parede", "δp = δ − δ0,pp ≤ δp,lim", late / after,
@@ -760,7 +773,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Todas as frequentes: em cada face governa o maior momento de qualquer delas (a de vento pode passar da primeira).
         var available = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToHashSet();
         var service = model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent && available.Contains(c.Name))
-            .SelectMany(c => forces.Stations(m.Id, c.Name).Select(f => (Combination: c.Name, F: f))).ToList();
+            .SelectMany(c => ServiceWithErection(model, m, forces, criteria, forces.Stations(m.Id, c.Name)).Select(f => (Combination: c.Name, F: f))).ToList();
         if (service.Count == 0)
             return null;
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
@@ -1399,8 +1412,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // Sem ℓe informado, o comprimento vai de travamento a travamento em cada direção: nó sem viga, laje, diafragma ou
         // apoio que segure o deslocamento naquela direção não divide o pilar (o lance de cima ou de baixo entra junto).
         var axes = m.LocalAxes();
-        var (reachY, unbracedY, freeY) = BracedLength(model, m, new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
-        var (reachZ, unbracedZ, freeZ) = BracedLength(model, m, new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]));
+        var (reachY, unbracedY, freeY, footY) = BracedLength(model, m, new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
+        var (reachZ, unbracedZ, freeZ, footZ) = BracedLength(model, m, new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]));
         var (leY, leZ) = (Le(design.BucklingY, m, reachY, freeY), Le(design.BucklingZ, m, reachZ, freeZ));
         // Só quem balança tem ℓe maior que o próprio comprimento: com ℓe menor digitado, há travamento fora do modelo.
         (freeY, freeZ) = (freeY && leY > reachY * (1 + 1e-9), freeZ && leZ > reachZ * (1 + 1e-9));
@@ -1453,10 +1466,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             else if (nodes is { Count: > 0 })
                 notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FLAMBAGEM_SEM_TRAVAMENTO",
                     $"Em torno de {axis} nada trava o pilar no(s) nó(s) {string.Join(", ", nodes)}: ℓe = {le.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} m, somando os lances até o travamento (15.6). Informe ℓe se houver travamento fora do modelo."));
+        foreach (var (axis, typed, foot) in new[] { ("y", design.BucklingY, footY), ("z", design.BucklingZ, footZ) })
+            if (foot && typed is null)
+                notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "PE_SEM_TRAVAMENTO",
+                    $"O pé do pilar nasce em viga e, em torno de {axis}, só a rigidez lateral dela o segura: não há laje nem outra viga nessa direção. O comprimento de flambagem supõe o pé travado (15.6). Lance a laje ou uma viga nessa direção, ou informe ℓe."));
         if (ColumnOnBeam(model, m, concrete, criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn)) is { } onBeam)
             notes.Add(onBeam);
-        if (WiderAbove(model, m) is { } wider)
-            notes.Add(wider);
+        MemberCheck? onSmaller = null;
+        if (WiderAbove(model, m) is { } wider && (onSmaller = WiderStoreyCheck(model, m, wider, forces, combinations)) is null)
+            notes.Add(WiderNote(wider));
         notes.AddRange(EccentricBeams(model, m, b, h, circle, forces, combinations));
         // As combinações mais carregadas primeiro: as outras só são calculadas se não passarem com a armadura já achada.
         var ordered = combinations.Select(c => (Name: c, S: forces.Stations(m.Id, c))).Where(c => c.S.Count > 0)
@@ -1481,7 +1499,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     // Topo livre: αb = 1 (15.8.2 c, a favor da segurança), com o momento do engaste nas duas pontas do pilar
                     // biapoiado equivalente de 2ℓ, em que o engaste é o meio.
                     var y = Direction(h, b, leY, lambdaY, nd, freeY ? myMax : s[^1].My, freeY ? myMax : s[0].My, myMax, eccY, edge, concrete, circle, minimumFloor: false);
-                    var z = Direction(b, h, leZ, lambdaZ, nd, freeZ ? mzMax : s[^1].Mz, freeZ ? mzMax : s[0].Mz, mzMax, eccZ, edge, concrete, circle, minimumFloor: false);
+                    var z = Direction(b, h, leZ, lambdaZ, nd, freeZ ? mzMax : s[^1].Mz, freeZ ? mzMax : s[0].Mz, mzMax, eccZ, edge, concrete, circle, minimumFloor: false, turned: true);
                     if (Math.Max(lambdaY, lambdaZ) <= 90)
                     {
                         // 15.3.2 e Figura 15.2: a oblíqua leva os momentos da análise (com 2ª ordem); o mínimo de 11.3.3.4.3,
@@ -1498,7 +1516,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     {
                         // shortcut: com λ > 90 os dois mínimos seguem juntos na oblíqua (a favor da segurança); separar como acima
                         // quando o método geral aceitar M1 abaixo do mínimo.
-                        moments = (total, bars) => y(total, bars) is { } my && z(total, bars?.Select(r => new ReinforcingBar(r.Y, r.X, r.Area)).ToList()) is { } mz ? [(my, mz)] : null;
+                        moments = (total, bars) => y(total, bars) is { } my && z(total, bars) is { } mz ? [(my, mz)] : null;
                     }
                     method = Math.Max(lambdaY, lambdaZ) switch
                     {
@@ -1725,6 +1743,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         ColumnDemands.AddOrUpdate(worst.Trail, demands);
         List<MemberCheck> checks = [worst];
+        if (onSmaller is not null)
+            checks.Add(onSmaller);
         if (criteria.FireMinutes is { } minutes && worstSteel is { } fireSteel && fireSteel <= 0.04 * ac * (1 + 1e-9))
         {
             var area = Math.Min(chosen?.Area ?? fireSteel, 0.04 * ac);
@@ -1875,14 +1895,14 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// Comprimento do pilar entre nós travados contra o deslocamento na direção <paramref name="dir"/> (horizontal),
     /// seguindo os lances colineares para cima e para baixo. Trava: apoio, barra não vertical com componente na direção,
     /// diafragma rígido ou laje horizontal que cobre o nó. Devolve também os nós sem travamento que ficaram no meio e se
-    /// o topo do último lance fica livre nessa direção.
+    /// o topo do último lance fica livre nessa direção, e se o pé, que nasce em viga, só tem a rigidez lateral dela.
     /// </summary>
-    private static (double Length, List<int>? Unbraced, bool FreeTop) BracedLength(StructuralModel model, Member m, Vector3 dir)
+    private static (double Length, List<int>? Unbraced, bool FreeTop, bool LooseFoot) BracedLength(StructuralModel model, Member m, Vector3 dir)
     {
         var axis = Along(m, m.Start);
         var total = m.Length;
         List<int>? loose = null;
-        var (free, based) = (false, false);
+        var (free, based, hangs) = (false, false, false);
         foreach (var start in new[] { m.Start, m.End })
             for (var (at, n, seen) = (m, start, new HashSet<int> { m.Id }); ;)
             {
@@ -1891,11 +1911,11 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 var braced = Braced(n, here);
                 if (braced || next is null)
                 {
-                    // shortcut: só o topo fica livre; a base que nasce em viga segue como travada por ela.
+                    // shortcut: só o topo fica livre; a base que nasce em viga segue como travada por ela, com aviso (PE_SEM_TRAVAMENTO).
                     if (n.Z > (at.Start.Id == n.Id ? at.End : at.Start).Z)
                         free = !braced && !Held(n);
                     else
-                        based = braced || here.Count > 0 || Held(n);
+                        (based, hangs) = (braced || here.Count > 0 || Held(n), !braced && here.Count > 0 && !Held(n));
                     break;
                 }
 
@@ -1905,7 +1925,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
 
         // Pilar solto do resto do modelo nas duas pontas não balança em lugar nenhum: fica o biapoiado.
-        return (total, loose, free && based);
+        return (total, loose, free && based, hangs);
 
         // Ligações que Braced não conta nos nós do meio e que também seguram o topo: laje inclinada, parede, casca, corpo rígido.
         bool Held(Node n) => OnSoil(model, n) || WallBelow(model, n) || model.Shells.Any(e => e.Nodes.Any(x => x.Id == n.Id))
@@ -1935,42 +1955,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         $"Em torno de {axis} nada trava o topo do pilar: ℓe = {le.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} m, como pilar engastado na base e livre no topo (15.6). Informe ℓe se houver travamento fora do modelo.");
 
     /// <summary>
-    /// Lance de cima com alguma parte fora do contorno do de baixo (mais de 5 mm): as barras e o concreto dessa parte não têm
-    /// pilar embaixo, e a passagem da carga no nó não é verificada. Só retângulo e círculo, na posição em que são desenhados.
-    /// </summary>
-    private static CriteriaIssue? WiderAbove(StructuralModel model, Member m)
-    {
-        if (Above(model, m) is not { Section.Bounds: { } upper } up || m.Section.Bounds is not { } lower || CoreOf(up) is not null)
-            return null;
-        var node = up.Start.Id == m.Start.Id || up.Start.Id == m.End.Id ? up.Start : up.End;
-        // Centroide do lance no nó.
-        Vector3 At(Member o, SectionBounds box)
-        {
-            var (start, end) = o.Placement?.AxisOffsets(o, box) ?? (Vector3.Zero, Vector3.Zero);
-            return o.Start.Id == node.Id ? start + o.OffsetAtStart : end + o.OffsetAtEnd;
-        }
-
-        static (Vector3 Y, Vector3 Z) Axes(Member o) => o.LocalAxes() is var a ? (new(a[1, 0], a[1, 1], a[1, 2]), new(a[2, 0], a[2, 1], a[2, 2])) : default;
-        var ((uy, uz), (ly, lz)) = (Axes(up), Axes(m));
-        var shift = At(up, upper) - At(m, lower);
-        var outline = CircleOf(up) is { } upperD
-            ? Enumerable.Range(0, 36).Select(i => i * Math.PI / 18).Select(t => (Y: upperD / 2 * Math.Cos(t), Z: upperD / 2 * Math.Sin(t)))
-            : from y in new[] { upper.YMin, upper.YMax } from z in new[] { upper.ZMin, upper.ZMax } select (Y: y, Z: z);
-        var lowerD = CircleOf(m);
-        var beyond = outline.Select(p => shift + uy * p.Y + uz * p.Z).Select(p => (Y: Vector3.Dot(p, ly), Z: Vector3.Dot(p, lz))).Max(p => lowerD is { } d
-            ? Math.Sqrt(p.Y * p.Y + p.Z * p.Z) - d / 2
-            : Math.Max(Math.Max(p.Y - lower.YMax, lower.YMin - p.Y), Math.Max(p.Z - lower.ZMax, lower.ZMin - p.Z)));
-        return beyond <= 0.005 ? null : new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_LANCE_MAIOR",
-            $"O lance de cima (barra {up.Id}) passa até {(beyond * 100).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"))} cm para fora deste: essa parte fica sem pilar embaixo, e a passagem da carga e a ancoragem das barras no nó não são verificadas. Aumente o lance de baixo ou confira o nó à mão.");
-    }
-
-    /// <summary>
     /// Momento total numa direção ("side" é o lado na direção da flexão, "other" o outro) em função da armadura total.
     /// Até λ = 90 não depende dela (curvatura aproximada); acima, pelo diagrama M, N, 1/r da seção armada (até 140) ou
     /// pelo método geral; null quando o pilar perde estabilidade com essa armadura.
     /// </summary>
     private static Func<double, IReadOnlyList<ReinforcingBar>?, double?> Direction(double side, double other, double le, double lambda, double nd, double mTop, double mBottom,
-        double mMax, double ecc, double edge, ConcreteDesignParameters concrete, bool circle = false, bool minimumFloor = true)
+        double mMax, double ecc, double edge, ConcreteDesignParameters concrete, bool circle = false, bool minimumFloor = true, bool turned = false)
     {
         if (lambda <= 90)
         {
@@ -1983,7 +1973,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         return (steel, bars) =>
         {
             var section = bars is null ? Section(other, side, edge, steel, concrete, circle)
-                : circle ? RectangularColumnSection.Circular(side, bars, concrete) : new RectangularColumnSection(other, side, bars, concrete);
+                : Shared(bars, other, side, concrete, circle, turned, mirrored: false);
             double Total(RectangularColumnSection s) => (lambda <= 140
                 ? ColumnSecondOrder.DesignWithDiagram(s, le, nd, mTop, mBottom, ecc)
                 : ColumnSecondOrder.GeneralMethod(s, le, nd, mTop, mBottom, ecc)).MdTotal;
@@ -1992,7 +1982,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 var total = Total(section);
                 // Barra fora do meio da face: a rigidez muda com o sentido da flexão, e vale o maior momento dos dois.
                 if (bars is not null && !circle && section.Senses.Count > 1)
-                    total = Math.Max(total, Total(new RectangularColumnSection(other, side, [.. bars.Select(r => r with { Y = -r.Y })], concrete)));
+                    total = Math.Max(total, Total(Shared(bars, other, side, concrete, circle, turned, mirrored: true)));
                 return Math.Max(total, mMax + nd * ecc);
             }
             catch (InvalidOperationException)
@@ -2001,6 +1991,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
         };
     }
+
+    // A seção de cada arranjo testado, uma vez só: montar as fibras custava mais que a conta, em cada combinação.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ReinforcingBar>, System.Collections.Concurrent.ConcurrentDictionary<(ConcreteDesignParameters, bool Turned, bool Mirrored), RectangularColumnSection>> SharedSections = [];
+
+    // turned: a seção deitada, para a flexão na outra direção; mirrored: com a outra face comprimida.
+    private static RectangularColumnSection Shared(IReadOnlyList<ReinforcingBar> bars, double width, double height, ConcreteDesignParameters concrete, bool circle, bool turned, bool mirrored) =>
+        SharedSections.GetOrCreateValue(bars).GetOrAdd((concrete, turned, mirrored), _ =>
+        {
+            ReinforcingBar[] placed = [.. bars.Select(r => turned ? r with { X = r.Y, Y = r.X } : r).Select(r => mirrored ? r with { Y = -r.Y } : r)];
+            return circle ? RectangularColumnSection.Circular(height, placed, concrete) : new RectangularColumnSection(width, height, placed, concrete);
+        });
 
     // 8 barras iguais: cantos e meios dos lados, a "edge" das faces; a seção trabalha em Mx com altura "height".
     // No círculo, 8 barras a 45° no raio D/2 − edge.

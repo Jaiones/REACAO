@@ -271,6 +271,9 @@ public class FoundationRecordTests
         Assert.Equal(moment / 2, sliding.Symbols.Single(s => s.Name == "H,alavanca").Value, 6);
         Assert.Equal(Math.Sqrt(Math.Pow(10 + moment / 2, 2) + 25), sliding.Symbols.Single(s => s.Name == "Hd").Value, 6);
         Assert.Single(r.Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA");
+        // Linha digitada ao lado das do cálculo: o texto segue a origem dos números citados.
+        var mixed = FoundationDesigner.Check(framed, _ => [.. loads, new("ELU2", true, 1, Ha: -10) { LeverFrame = (0.1, 0.05) }], At);
+        Assert.Contains("estimados com as seções brutas", Assert.Single(mixed.Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA").Message);
         // Bastos, Sapatas de fundação, UNESP, 2023, 1.10.4: a rigidez é conferida só na direção transversal à viga, e o memorial diz isso.
         Assert.Contains("quem leva a flexão nessa direção é a viga alavanca", Assert.Single(r.Notes, n => n.Id == "RIGIDEZ_VIGA_ALAVANCA").Message);
 

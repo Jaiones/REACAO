@@ -33,7 +33,7 @@ public sealed partial class MainWindowViewModel
 
     public void OpenProposals()
     {
-        Proposals ??= new AssistantProposalsViewModel(_l, Assistant, m => Message = m) { AllApproved = p => { if (p.Client == IfcStructureProposal.Client) ChainNextStep(); else ShowGenerated(true); } };
+        Proposals ??= new AssistantProposalsViewModel(_l, Assistant, m => Message = m) { Current = () => Session.Document, Select = s => Interaction.Selection = s, AllApproved = p => { if (p.Client == IfcStructureProposal.Client) ChainNextStep(); else ShowGenerated(true); } };
         Proposals.Refresh();
         Dock.AddBeside(Proposals);
     }

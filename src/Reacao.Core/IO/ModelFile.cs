@@ -190,6 +190,15 @@ namespace Reacao.Core.IO;
 /// <c>soil</c> de cada metro), omitida quando só há a carga digitada.
 /// </para>
 /// <para>
+/// Versão 65 (ADR 0122): faixas da carga do pano (<c>loadCases[].panelLoads[].bands</c>: <c>axis</c>, <c>steps</c> com
+/// <c>from</c> e <c>value</c>, e <c>reference</c>), com que o gerador de vento leva as zonas das Tabelas 6 e 7 até as barras;
+/// omitidas na carga uniforme.
+/// </para>
+/// <para>
+/// Versão 66 (ADR 0289): perna do filete do pilar na placa de base (<c>weldLeg</c> na ligação "columnBase", m), omitida
+/// quando é de 6 mm.
+/// </para>
+/// <para>
 /// Versão 63 (ADR 0287): barras de cima curtas da viga alavanca, na posição "viga superior curta" de <c>foundations[].bars</c>, com
 /// <c>length</c> (m, da divisa à ponta), omitido nas demais.
 /// </para>
@@ -243,7 +252,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 64;
+    public const int FormatVersion = 66;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -890,6 +899,8 @@ public static class ModelFile
 
                 foreach (var l in c.PanelLoads ?? new())
                 {
+                    if (l.Bands?.Error() is { } bandError)
+                        throw new InvalidDataException($"Caso \"{lc.Name}\", pano {l.Panel}: {bandError}.");
                     lc.Add(l);
                 }
 
@@ -1794,6 +1805,9 @@ public static class ModelFile
         public double? Fck { get; set; }
         public double? ConcreteAreaRatio { get; set; }
         public ShearLug? ShearLug { get; set; }
+
+        /// <summary>Perna do filete do pilar na placa de base (formato 66); nula = 6 mm.</summary>
+        public double? WeldLeg { get; set; }
         public ConnectionPlate? FlangePlate { get; set; }
         public BoltDto? FlangeBolts { get; set; }
         public ConnectionPlate? WebPlate { get; set; }
@@ -1844,6 +1858,7 @@ public static class ModelFile
                         AnchorDiameter = b.AnchorDiameter, A1 = b.A1, A2 = b.A2, AnchorArm = b.AnchorArm, PlateThickness = b.PlateThickness,
                         PlateSteel = b.PlateSteel, AnchorSteel = b.AnchorSteel, Fck = b.Fck,
                         ConcreteAreaRatio = b.ConcreteAreaRatio == 1 ? null : b.ConcreteAreaRatio, ShearLug = b.ShearLug,
+                        WeldLeg = b.WeldLeg == ColumnBaseConnection.DefaultWeldLeg ? null : b.WeldLeg,
                     };
                     break;
                 case SpliceConnection s:
@@ -1914,7 +1929,7 @@ public static class ModelFile
                         Value(AnchorDiameter, "anchorDiameter"), Value(A1, "a1"), Value(A2, "a2"), Value(PlateThickness, "plateThickness"),
                         Need(PlateSteel, "plateSteel"), Need(AnchorSteel, "anchorSteel"), Value(Fck, "fck"), ConcreteAreaRatio ?? 1)
                     {
-                        AnchorArm = AnchorArm, ShearLug = ShearLug,
+                        AnchorArm = AnchorArm, ShearLug = ShearLug, WeldLeg = WeldLeg ?? ColumnBaseConnection.DefaultWeldLeg,
                     },
                     "splice" => new SpliceConnection(Id, Node, Value(MemberA, "memberA"), Value(MemberB, "memberB"),
                         Need(FlangePlate, "flangePlate"), Need(FlangeBolts, "flangeBolts").ToGroup(), Need(WebPlate, "webPlate"), Need(WebBolts, "webBolts").ToGroup()),

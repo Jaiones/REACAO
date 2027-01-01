@@ -25,6 +25,13 @@ public sealed record FoundationLoad(string Combination, bool Ultimate, double N,
     public bool QuasiPermanent { get; init; }
 
     /// <summary>
+    /// Sapata de divisa: momento no pé do pilar (kN·m) e empuxo na base (kN, positivo para o pilar interno) do pórtico com a viga alavanca,
+    /// já somados em <see cref="Ha"/> e <see cref="Hb"/> e nos esforços do pilar. Nulo sem esse cálculo: vale a estimativa
+    /// de <see cref="AssociatedFootings.LeverFrame"/>.
+    /// </summary>
+    public (double Moment, double Thrust)? LeverFrame { get; init; }
+
+    /// <summary>
     /// Peso do pilarete sobre a fundação, kN (característico; fora de <see cref="N"/>). Entra no peso da fundação, em
     /// serviço e como favorável (÷ 1,2) no tombamento, no deslizamento e no arrancamento, e com 1,4 em N nas bielas.
     /// </summary>

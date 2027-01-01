@@ -60,6 +60,8 @@ public static class PendingChecks
         "ESPACAMENTO_LIVRE", // detalhamento automático com barras abaixo da folga de 18.3.2.2 (inclusive nas emendas)
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, em viga sem detalhamento e em bloco
         "LIGACAO_MESA_ALMA", // viga T ou L (18.3.7): a armadura transversal pedida não é comparada com a da laje
+        "MONTAGEM_SEM_SOBRECARGA", // viga com capa sem escora: a sobrecarga de obra não foi informada
+        "MONTAGEM_ARMADURA_DE_CIMA", // viga com capa sem escora: barras na face de cima da peça que o detalhamento não desenha
         "SOBRECARGA_SEM_ALTERNANCIA", // viga contínua com sobrecarga alta em todos os vãos ao mesmo tempo (14.6.6.3)
         "VIGA_ROTULADA_NO_EIXO", // pilar com viga rotulada no eixo: o momento da reação excêntrica não está na conta
         "NO_ABRINDO", // canto de cobertura com momento que abre o nó: faltam as barras inclinadas

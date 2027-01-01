@@ -215,6 +215,40 @@ public class ColumnBaseDesignTests
     }
 
     /// <summary>
+    /// Posição dos chumbadores (ACI 318-19, 17.9.2(a)): φ19 a 0,30 m, 4·d_a = 76 mm; em pilarete de 0,40 m com cobrimento de
+    /// 3 cm, c_a = 0,20 − 0,15 = 0,05 m contra 0,03 + 0,0095 = 0,0395 m; no de 0,37 m, 0,035 m não chega.
+    /// </summary>
+    [Fact]
+    public void Chumbadores_guardam_quatro_diametros_entre_si_e_o_cobrimento_da_borda()
+    {
+        var (model, c) = Model();
+        CalcStep Step(double pedestal, double s)
+        {
+            model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, pedestal, pedestal)], 2, 2, 0.6, 0.03, 25e3) { FillHeight = 0.6 }];
+            var root = new CalcStep { Id = "base", Title = "Base" };
+            root.Add(ConnectionChecks.AnchorShear(new CalcStep { Id = "corte", Title = "corte" }, 0, s, s, 0.019));
+            ConnectionChecks.Cone(model, c.Node, root);
+            return root.Steps.Single(x => x.Id == "ligacao.chumbador.posicao");
+        }
+
+        Assert.True(Step(0.40, 0.30).Verdict is { Ok: true, Utilization: 0 });
+        Assert.Equal(0.05, Step(0.40, 0.30).Symbols!.Single(x => x.Name == "c_a").Value, 6);
+        Assert.Equal(0.0395 / 0.035, Step(0.37, 0.30).Verdict!.Utilization, 6);
+        Assert.Contains("cobrimento pede 40 mm", Step(0.37, 0.30).Comment, StringComparison.Ordinal);
+        Assert.Equal(0.076 / 0.07, Step(0.40, 0.07).Verdict!.Utilization, 6);
+
+        // Base de pilar sem fundação no modelo nem tração: só o espaçamento, 72 mm contra 76.
+        model.Foundations = [];
+        model.Connections = [new ColumnBaseConnection(c.Id, c.Node, c.Column, 1, 4, 0.019, 0.04, 0.072, 0.025, "ASTM A36", "ASTM A36", 25e3)];
+        var alone = Assert.Single(ConnectionChecks.Run(model, new Forces())).Trail!.All().Single(x => x.Id == "ligacao.chumbador.posicao");
+        Assert.Equal(76.0 / 72, alone.Verdict!.Utilization, 6);
+
+        // Dimensionada, com contato e tração que pedem a escada toda, os chumbadores seguem a 4·d_a.
+        var sized = SpliceBaseSizing.Size(model, new Crushing(), (ColumnBaseConnection)model.Connections[0]);
+        Assert.True(sized.A2 >= 4 * sized.AnchorDiameter - 1e-9);
+    }
+
+    /// <summary>
     /// Cabeça do chumbador (ACI 318-19, 17.6.3 e 17.6.4; modelo em Eligehausen, Mallée e Silva, "Anchorage in Concrete
     /// Construction", 2006, p. 290 a 292 e 334 a 336): quatro φ19 a 0,30 m num bloco de 0,50 × 0,50 × 1,00 m, C25.
     /// h_ef = 0,90 m, c_a1 = 0,10 m. Porca pesada F = 31,5 mm: 0,866·31,5² − 283,5 = 575,8 mm². Com 120 kN em cada:
@@ -577,6 +611,110 @@ public class ColumnBaseDesignTests
         Assert.True(light.Verdict!.Ok, string.Join("; ", light.All().Where(x => x.Verdict is { Ok: false }).Select(x => $"{x.Title} {x.Verdict!.Utilization:F2}")));
 
         Assert.False(Assert.Single(ConnectionChecks.Run(model, new Biaxial(60))).Trail!.Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// O gerador sobe a base também pelo que a malha reprova: com 45 kN·m no eixo fraco a base do teste passa na conta
+    /// fechada (que só lê o eixo forte) e reprova nos elementos finitos; dimensionada, passa nas duas.
+    /// </summary>
+    [Fact]
+    public void Dimensionamento_da_base_passa_tambem_na_malha()
+    {
+        var (model, c) = Model();
+        var forces = new Biaxial(45);
+        Assert.True(ColumnBaseDesign.Governing(model, forces, c).Check!.Result.Ok);
+        Assert.NotEmpty(ConnectionChecks.MeshFailures(model, forces, c));
+
+        var sized = SpliceBaseSizing.Size(model, forces, c);
+        var trail = Assert.Single(ConnectionChecks.Run(model.WithConnections([sized]), forces)).Trail!;
+        Assert.True(trail.Verdict!.Ok, string.Join("; ", trail.All().Where(x => x.Verdict is { Ok: false }).Select(x => $"{x.Title} {x.Verdict!.Utilization:F2}")));
+    }
+
+    /// <summary>
+    /// Perna mínima do filete pela parte menos espessa (NBR 8800:2024, 6.2.6.2, Tabela 11): mesa e placa de 25 mm pedem
+    /// 8 mm; com 6 mm a base reprova a 8/6 = 1,33, mesmo sem esforço na solda. O dimensionamento sobe para 8 mm.
+    /// </summary>
+    [Fact]
+    public void Filete_do_pilar_na_placa_respeita_a_perna_minima()
+    {
+        var model = new StructuralModel();
+        var section = new Section("CS 400 x 201", 0.025, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 400 x 201") };
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 3), section, SteelGrades.MR250.ToCoreMaterial()));
+        Assert.Equal(0.025, ConnectionChecks.Dimension(model.Members.First(), "tf")!.Value, 9);
+        var c = new ColumnBaseConnection(1, 1, 1, 1, 4, 0.019, 0.05, 0.35, 0.025, "MR250", "ASTM A36", 25e3);
+        CalcStep Weld(ColumnBaseConnection x) => ColumnBaseDesign.Governing(model, new Light(), x).Check!.Result.Trail.Find(ColumnBaseDesign.ColumnWeldId)!;
+        Assert.Equal(8 / 6.0, Weld(c).Verdict!.Utilization, 9);
+        Assert.False(ColumnBaseDesign.Governing(model, new Light(), c).Check!.Result.Ok);
+
+        var sized = SpliceBaseSizing.Size(model, new Light(), c);
+        Assert.Equal(0.008, sized.WeldLeg, 9);
+        Assert.True(Weld(sized).Verdict!.Ok);
+        Assert.Contains(ConnectionTemplates.ToGeneric(model, sized).Operations, o => o is WeldOperation { Weld.Leg: 0.008 });
+    }
+
+    private sealed class Light : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            new[] { new SectionForces(0, -200, 0, 0, 0, 0, 0), new SectionForces(3, -200, 0, 0, 0, 0, 0) };
+    }
+
+    /// <summary>
+    /// A cortante que a diagonal entrega no pé do pilar não sobe pelo trecho dele: com 90 kN só na diagonal, a resultante na
+    /// fundação é a mesma e o pilar fica sem momento. Antes a carga entrava pela ponta do trecho, a 0,5 m, e o pilar via
+    /// 90·0,5 = 45 kN·m no eixo fraco. Com dente, a cortante vai para ele e os chumbadores ficam só com a tração.
+    /// </summary>
+    [Fact]
+    public void Cortante_da_diagonal_no_pe_nao_vira_momento_no_pilar()
+    {
+        var (model, c) = Model();
+        c = SpliceBaseSizing.WithLug(c, new ShearLug(0.1, 0.25, 0.0315), 0.0315);
+        var g = ConnectionTemplates.ToGeneric(model, c);
+        var force = new Vector3(0, 90, -50);
+        var top = ConnectionFem.Analyze(model, g, [new MemberLoad(1, force, default)], 0.05);
+        var foot = ConnectionFem.Analyze(model, g, [new MemberLoad(1, force, default) { Feet = [(0, new Vector3(0, 90, 0))] }], 0.05);
+        foreach (var r in new[] { top, foot })
+        {
+            Assert.Equal(-90, r.Result.Reactions.Sum(x => x.Fy), 1e-6);
+            Assert.Equal(50, r.Result.Reactions.Sum(x => x.Fz), 1e-6);
+        }
+
+        double Column(ConnectionFemResult r) => r.Parts.Single(p => p.Part == -1).Utilization;
+        Assert.True(Column(top) > 0.7, $"{Column(top)}");
+        Assert.True(Column(foot) < 0.5 * Column(top), $"{Column(foot)} de {Column(top)}");
+        Assert.All(foot.BoltLinks, l => Assert.Equal(0, Math.Abs(foot.Result.MemberEnd(l.Member).FyJ) + Math.Abs(foot.Result.MemberEnd(l.Member).FzJ), 1e-6));
+    }
+
+    /// <summary>
+    /// A diagonal chega 5 cm acima da base, num nó que parte o pilar (como no galpão gerado): os 30 kN que só existem abaixo
+    /// dela saem como força a 5 cm do nó, e a que desce do pilar de cima continua nele.
+    /// </summary>
+    [Fact]
+    public void Diagonal_acima_da_placa_entra_na_altura_dela()
+    {
+        var (whole, c) = Model();
+        var m = whole.Members.First();
+        var model = new StructuralModel();
+        var (a, b, top) = (model.AddNode(1, 0, 0, 0), model.AddNode(3, 0, 0, 0.05), model.AddNode(2, 0, 0, 3));
+        model.AddMember(new Member(1, a, b, m.Section, m.Material));
+        model.AddMember(new Member(2, b, top, m.Section, m.Material));
+        var end = Assert.Single(ConnectionForces.AtSupport(model, new Split(), model.Members.First(), 1));
+        var (height, force) = Assert.Single(end.Feet);
+        Assert.Equal(0.05, height, 9);
+        Assert.Equal(30, force.Length, 1e-9);
+        Assert.Equal(0, force.Z, 1e-9);
+    }
+
+    private sealed class Split : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            var f = new SectionForces(0, -100, memberId == 1 ? 40 : 10, 0, 0, 0, 0);
+            return new[] { f, f };
+        }
     }
 
     /// <summary>Só compressão: o equilíbrio pede pressão máxima acima da média N/(ℓ_x·ℓ_y), com ℓ_x = 410 e ℓ_y = 280 mm.</summary>

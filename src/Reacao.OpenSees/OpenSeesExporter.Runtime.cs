@@ -3,10 +3,10 @@ namespace Reacao.OpenSees;
 public static partial class OpenSeesExporter
 {
     /// <summary>
-    /// Maior número de equações da flambagem pela ponte: as matrizes K e Kg vão inteiras (densas) do OpenSees ao
-    /// arquivo de resultados.
+    /// Maior número de equações da flambagem pela ponte: o OpenSees só devolve a matriz pelo sistema cheio (FullGeneral),
+    /// que ele também fatora. No Tcl, que guarda a matriz em texto, o script para em 3000.
     /// </summary>
-    public const int MaxBucklingEquations = 3000;
+    public const int MaxBucklingEquations = 6000;
 
     /// <summary>Parte fixa do script Python: funções que rodam as análises e gravam o JSON de resultados.</summary>
     private const string PythonRuntime = """
@@ -51,28 +51,46 @@ def _finito(valores):
     return all(math.isfinite(v) for v in valores)
 
 
-def _estatica(indice, nome, segunda_ordem, carga, soltos):
-    modelo('PDelta' if segunda_ordem else 'Linear', None, soltos)
-    ops.timeSeries('Linear', 1)
-    ops.pattern('Plain', 1, 1)
-    carga()
-    ops.constraints(RESTRICOES)
-    ops.numberer('RCM')
-    ops.system('UmfPack')
-    # Newton mesmo na análise linear: o elemento formulado em forças (ligação semirrígida) só leva a carga de barra
-    # ao equilíbrio depois da primeira atualização de estado, e a barra de um só sentido é bilinear.
-    ops.test('NormDispIncr', TOLERANCIA, 50)
-    ops.algorithm('Newton')
-    ops.integrator('LoadControl', 1.0)
-    ops.analysis('Static')
-    retorno = ops.analyze(1)
-    if retorno != 0 and segunda_ordem:
-        # O Newton pode alternar entre dois estados das barras de um só sentido, e na casca a tangente do OpenSees não
-        # tem a rigidez geométrica (convergência lenta). O KrylovNewton recomeça do estado sem carga.
-        ops.algorithm('KrylovNewton')
+def _equilibrio(transformacao, carga, soltos):
+    # Equilíbrio com a carga inteira. Devolve as barras de um só sentido frouxas; as dos pares com as duas frouxas ficam no ESTADO com
+    # metade da rigidez nos dois sentidos, como no Reação, e o equilíbrio é refeito até o conjunto delas não mudar. Com pares, a primeira
+    # volta é a do Reação, com todas ligadas: há casos com dois equilíbrios, um com o par pela metade e outro com uma só trabalhando.
+    metade = None if PARES and UNILATERAIS else set()
+    for _ in range(20):
+        ESTADO.clear()
+        ESTADO.update({b: 1.0 for b in UNILATERAIS} if metade is None else {b: 0.5 for b in metade})
+        modelo(transformacao, None, soltos)
+        ops.timeSeries('Linear', 1)
+        ops.pattern('Plain', 1, 1)
+        carga()
+        ops.constraints(RESTRICOES)
+        ops.numberer('RCM')
+        ops.system('UmfPack')
+        # Newton mesmo na análise linear: o elemento formulado em forças (ligação semirrígida) só leva a carga de barra
+        # ao equilíbrio depois da primeira atualização de estado, e a barra de um só sentido é bilinear.
+        ops.test('NormDispIncr', TOLERANCIA, 50)
+        ops.algorithm('Newton')
+        ops.integrator('LoadControl', 1.0)
+        ops.analysis('Static')
         retorno = ops.analyze(1)
-    if retorno != 0:
-        raise RuntimeError('analyze devolveu %d (sistema singular ou sem convergência)' % retorno)
+        if retorno != 0 and transformacao != 'Linear':
+            # O Newton pode alternar entre dois estados das barras de um só sentido, e na casca a tangente do OpenSees não
+            # tem a rigidez geométrica (convergência lenta). O KrylovNewton recomeça do estado sem carga.
+            ops.algorithm('KrylovNewton')
+            retorno = ops.analyze(1)
+        if retorno != 0:
+            raise RuntimeError('analyze devolveu %d (sistema singular ou sem convergência)' % retorno)
+        normais = {b: sentido * float((ops.eleResponse(t, 'axialForce') or ops.eleResponse(t, 'basicForce'))[0]) for b, (t, sentido) in UNILATERAIS.items()}
+        frouxas = {b for b, n in normais.items() if n <= 0}
+        novas = {b for par in PARES if set(par) <= frouxas for b in par}
+        if novas == metade:
+            return frouxas
+        metade = novas
+    raise RuntimeError('o estado das barras de um só sentido ficou alternando')
+
+
+def _estatica(indice, nome, segunda_ordem, carga, soltos):
+    _equilibrio('PDelta' if segunda_ordem else 'Linear', carga, soltos)
     nos, reacoes, barras = _coleta(indice)
     return {'indice': indice, 'nome': nome, 'tipo': 'estatica', 'segunda_ordem': segunda_ordem, 'ok': True,
             'nos': nos, 'reacoes': reacoes, 'barras': barras, 'avisos': []}
@@ -132,6 +150,8 @@ def _coleta(indice, fator=None):
             # Barra frouxa (esforço nulo): como no Reação, a carga dela foi aos nós e a barra fica sem esforço.
             if engaste is not None and (fator is not None or axial != 0.0):
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
+            elif engaste is not None:
+                barras[str(b)] = [0.0] * 12  # na 2ª ordem sobra 1e-10 na transversal
         else:
             # Barra em cadeia (seção variável ou base elástica): início do primeiro elemento e fim do último. Na base
             # elástica, a mola concentrada no nó da ponta é parte da barra (a base do Reação está no esforço da ponta).
@@ -207,9 +227,14 @@ def _grandes(indice, nome, passos, carga, soltos):
     ops.algorithm('Newton')
     ops.integrator('LoadControl', 1.0 / passos)
     ops.analysis('Static')
-    retorno = ops.analyze(passos)
-    if retorno != 0:
-        raise RuntimeError('analyze devolveu %d (sem convergência ou mecanismo)' % retorno)
+    for _ in range(passos):
+        retorno = ops.analyze(1)
+        if retorno != 0:
+            # A tangente da casca corrotacional não tem a rigidez geométrica: o passo é refeito com o KrylovNewton, e os seguintes também.
+            ops.algorithm('KrylovNewton')
+            retorno = ops.analyze(1)
+        if retorno != 0:
+            raise RuntimeError('analyze devolveu %d (sem convergência ou mecanismo)' % retorno)
     nos, reacoes, _ = _coleta(indice)
     if not all(_finito(v) for v in nos.values()):
         raise RuntimeError('deslocamento não finito')
@@ -271,6 +296,16 @@ def _historico(indice, nome, massas, carga, soltos, funcao, base, direcao, passo
             'nos': picos[0], 'reacoes': picos[1], 'barras': picos[2], 'avisos': []}
 
 
+def _tirante(barra, rigidez, sentido, massa):
+    # Rigidez à tração, amortecimento e rigidez à compressão da barra de um só sentido. Com estado (_equilibrio, _flambagem), a
+    # fração da rigidez vale nos dois sentidos.
+    if massa is not None:
+        return rigidez, 0.0, rigidez
+    if barra in ESTADO:
+        return ESTADO[barra] * rigidez, 0.0, ESTADO[barra] * rigidez
+    return (rigidez, 0.0, 0.0) if sentido > 0 else (0.0, 0.0, rigidez)
+
+
 def _matriz(transformacao, carga, soltos, fator=1.0):
     # Matriz do sistema depois de um passo linear com o caso de carga vezes o fator: com fator 0 é K; com 1, K + Kg
     # dos esforços normais da análise de 1ª ordem (a rigidez do OpenSees é formada no estado atual). As duas vêm do
@@ -289,13 +324,14 @@ def _matriz(transformacao, carga, soltos, fator=1.0):
     retorno = ops.analyze(1)
     if retorno != 0:
         raise RuntimeError('analyze devolveu %d (sistema singular ou mecanismo)' % retorno)
-    a = [float(v) for v in ops.printA('-ret')]
+    a = ops.printA('-ret')
     n = int(round(math.sqrt(len(a))))
     if n * n != len(a) or n == 0:
         raise RuntimeError('printA devolveu %d valores, que não formam matriz quadrada' % len(a))
     if n > MAXIMO_EQUACOES:
         raise RuntimeError('%d equações: acima do limite de %d da flambagem pela ponte' % (n, MAXIMO_EQUACOES))
-    return n, a
+    # Só os termos não nulos: posição (linha * n + coluna) -> valor.
+    return n, {p: float(v) for p, v in enumerate(a) if v != 0.0}
 
 
 def _equacoes(no):
@@ -309,11 +345,11 @@ def _equacoes(no):
 
 
 def _geometrica_cascas(n):
-    # Rigidez geométrica das cascas, em matriz cheia n x n. A tangente do ASDShellQ4 -corotational (3.8) não a traz, mas a
+    # Rigidez geométrica das cascas, posição (linha * n + coluna) -> valor. A tangente do ASDShellQ4 -corotational (3.8) não a traz, mas a
     # força interna traz: ela sai por diferença central da força interna, com cada casca solta em nós próprios e todos os
     # graus impostos. O estado é só o de membrana da 1ª ordem (sem flexão nem rotação de corpo rígido), nos dois sinais:
     # a parte ímpar é a Kg linear nos esforços. Lê o modelo com a carga vezes 1, que fica montado depois do _matriz.
-    kg = [0.0] * (n * n)
+    kg = {}
     if not CASCAS:
         return kg
     equacoes, estado = [], []
@@ -366,7 +402,8 @@ def _geometrica_cascas(n):
                         for g, f in enumerate(ops.nodeReaction(4 * e + i + 1)):
                             for linha, a1 in eq[6 * i + g]:
                                 for coluna, a2 in eq[j]:
-                                    kg[linha * n + coluna] += a1 * a2 * peso * f
+                                    p = linha * n + coluna
+                                    kg[p] = kg.get(p, 0.0) + a1 * a2 * peso * f
             ops.remove('loadPattern', 1)
     return kg
 
@@ -375,14 +412,20 @@ def _flambagem(indice, nome, modos, carga, soltos):
     # Rigidez do mesmo modelo ('PDeltaNL': transformação P-Delta e, nas barras contínuas, elemento com P-δ) com a carga
     # vezes 0, +1 e −1. A parte ímpar, (T(+1) − T(−1))/2, é a rigidez geométrica dos esforços normais da 1ª ordem; os
     # termos dos deslocamentos antes da flambagem, pares na carga, se cancelam, como na flambagem linear do Reação.
+    if UNILATERAIS:
+        # A barra que trabalha na 1ª ordem fica com a rigidez toda nos dois sentidos, e a frouxa sai.
+        frouxas = _equilibrio('Linear', carga, soltos)
+        for b in UNILATERAIS:
+            ESTADO.setdefault(b, 0.0 if b in frouxas else 1.0)
     n, k = _matriz('PDeltaNL', carga, soltos, 0.0)
     p, menos = _matriz('PDeltaNL', carga, soltos, -1.0)
     m, mais = _matriz('PDeltaNL', carga, soltos, 1.0)
     if m != n or p != n:
         raise RuntimeError('as matrizes têm tamanhos diferentes (%d, %d e %d)' % (n, m, p))
-    t = [a + (b - c) / 2 + d for a, b, c, d in zip(k, mais, menos, _geometrica_cascas(n))]
-    rigidez = [[i, j, k[i * n + j]] for i in range(n) for j in range(n) if k[i * n + j] != 0.0]
-    geometrica = [[i, j, t[i * n + j] - k[i * n + j]] for i in range(n) for j in range(n) if t[i * n + j] != k[i * n + j]]
+    cascas = _geometrica_cascas(n)
+    rigidez = [[p // n, p % n, v] for p, v in k.items()]
+    geometrica = [[p // n, p % n, (mais.get(p, 0.0) - menos.get(p, 0.0)) / 2 + cascas.get(p, 0.0)] for p in sorted({*mais, *menos, *cascas})]
+    geometrica = [termo for termo in geometrica if termo[2] != 0.0]
     if not _finito([v for _, _, v in rigidez]) or not _finito([v for _, _, v in geometrica]):
         raise RuntimeError('matriz com valor não finito')
     return {'indice': indice, 'nome': nome, 'tipo': 'flambagem', 'ok': True, 'modos': modos, 'n': n,
@@ -401,6 +444,7 @@ def _versoes():
 def _executa():
     resultado = {'formato': 2, 'motor': _versoes(), 'analises': []}
     for indice, analise in enumerate(ANALISES):
+        ESTADO.clear()
         try:
             resultado['analises'].append(analise())
         except Exception as erro:  # o erro de uma análise não derruba as outras
@@ -409,7 +453,7 @@ def _executa():
     with open(SAIDA, 'w', encoding='utf-8') as arquivo:
         json.dump(resultado, arquivo, allow_nan=False)
 
-""" + "\nMAXIMO_EQUACOES = 3000\n";
+""" + "\nMAXIMO_EQUACOES = 6000\n";
 
     /// <summary>Parte fixa do script Tcl: os mesmos procedimentos do Python, com o JSON escrito à mão.</summary>
     private const string TclRuntime = """
@@ -571,9 +615,13 @@ proc coleta {indice {fator ""}} {
                 set v [concat [lrange [ponta [lrange $g 0 2] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0} [lrange [ponta [lrange $g 6 8] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0}]
                 set axial [lindex $v 6]
             }
-            if {($fator ne "" || $axial != 0.0) && [dict exists $ENGASTAMENTO $indice $b]} {
-                set e [engaste $indice $b $fator]
-                set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
+            if {[dict exists $ENGASTAMENTO $indice $b]} {
+                if {$fator ne "" || $axial != 0.0} {
+                    set e [engaste $indice $b $fator]
+                    set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
+                } else {
+                    set v [lrepeat 12 0.0]
+                }
             }
         } else {
             # Barra em cadeia (seção variável ou base elástica): ver o script Python.
@@ -596,25 +644,55 @@ proc coleta {indice {fator ""}} {
     return [list $nos $reacoes $barras]
 }
 
-proc estatica {indice nome segunda_ordem carga soltos} {
-    global TOLERANCIA RESTRICOES
-    modelo [expr {$segunda_ordem ? "PDelta" : "Linear"}] -1 $soltos
-    timeSeries Linear 1
-    pattern Plain 1 1 [list $carga]
-    constraints $RESTRICOES
-    numberer RCM
-    system UmfPack
-    test NormDispIncr $TOLERANCIA 50
-    algorithm Newton
-    integrator LoadControl 1.0
-    analysis Static
-    set retorno [analyze 1]
-    if {$retorno != 0 && $segunda_ordem} {
-        # Ver o script Python: barras de um só sentido alternando de estado, ou casca com convergência lenta.
-        algorithm KrylovNewton
+# Equilíbrio com a carga inteira; devolve as barras de um só sentido frouxas (ver _equilibrio no script Python).
+proc equilibrio {transformacao carga soltos} {
+    global TOLERANCIA RESTRICOES ESTADO UNILATERAIS PARES
+    set metade [expr {[llength $PARES] && [dict size $UNILATERAIS] ? "todas" : ""}]
+    for {set volta 0} {$volta < 20} {incr volta} {
+        set ESTADO [dict create]
+        if {$metade eq "todas"} {
+            foreach b [dict keys $UNILATERAIS] { dict set ESTADO $b 1.0 }
+        } else {
+            foreach b $metade { dict set ESTADO $b 0.5 }
+        }
+        modelo $transformacao -1 $soltos
+        timeSeries Linear 1
+        pattern Plain 1 1 [list $carga]
+        constraints $RESTRICOES
+        numberer RCM
+        system UmfPack
+        test NormDispIncr $TOLERANCIA 50
+        algorithm Newton
+        integrator LoadControl 1.0
+        analysis Static
         set retorno [analyze 1]
+        if {$retorno != 0 && $transformacao ne "Linear"} {
+            # Ver o script Python: barras de um só sentido alternando de estado, ou casca com convergência lenta.
+            algorithm KrylovNewton
+            set retorno [analyze 1]
+        }
+        if {$retorno != 0} { error "analyze devolveu $retorno (sistema singular ou sem convergência)" }
+        set frouxas {}
+        dict for {b dados} $UNILATERAIS {
+            lassign $dados t sentido
+            set n [eleResponse $t axialForce]
+            if {[llength $n] == 0} { set n [eleResponse $t basicForce] }
+            if {$sentido * [lindex $n 0] <= 0} { lappend frouxas $b }
+        }
+        set novas {}
+        foreach par $PARES {
+            lassign $par a b
+            if {$a in $frouxas && $b in $frouxas} { lappend novas $a $b }
+        }
+        set novas [lsort -integer -unique $novas]
+        if {$novas eq $metade} { return $frouxas }
+        set metade $novas
     }
-    if {$retorno != 0} { error "analyze devolveu $retorno (sistema singular ou sem convergência)" }
+    error "o estado das barras de um só sentido ficou alternando"
+}
+
+proc estatica {indice nome segunda_ordem carga soltos} {
+    equilibrio [expr {$segunda_ordem ? "PDelta" : "Linear"}] $carga $soltos
     lassign [coleta $indice] nos reacoes barras
     return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"estatica\", \"segunda_ordem\": [expr {$segunda_ordem ? "true" : "false"}], \"ok\": true, \"nos\": [tabela_json $nos], \"reacoes\": [tabela_json $reacoes], \"barras\": [tabela_json $barras], \"avisos\": \[\]}"
 }
@@ -681,8 +759,15 @@ proc grandes {indice nome passos carga soltos} {
     algorithm Newton
     integrator LoadControl [expr {1.0 / $passos}]
     analysis Static
-    set retorno [analyze $passos]
-    if {$retorno != 0} { error "analyze devolveu $retorno (sem convergência ou mecanismo)" }
+    for {set k 0} {$k < $passos} {incr k} {
+        set retorno [analyze 1]
+        if {$retorno != 0} {
+            # Ver o script Python: tangente da casca sem a rigidez geométrica.
+            algorithm KrylovNewton
+            set retorno [analyze 1]
+        }
+        if {$retorno != 0} { error "analyze devolveu $retorno (sem convergência ou mecanismo)" }
+    }
     lassign [coleta $indice] nos reacoes
     set barras {}
     dict for {b info} $BARRAS {
@@ -747,6 +832,17 @@ proc historico {indice nome massas carga soltos funcao base direcao passo passos
     }
     lassign $picos nos reacoes barras
     return "{\"indice\": $indice, \"nome\": [texto_json $nome], \"tipo\": \"historico\", \"ok\": true, \"nos\": [tabela_json $nos], \"reacoes\": [tabela_json $reacoes], \"barras\": [tabela_json $barras], \"avisos\": \[\]}"
+}
+
+# Rigidez da barra de um só sentido (ver _tirante no script Python).
+proc tirante {barra rigidez sentido massa} {
+    global ESTADO
+    if {$massa >= 0} { return [list $rigidez 0.0 $rigidez] }
+    if {[dict exists $ESTADO $barra]} {
+        set k [expr {[dict get $ESTADO $barra] * $rigidez}]
+        return [list $k 0.0 $k]
+    }
+    return [expr {$sentido > 0 ? [list $rigidez 0.0 0.0] : [list 0.0 0.0 $rigidez]}]
 }
 
 # Matriz do sistema depois de um passo linear (ver o script Python). Pede a matriz com -ret (10 decimais no OpenSees.exe 3.8);
@@ -901,8 +997,12 @@ proc geometrica_cascas {n} {
 }
 
 proc flambagem {indice nome modos carga soltos} {
-    global PRECISAO_REDUZIDA
+    global PRECISAO_REDUZIDA ESTADO UNILATERAIS
     set PRECISAO_REDUZIDA 0
+    if {[dict size $UNILATERAIS] > 0} {
+        set frouxas [equilibrio Linear $carga $soltos]
+        foreach b [dict keys $UNILATERAIS] { if {![dict exists $ESTADO $b]} { dict set ESTADO $b [expr {$b in $frouxas ? 0.0 : 1.0}] } }
+    }
     lassign [matriz PDeltaNL $carga $soltos 0.0] n k
     if {$PRECISAO_REDUZIDA} {
         # Sem printA -ret a matriz vem do arquivo, com poucos algarismos: a diferença K + Kg − K só se salva com o mesmo
@@ -945,6 +1045,7 @@ proc executa {} {
     set resultados {}
     set indice 0
     foreach analise $ANALISES {
+        set ::ESTADO [dict create]
         if {[catch {{*}$analise} r]} {
             lappend resultados "{\"indice\": $indice, \"ok\": false, \"erro\": [texto_json $r]}"
         } else {

@@ -114,7 +114,6 @@ public class ExporterTests
                      "barra de seção variável em 2ª ordem ou flambagem",
                      "base elástica em barra com grandes deslocamentos, histórico no tempo ou massa consistente",
                      "barra de pórtico só de tração ou só de compressão",
-                     "barra de um só sentido em análise de flambagem",
                      "liberação ou mola de força normal ou cortante com análise modal",
                      "momento, temperatura ou variação de comprimento na barra fora da estática de 1ª ordem (caso \"misto\")",
                      "inércia de rotação da seção na massa (viga de Rayleigh)",
@@ -253,8 +252,8 @@ public class ExporterTests
 
     /// <summary>
     /// Tirantes em 2ª ordem (issue #101): o galpão com diagonais só de tração exporta; o peso do tirante vai aos nós e
-    /// as forças de engastamento vão para a tabela que o script soma às pontas. A flambagem com
-    /// tirantes continua bloqueada.
+    /// as forças de engastamento vão para a tabela que o script soma às pontas. Na flambagem o
+    /// script acha antes o estado de cada tirante.
     /// </summary>
     [Fact]
     public void Tirantes_em_2a_ordem()
@@ -270,7 +269,8 @@ public class ExporterTests
         Assert.Contains("set ENGASTAMENTO [dict create 0 {40 {", tcl.Script);
 
         var buckling = OpenSeesExporter.Export(shed, new EngineAnalysis[] { new BucklingRequest(elu02) });
-        Assert.Contains(buckling.Blocking, d => (string?)d["recurso"] == "barra de um só sentido em análise de flambagem");
+        Assert.True(buckling.Supported, string.Join(" | ", buckling.Blocking.Select(d => d.Message)));
+        Assert.Contains("UNILATERAIS = {40: (40, 1)", buckling.Script);
 
         var (braced, load) = PendingFeaturesBridgeTests.Braced();
         var struts = OpenSeesExporter.Export(braced, new EngineAnalysis[] { new StaticAnalysis(load, SecondOrder: true) });

@@ -102,6 +102,11 @@ public class PDeltaPredictorTests
             {
                 Forces(direct.Shell(shell.Id), predicted.Shell(shell.Id));
                 Forces(direct.ShellAtNode(shell.Id, 2), predicted.ShellAtNode(shell.Id, 2));
+                // Forças da casca nos nós: a parte de 2ª ordem sai de u menos a soma dos casos (não há vetor guardado).
+                foreach (var (x, y) in direct.ShellNodeForces[shell.Id].Zip(predicted.ShellNodeForces[shell.Id]))
+                {
+                    Near(x, y, relative: 1e-6, absolute: 1e-5);
+                }
             }
 
             var cut = model.Shells.First();
