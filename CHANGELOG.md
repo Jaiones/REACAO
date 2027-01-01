@@ -186,7 +186,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 172. #1703: Pilares de concreto com o topo sem viga nem laje em alguma direção: verifique de novo e refaça as barras (a flambagem usava ℓe = ℓ, e não 2ℓ, NBR 6118:2023, 15.6: pilar de 25 × 60 com 13,90 m, λ = 385, saía como atendido, e um de 6 m pede 4 vezes o aço).
 173. #1703: Lajes nervuradas em duas direções com região maciça: verifique de novo e refaça as barras (o momento de cima da nervura era lido no centro da casca, e não na borda do maciço: 26 no lugar de 35 kN·m por nervura; e a cortante da região maciça muda com a malha: com malha grossa sai uma pendência).
 174. #1704: Lajes de concreto sobre pilar fora do eixo da viga, mas na largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa viga de fachada, 436 no lugar de 77 kN de cortante, e o momento do meio da laje até 16 % menor).
-175. #1712: Sapatas de divisa com viga alavanca: verifique de novo os pilares, as vigas e as fundações (o momento da viga alavanca nos pilares ficava fora da armadura).
+175. #1710: Barras com o empenamento impedido e torque no vão: calcule e verifique de novo (o torque se dividia entre as pontas pela distância, como sem empenamento: com o torque a L/4 de uma W14×68 de 3,45 m, a ponta perto dele levava 0,75 do torque em vez de 0,84).
+176. #1712: Sapatas de divisa com viga alavanca: verifique de novo os pilares, as vigas e as fundações (o momento da viga alavanca nos pilares ficava fora da armadura).
 
 ### Aço e estabilidade (v0.4)
 
