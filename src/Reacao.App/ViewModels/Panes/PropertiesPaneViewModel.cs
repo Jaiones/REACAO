@@ -8,6 +8,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Scene;
 
 namespace Reacao.App.ViewModels.Panes;
 
@@ -156,6 +157,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     public bool IsWallTool => Interaction.Tool == ToolMode.Wall;
 
+    public bool IsSlabLineTool => Interaction.Tool == ToolMode.SlabLine;
+
     public bool IsStairTool => Interaction.Tool == ToolMode.Stair;
 
     public bool IsPanelTool => Interaction.Tool == ToolMode.LoadPanel;
@@ -181,7 +184,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
         foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsSupportTool),
-                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool), nameof(IsWallTool), nameof(IsStairTool) })
+                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool), nameof(IsWallTool), nameof(IsStairTool), nameof(IsSlabLineTool) })
             OnPropertyChanged(n);
     }
 
@@ -197,6 +200,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ToolMode.Stair => "cmd.model.stair",
         ToolMode.Opening => "cmd.model.opening",
         ToolMode.ShellLoad => "cmd.loads.surface",
+        ToolMode.SlabLine => "cmd.loads.slabLine",
         ToolMode.LoadPanel => "cmd.loads.panel",
         ToolMode.ViewSection => "cmd.view.new.section",
         ToolMode.ViewPlane => "cmd.view.new.plane",
@@ -642,6 +646,26 @@ public sealed partial class PropertiesPaneViewModel : Tool
                 return null;
             }, u.LengthSymbol));
         }
+
+        // Incluir e tirar cantos pelo número: o canto novo nasce no meio do lado e se leva ao lugar no campo dele.
+        string? Corner(string text, Func<int, IReadOnlyList<Reacao.Editor.Scene.Vec3>?> outlineFor, string refusal)
+        {
+            var count = _document.Plates[id].Outline.Count;
+            if (!int.TryParse(text.Trim(), out var n) || n < 1 || n > count)
+                return _l.Format("plate.corner.number", count);
+            if (outlineFor(n - 1) is not { } next)
+                return refusal;
+            if (PlateEdits.OutlineProblem(_document, id, next) is { } problem)
+                return problem;
+            Run(PlateEdits.SetOutline(id, next));
+            return null;
+        }
+
+        Fields.Add(new TextField(_l["plate.corner.insert"], "", _l["plate.corner.placeholder"],
+            text => Corner(text, i => PlateEdits.WithCornerAfter(_document, id, i), _l.Format("plate.corner.number", outline.Count))));
+        if (outline.Count > 3)
+            Fields.Add(new TextField(_l["plate.corner.remove"], "", _l["plate.corner.placeholder"],
+                text => Corner(text, i => PlateEdits.WithoutCorner(_document, id, i), _l["plate.corner.minimum"])));
     }
 
     /// <summary>Direções das cargas de laje: (direção do núcleo, sinal) na ordem da lista; as seis globais são as do pano.</summary>
@@ -842,6 +866,10 @@ public sealed partial class PropertiesPaneViewModel : Tool
         else if (ids.ToList() is [var pa, var pb] && BracingEdits.IsValidPair(_document, pa, pb, ignoreOtherPairs: false))
             Fields.Add(new ActionField(_l["properties.bracingPair"], _l["properties.bracingPair.none"],
                 _l["properties.bracingPair.add"], () => Run(BracingEdits.Pair(pa, pb))));
+        // Diagonais de um X que comprimem (treliça sem "só tração") desenhadas à mão: nó no cruzamento, como nos geradores.
+        if (members is [var da, var db] && CrossesInside(da, db))
+            Fields.Add(new ActionField(_l["properties.bracingJoin"], _l["properties.bracingJoin.none"],
+                _l["properties.bracingJoin.add"], () => Run(BracingEdits.JoinCrossing(da.Id, db.Id))));
         if (members.Count == 1)
         {
             AddTimberBuiltUpFields(members[0]);
@@ -851,6 +879,15 @@ public sealed partial class PropertiesPaneViewModel : Tool
         }
         else
             AddWebOpeningBatch(members);
+    }
+
+    private bool CrossesInside(Member a, Member b)
+    {
+        if (a.Behavior != MemberBehavior.Truss || b.Behavior != MemberBehavior.Truss || a.AxialLimit == AxialLimit.TensionOnly || b.AxialLimit == AxialLimit.TensionOnly)
+            return false;
+        Vec3 P(Node n) => _document.Nodes.GetValueOrDefault(n.Id) is { } m ? new Vec3(m.X, m.Y, m.Z) : new Vec3(n.X, n.Y, n.Z);
+        var ends = new[] { P(a.Start), P(a.End), P(b.Start), P(b.End) };
+        return DrawEdits.Crossing(ends[0], ends[1], ends[2], ends[3]) is { } x && ends.All(e => (e - x).Length > DrawEdits.CrossingTolerance);
     }
 
     /// <summary>Mísulas por cota (4.6c), só quando todas as barras são de concreto com altura h do catálogo.</summary>

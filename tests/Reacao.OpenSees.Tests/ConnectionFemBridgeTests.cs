@@ -125,8 +125,9 @@ public class ConnectionFemBridgeTests : BridgeTestBase
         var factors = opensees.Results.Bucklings.Single().Factors;
         Assert.All(new[] { 0, 1 }, i =>
         {
-            Assert.Equal(reacao.Bucklings[0].Factors[i], fem.Buckling.Modes[i].Factor, 1e-6);
-            Assert.Equal(1, factors[i] / fem.Buckling.Modes[i].Factor, 0.005);
+            // Só com o esforço normal nos elos, como no OpenSees; momento e torção deles mudam o fator em 0,6%.
+            Assert.Equal(1, factors[i] / reacao.Bucklings[0].Factors[i], 0.005);
+            Assert.Equal(1, fem.Buckling.Modes[i].Factor / reacao.Bucklings[0].Factors[i], 0.01);
         });
     }
 

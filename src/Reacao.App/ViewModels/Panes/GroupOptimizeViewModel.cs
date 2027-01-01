@@ -53,6 +53,8 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
         _document = document;
         _analyze = analyze;
         HasUserGroups = document.MemberGroups.Count > 0;
+        // Projeto calculado em 2ª ordem (galpão gerado): a troca também, senão o perfil leve escolhido na 1ª ordem pode reprovar.
+        _secondOrder = document.Analysis.PDelta.Enabled;
     }
 
     /// <summary>
@@ -95,7 +97,7 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
 
     partial void OnLimitDriftChanged(bool value) => _ = RunAsync();
 
-    /// <summary>Cada análise da troca pela P-Delta: o perfil leve é escolhido com os efeitos de 2ª ordem. Mais lento.</summary>
+    /// <summary>Cada análise da troca pela P-Delta: o perfil leve é escolhido com os efeitos de 2ª ordem. Mais lento. Começa marcada quando o projeto calcula com P-Delta.</summary>
     [ObservableProperty]
     private bool _secondOrder;
 
@@ -137,10 +139,12 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
         });
         try
         {
-            var analyze = _analyze ?? (Linear is { HasResults: true } linear && !SecondOrder
+            // Lido uma vez: o Task.Run leria de novo na thread do pool, e marcar a caixa no meio misturava os dois modos.
+            var secondOrder = SecondOrder;
+            var analyze = _analyze ?? (Linear is { HasResults: true } linear && !secondOrder
                 ? d => ReferenceEquals(d, _document) ? new Reacao.Editor.Results.ResultDesignForces(linear) : GroupOptimizer.Analyze(d)
                 : null);
-            var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, analyze, progress: progress, cancellationToken: run.Token, driftRatio: ratio, secondOrder: SecondOrder), run.Token);
+            var result = await Task.Run(() => GroupOptimizer.Run(_document, groups, analyze, progress: progress, cancellationToken: run.Token, driftRatio: ratio, secondOrder: secondOrder), run.Token);
             lock (gate)
                 finished = true;
             foreach (var g in result.Groups)
@@ -153,7 +157,7 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
                     ? " " + _l.Format(drift <= 1 ? "optgroups.drift.ok" : "optgroups.drift.over", drift.ToString("P0", _l.Culture), n.ToString("0", _l.Culture))
                     : "")
                 // A troca termina na P-Delta; quando ela não fecha todas as combinações, o resultado é de 1ª ordem e a tela avisa.
-                + (result.SecondOrder ? "" : " " + _l[SecondOrder ? "optgroups.pDeltaLost" : "optgroups.firstOrder"])
+                + (result.SecondOrder ? "" : " " + _l[secondOrder ? "optgroups.pDeltaLost" : "optgroups.firstOrder"])
                 + (result.ConnectionsLost.Count > 0 ? " " + _l.Format("optgroups.connectionsLost", string.Join(", ", result.ConnectionsLost)) : "")
                 + (result.JointGroups.Count > 0 ? " " + _l.Format("optgroups.jointGroups", string.Join(", ", result.JointGroups)) : "");
         }

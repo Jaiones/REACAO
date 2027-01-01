@@ -3,6 +3,7 @@ using Reacao.Codes;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Codes.Concrete.Slabs;
 using Reacao.Codes.Design;
 using Reacao.Codes.Memorial;
 using Reacao.Codes.Nbr;
@@ -50,8 +51,7 @@ public static partial class ProjectMemorial
         // Perfis do usuário gravados no arquivo (formato 37): sem eles, o memorial montado fora da tela (varredura de projetos,
         // revisão antiga no Comparar revisões) deixava as barras desses perfis sem verificação (seção sem catálogo).
         ArgumentNullException.ThrowIfNull(document);
-        using var profiles = document.ProfileDefinitions is not { Count: > 0 } own ? null
-            : Catalog.ProfileScope.For(new Document.ModelDocument { ProfileDefinitions = [.. own] });
+        using var profiles = Catalog.ProfileScope.For(document);
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture = PtBr;
@@ -848,6 +848,18 @@ public static partial class ProjectMemorial
                 Failing = ribbed.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
                 Pending = ribbed.Select((r, i) => (r, i)).Where(t => t.r.Ok && t.r.Error is null && t.r.GeometryOk && t.r.Pending.Count > 0).Select(t => t.i).ToHashSet(),
             });
+        }
+
+        var shoring = ribbed.Where(r => r.Type == SlabType.Lattice).Select(r => (Row: r, Plan: LatticeShoring.Of(model.Plates.First(p => p.Id == r.Plate)))).ToList();
+        if (shoring.Count > 0)
+        {
+            tables.Add(new MemorialTable("Lajes treliçadas: escoramento na concretagem (sobrecarga de obra de "
+                    + $"{N(LatticeShoring.ConstructionLoad, "0.0")} kN/m² na vigota; carga na linha de escoras com 2,0 kN/m² e total de ao menos 4,0 kN/m², NBR 15696). Vale também o limite do fabricante da treliça, se for menor",
+                ["Laje", "Vão (m)", "Peso da laje fresca (kN/m²)", "Linhas de escoras", "Distância entre linhas (m)", "O que limita", "Aproveitamento", "Flecha entre linhas (mm)", "Carga por linha (kN/m)"],
+                shoring.Select(x => (IReadOnlyList<string>)(x.Plan is { } e
+                    ? [Slab(x.Row.Plate, x.Row.Name), N(e.Span), N(e.Weight), e.Lines == 0 ? "dispensa" : e.Lines.ToString(PtBr), e.Lines == 0 ? "" : N(e.Spacing), e.Governing, N(e.Utilization, "0.00"),
+                        N(e.Deflection * 1000, "0.0"), e.Lines == 0 ? "" : N(e.LineLoad, "0.0")]
+                    : [Slab(x.Row.Plate, x.Row.Name), "", "", "não calculado: a treliça não está no catálogo ou falta medida da laje", "", "", "", "", ""])).ToList()));
         }
 
         if (punching.Count > 0)

@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Reacao.Solver;
 
@@ -65,10 +66,15 @@ internal sealed class PackedRows<T> : IReadOnlyDictionary<int, T>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
-/// <summary>Dicionário só de leitura cujo valor é calculado a cada leitura (nada fica guardado).</summary>
+/// <summary>
+/// Dicionário só de leitura cujo valor é calculado a cada leitura (nada fica guardado). O conjunto das chaves é um só por
+/// vetor de chaves: as combinações de 2ª ordem passam o mesmo vetor, e um conjunto por combinação somava centenas de MB.
+/// </summary>
 internal sealed class ComputedRows<T>(int[] keys, Func<int, T> read) : IReadOnlyDictionary<int, T>
 {
-    private readonly HashSet<int> _keys = [.. keys];
+    private static readonly ConditionalWeakTable<int[], HashSet<int>> Sets = new();
+
+    private readonly HashSet<int> _keys = Sets.GetValue(keys, k => [.. k]);
 
     public T this[int key] => TryGetValue(key, out var value) ? value : throw new KeyNotFoundException($"Chave {key} não encontrada.");
 

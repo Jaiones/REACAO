@@ -47,6 +47,85 @@ public sealed class IfcReacaoSetsTests
     }
 
     /// <summary>
+    /// Ida e volta de modelos reais (Beachlife e galpão da v1.0, 01/01/2027) perdia o que o IFC não tem campo:
+    /// modificadores de rigidez, critério e inserção da barra, dimensões da seção, alinhamento e malha da laje, dados
+    /// dos casos (descrição, vento gerado, imperfeição, cor) e os do projeto (P-Delta, nível das correções, critérios,
+    /// níveis). Agora vão nos conjuntos do Reação e voltam iguais; giro de −π volta como π.
+    /// </summary>
+    [Fact]
+    public void Real_model_details_come_back()
+    {
+        var model = new StructuralModel { SavedFixLevel = 7 };
+        model.Analysis = model.Analysis with { PDelta = new PDeltaSettings { Enabled = true, MaxIterations = 30 } };
+        var criterion = new DesignCriterion("Pilar enterrado", MaterialKind.CastInPlaceConcrete, MemberDesign.Default with { Role = MemberRole.Column });
+        model.SetDesignCriterion(criterion);
+        model.AddLevel(new Level("Térreo", 0));
+        var (a, b, c, d) = (model.AddNode(1, 0, 0, 3), model.AddNode(2, 6, 0, 3), model.AddNode(3, 6, 4, 3), model.AddNode(4, 0, 4, 3));
+        var section = new Section("V 20x40", 0.08, 1.07e-3, 2.7e-4, 7e-4) { Bounds = new SectionBounds(-0.1, 0.1, -0.2, 0.2) };
+        var modifiers = StiffnessModifiers.Bending(0.8);
+        var placement = new SectionPlacement { Point = InsertionPoint.TopCenter, GlobalOffsetAtStart = new Vector3(0, 0.075, 0), AffectsAnalysis = true };
+        model.AddMember(new Member(1, a, b, section, Concrete) { Modifiers = modifiers, Criterion = new CriterionLink(criterion.Name), Placement = placement });
+        model.AddMember(new Member(2, b, c, section, Concrete) { RollAngle = Math.PI });
+        model.SetPlate(new Plate(1, [P(a), P(b), P(c), P(d)], 0.12, Concrete, 0.5) { Alignment = PlateAlignment.Top });
+        var dead = new LoadCase("G", true) { Description = "Peso próprio e revestimento", Color = "#804020" };
+        var wind = new LoadCase("V0") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(0, 0.2) };
+        var sway = new LoadCase("Imp G") { Imperfection = new ImperfectionLink(dead, LoadDirection.GlobalX, 1 / 333.0) };
+        foreach (var lc in new[] { dead, wind, sway })
+            model.AddLoadCase(lc);
+
+        var export = IfcExporter.Export(model);
+        Assert.DoesNotContain(export.Warnings, w => w.Contains("modificadores", StringComparison.Ordinal) || w.Contains("critério", StringComparison.Ordinal));
+        var back = IfcImporter.Import(export.Text).Model;
+
+        var m1 = back.FindMember(1)!;
+        Assert.Equal((modifiers, criterion.Name, placement), (m1.Modifiers, m1.Criterion?.Name, m1.Placement));
+        Assert.Equal(section.Bounds, m1.Section.Bounds);
+        Assert.Equal(Math.PI, back.FindMember(2)!.RollAngle);
+        var plate = Assert.Single(back.Plates);
+        Assert.Equal((PlateAlignment.Top, 0.5), (plate.Alignment, plate.MeshSize));
+        var cases = back.LoadCases.ToDictionary(x => x.Name);
+        Assert.Equal(("Peso próprio e revestimento", "#804020"), (cases["G"].Description, cases["G"].Color));
+        Assert.Equal(wind.WindOrigin, cases["V0"].WindOrigin);
+        Assert.Same(cases["G"], cases["Imp G"].Imperfection?.Source);
+        Assert.Equal((LoadDirection.GlobalX, 1 / 333.0), (cases["Imp G"].Imperfection!.Direction, cases["Imp G"].Imperfection!.Angle));
+        Assert.Equal(model.Analysis.PDelta, back.Analysis.PDelta);
+        Assert.Equal(7, back.SavedFixLevel);
+        Assert.Equal(criterion, Assert.Single(back.DesignCriteria));
+        Assert.Equal("Térreo", Assert.Single(back.Levels).Name);
+
+        // Arquivo editado sem as dimensões da seção: a inserção fica no centroide, com os deslocamentos e um aviso.
+        var noBounds = IfcImporter.Import(export.Text.Replace("'Bounds'", "'BoundsX'", StringComparison.Ordinal));
+        var kept = noBounds.Model.FindMember(1)!.Placement;
+        Assert.Equal(placement with { Point = InsertionPoint.Centroid }, kept);
+        Assert.Contains(noBounds.Warnings, w => w.StartsWith("Barra 1: ponto de inserção 8", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Trecho rígido e base elástica mudam o cálculo: vão em Reacao_Member e voltam iguais, com um aviso só por tipo
+    /// (antes um "não exportado" por barra).
+    /// </summary>
+    [Fact]
+    public void Rigid_offsets_and_elastic_foundation_come_back()
+    {
+        var model = new StructuralModel();
+        var (a, b, c) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), model.AddNode(3, 12, 0, 0));
+        var section = new Section("V 20x50", 0.1, 2.08e-3, 3.3e-4, 1.1e-3);
+        var bed = new ElasticFoundation(Kz: 3000, KzEnd: 4500);
+        model.AddMember(new Member(1, a, b, section, Concrete) { OffsetAtStart = new Vector3(0.15, 0, 0), OffsetAtEnd = new Vector3(-0.1, 0, 0.05) });
+        model.AddMember(new Member(2, b, c, section, Concrete) { Foundation = bed, OffsetAtEnd = new Vector3(-0.2, 0, 0) });
+
+        var export = IfcExporter.Export(model);
+        Assert.Single(export.Warnings, w => w.StartsWith("Barras 1, 2: trecho rígido", StringComparison.Ordinal));
+        Assert.Single(export.Warnings, w => w.StartsWith("Barra 2: base elástica", StringComparison.Ordinal));
+        var back = IfcImporter.Import(export.Text).Model;
+
+        Assert.Equal((new Vector3(0.15, 0, 0), new Vector3(-0.1, 0, 0.05)), (back.FindMember(1)!.OffsetAtStart, back.FindMember(1)!.OffsetAtEnd));
+        Assert.Equal((Vector3.Zero, new Vector3(-0.2, 0, 0)), (back.FindMember(2)!.OffsetAtStart, back.FindMember(2)!.OffsetAtEnd));
+        Assert.Equal(bed, back.FindMember(2)!.Foundation);
+        Assert.Null(back.FindMember(1)!.Foundation);
+    }
+
+    /// <summary>
     /// Furos na alma (formato 47): o IFC analítico leva em Reacao_Member e volta igual; o físico corta a alma com
     /// IfcOpeningElement (redondo e retangular de canto arredondado).
     /// </summary>
@@ -88,9 +167,48 @@ public sealed class IfcReacaoSetsTests
 
         var export = IfcExporter.Export(model);
         Assert.DoesNotContain(export.Warnings, w => w.Contains("fora do arquivo", StringComparison.Ordinal));
-        var pressure = Assert.Single(IfcImporter.Import(export.Text).Model.LoadCases.Single().PlatePressures);
+        var own = IfcImporter.Import(export.Text).Model.LoadCases.Single();
+        Assert.Equal((1, 0), (own.PanelLoads.Count, own.PlatePressures.Count));
+        var pressure = Assert.Single(IfcImporter.Import(WithoutReacaoElements(export.Text)).Model.LoadCases.Single().PlatePressures);
         Assert.Equal((0.9, ShellLoadDirection.GlobalY), (pressure.Value, pressure.Direction));
     }
+
+    /// <summary>
+    /// Fundação e pano voltam pelo conjunto Reacao_Model; se outro programa apagar a barra que um grupo usa, o grupo fica
+    /// de fora com aviso e o resto volta.
+    /// </summary>
+    [Fact]
+    public void Foundation_panel_and_group_come_back_and_a_dangling_one_is_dropped()
+    {
+        var model = new StructuralModel();
+        Node[] n = [model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 3), model.AddNode(3, 4, 0, 3), model.AddNode(4, 4, 0, 0)];
+        var section = new Section("Pilar", 0.08, 1e-3, 1e-3, 1e-4);
+        for (var i = 0; i < 3; i++)
+            model.AddMember(new Member(i + 1, n[i], n[i + 1], section, Concrete));
+        model.AddSupport(Support.Fixed(n[0]));
+        model.AddSupport(Support.Fixed(n[3]));
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.2, 0.4)], 1.6, 1.8, 0.5, 0.05, 25e3) { SoilPressure = 200 }];
+        model.SetMemberGroup(new MemberGroup("Viga", [2]));
+        var load = new LoadCase("Sobrecarga");
+        model.AddLoadCase(load);
+
+        var export = IfcExporter.Export(model);
+        Assert.Contains(export.Warnings, w => w.StartsWith("Só o Reação lê de volta", StringComparison.Ordinal) && w.Contains("1 fundação(ões)"));
+        var back = IfcImporter.Import(export.Text);
+        Assert.Equal(200, Assert.Single(back.Model.Foundations).SoilPressure);
+        Assert.Equal([2], Assert.Single(back.Model.MemberGroups).Members);
+
+        // Grupo apontando para barra que não está no arquivo (outro programa a apagou): sai com aviso, a fundação volta.
+        var text = export.Text.Replace("\"members\":[2]", "\"members\":[9]", StringComparison.Ordinal);
+        Assert.NotEqual(export.Text, text);
+        var dangling = IfcImporter.Import(text);
+        Assert.Single(dangling.Model.Foundations);
+        Assert.Empty(dangling.Model.MemberGroups);
+        Assert.Contains(dangling.Warnings, w => w.Contains("\"memberGroups\" aponta para nó ou barra", StringComparison.Ordinal));
+    }
+
+    /// <summary>O arquivo como outro programa o vê: sem os elementos que só o Reação lê (Reacao_Model.Elements).</summary>
+    internal static string WithoutReacaoElements(string ifc) => ifc.Replace("'Elements.", "'Outro.", StringComparison.Ordinal);
 
     [Fact]
     public void Section_from_the_profile_shape()

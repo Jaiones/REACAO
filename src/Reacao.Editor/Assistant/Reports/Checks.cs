@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Reacao.Codes.Concrete;
 using Reacao.Connections.Design;
 using Reacao.Codes.Design;
@@ -100,6 +101,33 @@ public static partial class AssistantReports
     /// pela NBR 6118 e madeira pela NBR 7190 (ADR 0202). Devolve também o nome da norma das barras que não são de aço.
     /// </summary>
     internal static (List<MemberCheckResult> Results, Dictionary<int, string> Codes) Design(
+        Core.Model.StructuralModel model, ResultDesignForces forces, IReadOnlyCollection<int>? ids)
+    {
+        // Verificações, revisão e origem do esforço leem em seguida o mesmo cálculo: a verificação de todas as barras fica
+        // guardada enquanto modelo e cálculo forem os mesmos objetos (no galpão da v1.0 eram 23 s a cada leitura).
+        (List<MemberCheckResult> Results, Dictionary<int, string> Codes) all;
+        lock (LastDesign)
+        {
+            if (!LastDesign.TryGetValue(forces.Set, out var last) || !ReferenceEquals(last.Item1, model))
+            {
+                if (ids is not null)
+                    return DesignNow(model, forces, ids);
+                last = Tuple.Create(model, DesignNow(model, forces, null));
+                LastDesign.Clear();
+                LastDesign.Add(forces.Set, last);
+            }
+
+            all = last.Item2;
+        }
+
+        return ids is null
+            ? ([.. all.Results], new Dictionary<int, string>(all.Codes))
+            : ([.. all.Results.Where(r => ids.Contains(r.MemberId))], all.Codes.Where(c => ids.Contains(c.Key)).ToDictionary());
+    }
+
+    private static readonly ConditionalWeakTable<ResultSet, Tuple<Core.Model.StructuralModel, (List<MemberCheckResult> Results, Dictionary<int, string> Codes)>> LastDesign = [];
+
+    private static (List<MemberCheckResult> Results, Dictionary<int, string> Codes) DesignNow(
         Core.Model.StructuralModel model, ResultDesignForces forces, IReadOnlyCollection<int>? ids)
     {
         var chosen = model.Members.Where(m => ids is null || ids.Contains(m.Id)).ToList();

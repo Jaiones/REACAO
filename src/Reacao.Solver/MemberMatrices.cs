@@ -34,6 +34,12 @@ internal sealed class MemberStiffness
 
     public double L { get; }
 
+    /// <summary>
+    /// Barra prismática com o empenamento impedido numa ponta ou nas duas: λL (λ = √(GJ/ECw)) e as pontas impedidas. O
+    /// torque no vão se divide entre as pontas pela solução de Vlasov (<see cref="MemberMatrices.WarpingShare"/>).
+    /// </summary>
+    public (double LambdaL, WarpingRestraint Restraint)? Warping { get; init; }
+
     public bool IsPrismatic => _x is null;
 
     /// <summary>Posições das seções intermediárias, onde a lei de variação muda: a integração para nelas.</summary>
@@ -141,6 +147,10 @@ internal static class MemberMatrices
 
         return m.IsPrismatic
             ? new MemberStiffness(l, Rigidities(m.Section, WarpingFactor(m, l)))
+            {
+                Warping = torsionFree || WarpingFactor(m, l) == 1.0 ? null
+                    : (l * Math.Sqrt(g * m.Section.TorsionConstant / (e * m.Section.WarpingConstant)), m.WarpingRestraint),
+            }
             : new MemberStiffness(
                 l, Rigidities(m.Section, 1.0),
                 m.SectionProfile().Select(st => (st.Position, Rigidities(st.Section, 1.0))).ToList(), (int)m.InertiaVariation);
@@ -325,7 +335,72 @@ internal static class MemberMatrices
             f[6 + i] = fj;
         }
 
+        // Empenamento impedido: o fator de Vlasov da rigidez vale para torque constante; o torque no vão se divide entre as
+        // pontas pela torção não uniforme, e não pela distância, como na de Saint-Venant.
+        if (p.Warping is { } w && loads.Torsion(a => 1.0) is var applied && applied != 0)
+        {
+            var start = loads.Torsion(a => WarpingShare(w.LambdaL, w.Restraint, a / l));
+            f[3] = -start;
+            f[9] = -(applied - start);
+        }
+
         return f;
+    }
+
+    /// <summary>
+    /// Parte de um torque aplicado a α·L que vai à ponta inicial da barra com o giro de torção preso nas duas pontas e o
+    /// empenamento impedido onde <paramref name="restraint"/> diz (torção não uniforme de Vlasov: E·Cw·φ⁗ − G·J·φ″ = m).
+    /// Em cada lado do torque, φ = A + B·ξ + C·e^(−kξ) + D·e^(k(ξ−1)), com ξ = x/L e k = λL; o torque interno é G·J·B/L, então
+    /// a parte da ponta inicial é B do lado esquerdo, com o salto B₁ − B₂ = 1. Sem restrição, 1 − α (Saint-Venant).
+    /// </summary>
+    internal static double WarpingShare(double lambdaL, WarpingRestraint restraint, double alpha)
+    {
+        if (restraint == WarpingRestraint.None)
+            return 1 - alpha;
+        // k pequeno deixa as exponenciais iguais a A + Bξ (sistema singular); abaixo de 0,05 a parte muda menos de 0,1 %.
+        var k = Math.Max(lambdaL, 0.05);
+        double E1(double x) => Math.Exp(-k * x);
+        double E2(double x) => Math.Exp(k * (x - 1));
+        var m = new double[8, 9];
+        void Row(int r, params (int Col, double V)[] terms)
+        {
+            foreach (var (c, v) in terms)
+                m[r, c] += v;
+        }
+
+        // Incógnitas: A1 B1 C1 D1 (0 ≤ ξ ≤ α) e A2 B2 C2 D2 (α ≤ ξ ≤ 1).
+        Row(0, (0, 1), (2, E1(0)), (3, E2(0)));
+        if (restraint is WarpingRestraint.Start or WarpingRestraint.Both)
+            Row(1, (1, 1), (2, -k * E1(0)), (3, k * E2(0)));
+        else
+            Row(1, (2, k * k * E1(0)), (3, k * k * E2(0)));
+        Row(2, (4, 1), (5, 1), (6, E1(1)), (7, E2(1)));
+        if (restraint is WarpingRestraint.End or WarpingRestraint.Both)
+            Row(3, (5, 1), (6, -k * E1(1)), (7, k * E2(1)));
+        else
+            Row(3, (6, k * k * E1(1)), (7, k * k * E2(1)));
+        var (e1, e2) = (E1(alpha), E2(alpha));
+        Row(4, (0, 1), (1, alpha), (2, e1), (3, e2), (4, -1), (5, -alpha), (6, -e1), (7, -e2));
+        Row(5, (1, 1), (2, -k * e1), (3, k * e2), (5, -1), (6, k * e1), (7, -k * e2));
+        Row(6, (2, k * k * e1), (3, k * k * e2), (6, -k * k * e1), (7, -k * k * e2));
+        Row(7, (1, 1), (5, -1));
+        m[7, 8] = 1;
+        for (var c = 0; c < 8; c++)
+        {
+            var pivot = Enumerable.Range(c, 8 - c).MaxBy(r => Math.Abs(m[r, c]));
+            for (var j = 0; j < 9; j++)
+                (m[c, j], m[pivot, j]) = (m[pivot, j], m[c, j]);
+            for (var r = 0; r < 8; r++)
+            {
+                if (r == c || m[r, c] == 0)
+                    continue;
+                var f = m[r, c] / m[c, c];
+                for (var j = c; j < 9; j++)
+                    m[r, j] -= f * m[c, j];
+            }
+        }
+
+        return m[1, 8] / m[1, 1];
     }
 
     /// <summary>
@@ -719,17 +794,11 @@ internal static class MemberMatrices
     internal const double RigidSpringRatio = 1e8;
 
     /// <summary>
-    /// Aplica as ligações das extremidades (liberações e ligações semirrígidas). Cada grau de liberdade com
-    /// rigidez finita ganha um grau interno ligado ao nó por uma mola de comprimento nulo; os graus internos
-    /// são eliminados por condensação estática. Rigidez zero recai na rótula clássica; rigidez acima de
-    /// <see cref="RigidSpringRatio"/> vezes a da barra no mesmo grau recai na ligação rígida.
+    /// Graus das pontas com mola finita (liberação ou semirrígida), que a condensação elimina, e o engastamento com o torque
+    /// passado ao fim quando a torção está solta só no início. <paramref name="diagonal"/> é a diagonal da rigidez da barra.
     /// </summary>
-    /// <returns>
-    /// A rigidez e o engastamento perfeito referidos aos nós, e a recuperação dos deslocamentos das extremidades
-    /// da barra (lado da barra em cada ligação): d_barra = R·d_nó + r0. Sem ligações, R é nulo (identidade).
-    /// </returns>
-    public static (double[,] K, double[] F, double[,]? R, double[]? R0) ApplyConnections(
-        Member m, double gj, double[,] k, double[] f, (EndConnection Start, EndConnection End)? replace = null)
+    private static List<(int Dof, double Stiffness)> Springs(
+        Member m, double gj, Func<int, double> diagonal, ref double[] f, (EndConnection Start, EndConnection End)? replace)
     {
         var truss = m.Behavior == MemberBehavior.Truss;
         var ends = new[]
@@ -767,7 +836,7 @@ internal static class MemberMatrices
                 // depois subtrai números muitas ordens de grandeza maiores que a rigidez da barra e perde algarismos
                 // (erro da ordem de ε·k/k_barra); tratada como rígida, o erro é k_barra/k. Os dois se igualam em
                 // k/k_barra = 1/√ε ≈ 10⁸, onde ambos valem ~10⁻⁸.
-                var own = k[6 * end + c, 6 * end + c];
+                var own = diagonal(6 * end + c);
                 if (!double.IsPositiveInfinity(stiffness) && !(own > 0 && stiffness > RigidSpringRatio * own))
                 {
                     sprung.Add((6 * end + c, stiffness));
@@ -775,6 +844,115 @@ internal static class MemberMatrices
             }
         }
 
+        return sprung;
+    }
+
+    /// <summary>
+    /// Só as forças nos nós de <see cref="ApplyConnections"/> com a rigidez K + n·K_g, para os deslocamentos d dos nós (eixos
+    /// locais), e os deslocamentos do lado da barra (R·d + r0): resolve os graus internos para esse d em vez de condensar a matriz. Os mesmos números a menos do arredondamento,
+    /// sem montar nem guardar matrizes 12 × 12 (o P-Delta chama isto a cada passo em cada barra com ligação).
+    /// </summary>
+    internal static (double[] Forces, double[] Side) ConnectedForces(Member m, double gj, double[,] k, double[,] kg, double n, double[] f, double[] d)
+    {
+        double K(int i, int j) => k[i, j] + n * kg[i, j];
+        var sprung = Springs(m, gj, i => K(i, i), ref f, null);
+        var side = (double[])d.Clone(); // deslocamentos do lado da barra
+        if (sprung.Count > 0)
+        {
+            var ni = sprung.Count;
+            var inner = new bool[Size];
+            foreach (var (dof, _) in sprung)
+            {
+                inner[dof] = true;
+            }
+
+            var a = new double[ni, ni];
+            var rhs = new double[ni, 1];
+            var scale = 0.0;
+            for (var p = 0; p < ni; p++)
+            {
+                var (dof, stiffness) = sprung[p];
+                for (var q = 0; q < ni; q++)
+                {
+                    a[p, q] = K(dof, sprung[q].Dof);
+                }
+
+                a[p, p] += stiffness;
+                var r = f[dof] - stiffness * d[dof];
+                for (var j = 0; j < Size; j++)
+                {
+                    if (!inner[j])
+                    {
+                        r += K(dof, j) * d[j];
+                    }
+                }
+
+                rhs[p, 0] = -r;
+                scale = Math.Max(scale, Math.Abs(a[p, p]));
+            }
+
+            if (!SolveInPlace(a, rhs, 1e-12 * scale))
+            {
+                // Mecanismo interno: ApplyConnections lança o erro de sempre.
+                _ = ApplyConnections(m, gj, Plus(k, kg, n), f);
+                throw new InvalidOperationException("Condensação singular sem erro de mecanismo.");
+            }
+
+            for (var p = 0; p < ni; p++)
+            {
+                side[sprung[p].Dof] = rhs[p, 0];
+            }
+        }
+
+        var forces = new double[Size];
+        for (var i = 0; i < Size; i++)
+        {
+            var v = f[i];
+            for (var j = 0; j < Size; j++)
+            {
+                v += K(i, j) * side[j];
+            }
+
+            forces[i] = v;
+        }
+
+        // Grau com mola: a força no nó é a da mola, que equilibra a barra no grau interno.
+        foreach (var (dof, stiffness) in sprung)
+        {
+            forces[dof] = stiffness * (d[dof] - side[dof]);
+        }
+
+        return (forces, side);
+
+        static double[,] Plus(double[,] k, double[,] kg, double n)
+        {
+            var sum = (double[,])k.Clone();
+            for (var i = 0; i < Size; i++)
+            {
+                for (var j = 0; j < Size; j++)
+                {
+                    sum[i, j] += n * kg[i, j];
+                }
+            }
+
+            return sum;
+        }
+    }
+
+    /// <summary>
+    /// Aplica as ligações das extremidades (liberações e ligações semirrígidas). Cada grau de liberdade com
+    /// rigidez finita ganha um grau interno ligado ao nó por uma mola de comprimento nulo; os graus internos
+    /// são eliminados por condensação estática. Rigidez zero recai na rótula clássica; rigidez acima de
+    /// <see cref="RigidSpringRatio"/> vezes a da barra no mesmo grau recai na ligação rígida.
+    /// </summary>
+    /// <returns>
+    /// A rigidez e o engastamento perfeito referidos aos nós, e a recuperação dos deslocamentos das extremidades
+    /// da barra (lado da barra em cada ligação): d_barra = R·d_nó + r0. Sem ligações, R é nulo (identidade).
+    /// </returns>
+    public static (double[,] K, double[] F, double[,]? R, double[]? R0) ApplyConnections(
+        Member m, double gj, double[,] k, double[] f, (EndConnection Start, EndConnection End)? replace = null)
+    {
+        var sprung = Springs(m, gj, i => k[i, i], ref f, replace);
         if (sprung.Count == 0)
         {
             return (k, f, null, null);

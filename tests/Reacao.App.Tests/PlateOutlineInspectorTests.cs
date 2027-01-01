@@ -44,4 +44,36 @@ public sealed class PlateOutlineInspectorTests : IDisposable
         corner.Commit();
         Assert.Equal("Digite x; y; z separados por ponto e vírgula.", corner.Error);
     }
+
+    [Fact]
+    public void Corners_are_added_and_removed_by_number_in_the_inspector()
+    {
+        var material = new Material("C30", 30e6, 0.2, 12.5e6);
+        _s.Vm.Session.History.Execute(PlateEdits.AddPlate(
+            [new Vec3(0, 0, 3), new Vec3(4, 0, 3), new Vec3(4, 4, 3), new Vec3(0, 4, 3)], new PlateSpec(0.12, material, 1)));
+        _s.Vm.Interaction.Selection = SelectionSet.Of(plates: [1]);
+        TextField Field(string label) => _s.Vm.Dock.Properties.Fields.OfType<TextField>().Single(f => f.Label == label);
+
+        var insert = Field("Incluir canto depois do");
+        insert.Text = "9";
+        insert.Commit();
+        Assert.Equal("Digite o número de um canto, de 1 a 4.", insert.Error);
+        insert.Text = "2";
+        insert.Commit();
+        Assert.Equal("", insert.Error);
+        Assert.Equal(5, _s.Vm.Session.Document.Plates[1].Outline.Count);
+        Assert.Equal("4; 2; 3", Field("Canto 3").Text); // nasce no meio do lado e se leva ao lugar no campo dele
+
+        var remove = Field("Tirar o canto");
+        remove.Text = "3";
+        remove.Commit();
+        Assert.Equal(4, _s.Vm.Session.Document.Plates[1].Outline.Count);
+        remove = Field("Tirar o canto");
+        remove.Text = "1";
+        remove.Commit();
+        Assert.Equal(3, _s.Vm.Session.Document.Plates[1].Outline.Count);
+        Assert.DoesNotContain(_s.Vm.Dock.Properties.Fields.OfType<TextField>(), f => f.Label == "Tirar o canto"); // triângulo não perde canto
+        _s.Vm.Registry.Run("edit.undo");
+        Assert.Equal(4, _s.Vm.Session.Document.Plates[1].Outline.Count);
+    }
 }

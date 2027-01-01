@@ -139,6 +139,7 @@ Torção do perfil I laminado: EL DARWISH, I. A.; JOHNSTON, B. G. Torsion of str
 | KIMURA, A. *Informática Aplicada em Estruturas de Concreto Armado*. PINI, 2007. | 2 (combinações), 3 (modelos, nó viga–pilar, efeito construtivo), 6–7 (não linearidade, estabilidade global) | Análise de prédios de concreto |
 | SILVA, R. C.; GIONGO, J. S. *Modelos de Bielas e Tirantes Aplicados a Estruturas de Concreto Armado*. EESC-USP, São Carlos, 2000. | 3 (cortante), 4 (vigas-parede), 5 (nós de pórtico), 6 (consolos, dentes Gerber, aberturas) | Regiões D do concreto |
 | ALONSO, U. R. *Dimensionamento de Fundações Profundas*. Edgard Blücher, 1989. | 1 (fuste), 2 (blocos), 4 (força horizontal), 5–7 (carga admissível, provas) | Concreto (fundações) |
+| CINTRA, J. C. A.; AOKI, N. *Fundações por Estacas: Projeto Geotécnico*. Oficina de Textos, 2010 (tabelas reproduzidas em SOUSA, D. S., UFMG, 2018). | Aoki-Velloso e Décourt-Quaresma | Concreto (fundações) |
 | EL DEBS, M. K. *Concreto Pré-moldado: Fundamentos e Aplicações*. EESC-USP, 2000. | 2–4 (situações transitórias, ligações, seção composta), Anexos | Concreto, Motor |
 | ELLIOTT, K. S. *Precast Concrete Structures*. Butterworth-Heinemann, 2002. | 4–9 (lajes, vigas, pilares, paredes, diafragma, ligações) | Concreto |
 | ELIGEHAUSEN, R.; MALLÉE, R.; SILVA, J. F. *Anchorage in Concrete Construction*. Ernst & Sohn, 2006. | 4 (modos de ruptura), 14 (dimensionamento) | Ligações |
@@ -216,6 +217,10 @@ Edições usadas no dimensionamento em aço: **NBR 8800:2024** (errata 1, 2025) 
 NBR 6118, 6120, 6122, 6123, 7190, 8681, 8800, 9062, 14323, 14762, 15200 e 15421. As normas não são distribuídas; o código cita o item usado.
 
 Banco de seções da Dlubal (https://www.dlubal.com/en/cross-section-properties/): usado só para as séries de norma brasileira (CS, CVS e VS da NBR 5884, como apoio à leitura da norma; CE, CVE e VE da NBR 15279).
+
+TERMOTÉCNICA, catálogo *Laje Fácil* (TTCA-TEC003, rev. 01, 2007): vãos entre linhas de escoras das lajes treliçadas, usados para calibrar e conferir o cálculo.
+
+SARTORTI, A. L.; FONTES, A. C.; PINHEIRO, L. M. *Análise da fase de montagem de lajes treliçadas*. Revista IBRACON de Estruturas e Materiais, v. 6, n. 4, 2013, p. 623-660: sobrecarga de obra e modos de ruptura da treliça na concretagem.
 
 GERDAU, lâmina *Perfil T Gerdau* (Barras e Perfis): bitolas e propriedades do perfil T laminado.
 

@@ -22,6 +22,9 @@ public sealed record SpacingIssue(int Member, string Mark, int OtherMember, stri
 /// </summary>
 public sealed record BarClash(int Member, string Mark, int OtherMember, string OtherMark, double Overlap);
 
+/// <summary>Barras <paramref name="Mark"/> e <paramref name="OtherMark"/> da mesma fundação no mesmo lugar: <paramref name="Count"/> pares, até <paramref name="Overlap"/> (m).</summary>
+public sealed record FoundationClash(string Mark, string OtherMark, int Count, double Overlap);
+
 public sealed partial class ConcreteMemberDesigner
 {
     // Cruzamento que a amarração da armação já absorve, sem aviso (m).
@@ -72,6 +75,94 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         return [.. found.Values.OrderBy(c => c.Member).ThenByDescending(c => c.Overlap)];
+    }
+
+    /// <summary>
+    /// Pares de barras longitudinais da fundação que ocupam o mesmo lugar, das que <see cref="FoundationRebars"/> desenha, com as dobras em
+    /// arco. Um registro por par de posições, com a maior sobreposição (m) e quantas barras se encostam.
+    /// </summary>
+    public static IReadOnlyList<FoundationClash> FoundationClashes(IReadOnlyList<RebarPlacement> bars)
+    {
+        ArgumentNullException.ThrowIfNull(bars);
+        var found = new Dictionary<(string, string), FoundationClash>();
+        var sets = bars.Where(b => b.Kind == RebarKind.Longitudinal).ToList();
+        for (var i = 0; i < sets.Count; i++)
+            for (var j = i + 1; j < sets.Count; j++)
+                if (Overlap(sets[i], sets[j]) is { Count: > 0 } o)
+                {
+                    var key = (sets[i].Mark, sets[j].Mark);
+                    var known = found.GetValueOrDefault(key);
+                    found[key] = new(key.Item1, key.Item2, (known?.Count ?? 0) + o.Count, Math.Max(known?.Overlap ?? 0, o.Depth));
+                }
+
+        return [.. found.Values.OrderByDescending(x => x.Overlap)];
+    }
+
+    // Quantos pares de barras de dois conjuntos entram um no outro além do que a amarração absorve, e a maior sobreposição.
+    private static (int Count, double Depth) Overlap(RebarPlacement a, RebarPlacement b)
+    {
+        static List<List<Vector3>> Each(RebarPlacement r)
+        {
+            var axis = Bent(r);
+            return [.. Enumerable.Range(0, Math.Max(1, r.Count)).Select(i => axis.Select(p => p + r.Direction * (i * r.Spacing)).ToList())];
+        }
+
+        static (Vector3 Lo, Vector3 Hi) Box(RebarPlacement r)
+        {
+            var all = r.Points.Concat(r.Points.Select(p => p + r.Direction * (Math.Max(0, r.Count - 1) * r.Spacing))).ToList();
+            return (all.Aggregate(Min), all.Aggregate(Max));
+        }
+
+        var (reach, count, depth) = ((a.Diameter + b.Diameter) / 2, 0, 0.0);
+        var ((aLo, aHi), (bLo, bHi)) = (Box(a), Box(b));
+        if (bLo.X > aHi.X + reach || aLo.X > bHi.X + reach || bLo.Y > aHi.Y + reach || aLo.Y > bHi.Y + reach || bLo.Z > aHi.Z + reach || aLo.Z > bHi.Z + reach)
+            return default;
+        var others = Each(b);
+        foreach (var p in Each(a))
+            foreach (var q in others)
+            {
+                var most = 0.0;
+                for (var i = 1; i < p.Count; i++)
+                    for (var j = 1; j < q.Count; j++)
+                        most = Math.Max(most, reach - SegmentDistance(p[i - 1], p[i], q[j - 1], q[j]));
+                if (most <= TiedOverlap)
+                    continue;
+                count++;
+                depth = Math.Max(depth, most);
+            }
+
+        return (count, depth);
+    }
+
+    // Recuo de cada ponta dos tirantes dos lados e até 2 cm para o lado, de 5 em 5 mm, com menos barras encostando nos outros lados;
+    // repete até não mudar.
+    private static RebarPlacement[] ClearHooks(List<(Func<double, double, double, RebarPlacement> Place, double[] Free)> sides)
+    {
+        var at = sides.Select(_ => new double[3]).ToArray();
+        var placed = sides.Select(s => s.Place(0, 0, 0)).ToArray();
+        int Hits(RebarPlacement bar, int self) => placed.Where((_, j) => j != self).Sum(o => Overlap(bar, o).Count);
+        for (var (round, moved) = (0, true); moved && round < 4; round++)
+        {
+            moved = false;
+            for (var i = 0; i < sides.Count; i++)
+                foreach (var which in new[] { 0, 1, 2 })
+                {
+                    var (best, hits) = (at[i][which], Hits(placed[i], i));
+                    foreach (var step in which < 2 ? Enumerable.Range(0, 17).Select(x => x * 0.005).Where(x => x <= sides[i].Free[which] + 1e-9) : [0, 0.005, -0.005, 0.01, -0.01, 0.015, -0.015, 0.02, -0.02])
+                    {
+                        if (hits == 0)
+                            break;
+                        at[i][which] = step;
+                        var trial = sides[i].Place(at[i][0], at[i][1], at[i][2]);
+                        if (Hits(trial, i) is var h && h < hits)
+                            (best, hits, placed[i], moved) = (step, h, trial, true);
+                    }
+
+                    at[i][which] = best;
+                }
+        }
+
+        return placed;
     }
 
     // Eixo da barra com as dobras em arco (dois trechos por dobra): no vértice da polilinha a barra não passa.
@@ -212,12 +303,17 @@ public sealed partial class ConcreteMemberDesigner
         // Antes, cada corrida de vigas uma vez só, as mais compridas primeiro: várias threads pedindo a mesma corrida esperavam por ela.
         var runs = members.Where(m => model.EffectiveDesign(m).Role != MemberRole.Column).Select(m => (Member: m, Run: RunMembers(model, m, anyWidth: true)))
             .DistinctBy(x => x.Run.Min()).OrderBy(x => Turn(model, x.Member)).ThenByDescending(x => x.Run.Count()).Select(x => x.Member).ToList();
-        System.Collections.Concurrent.Partitioner.Create(runs, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering)
+        void Each(IEnumerable<Member> which, Action<Member> ask) => System.Collections.Concurrent.Partitioner.Create(which, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering)
             .AsParallel().WithCancellation(cancellationToken).ForAll(m =>
             {
-                try { BeamRebars(model, m.Id, forces); }
+                try { ask(m); }
                 catch (ArgumentException) { } // sai recusada abaixo
             });
+        // O lugar das barras das vigas de fora, depois o das de dentro, que desviam delas, e só então as peças inteiras, que leem as vizinhas.
+        Each(runs.Where(m => !Inner(m)), m => RunLayout(model, m, forces));
+        Each(runs.Where(Inner), m => RunLayout(model, m, forces));
+        Each(runs, m => CageOf(model, m.Id, forces));
+        Each(runs, m => BeamRebars(model, m.Id, forces));
         var segs = members.AsParallel().AsOrdered().WithCancellation(cancellationToken).SelectMany(m =>
         {
             var column = model.EffectiveDesign(m).Role == MemberRole.Column;

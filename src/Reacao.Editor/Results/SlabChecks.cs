@@ -569,6 +569,8 @@ public static partial class SlabChecks
             return Fail("Nervura baixa demais para o cobrimento.");
 
         double mPos = 0, mNeg = 0, v = 0, yPos = 0, yNeg = 0, vy = 0, solidTop = 0, solidBottom = 0, solidV = 0, solidSide = 0;
+        // As mesmas cortantes com o que a tração no plano tira do concreto (0,15·σcp de VRd1, 19.4.1) somado ao esforço; com estribos, eles levam essa parte.
+        double pulledV = 0, pulledVy = 0, pulledSolidV = 0;
         double? coarse = null;
         HashSet<int> solid = [];
         // Momento de cima por metro na face do pilar de borda, por borda ancorada (SolidEdgeAnchorage).
@@ -617,9 +619,10 @@ public static partial class SlabChecks
             foreach (var column in rows.Values.Select(x => x.Column).Distinct())
                 if (Transfer(document, forces, ultimate, neighbors, massive, column, d) is var floor)
                     (solidBottom, solidTop) = (Math.Max(solidBottom, Math.Max(floor.BottomX, floor.BottomY)), Math.Max(solidTop, Math.Max(floor.TopX, floor.TopY)));
+            var ribMoments = new Dictionary<(string Combination, int Shell), (double BottomX, double BottomY, double TopX, double TopY)>();
             var moments = new Dictionary<(string Combination, int Shell), SlabDesignMoments>();
             SlabDesignMoments Design(Reacao.Solver.IResultState state, string combination, int id) => moments.TryGetValue((combination, id), out var known) ? known
-                : moments[(combination, id)] = Along(state.Shell(id), set.Plumb.GetShell(id), ribs) is var g ? WoodArmer.Moments(g.Mx, g.My, g.Mxy) : default!;
+                : moments[(combination, id)] = Along(state.Shell(id), set.Plumb.GetShell(id), ribs) is var g ? Pulled(g, h) : default!;
             foreach (var sh in shells)
             {
                 foreach (var st in states)
@@ -646,27 +649,42 @@ public static partial class SlabChecks
                     all[(st.Name, sh.Id)] = f;
                     foreach (var g in solid.Contains(sh.Id) ? FaceForces(f, sh) : AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), ribs))
                     {
-                        var m = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
+                        var m = Pulled(g, h, !solid.Contains(sh.Id));
                         if (solid.Contains(sh.Id))
                         {
                             (solidBottom, solidTop) = (Math.Max(solidBottom, Math.Max(m.BottomX, m.BottomY)), Math.Max(solidTop, Math.Max(-m.TopX, -m.TopY)));
                             continue;
                         }
 
-                        // Cada direção com o momento dela: antes o maior das duas armava as duas, e num painel com lados na
-                        // razão 1,5 a nervura longa levava quase o dobro do que pede.
-                        (mPos, mNeg) = (Math.Max(mPos, m.BottomX * s), Math.Min(mNeg, m.TopX * s));
-                        (yPos, yNeg) = (Math.Max(yPos, m.BottomY * s), Math.Min(yNeg, m.TopY * s));
+                        var known = ribMoments.GetValueOrDefault((st.Name, sh.Id));
+                        ribMoments[(st.Name, sh.Id)] = (Math.Max(known.BottomX, m.BottomX), Math.Max(known.BottomY, m.BottomY), Math.Min(known.TopX, m.TopX), Math.Min(known.TopY, m.TopY));
                     }
                 }
             }
 
+            // A nervura leva o momento do entre-eixo dela, como a cortante: o pico de uma casca sobre o canto de dentro da laje ou
+            // ao lado de um pilar crescia com a malha. Cada direção com o momento dela: antes o maior das duas armava as duas, e
+            // num painel com lados na razão 1,5 a nervura longa levava quase o dobro do que pede.
+            var momentStrips = RibStrips([.. shells.Where(x => !solid.Contains(x.Id))], ribs, across, s);
+            foreach (var (shId, strip) in momentStrips)
+                foreach (var st in states)
+                {
+                    double Mean(List<RowPart> row, Func<(double BottomX, double BottomY, double TopX, double TopY), double> value) => s * row.Sum(p => p.Width * value(ribMoments[(st.Name, p.Shell)]));
+                    (mPos, mNeg) = (Math.Max(mPos, Mean(strip.X, m => m.BottomX)), Math.Min(mNeg, Mean(strip.X, m => m.TopX)));
+                    (yPos, yNeg) = (Math.Max(yPos, Mean(strip.Y, m => m.BottomY)), Math.Min(yNeg, Mean(strip.Y, m => m.TopY)));
+                }
+
             // Cortante pelo equilíbrio dos momentos, como na maciça (a do elemento erra o dobro ou mais junto aos apoios), fora
             // das cascas que caem dentro da viga de apoio.
             var byId = shells.ToDictionary(x => x.Id);
+            // Malha grossa: a casca do maciço que passa da face com o centro dentro da viga, sem outra do maciço além dela, vale
+            // no centro (a favor da segurança). Sem ela, a cortante do maciço ali não seria lida.
+            var clear = shells.Where(x => solid.Contains(x.Id) && !inside.ContainsKey(x.Id)).SelectMany(x => x.Nodes).Select(n => n.Id).ToHashSet();
+            bool LastOfSolid(ShellElement sh) => solid.Contains(sh.Id) && inside[sh.Id] is { } step && !sh.Nodes.Any(n => clear.Contains(n.Id))
+                && sh.Nodes.Max(n => Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - sh.LocalAxes().Center, step.Normalized())) > step.Length + Tolerance;
             var shears = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all,
                     Punched(shells.Where(x => solid.Contains(x.Id)), columns, ribs, across, d - Bar / 2))
-                .Where(x => !inside.ContainsKey(x.Key.Shell))
+                .Where(x => !inside.ContainsKey(x.Key.Shell) || LastOfSolid(byId[x.Key.Shell]))
                 .ToDictionary(x => x.Key, x => Along(all[x.Key] with { Qx = x.Value.Qx, Qy = x.Value.Qy }, byId[x.Key.Shell], ribs));
             // A nervura leva a cortante do entre-eixo dela: o pico da casca no canto da região maciça ou no canto de dentro da
             // laje crescia sem parar com a malha (de 149 para 206 kN, de 0,50 para 0,25 m).
@@ -676,13 +694,20 @@ public static partial class SlabChecks
             solidSide = shells.Where(x => solid.Contains(x.Id)).SelectMany(x => x.Nodes.Select((n, i) => (A: n, B: x.Nodes[(i + 1) % x.Nodes.Count])))
                 .Select(e => new Vector3(e.B.X - e.A.X, e.B.Y - e.A.Y, e.B.Z - e.A.Z).Length).DefaultIfEmpty(0).Max();
             var solidStrips = RibStrips([.. shears.Keys.Select(x => x.Shell).Distinct().Where(solid.Contains).Select(id => byId[id])], ribs, across, 4 * d, shift: true);
+            var web = SlabTypeDesign.MinimumWidth(sys)!.Value;
+            var loss = 0.15 * d * web * s / (s * hf + web * (h - hf));
             foreach (var ((combination, shId), r) in shears)
-                if (solid.Contains(shId))
-                    solidV = Math.Max(solidV, Math.Max(Math.Abs(solidStrips[shId].X.Sum(p => p.Width * shears[(combination, p.Shell)].Qx)),
-                        Math.Abs(solidStrips[shId].Y.Sum(p => p.Width * shears[(combination, p.Shell)].Qy))));
+            {
+                var massiveShell = solid.Contains(shId);
+                var near = massiveShell ? solidStrips[shId] : strips[shId];
+                double Mean(List<RowPart> row, Func<Reacao.Solver.ShellForces, double> value) => row.Sum(p => p.Width * value(shears[(combination, p.Shell)]));
+                var (qx, qy) = (Math.Abs(Mean(near.X, f => f.Qx)), Math.Abs(Mean(near.Y, f => f.Qy)));
+                var (nx, ny) = (Mean(near.X, f => Math.Max(f.Nx, 0)), Mean(near.Y, f => Math.Max(f.Ny, 0)));
+                if (massiveShell)
+                    (solidV, pulledSolidV) = (Math.Max(solidV, Math.Max(qx, qy)), Math.Max(pulledSolidV, Math.Max(qx + 0.15 * nx / h * d, qy + 0.15 * ny / h * d)));
                 else
-                    (v, vy) = (Math.Max(v, Math.Abs(strips[shId].X.Sum(p => p.Width * shears[(combination, p.Shell)].Qx)) * s),
-                        Math.Max(vy, Math.Abs(strips[shId].Y.Sum(p => p.Width * shears[(combination, p.Shell)].Qy)) * s));
+                    (v, vy, pulledV, pulledVy) = (Math.Max(v, qx * s), Math.Max(vy, qy * s), Math.Max(pulledV, qx * s + loss * nx), Math.Max(pulledVy, qy * s + loss * ny));
+            }
 
             // Na região maciça, a casca com o centro dentro da viga de apoio vale na face dela, pelo equilíbrio com a cortante
             // da própria casca: dentro do apoio o momento sobe até o pico do nó do pilar.
@@ -697,7 +722,7 @@ public static partial class SlabChecks
                 var width = row.Sum(x => x.Width);
                 if (width > 0)
                     anchors.Add((a.Room, states.Max(st => row.Sum(x => x.Width * FaceForces(all[(st.Name, x.Shell.Id)], x.Shell).Max(g =>
-                        WoodArmer.Moments(g.Mx, g.My, g.Mxy) is var m ? Math.Max(0, a.AlongX ? -m.TopX : -m.TopY) : 0)) / width)));
+                        Pulled(g, h) is var m ? Math.Max(0, a.AlongX ? -m.TopX : -m.TopY) : 0)) / width)));
             }
         }
 
@@ -735,10 +760,10 @@ public static partial class SlabChecks
                 !positive.ExceedsMaximum && !positive.DoubleReinforced && negative is not { ExceedsMaximum: true } and not { DoubleReinforced: true });
         }
 
-        var (shear, _, aswPerS) = SlabTypeDesign.RibShear(sys, x.Steel.D, v, Math.Max(x.Steel.AsPositive, 1e-6), concrete);
+        var (shear, _, aswPerS) = SlabTypeDesign.RibShear(sys, x.Steel.D, Math.Max(v, pulledV), Math.Max(x.Steel.AsPositive, 1e-6), concrete);
         if (count == 0)
         {
-            var (shearY, _, aswY) = SlabTypeDesign.RibShear(sys, y.Steel!.D, vy, Math.Max(y.Steel.AsPositive, 1e-6), concrete);
+            var (shearY, _, aswY) = SlabTypeDesign.RibShear(sys, y.Steel!.D, Math.Max(vy, pulledVy), Math.Max(y.Steel.AsPositive, 1e-6), concrete);
             (shear, aswPerS) = (Math.Max(shear, shearY), aswPerS is { } ax && aswY is { } ay ? Math.Max(ax, ay) : aswPerS);
         }
         var (solidOk, solidAs, solidAsBottom) = (true, 0.0, 0.0);
@@ -753,7 +778,7 @@ public static partial class SlabChecks
                 var top = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, d, h - d, solidTop, concrete);
                 var bottom = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, d, h - d, solidBottom, concrete);
                 (solidOk, solidAs, solidAsBottom) = (!top.ExceedsMaximum && !top.DoubleReinforced && !bottom.ExceedsMaximum && !bottom.DoubleReinforced, top.As, bottom.As);
-                var solidShear = solidV / SlabShear.VRd1(1, d, Math.Max(Math.Max(top.As, bottom.As), 1e-6), concrete);
+                var solidShear = Math.Max(solidV, pulledSolidV) / SlabShear.VRd1(1, d, Math.Max(Math.Max(top.As, bottom.As), 1e-6), concrete);
                 shear = Math.Max(shear, solidShear);
                 if (solidShear > 0.5 && solidSide > d)
                     coarse = solidSide;
@@ -972,6 +997,24 @@ public static partial class SlabChecks
         };
     }
 
+    /// <summary>
+    /// Momentos de Wood e Armer com a tração no plano da laje. A barra de uma face leva M/(z·fyd) + N/fyd·(1 − e/z), com
+    /// e = d − h/2 a distância dela ao meio da laje: o mesmo aço do momento M + N·(z − e), que com z ≤ d não passa de M + N·h/2.
+    /// N de cada direção com a cortante no plano, n + |nxy|; a compressão não alivia. Na face que o momento comprime, o que sobra
+    /// da tração (N·h/2 − M): com pouco momento, a laje puxada precisa de barras nas duas faces.
+    /// </summary>
+    private static SlabDesignMoments Pulled(Reacao.Solver.ShellForces f, double h, bool rib = false)
+    {
+        var m = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
+        var (x, y, t) = (Pull(f.Nx, f.Nxy) * h / 2, Pull(f.Ny, f.Nxy) * h / 2, Math.Abs(f.Mxy));
+        var top = rib ? 1.5 : 1; // no T o centro fica perto da capa: z − e chega a 3/4·h para a barra de cima
+        static double Face(double designed, double raw, double pull) => pull == 0 ? designed : Math.Max(0, (designed > 0 ? designed : Math.Min(raw, 0)) + pull);
+        return new(Face(m.BottomX, f.Mx + t, x), Face(m.BottomY, f.My + t, y), -Face(-m.TopX, t - f.Mx, top * x), -Face(-m.TopY, t - f.My, top * y));
+    }
+
+    // Tração de uma direção com a cortante no plano; a compressão é desprezada.
+    private static double Pull(double n, double nxy) => Math.Max(n + Math.Abs(nxy), 0);
+
     // Do centro de cada casca até a face da viga, da parede ou do apoio em linha em que ela encosta (vetor no plano).
     // O esforço da casca é o do centro, a meia malha do apoio: sem este passo o momento negativo sai menor quanto maior a malha.
     // shortcut: a laje lisa junto ao pilar fica com o valor do centro (o pico no nó é singular); refinar a malha ali.
@@ -992,6 +1035,7 @@ public static partial class SlabChecks
             .Select(m => (A: P(m.Start), B: P(m.End), Half: m.Section.Bounds is { } b ? (b.YMax - b.YMin) / 2 : 0)).ToList();
         var walls = document.Plates.Where(p => Math.Abs(Vector3.Dot(PlaneGeometry.Normal(p.Outline), normal)) < 0.5).ToList();
         var fixedNodes = analysis.Supports.Where(s => s.Fixes[2]).Select(s => s.Node.Id).ToHashSet();
+        var strips = inside is null ? [] : BeamStrips(beams);
         var result = new Dictionary<int, List<Vector3>>();
         foreach (var sh in shells)
         {
@@ -1020,6 +1064,38 @@ public static partial class SlabChecks
                     list.Add(foot.Normalized() * reach);
                 }
             }
+
+            // Viga larga ou malha fina: as cascas dentro da viga que não encostam no eixo dela. Sem isto, a cortante lida ao lado
+            // do pilar crescia com a malha (viga-faixa de 2 m: 139 e 243 kN/m, com malha de 0,75 e 0,25 m).
+            if (inside is null || inside.ContainsKey(sh.Id))
+                continue;
+            var over = strips.Select(x => (Strip: x, Away: center - x.Origin - x.Axis * Vector3.Dot(center - x.Origin, x.Axis), At: Vector3.Dot(center - x.Origin, x.Axis)))
+                .Where(x => x.At > x.Strip.From && x.At < x.Strip.To && x.Away.Length is var r && r > Tolerance && r < x.Strip.Half - Tolerance).ToList();
+            if (over.Count > 0)
+                inside[sh.Id] = over.Count > 1 ? null : over[0].Away.Normalized() * (over[0].Strip.Half - over[0].Away.Length);
+        }
+
+        return result;
+    }
+
+    // Faixa em planta de cada linha de vigas: os trechos alinhados, de mesma largura e em sequência viram um só.
+    private static List<(Vector3 Origin, Vector3 Axis, double From, double To, double Half)> BeamStrips(IReadOnlyList<(Vector3 A, Vector3 B, double Half)> beams)
+    {
+        var result = new List<(Vector3 Origin, Vector3 Axis, double From, double To, double Half)>();
+        foreach (var (a, b, half) in beams.Where(x => x.Half > Tolerance))
+        {
+            var i = result.FindIndex(x => Math.Abs(x.Half - half) <= Tolerance && Vector3.Cross(x.Axis, (b - a).Normalized()).Length < 1e-3
+                && (a - x.Origin - x.Axis * Vector3.Dot(a - x.Origin, x.Axis)).Length <= Tolerance
+                && Math.Min(Vector3.Dot(a - x.Origin, x.Axis), Vector3.Dot(b - x.Origin, x.Axis)) <= x.To + Tolerance
+                && Math.Max(Vector3.Dot(a - x.Origin, x.Axis), Vector3.Dot(b - x.Origin, x.Axis)) >= x.From - Tolerance);
+            if (i < 0)
+            {
+                result.Add((a, (b - a).Normalized(), 0, (b - a).Length, half));
+                continue;
+            }
+
+            var (s, t) = (Vector3.Dot(a - result[i].Origin, result[i].Axis), Vector3.Dot(b - result[i].Origin, result[i].Axis));
+            result[i] = result[i] with { From = Math.Min(result[i].From, Math.Min(s, t)), To = Math.Max(result[i].To, Math.Max(s, t)) };
         }
 
         return result;
@@ -1107,7 +1183,7 @@ public static partial class SlabChecks
                 try
                 {
                     var f = Along(Forces(st, part), byId[part], axes);
-                    design[(st.Name, part)] = WoodArmer.Moments(f.Mx, f.My, f.Mxy);
+                    design[(st.Name, part)] = Pulled(f, h);
                 }
                 catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
                 {
@@ -1139,7 +1215,7 @@ public static partial class SlabChecks
                 if (near is not null)
                 {
                     var o = Along(f, sh, axes);
-                    var own = WoodArmer.Moments(o.Mx, o.My, o.Mxy);
+                    var own = Pulled(o, h);
                     double Row(IReadOnlyList<List<RowPart>> lines, Func<SlabDesignMoments, double> value) => RowAverage(lines, id => value(design[(st.Name, id)]), value(own));
                     (sbx, stx) = (Math.Max(sbx, Row(near.X, m => m.BottomX)), Math.Min(stx, -Row(near.X, m => -m.TopX)));
                     (sby, sty) = (Math.Max(sby, Row(near.Y, m => m.BottomY)), Math.Min(sty, -Row(near.Y, m => -m.TopY)));
@@ -1148,7 +1224,7 @@ public static partial class SlabChecks
 
                 foreach (var g in AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), axes))
                 {
-                    var m = WoodArmer.Moments(g.Mx, g.My, g.Mxy);
+                    var m = Pulled(g, h);
                     (sbx, sby, stx, sty) = (Math.Max(sbx, m.BottomX), Math.Max(sby, m.BottomY), Math.Min(stx, m.TopX), Math.Min(sty, m.TopY));
                 }
             }
@@ -1188,7 +1264,9 @@ public static partial class SlabChecks
                 var (qx, qy) = (GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qx, GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qy);
                 // Nas direções da armadura (a de x com d, a de y com d − φ).
                 var r = Along(all[(st.Name, sh.Id)] with { Qx = qx, Qy = qy }, sh, axes);
-                if (Math.Max(Math.Abs(r.Qx) / vx, Math.Abs(r.Qy) / vy) is var u && u > shearU)
+                // A tração no plano da laje baixa a resistência (0,15·σcp, com a compressão desprezada).
+                double Lower(double v, double n, double dd) => Math.Max(v - 0.15 * Math.Max(n, 0) / h * dd, 1e-6);
+                if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
                     (shearU, shearCombination) = (u, st.Name);
             }
         }
@@ -1229,43 +1307,48 @@ public static partial class SlabChecks
             var ring = sh.Nodes.SelectMany(n => around[n.Id]).Distinct().ToList();
             var near = ring.SelectMany(o => o.Nodes.SelectMany(n => around[n.Id])).Distinct().Where(o => punched?.Contains(o.Id) != true)
                 .Select(o => (Shell: o, X: Vector3.Dot(o.LocalAxes().Item4 - center, ex), Y: Vector3.Dot(o.LocalAxes().Item4 - center, ey))).ToList();
+            var fit = Gradient(near.Select(o => (o.X, o.Y)).ToList());
             foreach (var st in states)
             {
                 var own = all[(st, sh.Id)];
-                result[(st, sh.Id)] = Gradient(near.Select(o => (o.X, o.Y, all[(st, o.Shell.Id)])).ToList()) is { } g
-                    ? (g.Mx.X + g.Mxy.Y, g.Mxy.X + g.My.Y) : (own.Qx, own.Qy);
+                if (fit is null)
+                {
+                    result[(st, sh.Id)] = (own.Qx, own.Qy);
+                    continue;
+                }
+
+                var (qx, qy) = (0.0, 0.0);
+                for (var i = 0; i < near.Count; i++)
+                {
+                    var (f, (dx, dy)) = (all[(st, near[i].Shell.Id)], fit[i]);
+                    (qx, qy) = (qx + dx * f.Mx + dy * f.Mxy, qy + dx * f.Mxy + dy * f.My);
+                }
+
+                result[(st, sh.Id)] = (qx, qy);
             }
         }
 
         return result;
     }
 
-    // Derivadas de Mx, My e Mxy no centro da casca (x = y = 0): superfície a + b·x + c·y + d·x² + e·x·y + f·y² por mínimos
-    // quadrados, ou plano quando os centros não bastam; nulo com centros alinhados.
-    private static ((double X, double Y) Mx, (double X, double Y) My, (double X, double Y) Mxy)? Gradient(
-        List<(double X, double Y, Reacao.Solver.ShellForces F)> points)
+    // Peso do valor em cada ponto nas derivadas em x e em y no centro da casca (x = y = 0): superfície a + b·x + c·y + d·x² + e·x·y + f·y²
+    // por mínimos quadrados, ou plano quando os centros não bastam; nulo com centros alinhados. Só depende da malha: serve a todas as combinações.
+    private static (double Dx, double Dy)[]? Gradient(List<(double X, double Y)> points)
     {
         foreach (var terms in new[] { 6, 3 })
         {
             if (points.Count < terms + (terms == 6 ? 2 : 0))
                 continue;
             double[] Basis(double x, double y) => terms == 6 ? [1, x, y, x * x, x * y, y * y] : [1, x, y];
+            var rows = points.Select(p => Basis(p.X, p.Y)).ToList();
             var a = new double[terms, terms + 3];
-            foreach (var p in points)
-            {
-                var row = Basis(p.X, p.Y);
-                double[] values = [p.F.Mx, p.F.My, p.F.Mxy];
+            foreach (var row in rows)
                 for (var i = 0; i < terms; i++)
-                {
                     for (var j = 0; j < terms; j++)
                         a[i, j] += row[i] * row[j];
-                    for (var k = 0; k < 3; k++)
-                        a[i, terms + k] += row[i] * values[k];
-                }
-            }
-
+            (a[1, terms], a[2, terms + 1]) = (1, 1); // linhas de b e de c na inversa
             if (Solve(a, terms) is { } x)
-                return ((x[1, 0], x[2, 0]), (x[1, 1], x[2, 1]), (x[1, 2], x[2, 2]));
+                return [.. rows.Select(row => (Enumerable.Range(0, terms).Sum(i => x[i, 0] * row[i]), Enumerable.Range(0, terms).Sum(i => x[i, 1] * row[i])))];
         }
 
         return null;

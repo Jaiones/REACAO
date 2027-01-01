@@ -48,7 +48,7 @@ public sealed class GroupOptimizeTests : IDisposable
 
         public Task ShowErrorAsync(string title, string message) => Task.CompletedTask;
 
-        public Task<Section?> PickSectionAsync(string? current, CatalogReference? composite = null) => Task.FromResult<Section?>(null);
+        public Task<Section?> PickSectionAsync(string? current, CatalogReference? composite = null, bool lying = false) => Task.FromResult<Section?>(null);
 
         public async Task<bool> ConfirmGroupOptimizationAsync(GroupOptimizeViewModel optimize)
         {
@@ -154,6 +154,67 @@ public sealed class GroupOptimizeTests : IDisposable
         var row = optimize.Rows.Single();
         Assert.True(row.Choice.Ok);
         Assert.Equal(linear, row.After);
+    }
+
+    [Fact]
+    public async Task Gallery_shed_swapped_in_second_order_passes_every_check()
+    {
+        // Galpão da galeria (P-Delta ligada): a troca começa em 2ª ordem e, sem convergir, confirma o arranjo final com mais
+        // uma análise. Antes o pilar ficava em W 310 x 38,7, escolhido com a viga W 460 antiga, e o painel da alma (NBR 8800
+        // 5.7.7) reprovava a 115 % com a viga W 250 da proposta.
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.True(g.Generate(), g.Summary);
+        Assert.True(vm.Registry.Run("loads.wind"));
+        vm.Wind!.V0 = "30";
+        vm.Wind.GenerateCommand.Execute(null);
+        await vm.RunAnalysisAsync();
+
+        var optimize = new GroupOptimizeViewModel(_s.L, vm.Session.Document);
+        Assert.True(optimize.SecondOrder);
+        optimize.Cancel();
+        await optimize.RunAsync(TestContext.Current.CancellationToken);
+        // O X da cobertura atravessa a alma da tesoura, não a da terça: contado como corrente, ele engrossava a terça de
+        // Ue 300 x 100 x 25 x 2,65 para Ue 200 x 100 x 25 x 4,25, mais pesada que a da galeria.
+        Assert.All(optimize.Rows.Where(r => r.Choice.Ok && r.Name.StartsWith("Purlin")), r => Assert.True(r.Choice.MassAfter <= r.Choice.MassBefore, $"{r.Name}: {r.Before} -> {r.After}"));
+        vm.Session.History.Execute(optimize.Accept()!);
+        await vm.RunAnalysisAsync();
+        await vm.OpenMemberChecksAsync();
+        var failing = vm.MemberChecks!.Rows.Where(r => r.Result.Status != Reacao.Codes.Design.CheckStatus.Ok)
+            .Select(r => $"{r.Section} {r.Result.Utilization:P0} {string.Join(",", r.Result.Checks.Where(c => c.Utilization > 1).Select(c => c.Id))}").Distinct().ToList();
+        Assert.True(failing.Count == 0, optimize.Message + " · " + string.Join(" · ", failing));
+    }
+
+    [Fact]
+    public async Task Truss_shed_swap_reports_the_p_delta_of_the_final_arrangement()
+    {
+        // Galpão de tesoura de tubo da galeria: a P-Delta de um arranjo intermediário perdia combinações, e a janela dizia que
+        // o modelo não estava pronto, embora o arranjo final feche todas na 2ª ordem (o aviso agora vem da última análise).
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        g.ShedTruss = true;
+        Assert.True(g.Generate(), g.Summary);
+        Assert.True(vm.Registry.Run("loads.wind"));
+        vm.Wind!.V0 = "30";
+        vm.Wind.GenerateCommand.Execute(null);
+        await vm.RunAnalysisAsync();
+
+        var optimize = new GroupOptimizeViewModel(_s.L, vm.Session.Document);
+        optimize.Cancel();
+        await optimize.RunAsync(TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(_s.L["optgroups.pDeltaLost"], optimize.Message);
+        vm.Session.History.Execute(optimize.Accept()!);
+        await vm.RunAnalysisAsync();
+        var set = vm.LastResults!;
+        Assert.Equal(set.Model!.Combinations.Count, set.States.Count(s => s.Kind == Reacao.Editor.Results.ResultKind.Combination));
+        await vm.OpenMemberChecksAsync();
+        Assert.DoesNotContain(vm.MemberChecks!.Rows, r => r.Result.Status != Reacao.Codes.Design.CheckStatus.Ok);
     }
 
     [Fact]

@@ -226,7 +226,7 @@ public static partial class OpenSeesExporter
 
         private static string RenderPython(Stmt s) => s switch
         {
-            Cmd c => $"ops.{c.Name}({string.Join(", ", c.Args.Select(a => a.Py))})" + (c.Note is null ? string.Empty : "  # " + c.Note),
+            Cmd c => (c.When is { } when ? $"if {when.Py}: " : string.Empty) + $"ops.{c.Name}({string.Join(", ", c.Args.Select(a => a.Py))})" + (c.Note is null ? string.Empty : "  # " + c.Note),
             FixStmt f => $"_fixa({f.Tag}, [{string.Join(", ", f.Mask.Select(x => x ? 1 : 0))}], soltos)",
             Remark r => "# " + r.Text,
             _ => throw new InvalidOperationException(),
@@ -365,6 +365,7 @@ public static partial class OpenSeesExporter
 
         private static string RenderTcl(Stmt s) => s switch
         {
+            Cmd { When: { } when } c => "if {" + when.Tcl + "} { " + RenderTcl(c with { When = null, Note = null }) + " }" + (c.Note is null ? string.Empty : " ;# " + TclComment(c.Note)),
             Cmd c => $"{c.Name} {string.Join(" ", c.Args.Select(a => a.Tcl))}".TrimEnd() + (c.Note is null ? string.Empty : " ;# " + TclComment(c.Note)),
             FixStmt f => $"fixa {f.Tag} {{{string.Join(" ", f.Mask.Select(x => x ? 1 : 0))}}} $soltos",
             Remark r => "# " + TclComment(r.Text),

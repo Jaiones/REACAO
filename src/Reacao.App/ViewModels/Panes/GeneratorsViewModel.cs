@@ -262,7 +262,8 @@ public sealed partial class GeneratorsViewModel : Document
     // o usuário não mexeu nela. A Tabela 8 da NBR 6123 vale de 5° a 30°; 7,5 m dariam 4,3°.
     // Pórtico de uma água: o pilar alto leva mais momento e o I de mesa estreita reprova na FLT (W 460 x 52,0 a 109 % com vento
     // de 30 m/s); o X da parede alta passa da barra de 15,88. Perfis da troca pelo mais leve nesse galpão, só enquanto são os padrões.
-    private const string MonoColumn = "W 360 x 51,0", MonoRafter = "W 360 x 32,9", MonoBrace = "Redondo 19,05";
+    // Com as faixas da EG e da A1 nas barras da ponta (formato 65), a viga W 360 x 32,9 ia a 107 % e as terças Ue de 2,65 a 111 %.
+    private const string MonoColumn = "W 360 x 51,0", MonoRafter = "W 360 x 39,0", MonoBrace = "Redondo 19,05";
 
     partial void OnShedMonoSlopeChanged(bool value)
     {
@@ -286,6 +287,8 @@ public sealed partial class GeneratorsViewModel : Document
         Swap(ShedFrame, MonoColumn, () => ColumnSection, x => ColumnSection = x);
         Swap(ShedFrame, MonoRafter, () => BeamSection, x => BeamSection = x);
         Swap(ShedBrace, MonoBrace, () => BraceSection, x => BraceSection = x);
+        if (Num(ShedNavesText) is not > 1)
+            Swap(ShedPurlin, TwinPurlin, () => PurlinSection, x => PurlinSection = x);
     }
     [ObservableProperty] private Section? _gablePostSection;
 
@@ -297,9 +300,10 @@ public sealed partial class GeneratorsViewModel : Document
     partial void OnShedNavesTextChanged(string value)
     {
         var twin = Num(value) > 1;
+        var heavy = twin || ShedMonoSlope;
         if (BraceSection?.Name == (twin ? ShedBrace : TwinBrace) && Catalogued(twin ? TwinBrace : ShedBrace) is { } b)
             BraceSection = b;
-        if (PurlinSection?.Name == (twin ? ShedPurlin : TwinPurlin) && Catalogued(twin ? TwinPurlin : ShedPurlin) is { } p)
+        if (PurlinSection?.Name == (heavy ? ShedPurlin : TwinPurlin) && Catalogued(heavy ? TwinPurlin : ShedPurlin) is { } p)
             PurlinSection = p;
     }
 

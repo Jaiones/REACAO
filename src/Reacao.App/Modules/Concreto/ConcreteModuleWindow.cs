@@ -8,6 +8,10 @@ public static class ConcreteModuleWindow
 {
     private static Window? _open;
 
+    /// <summary>A peça escolhida é detalhada fora da tela: o primeiro detalhe pode levar dezenas de segundos.</summary>
+    public static void Background(Action work, Action then) =>
+        Task.Run(work).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(then), TaskScheduler.Default);
+
     public static Window Show(Window owner, ConcreteModuleViewModel vm)
     {
         if (_open is { } w)
@@ -16,6 +20,7 @@ public static class ConcreteModuleWindow
             return w;
         }
 
+        vm.RunInBackground ??= Background;
         var window = new Window
         {
             Title = Localizer.Instance["concreteModule.title"],
