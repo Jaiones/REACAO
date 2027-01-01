@@ -37,6 +37,8 @@ public static partial class FoundationDesigner
             loadsAt = n => [.. centered(n).Select(l => l with { Ma = l.Ma - oa * l.PedestalWeight, Mb = l.Mb - ob * l.PedestalWeight })];
 
         var result = CheckRecord(f, loadsAt, nodeXY, seismic, criteria ?? ConcreteCriteria.Default);
+        if (f.Kind != FoundationKind.PileCap)
+            result = WithTop(f, result, seismic);
         if (f.Columns.Count > 0)
             result = WithPile(f, result, loadsAt(f.Columns[0].Node), criteria ?? ConcreteCriteria.Default);
         if (result.Checks.Count > 0)
@@ -127,7 +129,7 @@ public static partial class FoundationDesigner
     {
         if (f.Bars is not { Count: > 0 } bars || result.Checks.Count == 0)
             return result;
-        // A sapata puxada também tem As,sup na trilha, mas não posição gravável para ela.
+        // Na sapata, as de cima são conferidas por WithTop.
         if (f.Kind == FoundationKind.PileCap)
             result = result with { Checks = [.. result.Checks, .. ExtraCapBars(bars, result)] };
         double Have(string position) => bars.Where(b => b.Position.Trim().Equals(position, StringComparison.OrdinalIgnoreCase)
@@ -395,9 +397,9 @@ public static partial class FoundationDesigner
                             Sym("τSd", tau, "kPa", "|Nd|/((b⊥ + 2·a∥)·d)"), Sym("τRd2", tauRd2, "kPa", "resistência da biela (19.5.3.1)"),
                             Sym(alongA ? "As,sup,b" : "As,sup,a", tie is { } t ? StrutAndTie.TieSteel(t) * 1e4 : double.NaN, "cm²", "tirante de cima transversal à viga, Pd·(b − b⊥)/(8d)")));
                 }), alongA ? "As,sup,b" : "As,sup,a"));
-                edgeNotes.Add(TopSteel(edgeChecks[^1], "O pilar de divisa fica tracionado"
-                    + (f.LeverBeam is null ? " e a viga alavanca sem a seção gravada não foi verificada com a tração embaixo"
-                        : ", a viga alavanca com tração embaixo (ancore com gancho na ponta da divisa as barras de baixo, que o desenho traz retas), e a sapata invertida")));
+                edgeNotes.Add(new(CriteriaIssueKind.Note, "VIGA_ALAVANCA_TRACAO", "O pilar de divisa fica tracionado e a viga alavanca inverte: "
+                    + (f.LeverBeam is null ? "sem a seção gravada, ela não foi verificada com a tração embaixo." : "ancore com gancho na ponta da divisa as barras de baixo, que o desenho traz retas."),
+                    Norm with { Item = "9.4.2" }));
             }
 
             // Empuxo do pórtico da viga alavanca com o pilar, que a análise não tem porque a viga não está nela.
@@ -528,8 +530,6 @@ public static partial class FoundationDesigner
 
         if (checks.FirstOrDefault(c => c.Id == "VIGA_ASSOCIADA") is { } inverted)
         {
-            if (inverted.Trail.Symbols.Any(s => s.Name is "As,sup,a" or "As,sup,b" && s.Value > 0))
-                notes.Add(TopSteel(inverted, "Um dos pilares fica tracionado"));
             var (adopted, missing) = CombinedAdopted(f, inverted);
             if (adopted is not null)
                 checks.Add(adopted);
@@ -553,11 +553,6 @@ public static partial class FoundationDesigner
     private static FoundationColumn Square(FoundationColumn c, FoundationKind kind) => !c.Round ? c
         : kind == FoundationKind.PileCap ? c with { Ap = c.Ap * Math.Sqrt(Math.PI) / 2, Bp = c.Bp * Math.Sqrt(Math.PI) / 2 }
         : c with { Ap = c.Ap * Math.PI / 4, Bp = c.Bp * Math.PI / 4 };
-
-    private static CriteriaIssue TopSteel(MemberCheck check, string why) => new(CriteriaIssueKind.Note, "TIRANTE_DE_CIMA",
-        string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-            $"{why}: arme a face de cima da sapata, na direção transversal, com {check.Trail.Symbols.First(s => s.Name is "As,sup,a" or "As,sup,b").Value:0.0} cm² junto ao pilar tracionado; o detalhamento automático não desenha essa armadura."),
-        Norm with { Item = "22.6.3" });
 
     private static double AcrossSide(Foundation f, bool alongA) => f.Columns.Min(c => alongA ? c.Bp : c.Ap);
 

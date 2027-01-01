@@ -52,7 +52,8 @@ public static class PendingChecks
         "INSTABILIDADE_LATERAL", // viga sem laje no modelo e larga de menos para o critério aproximado da 15.10
         "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, armadura que o detalhamento não desenha
-        "TIRANTE_DE_CIMA", // divisa ou associada com pilar tracionado: armadura de cima que o detalhamento não desenha
+        "TIRANTE_DE_CIMA", // sapata com pilar tracionado, sem as barras de cima gravadas
+        "VIGA_ALAVANCA_TRACAO", // viga alavanca com tração embaixo: gancho na ponta da divisa, que o desenho não traz
         "BLOCO_UMA_ESTACA", // estribos horizontais contra o fendilhamento, que o detalhamento não desenha
         "ESPACAMENTO_LIVRE", // detalhamento automático com barras abaixo da folga de 18.3.2.2 (inclusive nas emendas)
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, em viga sem detalhamento e em bloco

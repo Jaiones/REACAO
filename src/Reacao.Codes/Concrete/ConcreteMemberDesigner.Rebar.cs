@@ -1549,7 +1549,8 @@ public sealed partial class ConcreteMemberDesigner
         foreach (var (bar, i) in bars.Select((x, i) => (x, i)))
         {
             // "superior a" e "superior b" (estaca tracionada) são as de baixo espelhadas no topo do bloco.
-            var top = piles.Count > 0 && (Is(bar, CapBars.TopA) || Is(bar, CapBars.TopB));
+            // Na sapata de altura constante, as do pilar tracionado.
+            var top = (piles.Count > 0 || (!f.IsSloped && f.Kind is FoundationKind.Footing or FoundationKind.EdgeFooting)) && (Is(bar, CapBars.TopA) || Is(bar, CapBars.TopB));
             var alongA = Is(bar, "a") || Is(bar, "tirante") || (top && Is(bar, CapBars.TopA));
             if (!alongA && !top && !Is(bar, "b"))
                 continue;

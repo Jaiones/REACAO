@@ -58,6 +58,7 @@ public static class PendingReasons
         ["VIGA_PAREDE_APOIO_INDIRETO"] = D("Confira se as vigas transversais apoiam esta viga; se apoiam, lance pilar ou trate a viga como viga-parede (22.4)."),
         ["MALHA_LAJE_GROSSA"] = U("Refine a malha da laje (0,25 m ou menos) e calcule de novo."),
         ["SAPATA_FACE_SUPERIOR"] = U("Arme a face de cima da sapata com a As indicada (ou aumente a base até ela não descolar no ELU)."),
+        ["VIGA_ALAVANCA_TRACAO"] = U("Ancore com gancho na divisa as barras de baixo da viga alavanca."),
         ["TIRANTE_DE_CIMA"] = U("Arme a face de cima da sapata com a As indicada, junto ao pilar tracionado."),
         ["BLOCO_UMA_ESTACA"] = U("Detalhe no bloco os estribos horizontais fechados com a As indicada."),
         ["PILAR_LANCE_MAIOR"] = D("Aumente o lance de baixo até cobrir o de cima, ou confira à mão a passagem da carga e a ancoragem das barras no nó."),

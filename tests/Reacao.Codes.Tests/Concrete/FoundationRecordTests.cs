@@ -478,7 +478,7 @@ public class FoundationRecordTests
         Assert.Equal(holds, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Ok);
         Assert.Equal(StrutAndTie.TieSteel(pull * (1.5 - 0.3) / (8 * 0.54)) * 1e4, Sym("BIELA_TRACAO", "As,sup,b"), 6);
         Assert.Equal(Sym("VIGA_ALAVANCA_SECAO", "Md") * -n / 1120, Sym("VIGA_ALAVANCA_SECAO", "Md,inf"), 6);
-        Assert.Contains(r.Notes, x => x.Id == "TIRANTE_DE_CIMA");
+        Assert.Contains(r.Notes, x => x.Id == "VIGA_ALAVANCA_TRACAO");
     }
 
     [Fact]
@@ -512,6 +512,21 @@ public class FoundationRecordTests
         var pulled = r.Checks.Single(k => k.Id == "BIELA_TRACAO");
         Assert.Equal("VENTO", pulled.Combination);
         Assert.Equal(StrutAndTie.TieSteel(40 * 1.6 / (8 * 0.54)) * 1e4, pulled.Trail.Symbols.Single(x => x.Name == "As,sup,a").Value, 9);
+        // M = 40·1,6/8 = 8 kN·m em 2 m: cabe no concreto simples da face de cima (σct,Rd·h²/6 por metro), sem pendência. Com sismo o concreto
+        // simples não vale (24.2) e a sapata pede a posição de cima, que gravada entra na verificação.
+        Assert.DoesNotContain(r.Notes, n => n.Id == "TIRANTE_DE_CIMA");
+        var wide = f with { A = 3, B = 3, H = 0.87, FillHeight = 6 };
+        FoundationLoad[] Strong(int _) => [new("ELS", false, 500), new("ELU", true, 700), new("VENTO", true, -600)];
+        var bare = FoundationDesigner.Check(wide, Strong, At, seismic: true);
+        Assert.Equal(2, bare.Notes.Count(n => n.Id == "TIRANTE_DE_CIMA"));
+        var armed = FoundationDesigner.Check(wide with { Bars = [new("superior a", 0.0125, 16), new("superior b", 0.0125, 16)] }, Strong, At, seismic: true);
+        Assert.DoesNotContain(armed.Notes, n => n.Id == "TIRANTE_DE_CIMA");
+        Assert.True(armed.Checks.Single(k => k.Id == "ARMADURA_SUPERIOR_A").Ok);
+        // E sai no desenho e na lista, junto ao topo, a em cima de b.
+        var model = new StructuralModel { Foundations = [wide with { Bars = [new("superior a", 0.0125, 16), new("superior b", 0.0125, 16)] }] };
+        model.AddNode(1, 0, 0, 0);
+        var laid = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+        Assert.Equal([-0.05 - 0.00625, -0.05 - 0.01875], laid.Select(b => Math.Round(b.Points.Max(x => x.Z), 9)));
         var fill = Assert.Single(r.Notes, n => n.Id == "ATERRO_NAO_INFORMADO");
         Assert.True(PendingChecks.IsPending(fill));
         Assert.DoesNotContain(FoundationDesigner.Check(f with { FillHeight = 0 }, _ => [new("ELS", false, 500)], At).Notes, n => n.Id == "ATERRO_NAO_INFORMADO");

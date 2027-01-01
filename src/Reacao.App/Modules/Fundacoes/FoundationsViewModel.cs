@@ -208,14 +208,14 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         SuggestCapExtras(v[2], v[3]);
         var office = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria);
-        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && !IsCapExtra(r.Position) && !IsBeam(r)))
+        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && (!IsPileCap || !IsCapExtra(r.Position)) && !IsBeam(r)))
         {
             var ring = row.Position == CapBars.Sides;
             var rows = FourPiles ? 2 : ring ? int.Parse(Piles, CultureInfo.InvariantCulture) : 1; // filas ou lados: a área e as barras de cada um na faixa da estaca
-            var width = FourPiles ? Math.Max(v[3], 0.2) : row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
+            var width = FourPiles ? Math.Max(v[3], 0.2) : row.Position is "a" or CapBars.TopA ? v[1] : row.Position is "b" or CapBars.TopB ? v[0] : Math.Max(v[3], 0.2);
             try
             {
-                var mesh = !FourPiles && row.Position is ("a" or "b");
+                var mesh = !FourPiles && row.Position is ("a" or "b" or CapBars.TopA or CapBars.TopB);
                 var bars = mesh ? FoundationDesigner.MeshBars(row.Required!.Value / 1e4, width - 2 * v[2], office.FootingBarDiameters) : null;
                 bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, office.Aggregate, office.FootingBarDiameters);
                 // Os lados se cruzam um por cima do outro: o de cima tem menos altura útil e pede mais aço.
@@ -324,9 +324,12 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             var position = sym.Name switch { "As,a" or "As,x" => "a", "As,b" or "As,y" => "b", "As" => "tirante",
                 "As,sup,a" => CapBars.TopA, "As,sup,b" => CapBars.TopB, "As,susp" => CapBars.Suspension, _ => null };
-            if (position is not null && double.IsFinite(sym.Value) && (!IsCapExtra(position) || (IsPileCap && sym.Value > 1e-6)))
+            if (position is not null && double.IsFinite(sym.Value) && (!IsCapExtra(position) || ((IsPileCap || Topped(position)) && sym.Value > 1e-6)))
                 required[position] = Math.Max(required.GetValueOrDefault(position), sym.Value);
         }
+
+        // Sapata com o pilar tracionado: só onde o concreto simples não basta ou a posição já está na lista.
+        bool Topped(string position) => !IsCombined && (result.Notes.Any(n => n.Id == "TIRANTE_DE_CIMA" && n.Message.Contains($"\"{position}\"", StringComparison.Ordinal)) || Bars.Any(b => b.Position == position));
 
         if (result.Checks.FirstOrDefault(c => c.Id == "VIGA_ALAVANCA_SECAO") is { } lever)
         {
