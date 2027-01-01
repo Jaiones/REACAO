@@ -55,6 +55,7 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
     [InlineData("maciça")]
     [InlineData("nervurada nas duas direções")]
     [InlineData("nervurada numa direção")]
+    [InlineData("torção reduzida")]
     [InlineData("alveolar")]
     [InlineData("fator de rigidez")]
     [InlineData("capitel e região maciça")]
@@ -67,6 +68,7 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
         {
             "nervurada nas duas direções" => p with { Thickness = 0.30, System = ribs with { TwoWay = true } },
             "nervurada numa direção" => p with { Thickness = 0.30, System = ribs with { Direction = new Vector3(0, 1, 0) } },
+            "torção reduzida" => p with { TwistFactor = 0.15 },
             "alveolar" => p with { Thickness = 0.20, System = new SlabSystem(SlabType.HollowCore) { Product = "painel", Direction = new Vector3(0, 1, 0), InertiaPerMeter = 5e-4, SelfWeight = 2.8, StripWidth = 1.0 } },
             "fator de rigidez" => p with { StiffnessFactor = 0.3 },
             "capitel e região maciça" => p with { Regions = new[] { new SlabRegion(SlabRegionKind.Solid, Box(0, 0, 2, 2, 3)) { Thickness = 0.2 }, new SlabRegion(SlabRegionKind.Drop, Box(3, 2, 5, 4, 3)) { Thickness = 0.25 } } },
@@ -74,16 +76,6 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
             "rebaixo" => p with { Regions = new[] { new SlabRegion(SlabRegionKind.Recess, Box(3, 2, 5, 4, 3)) { Offset = -0.10 } } },
             _ => p,
         });
-        // Nervurada em duas direções: a casca equivalente torce como a nervurada (ShellModifiers.Twist), que a seção
-        // isotrópica do OpenSees não tem; a ponte recusa e a conferência é pela grelha das nervuras (SlabTypeAnalysisTests).
-        if (kind == "nervurada nas duas direções")
-        {
-            var export = OpenSeesExporter.Export(model, new EngineAnalysis[] { new StaticAnalysis(load) });
-            Assert.False(export.Supported);
-            Assert.Contains(export.Blocking, d => d.Code == BridgeDiagnostics.NoEquivalent && ((string)d["recurso"]!).Contains("torção reduzida"));
-            return;
-        }
-
         // 1ª ordem e modal: só a diferença da casca (catálogo, "casca"), que aqui fica na rotação em torno da normal.
         await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, 1e-3);
         await AssertAgreesAsync(model, new[] { Modal }, 1e-4);
@@ -91,6 +83,92 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
         // 2ª ordem com os pilares carregados. Com a carga na laje, o OpenSees acrescenta a membrana da laje fletida
         // (flecha não desprezível diante da espessura), que o P-Delta do Reação não tem (docs/limitacoes.md).
         await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(model.LoadCases[1], SecondOrder: true) }, 1e-3);
+    }
+
+    /// <summary>
+    /// Cargas dos formatos 60 a 62: parede em linha oblíqua à malha, escada entre a laje e o terreno e empuxo de água numa parede em
+    /// balanço. Além de os programas concordarem, as reações do OpenSees somam as resultantes de mão.
+    /// </summary>
+    [Fact]
+    public async Task Carga_em_linha_escada_e_empuxo()
+    {
+        const double wall = 9, water = 10, height = 3, width = 4;
+        var stair = new StairRun(1, new(3, -3.4, 0), new(3, 1, 3), 1.2, 17, 0.12) { OnGround = true };
+        var model = new StructuralModel();
+        for (var i = 0; i < 4; i++)
+        {
+            var (x, y) = (i is 1 or 2 ? 8.0 : 0, i > 1 ? 6.0 : 0);
+            var (foot, head) = (model.AddNode(i + 1, x, y, 0), model.AddNode(i + 5, x, y, 3));
+            model.AddMember(new Member(i + 1, foot, head, Column, Concrete));
+            model.AddSupport(Support.Fixed(foot));
+        }
+
+        for (var i = 0; i < 4; i++)
+        {
+            model.AddMember(new Member(i + 5, model.GetNode(i + 5), model.GetNode((i + 1) % 4 + 5), Beam, Concrete));
+        }
+
+        model.SetPlate(new Plate(1, Box(0, 0, 8, 6, 3), 0.12, Concrete, 0.5));
+        model.SetPlate(new Plate(2, new Vector3[] { new(20, 0, 0), new(20, width, 0), new(20, width, height), new(20, 0, height) }, 0.25, Concrete, 0.5) { Kind = PlateKind.Wall });
+        model.Stairs = [stair];
+        model.AddLoadCase(new LoadCase("linha").Add(new PlateLineLoad(1, new(1, 1.2, 3), new(6.3, 4.7, 3), -wall)));
+        model.AddLoadCase(new LoadCase("escada").Add(new StairLoad(1, 1, 1)));
+        model.AddLoadCase(new LoadCase("água").Add(new PlatePressure(2, 0, ShellLoadDirection.GlobalX) { Gradient = water, Surface = height }));
+        var analysis = AnalysisModel.Build(model).Model;
+        foreach (var n in analysis.Nodes.Where(n => n.X > 15 && n.Z == 0))
+        {
+            analysis.AddSupport(Support.Fixed(n));
+        }
+
+        var requests = analysis.LoadCases.Select(c => (EngineAnalysis)new StaticAnalysis(c)).ToArray();
+        var (report, _, opensees) = await CompareAsync(analysis, requests, 1e-2);
+        Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Analysis} {s.Quantity} {s.MaxRelativeDifference:E2}")));
+
+        var z = opensees.Results.Statics.Select(r => r.Reactions.Values.Sum(f => f.Fz)).ToArray();
+        Output.WriteLine($"{z[0]} {z[1]}");
+        Assert.Equal(wall * Math.Sqrt(5.3 * 5.3 + 3.5 * 3.5), z[0], 1e-6);
+        Assert.Equal(stair.Reactions(1, 1).End * stair.Width, z[1], 1e-6);
+        var push = opensees.Results.Statics[2].Reactions.Values;
+        Assert.Equal(-water * height * height / 2 * width, push.Sum(f => f.Fx), 1e-6);
+        // Momento no pé: o dos nós mais o binário das reações verticais (nulo, a parede está toda em x = 20).
+        Assert.Equal(-water * Math.Pow(height, 3) / 6 * width, push.Sum(f => f.My), 1e-6);
+    }
+
+    /// <summary>Casca ortotrópica na torção em malha distorcida: os eixos locais, de que a redução depende, são os mesmos nos dois programas.</summary>
+    [Theory]
+    [InlineData(0.1, false)]
+    [InlineData(0.3, true)]
+    [InlineData(0.1, true, 30.0)]
+    public async Task Torcao_reduzida_em_malha_distorcida(double twist, bool ribbed, double? angle = null)
+    {
+        var model = new StructuralModel();
+        var nodes = new Node[9, 9];
+        for (var i = 0; i < 9; i++)
+        {
+            for (var j = 0; j < 9; j++)
+            {
+                var n = nodes[i, j] = model.AddNode(9 * i + j + 1, 0.5 * i + 0.03 * j + 0.06 * Math.Sin(3 * i + j), 0.5 * j + 0.05 * i + 0.05 * Math.Cos(i + 2 * j), 0);
+                if (i == 0)
+                {
+                    model.AddSupport(Support.Fixed(n));
+                }
+
+                if (i > 0 && j > 0)
+                {
+                    // Numeração girada de casca para casca: o eixo x local muda de lado.
+                    var ring = new[] { nodes[i - 1, j - 1], nodes[i, j - 1], n, nodes[i - 1, j] };
+                    var turn = (i + j) % 4;
+                    model.AddShell(new ShellElement(model.Shells.Count + 1, ring[turn], ring[(turn + 1) % 4], ring[(turn + 2) % 4], ring[(turn + 3) % 4], 0.15, Concrete)
+                    {
+                        Modifiers = new ShellModifiers(0.7, 0.4, 0.9) { Twist = twist, Ribbed = ribbed, Direction = angle is { } a ? new Vector3(Math.Cos(a * Math.PI / 180), Math.Sin(a * Math.PI / 180), 0) : null },
+                    });
+                }
+            }
+        }
+
+        var load = model.AddLoadCase(new LoadCase("q", includeSelfWeight: true).Add(new NodalLoad(nodes[8, 8], Fx: 20, Fz: 15)));
+        // Deslocamentos em 3·10⁻⁴; a tolerância é da divisão da reação entre os nós do engaste.
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, angle is null ? 3e-2 : 6e-2);
     }
 
     /// <summary>

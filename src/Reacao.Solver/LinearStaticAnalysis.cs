@@ -3116,12 +3116,24 @@ public static class LinearStaticAnalysis
             reactionAcc.AddMoment(new[] { r.Mx, r.My, r.Mz });
         }
 
+        // Tirante (ou escora) que o outro motor desligou chega com as doze forças nulas: sem a carga dele no resultado, como
+        // na análise do Reação, senão o diagrama mostra o momento do peso próprio de uma barra que não trabalha.
+        var loads = BuildLocalLoads(model, loadCase);
+        foreach (var member in model.Members)
+        {
+            if (member.AxialLimit != AxialLimit.None && endForces[member.Id] is var e
+                && new[] { e.FxI, e.FyI, e.FzI, e.MxI, e.MyI, e.MzI, e.FxJ, e.FyJ, e.FzJ, e.MxJ, e.MyJ, e.MzJ }.All(v => v == 0))
+            {
+                loads.Remove(member.Id);
+            }
+        }
+
         return new AnalysisResult(
             loadCase.Name,
             displacements,
             reactions,
             endForces,
-            BuildLocalLoads(model, loadCase),
+            loads,
             new Dictionary<int, Resultant>(),
             model,
             new EquilibriumCheck(
