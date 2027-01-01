@@ -498,9 +498,13 @@ public static partial class SlabChecks
             };
 
             var (critical, governing) = CriticalSection(document, plate, criteria);
+            // Na grelha, nervura a nervura com a carga virtual no meio do vão; o balanço e o critério da seção crítica seguem como na casca.
+            double Cracking(string combination, Reacao.Solver.IResultState state, double fraction, int section) =>
+                gridNodes.Count > 0 && section == 0 && governing > 0
+                    ? SlabCracking.RibFactor(ribIds!.Select(id => forces.Stations(id, combination).Select(f => (f.X, topping * f.My)).ToList()), m => Stiffness(fraction)(m, true))
+                    : SlabCracking.Factor(Patches(combination, state, fraction), Stiffness(fraction), 0, section);
             var worstDeflection = DeflectionOf(document, set, plate, qps, nodes, span, beams, (combination, state) =>
-                (SlabCracking.Factor(Patches(combination, state, criteria.SlabCrackingMoment), Stiffness(criteria.SlabCrackingMoment), 0, critical),
-                    SlabCracking.Factor(Patches(combination, state, EarlyFraction(criteria)), Stiffness(EarlyFraction(criteria)), 0, governing), MaxPositive(combination, state)),
+                (Cracking(combination, state, criteria.SlabCrackingMoment, critical), Cracking(combination, state, EarlyFraction(criteria), governing), MaxPositive(combination, state)),
                 gridNodes.Count > 0 ? ribs : null);
 
             // Fissura na nervura: σs no estádio II com a mesa comprimida; Acr = bw × (h − d + 7,5φ), sem passar da metade da altura.

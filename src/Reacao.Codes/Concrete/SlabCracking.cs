@@ -46,4 +46,33 @@ public static class SlabCracking
 
         return critical != 0 ? worst : elastic > 0 ? Math.Max(cracked / elastic, 1) : 1;
     }
+
+    /// <summary>
+    /// Nervuras de uma direção: pelo trabalho virtual com a carga unitária no meio do vão, δ/δel = ∫ M·m/r dx / ∫ M·m dx, com m o
+    /// triângulo da viga biapoiada (vale também na nervura contínua, teorema da redução) e r a rigidez relativa da seção. Conta
+    /// nervura a nervura e devolve o da que mais desce: a energia da laje inteira misturava as nervuras de borda, pouco
+    /// carregadas, e dava de 8 a 13 % a menos que a integração.
+    /// </summary>
+    /// <param name="ribs">Estações de cada nervura: posição ao longo do vão (m) e momento (positivo traciona embaixo).</param>
+    /// <param name="stiffness">(EI)eq/(Ecs·Ic), de 0 a 1, para o momento.</param>
+    public static double RibFactor(IEnumerable<IReadOnlyList<(double X, double M)>> ribs, Func<double, double> stiffness)
+    {
+        var (worst, factor) = (0.0, 1.0);
+        foreach (var rib in ribs.Where(r => r.Count > 1))
+        {
+            var (start, span) = (rib[0].X, rib[^1].X - rib[0].X);
+            var (elastic, cracked) = (0.0, 0.0);
+            foreach (var (a, b) in rib.Zip(rib.Skip(1)))
+            {
+                var (m, at) = ((a.M + b.M) / 2, (a.X + b.X) / 2 - start);
+                var work = (b.X - a.X) * m * Math.Min(at, span - at) / 2;
+                (elastic, cracked) = (elastic + work, cracked + (m == 0 ? 0 : work / stiffness(m)));
+            }
+
+            if (Math.Abs(cracked) > worst && elastic != 0)
+                (worst, factor) = (Math.Abs(cracked), Math.Max(cracked / elastic, 1));
+        }
+
+        return factor;
+    }
 }

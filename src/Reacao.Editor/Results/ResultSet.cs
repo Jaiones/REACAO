@@ -486,6 +486,19 @@ public static class AnalysisRunner
         }
     }
 
+    /// <summary>Soma o peso do enchimento das lajes treliçadas e de vigota (<see cref="Reacao.Codes.Concrete.Slabs.SlabTypeDesign.FillerWeight"/>)
+    /// aos casos com peso próprio do modelo que vai para o cálculo; devolve as lajes e o peso, kN/m².</summary>
+    internal static IReadOnlyList<(Plate Plate, double Weight)> AddFiller(StructuralModel model)
+    {
+        var cases = model.LoadCases.Where(c => c.IncludeSelfWeight).ToList();
+        var filled = cases.Count == 0 ? [] : model.Plates.Where(p => p is { Kind: PlateKind.Slab, System: not null })
+            .Select(p => (Plate: p, Weight: Reacao.Codes.Concrete.Slabs.SlabTypeDesign.FillerWeight(p.System!) ?? 0)).Where(x => x.Weight > 0).ToList();
+        foreach (var c in cases)
+            foreach (var (plate, weight) in filled)
+                c.Add(new PlatePressure(plate.Id, -weight * c.SelfWeightFactor, ShellLoadDirection.GlobalZ));
+        return filled;
+    }
+
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         using var profileScope = Catalog.ProfileScope.For(document);
@@ -562,6 +575,10 @@ public static class AnalysisRunner
         if (Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model))
         {
             Reacao.Core.Preprocessing.AnalysisModel analysis;
+            if (AddFiller(model) is { Count: > 0 } filled)
+                messages.Add(new ResultMessage(MessageSeverity.Note, "ENCHIMENTO_PESO",
+                    string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Peso do enchimento somado ao peso próprio: {string.Join("; ", filled.Select(x => $"laje {x.Plate.Name ?? x.Plate.Id.ToString()}, {x.Weight:0.00} kN/m²"))}."),
+                    [.. filled.Select(x => new EntityRef(EntityKind.Plate, x.Plate.Id))]));
             try
             {
                 analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(model, deckLoadWidth: SpreadDeckPointLoads

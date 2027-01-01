@@ -1262,10 +1262,10 @@ public sealed class SlabChecksTests
         var row = Assert.Single(SlabChecks.Ribbed(m, Run(m)));
         Assert.Contains(row.Pending, x => x.Code == "VIGOTA_ENGASTADA");
 
-        // Vigota biapoiada (formato 54, rótula na ponta da nervura): sem a pendência; flecha e fissura seguem pendentes.
+        // Vigota biapoiada (formato 54, rótula na ponta da nervura): sem a pendência; o enchimento não escolhido, a flecha e a fissura seguem pendentes.
         var pinned = m.Plates.Single();
         m.SetPlate(pinned with { System = pinned.System! with { PinnedRibs = true } });
-        Assert.Equal(["NERVURADA_SEM_ELS"], Assert.Single(SlabChecks.Ribbed(m, Run(m))).Pending.Select(x => x.Code));
+        Assert.Equal(["ENCHIMENTO_SEM_PESO", "NERVURADA_SEM_ELS"], Assert.Single(SlabChecks.Ribbed(m, Run(m))).Pending.Select(x => x.Code));
     }
 
     /// <summary>
