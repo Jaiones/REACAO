@@ -23,14 +23,15 @@ public static class CoreCopy
         EndConnection? connectionAtStart = null, EndConnection? connectionAtEnd = null, AxialLimit? axialLimit = null,
         MemberDesign? design = null, SectionPlacement? placement = null,
         (Section? AtEnd, IReadOnlyList<SectionStation>? Stations)? sectionProfile = null,
-        (CriterionLink? Link, MemberDesign? Design)? criterion = null, double? windExtraWidth = null) =>
+        (CriterionLink? Link, MemberDesign? Design)? criterion = null, double? windExtraWidth = null,
+        (Vector3 Start, Vector3 End)? offsets = null) =>
         new(id ?? m.Id, start ?? m.Start, end ?? m.End, section ?? m.Section, material ?? m.Material, behavior ?? m.Behavior)
         {
             RollAngle = rollAngle ?? m.RollAngle,
             ConnectionAtStart = connectionAtStart ?? m.ConnectionAtStart,
             ConnectionAtEnd = connectionAtEnd ?? m.ConnectionAtEnd,
-            OffsetAtStart = m.OffsetAtStart,
-            OffsetAtEnd = m.OffsetAtEnd,
+            OffsetAtStart = offsets?.Start ?? m.OffsetAtStart,
+            OffsetAtEnd = offsets?.End ?? m.OffsetAtEnd,
             WarpingRestraint = m.WarpingRestraint,
             SectionAtEnd = sectionProfile is { } sp ? sp.AtEnd : m.SectionAtEnd,
             SectionStations = sectionProfile is { } sq ? sq.Stations : m.SectionStations,

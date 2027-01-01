@@ -306,17 +306,50 @@ public sealed partial class ConcreteMemberDesigner
     private static IEnumerable<CriteriaIssue> AlmostAligned(StructuralModel model, Member m)
     {
         foreach (var node in new[] { m.Start, m.End })
-        {
-            if (ContinuesAt(model, m, node) is not null)
-                continue;
-            Vector3 Away(Member o) => (o.Start == node ? o.EndPoint - o.StartPoint : o.StartPoint - o.EndPoint).Normalized();
-            foreach (var o in model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material) && IsRole(model, o, MemberRole.Beam)
-                         && WebOf(o) is var (width, _) && WebOf(m) is var (own, _) && Math.Abs(width - own) < 1e-6))
-                if (Math.Acos(Math.Clamp(-Vector3.Dot(Away(m), Away(o)), -1, 1)) is var angle && angle < 3 * Math.PI / 180)
+            if (ContinuesAt(model, m, node) is null)
+                foreach (var (o, angle) in Following(model, model.Members, m, node))
                     yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_QUASE_ALINHADA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-                        $"No nó {node.Id} a viga {o.Id} segue esta com {angle * 180 / Math.PI:0.0#}° de desvio ({Math.Sin(angle) * o.Length * 100:0.0} cm na outra ponta). As duas saem separadas, com gancho no apoio. Se na obra é uma linha só, alinhe os nós para as barras passarem de um vão ao outro."),
+                        $"No nó {node.Id} a viga {o.Id} segue esta com {angle * 180 / Math.PI:0.0#}° de desvio ({Math.Sin(angle) * o.Length * 100:0.0} cm na outra ponta). As duas saem separadas, com gancho no apoio. Se na obra é uma linha só, use Alinhar vigas, na aba Modelo, para as barras passarem de um vão ao outro."),
                         Norm with { Item = "18.3.2" });
+    }
+
+    // Vigas de concreto da mesma largura que seguem esta no nó, com o desvio (rad), até 3°.
+    private static IEnumerable<(Member Beam, double Angle)> Following(StructuralModel model, IEnumerable<Member> candidates, Member m, Node node)
+    {
+        Vector3 Away(Member o) => (o.Start == node ? o.EndPoint - o.StartPoint : o.StartPoint - o.EndPoint).Normalized();
+        foreach (var o in candidates.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material) && IsRole(model, o, MemberRole.Beam)
+                     && WebOf(o) is var (width, _) && WebOf(m) is var (own, _) && Math.Abs(width - own) < 1e-6))
+            if (Math.Acos(Math.Clamp(-Vector3.Dot(Away(m), Away(o)), -1, 1)) is var angle && angle < 3 * Math.PI / 180)
+                yield return (o, angle);
+    }
+
+    /// <summary>
+    /// Linhas de vigas com ao menos um encontro quase alinhado (o aviso VIGA_QUASE_ALINHADA): os números das vigas de cada linha, com as que já
+    /// seguem retas, para o comando que as alinha.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<int>> AlmostAlignedLines(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var beams = model.Members.Where(m => IsRole(model, m, MemberRole.Beam)).ToList();
+        var at = beams.SelectMany(m => new[] { (Node: m.Start.Id, Beam: m), (Node: m.End.Id, Beam: m) }).ToLookup(x => x.Node, x => x.Beam);
+        var seen = new HashSet<int>();
+        var lines = new List<IReadOnlyList<int>>();
+        foreach (var first in beams.Where(m => seen.Add(m.Id)))
+        {
+            var (line, kinked) = (new List<Member> { first }, false);
+            for (var i = 0; i < line.Count; i++)
+                foreach (var node in new[] { line[i].Start, line[i].End })
+                {
+                    var next = Following(model, at[node.Id], line[i], node).ToList();
+                    kinked |= next.Count > 0 && ContinuesAt(model, line[i], node) is null;
+                    line.AddRange(next.Select(x => x.Beam).Where(o => seen.Add(o.Id)));
+                }
+
+            if (kinked)
+                lines.Add([.. line.Select(m => m.Id).Order()]);
         }
+
+        return lines;
     }
 
     // Saída da ancoragem que não cabe no apoio de extremidade, por nó: a largura que falta.
