@@ -11,7 +11,7 @@ public class SlabsWithoutLiveLoadTests
     private static StructuralModel Model(Action<StructuralModel, LoadCase> live)
     {
         var m = new StructuralModel();
-        var concrete = new Material("C25", 25e6, 0.2, 25);
+        var concrete = new Material("C25", 25e6, 25, 10.4e6);
         var section = new Section("V", 0.06, 4.5e-4, 1.25e-4, 3e-4);
         var n = new[] { m.AddNode(1, 0, 0, 3), m.AddNode(2, 4, 0, 3), m.AddNode(3, 4, 4, 3), m.AddNode(4, 0, 4, 3) };
         for (var i = 0; i < 4; i++)

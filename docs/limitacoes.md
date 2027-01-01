@@ -516,6 +516,7 @@ Linhas da frente de normas (ADR 0015). Decisões nas ADRs 0040 a 0050.
 | Pontes rolantes: várias pontes | Prática | Duas ou três pontes juntas (Anexo C, C.3) pedem somar as rodas à mão. |
 | Pontes rolantes: para-choque | Prática | A força de impacto no para-choque vem do fabricante. |
 | Redução de cargas variáveis | Prática | A NBR 6120 (6.12) reduz só a força normal dos pilares e fundações (`Nbr6120Reduction`); momentos e cortantes do pilar ficam sem redução, a favor da segurança. |
+| NBR 6120: divisórias sem posição (6.2, Tabela 11) | Prática | Pelo assistente (operação `divisorias`): a carga adicional da tabela, pelo peso da parede e pela carga de uso, vai como pressão nas lajes escolhidas num caso permanente (criado se faltar; permanente fica a favor da segurança nas combinações). Parede acima da tabela e piso com carga de uso que dispensa a carga são recusados com o motivo. Sem tela própria. |
 | NBR 8681:2003 | Prática | Só a edição de 2025 está cadastrada; a de 2003 não tem texto disponível para conferência. |
 | Permanentes favoráveis | Prática | No padrão (`auto`), acima de 4 ações permanentes independentes elas são geradas em bloco, com observação (2ⁿ conjuntos). |
 | Imperfeição nas combinações últimas | Prática | A regra de quando a imperfeição dispensa ou substitui outra força lateral é das normas de dimensionamento; o valor da inclinação é dado de entrada. |
