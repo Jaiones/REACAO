@@ -466,6 +466,7 @@
   "edit.setPlate": "Change slab",
   "edit.userProfile": "Add user profile",
   "edit.addPlatePressure": "Slab load",
+  "edit.partitionLoad": "partitions on {0} slab(s)",
   "edit.flipPlatePressure": "Flip slab load",
   "edit.deletePlates": "Delete slabs",
   "properties.plate": "Slab {0}",
