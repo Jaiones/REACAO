@@ -175,7 +175,7 @@ public static partial class FoundationDesigner
     /// de corpo rígido): −Nd ≤ 0,9·W. Nulo quando nenhuma combinação última traciona. Sem peso conhecido, W = 0 e a
     /// verificação falha, para não passar em silêncio.
     /// </summary>
-    internal static MemberCheck? Uplift(IReadOnlyList<FoundationLoad> loads, double weight, string what)
+    internal static MemberCheck? Uplift(IReadOnlyList<FoundationLoad> loads, double weight, string what, string pull = "força normal de cálculo (negativa: tração)")
     {
         var worst = loads.Where(l => l.Ultimate && l.N < 0).MinBy(l => l.N);
         if (worst is null)
@@ -183,7 +183,7 @@ public static partial class FoundationDesigner
         var u = weight > 0 ? -worst.N / (FavorableWeight * weight) : double.PositiveInfinity;
         return new MemberCheck("ARRANCAMENTO", "Arrancamento", Geotechnical with { Item = "6.2.1.1.2" }, worst.Combination, 0, u,
             Step("ARRANCAMENTO", $"Pilar tracionando {what}", "−Nd ≤ W/1,2", u,
-                Sym("Nd", worst.N, "kN", "força normal de cálculo (negativa: tração)"), Sym("W", weight, "kN", "peso da sapata e do aterro"),
+                Sym("Nd", worst.N, "kN", pull), Sym("W", weight, "kN", "peso da sapata e do aterro"),
                 Sym("W/1,2", FavorableWeight * weight, "kN", "peso favorável minorado por γm = 1,2")));
     }
 

@@ -853,7 +853,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var support = record.Columns[0].Node;
         FoundationLoad Centered(FoundationLoad l) => Reacao.Editor.Results.FoundationChecks.AtCenter(record, support,
             _document.Nodes.TryGetValue(support, out var at) ? (at.X, at.Y) : (0, 0), _loadsFrom is null ? null : _results().Model, l.N, l.Ma, l.Mb) is var (ma, mb) ? l with { Ma = ma, Mb = mb } : l;
-        var first = loads.Select(Centered).Select(ToAxes).ToList();
+        var first = Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, support, [.. loads.Select(Centered).Select(ToAxes)], SecondColumnLoads);
         // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de
         // serviço, o que tirava os momentos dele do solo, contra a segurança). Sem resultado do nó 2, fica o N2 digitado, com nota.
         var fromModel = IsCombined ? SecondColumnLoads(record.Columns[1].Node) : [];
@@ -890,7 +890,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Esforços do pilar 2 da associada em cada combinação do último cálculo, na mesma convenção da aba Cargas (eixos do
+    /// Esforços do pilar 2 da associada, ou do pilar de divisa que se apoia nesta fundação, em cada combinação do último cálculo, na mesma convenção da aba Cargas (eixos do
     /// modelo); vazio sem resultado ou sem apoio no nó.
     /// </summary>
     private List<FoundationLoad> SecondColumnLoads(int node)

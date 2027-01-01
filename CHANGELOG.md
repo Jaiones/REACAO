@@ -186,6 +186,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 172. #1703: Pilares de concreto com o topo sem viga nem laje em alguma direção: verifique de novo e refaça as barras (a flambagem usava ℓe = ℓ, e não 2ℓ, NBR 6118:2023, 15.6: pilar de 25 × 60 com 13,90 m, λ = 385, saía como atendido, e um de 6 m pede 4 vezes o aço).
 173. #1703: Lajes nervuradas em duas direções com região maciça: verifique de novo e refaça as barras (o momento de cima da nervura era lido no centro da casca, e não na borda do maciço: 26 no lugar de 35 kN·m por nervura; e a cortante da região maciça muda com a malha: com malha grossa sai uma pendência).
 174. #1704: Lajes de concreto sobre pilar fora do eixo da viga, mas na largura dela: calcule e verifique de novo a laje, as vigas e os pilares (a laje ficava presa ao pilar e à viga ao lado, um binário que não existe: numa viga de fachada, 436 no lugar de 77 kN de cortante, e o momento do meio da laje até 16 % menor).
+175. #1714: Sapatas de divisa e associadas: verifique de novo e refaça as barras (com o pilar de divisa tracionado, o peso da sapata era comparado só com a tração, sem o braço da viga alavanca: 45 no lugar de 54 kN num exemplo; a sapata invertida, a viga com tração embaixo e a associada com os pilares tracionados ficavam sem verificação; e a fundação do pilar interno não contava o alívio que a viga alavanca traz).
 
 ### Aço e estabilidade (v0.4)
 
@@ -354,6 +355,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Acréscimo da tensão admissível do solo e da carga admissível das estacas com o vento como ação variável principal (NBR 6122:2019, 6.3.2): campo no critério de concreto, em porcentagem até 30, desligado por padrão; vale só nessas combinações de serviço, cada combinação contra o seu limite, também no ajuste automático e no memorial, com a nota do fator de segurança global de 1,6 e, acima de 15 %, das obras listadas no item.
 - Radier estaqueado com efeito de grupo (formato 44): cada estaca carregada afunda as vizinhas, e as de canto recebem mais carga. Sem o grupo, o programa agora avisa que as molas são independentes, porque a estaca mais carregada pode sair menor do que é. Conferido com um memorial externo de 16 estacas: a mais carregada a 0,6%, as demais a até 2,5% e o mesmo recalque máximo. Ainda sem campos na tela.
 - Estaca do bloco pela sondagem (formato 64, ADR 0288): com tipo, comprimento e SPT na janela de Fundações, a carga admissível digitada é comparada com Aoki-Velloso e Décourt-Quaresma, um botão usa a menor delas, e o fuste é verificado pela NBR 6122:2019 (8.6.3 e Tabela 4), com a armadura em nota.
+- Bloco de uma estaca: com a carga centrada, é verificado na biela vertical e no fendilhamento (NBR 6118:2023, 21.2 e 22.7.3), com a área dos estribos horizontais; antes saía como não verificado.
 - Blocos de 3 e de 5 ou mais estacas: os ganchos dos tirantes de um lado sobem entre as barras do lado vizinho; onde não cabem, sai a nota GANCHOS_NO_VIZINHO.
 
 ### Concreto (NBR 6118:2023)

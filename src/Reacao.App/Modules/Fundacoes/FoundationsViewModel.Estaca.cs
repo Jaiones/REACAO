@@ -30,7 +30,9 @@ public sealed partial class FoundationsViewModel
         PileType = PileTypes.FirstOrDefault(c => c.Value == pile?.Type);
         PileLength = pile is null ? "" : Num(pile.Length);
         PileSpt = pile is null ? "" : string.Join("\n", pile.Spt.Select(r => $"{r.N} {SoilName(r.Soil)}"));
-        PileSoilText = "";
+        // A capacidade é da fundação de antes: o botão espera a próxima verificação.
+        (_soilCapacity, PileSoilText) = (0, "");
+        UseSoilCapacityCommand.NotifyCanExecuteChanged();
     }
 
     // Nula quando está certo (sem comprimento nem sondagem, a estaca fica só com a carga digitada); senão, a mensagem de erro.

@@ -281,7 +281,11 @@ public static class FoundationChecks
     {
         var increase = Criteria(model.DesignCriteria).WindSoilIncrease;
         var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
-        return node =>
+        // Os esforços do nó nos eixos do modelo, para as sapatas de divisa que se apoiam nesta fundação.
+        IReadOnlyList<FoundationLoad> Raw(int node) => At(node, (_, n, ma, mb) => (ma, mb), 1, 0);
+        return node => WithLevers(model, f, node, At(node, (at, n, ma, mb) => AtCenter(f, node, at, set.Model, n, ma, mb), cos, sin), Raw);
+
+        IReadOnlyList<FoundationLoad> At(int node, Func<(double X, double Y), double, double, double, (double Ma, double Mb)> center, double cos, double sin)
         {
             var loads = new List<FoundationLoad>();
             foreach (var c in forces.Combinations)
@@ -299,14 +303,57 @@ public static class FoundationChecks
                 }
 
                 // O pilar age na fundação com o oposto da reação (ver FoundationsViewModel), girado para a e b.
-                var (ma, mb) = AtCenter(f, node, model.FindNode(node) is { } at ? (at.X, at.Y) : (0, 0), set.Model, r.Fz, -r.My, r.Mx);
+                var (ma, mb) = center(model.FindNode(node) is { } at ? (at.X, at.Y) : (0, 0), r.Fz, -r.My, r.Mx);
                 double ha = -r.Fx, hb = -r.Fy;
                 loads.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos,
                     ha * cos + hb * sin, -ha * sin + hb * cos) { SoilFactor = c.Ultimate ? 1 : SoilFactor(model, c.Name, increase), QuasiPermanent = IsQuasiPermanent(model, c.Name) });
             }
 
             return loads;
-        };
+        }
+    }
+
+    /// <summary>
+    /// Os esforços de <paramref name="f"/> e, quando as vigas alavanca de sapatas de divisa chegam no pilar dela, as mesmas combinações com o
+    /// alívio (ou a carga a mais) que elas trazem: a viga não está no modelo de análise. As sem a viga continuam, porque são as que pesam mais no solo.
+    /// shortcut: a associada que recebe viga alavanca fica sem isso, porque as combinações dos dois pilares teriam de mudar juntas.
+    /// </summary>
+    /// <param name="modelAxes">Esforços de um nó nos eixos X e Y do modelo.</param>
+    public static IReadOnlyList<FoundationLoad> WithLevers(StructuralModel model, Foundation f, int node, IReadOnlyList<FoundationLoad> loads, Func<int, IReadOnlyList<FoundationLoad>> modelAxes)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(loads);
+        ArgumentNullException.ThrowIfNull(modelAxes);
+        var edges = f.Kind == FoundationKind.CombinedFooting || f.Columns[0].Node != node ? []
+            : model.Foundations.Where(g => g.Id != f.Id && g.Kind == FoundationKind.EdgeFooting && g.LeverNode == node && g.Columns.Count > 0)
+                .Select(g => (Edge: g, Loads: modelAxes(g.Columns[0].Node).ToLookup(l => (l.Combination, l.Ultimate)))).ToList();
+        if (edges.Count == 0)
+            return loads;
+        var extra = new List<FoundationLoad>();
+        foreach (var l in loads)
+        {
+            var (relief, push) = (0.0, 0.0);
+            foreach (var (g, at) in edges)
+            {
+                if (at[(l.Combination, l.Ultimate)].FirstOrDefault() is not { } edge)
+                    continue;
+                var (cos, sin) = (Math.Cos(g.Rotation), Math.Sin(g.Rotation));
+                var own = edge with
+                {
+                    Ma = edge.Ma * cos + edge.Mb * sin, Mb = -edge.Ma * sin + edge.Mb * cos, Ha = edge.Ha * cos + edge.Hb * sin, Hb = -edge.Ha * sin + edge.Hb * cos,
+                };
+                var one = FoundationDesigner.LeverReaction(g, own, XY(model));
+                (relief, push) = (relief + one.Relief, push + one.Push);
+            }
+
+            if (relief > 0.05)
+                extra.Add(l with { Combination = l.Combination + " (alívio da viga alavanca)", N = l.N - relief });
+            if (push > 0.05)
+                extra.Add(l with { Combination = l.Combination + " (carga da viga alavanca)", N = l.N + push });
+        }
+
+        return [.. loads, .. extra];
     }
 
     /// <summary>Tipo da fundação por extenso.</summary>

@@ -37,4 +37,18 @@ public sealed class FoundationOverlapTests
         Assert.Equal((1, 2), (o.A, o.B));
         Assert.Equal(depth, o.Depth, 9);
     }
+
+    [Fact]
+    public void Inner_footing_is_also_checked_with_what_the_strap_beam_takes_or_adds()
+    {
+        // Divisa com e = 0,85 e ℓ = 5: a viga alivia o pilar interno em N1·e/(ℓ − e) = 800·0,85/4,15 e, com o pilar de divisa tracionado em 30 kN, o carrega
+        // em 30·0,85/4,15 (equilíbrio de momentos no centro da sapata de divisa).
+        var m = Two(5);
+        m.Foundations = [new Foundation(1, FoundationKind.EdgeFooting, [new FoundationColumn(1, 0.3, 0.3)], 2.0, 1.5, 0.6, 0.05, 30_000) { LeverNode = 2, OffsetX = 0.85 }, m.Foundations[1]];
+        Reacao.Codes.Concrete.Foundations.FoundationLoad[] edge = [new("1", true, 800), new("2", true, -30)], inner = [new("1", true, 1000), new("2", true, 1000)];
+        var all = FoundationChecks.WithLevers(m, m.Foundations[1], 2, inner, n => n == 1 ? edge : []);
+        Assert.Equal(inner, all.Take(2));
+        Assert.Equal([1000 - 800 * 0.85 / 4.15, 1000 + 30 * 0.85 / 4.15], all.Skip(2).Select(l => Math.Round(l.N, 9)), (a, b) => Math.Abs(a - b) < 1e-6);
+        Assert.Same(edge, FoundationChecks.WithLevers(m, m.Foundations[0], 1, edge, _ => []));
+    }
 }

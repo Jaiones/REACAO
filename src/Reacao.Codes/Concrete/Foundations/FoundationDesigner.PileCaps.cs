@@ -59,6 +59,30 @@ public static partial class FoundationDesigner
     }
 
     /// <summary>
+    /// Bloco de uma estaca, com a carga centrada: a compressão passa direto do pilar à estaca e abre o concreto onde a seção muda. Em cada
+    /// direção, Td = 0,25·Nd·(1 − menor/maior) entre o lado do pilar e φe, em estribos horizontais fechados (P. S. Bastos, Blocos de
+    /// Fundação, UNESP, 2023, item 5, p. 4: T = 0,25·P·(1 − ap/φe)), e a biela vertical sobre a estaca até fcd1 (22.3.2). O contato
+    /// do pilar com o bloco (21.2.1) é CONCRETO_DA_PONTA, no pilar.
+    /// </summary>
+    private static (MemberCheck Check, CriteriaIssue? Hoops) SinglePileCap(FoundationLoad l, FoundationColumn column, double pile, double pileArea, ConcreteDesignParameters concrete)
+    {
+        double Split(double side) => 0.25 * l.N * (1 - Math.Min(side, pile) / Math.Max(side, pile));
+        var (ta, tb) = (Split(column.Ap), Split(column.Bp));
+        // Cada estribo fechado corta a seção com dois ramos nas duas direções: governa a pior.
+        var steel = StrutAndTie.TieSteel(Math.Max(ta, tb));
+        var (sigma, limit) = (l.N / pileArea, StrutAndTie.StrutStrength(StrutNode.Ccc, concrete));
+        var u = sigma / limit;
+        return (new MemberCheck("BLOCO_UMA_ESTACA", "Bloco de uma estaca: biela vertical e fendilhamento", Norm with { Item = "21.2, 22.3.2 e 22.7.3" }, l.Combination, 0, u,
+            Step("BLOCO_UMA_ESTACA", "Carga direta do pilar à estaca", "σ ≤ fcd1", u,
+                Sym("Nd", l.N, "kN", "força normal de cálculo"), Sym("φe", pile, "m", "diâmetro da estaca"), Sym("σ", sigma, "kPa", "tensão sobre a estaca"),
+                Sym("fcd1", limit, "kPa", "limite da biela (22.3.2)"), Sym("Td,a", ta, "kN", "fendilhamento em a, 0,25·Nd·(1 − menor/maior) entre ap e φe"),
+                Sym("Td,b", tb, "kN", "fendilhamento em b"), Sym("As,estribos", steel * 1e4, "cm²", "estribos horizontais fechados na altura do bloco, somando os dois ramos"))),
+            steel <= 0 ? null : new(CriteriaIssueKind.Note, "BLOCO_UMA_ESTACA", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
+                "Bloco de uma estaca: estribos horizontais fechados somando {0:0.00} cm² (dois ramos) na altura do bloco, contra o fendilhamento, e estribos verticais construtivos nas duas direções; o detalhamento automático não desenha essa armadura.",
+                steel * 1e4), Norm with { Item = "22.7.3" }));
+    }
+
+    /// <summary>
     /// Armadura de suspensão total, m²: com alguma estaca a mais de três alturas do bloco da vizinha (22.7.4.1.3),
     /// Nd/(1,5·n·fyd), com Nd = n·Rmáx (P. S. Bastos, Blocos de Fundação, UNESP, 2023, p. 16). Zero quando não precisa.
     /// </summary>

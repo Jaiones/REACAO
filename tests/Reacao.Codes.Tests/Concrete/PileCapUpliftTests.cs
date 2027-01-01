@@ -20,6 +20,25 @@ public class PileCapUpliftTests
     private static readonly PileCapData TwoPiles = new(2, 0.6, 0, 0.8, 0.4, 0.4, 0.4, 600, 0.05, 30) { Weight = 12 };
 
     [Fact]
+    public void CapOnOnePileIsCheckedForSplitting()
+    {
+        // P. S. Bastos, Blocos de Fundação, UNESP, 2023, item 5, p. 4: T = 0,25·P·(1 − ap/φe) em estribos horizontais fechados. Pilar 20 × 30 sobre
+        // estaca φ 40: em a (20 cm) 0,25·560·0,5 = 70 kN; em b (30 cm) 35 kN.
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.2, 0.3)], 0.6, 0.6, 0.55, 0.05, 25_000)
+        { PileDiameter = 0.4, PileCapacity = 450, Piles = [new(0, 0)] };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 400), new("ELU", true, 560)], _ => (0, 0));
+        Assert.Equal(70, Value(r, "BLOCO_UMA_ESTACA", "Td,a"), 6);
+        Assert.Equal(35, Value(r, "BLOCO_UMA_ESTACA", "Td,b"), 6);
+        Assert.Equal(70 / Fyd, Value(r, "BLOCO_UMA_ESTACA", "As,estribos"), 6);
+        Assert.Equal(560 / (Math.PI * 0.04) / (0.85 * 0.9 * 25_000 / 1.4), r.Checks.Single(k => k.Id == "BLOCO_UMA_ESTACA").Utilization, 6);
+        Assert.Equal(CheckStatus.Ok, r.Status);
+        Assert.True(PendingChecks.IsPending(r.Notes.Single(n => n.Id == "BLOCO_UMA_ESTACA")));
+        // Com momento, uma estaca não equilibra: continua sem verificação.
+        r = FoundationDesigner.Check(f, _ => [new("ELS", false, 400), new("ELU", true, 560, Ma: 30)], _ => (0, 0));
+        Assert.Contains(r.Notes, n => n.Id == "BIELAS_NAO_APLICAVEIS" && n.Kind == CriteriaIssueKind.Error);
+    }
+
+    [Fact]
     public void PileInTensionGetsAMirroredStrutModelWithTheTiesOnTop()
     {
         // Estacas a 1,2 m, d = 0,74. ELU: R = (100 + 12/1,2)/2 ± 240/1,2 = 255 e −145 kN. Biela espelhada de 0,6 − 0,4/4 = 0,5 m em

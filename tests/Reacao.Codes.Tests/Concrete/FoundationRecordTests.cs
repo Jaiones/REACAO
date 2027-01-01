@@ -463,6 +463,45 @@ public class FoundationRecordTests
         Assert.Equal(0.60, r.After.B, 9);
     }
 
+    [Theory]
+    [InlineData(-30, true)]
+    [InlineData(-45, false)] // 45 ≤ W/1,2 = 50, mas pela viga alavanca são 54,2
+    public void EdgeColumnInTensionHangsItsWeightThroughTheLeverBeam(double n, bool holds)
+    {
+        // ℓ = 5, e = 0,85: o equilíbrio em torno do pilar interno pede |N|·5/4,15 de peso no centro da sapata. W = 45 da sapata e 15 da metade
+        // do trecho livre da viga 40 × 100. A viga recebe os esforços da compressão de 1120 kN na proporção das cargas, com a tração embaixo.
+        var f = Strap with { LeverBeam = new(0.40, 1.00) };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 800), new("ELU", true, 1120), new("VENTO", true, n)], At);
+        double Sym(string check, string name) => r.Checks.Single(k => k.Id == check).Trail.Symbols.Single(x => x.Name == name).Value;
+        var pull = -n * 5 / 4.15;
+        Assert.Equal(pull / 50, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Utilization, 6);
+        Assert.Equal(holds, r.Checks.Single(k => k.Id == "ARRANCAMENTO").Ok);
+        Assert.Equal(StrutAndTie.TieSteel(pull * (1.5 - 0.3) / (8 * 0.54)) * 1e4, Sym("BIELA_TRACAO", "As,sup,b"), 6);
+        Assert.Equal(Sym("VIGA_ALAVANCA_SECAO", "Md") * -n / 1120, Sym("VIGA_ALAVANCA_SECAO", "Md,inf"), 6);
+        Assert.Contains(r.Notes, x => x.Id == "TIRANTE_DE_CIMA");
+    }
+
+    [Fact]
+    public void CombinedFootingWithBothColumnsInTensionBendsTheOtherWay()
+    {
+        // A viga de CombinedFootingIsDesignedAsAnInvertedBeam com −30 e −20 kN, segura pelo peso (120/1,2 = 100 kN): a base segue toda em contato
+        // e os momentos são os de 840 e 560 kN na proporção das cargas, com o sinal trocado. Antes a combinação era descartada sem aviso.
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1, 0.8, 0.05, 30_000)
+        { SoilPressure = 200, OffsetX = 1.6, FillHeight = 0 };
+        FoundationCheckOf(-30, -20, out var beam);
+        double Sym(string n) => beam.Trail.Symbols.Single(x => x.Name == n).Value;
+        Assert.Equal(336.0 * 30 / 840, Sym("Md+"), 0.05);
+        Assert.Equal(-228.67 * 30 / 840, Sym("Md−"), 0.05);
+        Assert.True(Sym("As,sup,b") > 0);
+        Assert.True(beam.Ok);
+        // Puxando mais do que o peso segura, reprova.
+        FoundationCheckOf(-70, -40, out beam);
+        Assert.False(beam.Ok);
+
+        void FoundationCheckOf(double n1, double n2, out MemberCheck check) => check = FoundationDesigner.Check(f,
+            n => [new("ELS", false, n == 1 ? 600 : 400), new("ELU", true, n == 1 ? n1 : n2)], At).Checks.Single(k => k.Id == "VIGA_ASSOCIADA");
+    }
+
     [Fact]
     public void ColumnInTensionChecksTheInvertedStrutsAndMissingFillIsPending()
     {
