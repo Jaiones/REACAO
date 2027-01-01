@@ -120,7 +120,7 @@ public sealed class IfcLaterFeaturesTests
     {
         var (model, _) = IfcRoundTripTests.SpaceFrame();
         var text = IfcExporter.Export(model).Text;
-        foreach (var cut in new[] { 0, text.Length / 3, text.Length / 2, text.Length - 40 })
+        foreach (var cut in new[] { 0, text.Length / 3, text.Length / 2, text.IndexOf(';', text.Length / 2) + 1, text.Length - 40 })
         {
             var read = Task.Run(() => Assert.Throws<InvalidDataException>(() => IfcImporter.Import(text[..cut])), TestContext.Current.CancellationToken);
             var e = await read.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken); // estoura se a leitura travar

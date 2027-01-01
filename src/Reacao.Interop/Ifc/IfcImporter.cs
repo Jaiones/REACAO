@@ -78,7 +78,8 @@ public static class IfcImporter
     {
         ArgumentNullException.ThrowIfNull(text);
         // A GeometryGym fica em laço quando a última instrução não termina em ";" (arquivo cortado): recusa antes.
-        if (!text.TrimEnd().EndsWith(';'))
+        // Cortado logo depois de um ";", o arquivo seria lido com peças a menos: a marca de fim da ISO 10303-21 tem de estar lá.
+        if (!text.TrimEnd().EndsWith(';') || !text.Contains("END-ISO-10303-21", StringComparison.Ordinal))
             throw new InvalidDataException("O arquivo IFC está vazio ou incompleto: o texto termina no meio. Ele pode ter sido cortado numa cópia.");
         DatabaseIfc db;
         try
