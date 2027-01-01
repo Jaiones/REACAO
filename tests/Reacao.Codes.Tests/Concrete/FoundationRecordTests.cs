@@ -220,6 +220,10 @@ public class FoundationRecordTests
         // Aqui as inteiras já levam o momento e as curtas só dividem a ancoragem na divisa: passam ℓb da face de dentro do pilar, com
         // fbd = 2,25·0,7·fctd na má aderência (NBR 6118:2023, 9.3.2.1 e 9.4.2.4): ℓb = φ/4·434,8/2,281 = 47,65φ.
         Assert.Equal(Math.Ceiling((0.30 + 47.65 * cut.Diameter) / 0.05) * 0.05, cut.Length!.Value, 9);
+        // Pilar interno de 14 cm: a barra para 3 cm antes e a face fica 3 cm depois, e a cobertura só pode piorar.
+        var thin = f with { Columns = [f.Columns[0] with { LeverSupport = 0.14 }] };
+        Assert.Equal(0.14, FoundationDesigner.Check(thin, StrapLoads, At).Checks.Single(k => k.Id == "VIGA_ALAVANCA_SECAO").Trail.Symbols.Single(s => s.Name == "ap,int").Value, 9);
+        Assert.NotEmpty(FoundationDesigner.LeverBars(thin, FoundationDesigner.Check(thin, StrapLoads, At)));
         // Só as inteiras, sem as curtas, não cobrem; todas inteiras, sim.
         Assert.True(Bars(whole, null) > 1);
         Assert.InRange(Bars(whole with { Count = whole.Count + cut.Count }, null), 0.5, 1);

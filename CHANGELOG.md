@@ -358,6 +358,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Estaca do bloco pela sondagem (formato 64, ADR 0288): com tipo, comprimento e SPT na janela de Fundações, a carga admissível digitada é comparada com Aoki-Velloso e Décourt-Quaresma, um botão usa a menor delas, e o fuste é verificado pela NBR 6122:2019 (8.6.3 e Tabela 4), com a armadura em nota.
 - Bloco de uma estaca: com a carga centrada, é verificado na biela vertical e no fendilhamento (NBR 6118:2023, 21.2 e 22.7.3), com a área dos estribos horizontais, que a janela sugere, confere e desenha (posição "estribo horizontal"), com os verticais construtivos; antes saía como não verificado.
 - Estaca pela sondagem: linha em branco entre as leituras de N é recusada na tela; antes as leituras de baixo entravam um metro acima.
+- Viga alavanca: a ancoragem no pilar interno usa o menor lado dele quando tem menos de 20 cm; antes valia sempre o do pilar de divisa.
 - Sapata isolada ou de divisa com o pilar tracionado: as barras de cima ganham posição própria ("superior a" e "superior b"), sugeridas, conferidas, desenhadas e na lista de ferros; antes a área só aparecia na trilha.
 - Blocos de 3 e de 5 ou mais estacas: os ganchos dos tirantes de um lado sobem entre as barras do lado vizinho; onde não cabem, sai a nota GANCHOS_NO_VIZINHO.
 

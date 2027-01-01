@@ -35,7 +35,7 @@ public static class FoundationChecks
     /// </summary>
     public static MemberCheckResult Check(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads,
         IReadOnlyList<(int A, int B, double Depth)>? overlaps = null) =>
-        WithHooks(model, f, WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model.Members), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
+        WithHooks(model, f, WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
             HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model)));
 
     // Tirantes nos lados do bloco: os ganchos que não acharam lugar entre as barras do lado vizinho.
@@ -94,7 +94,7 @@ public static class FoundationChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(f);
-        return FoundationDesigner.ResizePair(WithColumns(f, model.Members), loads, XY(model), Criteria(model.DesignCriteria), HasSeismic(model), f.Pedestal(model), starters);
+        return FoundationDesigner.ResizePair(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), HasSeismic(model), f.Pedestal(model), starters);
     }
 
     /// <summary>
@@ -113,7 +113,7 @@ public static class FoundationChecks
         var (criteria, seismic) = (Criteria(model.DesignCriteria), HasSeismic(model));
         // shortcut: a sapata fora do centro do pilar fica como está; mudar a base muda N·e, e o cálculo teria de ser refeito a cada medida.
         var proposed = model.Foundations.Where(f => f.SoilPressure is not null && (f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting || f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f)))
-            .OrderBy(f => f.Id).Select(f => One(WithColumns(f, model.Members))).OfType<FootingResize>().ToList();
+            .OrderBy(f => f.Id).Select(f => One(WithColumns(f, model))).OfType<FootingResize>().ToList();
         return criteria.FootingEqualSizes > 0 ? Equal(proposed) : proposed;
 
         // Da maior para a menor, cada isolada toma as medidas da primeira que a cobre com diferença até a tolerância e em que ela atende; as duas seguem em
@@ -122,7 +122,7 @@ public static class FoundationChecks
         {
             var (result, leaders) = (list.ToDictionary(r => r.Before.Id), new List<Foundation>());
             foreach (var f in model.Foundations.Where(f => f.SoilPressure is not null && f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f))
-                .Select(f => (Before: f, Target: result.GetValueOrDefault(f.Id)?.After ?? WithColumns(f, model.Members)))
+                .Select(f => (Before: f, Target: result.GetValueOrDefault(f.Id)?.After ?? WithColumns(f, model)))
                 .OrderByDescending(x => FoundationDesigner.Volume(x.Target)).ThenBy(x => x.Before.Id))
             {
                 var leader = leaders.FirstOrDefault(l => l.IsSloped == f.Target.IsSloped && Near(l.A, f.Target.A) && Near(l.B, f.Target.B) && Near(l.H, f.Target.H) && Taken(f.Before, f.Target, l));
@@ -138,7 +138,7 @@ public static class FoundationChecks
             {
                 if (Same(target, leader))
                     return true;
-                var f = WithColumns(before, model.Members);
+                var f = WithColumns(before, model);
                 var (loads, starters) = (Loads(model, f, set, forces), ConcreteMemberDesigner.StarterHeight(model, f, forces));
                 if (Same(f, leader) && f.H >= f.Cover + starters - 1e-9 && FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)).Status is not (CheckStatus.Fails or CheckStatus.NotChecked))
                 {
@@ -189,16 +189,22 @@ public static class FoundationChecks
 
     /// <summary>
     /// A fundação com o que ela não guarda dos pilares de concreto: os circulares marcados (<see cref="FoundationColumn.Round"/>), pela seção
-    /// da barra que chega no nó, e o lance que nasce nela (<see cref="FoundationColumn.Lift"/>). Com a fundação girada, as medidas
+    /// da barra que chega no nó, o lance que nasce nela (<see cref="FoundationColumn.Lift"/>) e, na divisa, o lado do pilar interno (<see cref="FoundationColumn.LeverSupport"/>). Com a fundação girada, as medidas
     /// gravadas do circular eram as da caixa do círculo girada (até 1,41·D): voltam a D.
     /// </summary>
-    public static Foundation WithColumns(Foundation f, IEnumerable<Member> members)
+    public static Foundation WithColumns(Foundation f, StructuralModel model)
     {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(model);
+        // O menor lado do pilar interno, como LeverAxis o desenha; sem fundação nele, nulo.
+        var support = f.Kind != FoundationKind.EdgeFooting ? null
+            : model.Foundations.SelectMany(g => g.Columns).Where(c => c.Node == f.LeverNode).Select(c => (double?)Math.Min(c.Ap, c.Bp)).FirstOrDefault();
+        var members = model.Members;
         var columns = f.Columns.Select(c =>
         {
             var here = members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && ConcreteMemberDesigner.IsConcrete(m.Material)).ToList();
             var lift = here.FirstOrDefault(m => (m.Start.Id == c.Node ? m.End.Z - m.Start.Z : m.Start.Z - m.End.Z) > 0.7 * m.Length);
-            var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length) };
+            var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support };
             return Math.Abs(c.Ap - c.Bp) < 1e-6 && here.Select(ConcreteMemberDesigner.CircleOf).FirstOrDefault(d => d > 0 && c.Ap >= d - 1e-6 && c.Ap <= Math.Sqrt(2) * d + 1e-6) is { } diameter
                 ? known with { Ap = diameter, Bp = diameter, Round = true } : known;
         }).ToList();
