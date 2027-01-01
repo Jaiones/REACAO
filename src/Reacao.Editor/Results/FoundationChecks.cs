@@ -35,8 +35,16 @@ public static class FoundationChecks
     /// </summary>
     public static MemberCheckResult Check(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads,
         IReadOnlyList<(int A, int B, double Depth)>? overlaps = null) =>
-        WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model.Members), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
-            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model));
+        WithHooks(model, f, WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model.Members), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
+            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model)));
+
+    // Tirantes nos lados do bloco: os ganchos que não acharam lugar entre as barras do lado vizinho.
+    private static MemberCheckResult WithHooks(StructuralModel model, Foundation f, MemberCheckResult result) =>
+        f.Bars?.Any(b => CapBars.Is(b, CapBars.Sides)) == true && ConcreteMemberDesigner.FoundationRebars(model, f.Id) is { } rebars
+            && ConcreteMemberDesigner.FoundationClashes(rebars.Bars).FirstOrDefault(c => c.Mark == c.OtherMark) is { } clash
+            ? result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "GANCHOS_NO_VIZINHO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"Tirantes nos lados do bloco: {clash.Count} encontro(s) do gancho de um lado com as barras do vizinho, até {clash.Overlap * 1000:0} mm. Gire ou corra essas barras na montagem, ou use menos barras por lado, de φ maior, ou um bloco com mais folga além da estaca."),
+                new NormReference("ABNT NBR 6118", "2023", "18.3.2.2"))] } : result;
 
     // Duas fundações que se invadem em planta não podem ser construídas assim: as duas ficam não verificadas.
     private static MemberCheckResult WithOverlaps(int id, MemberCheckResult result, IReadOnlyList<(int A, int B, double Depth)> overlaps) =>

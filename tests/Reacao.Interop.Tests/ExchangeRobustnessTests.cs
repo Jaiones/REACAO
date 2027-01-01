@@ -106,7 +106,9 @@ public class ExchangeRobustnessTests
         model.SetPlate(new Plate(1, outline, 0.12, concrete, 0.5) { TwistFactor = 0.6, Hinged = true, Alignment = PlateAlignment.Top });
         model.SetPlate(new Plate(2, [.. outline.Select(v => v with { Z = 6 })], 0.12, concrete, 0.5));
 
-        var back = ModelCsv.Read(ModelCsv.Write(model)).Model!;
+        var read = ModelCsv.Read(ModelCsv.Write(model));
+        Assert.True(read.Succeeded, string.Join(" ", read.Errors.Select(e => e.Message)));
+        var back = read.Model!;
         Assert.Equal((0.6, true, PlateAlignment.Top), (back.FindPlate(1)!.TwistFactor, back.FindPlate(1)!.Hinged, back.FindPlate(1)!.Alignment));
         Assert.Equal((1.0, false, PlateAlignment.Middle), (back.FindPlate(2)!.TwistFactor, back.FindPlate(2)!.Hinged, back.FindPlate(2)!.Alignment));
     }
