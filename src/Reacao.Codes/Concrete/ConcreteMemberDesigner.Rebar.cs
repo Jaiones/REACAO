@@ -1552,8 +1552,8 @@ public sealed partial class ConcreteMemberDesigner
         foreach (var (bar, i) in bars.Select((x, i) => (x, i)))
         {
             // "superior a" e "superior b" (estaca tracionada) são as de baixo espelhadas no topo do bloco.
-            // Na sapata de altura constante, as do pilar tracionado.
-            var top = (piles.Count > 0 || (!f.IsSloped && f.Kind is FoundationKind.Footing or FoundationKind.EdgeFooting)) && (Is(bar, CapBars.TopA) || Is(bar, CapBars.TopB));
+            // Na sapata, as do pilar tracionado ou da base que descola.
+            var top = (piles.Count > 0 || f.Kind is FoundationKind.Footing or FoundationKind.EdgeFooting) && (Is(bar, CapBars.TopA) || Is(bar, CapBars.TopB));
             var alongA = Is(bar, "a") || Is(bar, "tirante") || (top && Is(bar, CapBars.TopA));
             if (!alongA && !top && !Is(bar, "b"))
                 continue;
@@ -1565,6 +1565,11 @@ public sealed partial class ConcreteMemberDesigner
             // Na piramidal o gancho fica na borda, onde a altura é h0: sem lugar para os 8φ do ângulo reto, sai semicircular.
             var room = top ? z - c - wrap : (f.IsSloped ? f.EdgeHeight!.Value : f.H) - c - wrap - (ties is null ? 0 : phiTop) - z;
             var half = length / 2 - c - inset - phi / 2;
+            if (top && f.IsSloped)
+            {
+                list.AddRange(SlopedTop($"F{f.Id}.{i + 1}", f, center, dir, across, up, alongA, bar, alongA ? 0 : phiTopA));
+                continue;
+            }
 
             var rows = Rows(alongA);
             var perRow = (int)Math.Ceiling((double)bar.Count / rows.Count);

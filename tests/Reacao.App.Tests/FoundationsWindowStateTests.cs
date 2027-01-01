@@ -201,6 +201,15 @@ public sealed class FoundationsWindowStateTests : IDisposable
         Assert.True(row.Required > 0 && int.Parse(row.Count, CultureInfo.InvariantCulture) >= 10, row.Count); // 1,9 m a no máximo 20 cm
         f.CheckCommand.Execute(null);
         Assert.True(f.Checks.Single(c => c.Item == "Barras de cima em a").Ok);
+
+        // Na piramidal também, com uma chamada só para a malha que acompanha a rampa.
+        (f.EdgeHeight, f.TopMargin) = ("0,3", "0,05");
+        f.CheckCommand.Execute(null);
+        f.SuggestBarsCommand.Execute(null);
+        f.CheckCommand.Execute(null);
+        Assert.True(f.Checks.Single(c => c.Item == "Barras de cima em a").Ok);
+        Assert.NotNull(f.Detail);
+        Assert.Contains(f.Detail.Labels.Values, x => x.Contains('–'));
     }
 
     // Base que descola com fck acima de 40 MPa (sem concreto simples, 24.3): a malha de cima aparece sozinha, e sugerida tira a pendência.

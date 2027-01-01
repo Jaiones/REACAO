@@ -101,13 +101,14 @@ public static partial class FoundationDesigner
     /// <summary>
     /// Sapata com o pilar tracionado ou com a base descolada: as barras de cima (As,sup,a e As,sup,b) contra as posições "superior a" e "superior b" gravadas; sem elas, a
     /// pendência TIRANTE_DE_CIMA, a não ser quando a tração cabe no concreto simples da face de cima (24.5.2, como em FLEXAO_FACE_SUPERIOR).
-    /// shortcut: na piramidal e na associada a posição não é desenhada, e a pendência fica.
+    /// shortcut: na associada a posição não é desenhada, e a pendência fica.
     /// </summary>
     private static MemberCheckResult WithTop(Foundation f, MemberCheckResult result, bool seismic)
     {
         var concrete = new ConcreteDesignParameters(f.Fck / 1000);
-        var drawn = !f.IsSloped && f.Kind != FoundationKind.CombinedFooting;
-        var plain = drawn && !seismic && concrete.FckMPa <= 40 ? 0.85 * 0.7 * concrete.Fctm / (1.2 * 1.4) * f.H * f.H / 6 : 0;
+        var drawn = f.Kind != FoundationKind.CombinedFooting;
+        // Piramidal: o módulo com as rampas é menor que h²/6, e a armadura vai sempre.
+        var plain = drawn && !f.IsSloped && !seismic && concrete.FckMPa <= 40 ? 0.85 * 0.7 * concrete.Fctm / (1.2 * 1.4) * f.H * f.H / 6 : 0;
         var covered = true;
         foreach (var (symbol, position, id, width) in new[] { ("As,sup,a", CapBars.TopA, "ARMADURA_SUPERIOR_A", f.B), ("As,sup,b", CapBars.TopB, "ARMADURA_SUPERIOR_B", f.A) })
         {

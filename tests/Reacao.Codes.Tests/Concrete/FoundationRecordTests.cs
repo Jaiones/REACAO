@@ -552,6 +552,20 @@ public class FoundationRecordTests
         model.AddNode(1, 0, 0, 0);
         var laid = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
         Assert.Equal([-0.05 - 0.00625, -0.05 - 0.01875], laid.Select(b => Math.Round(b.Points.Max(x => x.Z), 9)));
+        // Piramidal: a mesma posição, com o tirante na altura média da seção, e cada barra acompanhando a face de cima sem sair do concreto.
+        var sloped = wide with { EdgeHeight = 0.40, TopMargin = 0.05 };
+        double Need(Foundation x) => FoundationDesigner.Check(x, _ => [new("ELS", false, 500), new("ELU", true, 700), new("VENTO", true, -400)], At, seismic: true)
+            .Checks.Single(k => k.Id == "BIELA_TRACAO").Trail.Symbols.Single(s => s.Name == "As,sup,a").Value;
+        // Mesa de 0,5 m: altura média (3·0,40 + (3 + 0,5)/2·0,47)/3 = 0,6742 m, contra 0,87.
+        Assert.Equal(Need(wide) * (0.87 - 0.06) / (0.40 + 1.75 * 0.47 / 3 - 0.06), Need(sloped), 6);
+        sloped = sloped with { Bars = [new("superior a", 0.0125, 16), new("superior b", 0.0125, 16)] };
+        Assert.DoesNotContain(FoundationDesigner.Check(sloped, Strong, At, seismic: true).Notes, n => n.Id == "TIRANTE_DE_CIMA");
+        model.Foundations = [sloped];
+        var ramped = Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars;
+        Assert.Equal(32, ramped.Sum(b => b.Count));
+        double Face(double x) => 0.40 + 0.47 * Math.Clamp((1.5 - Math.Abs(x)) / 1.25, 0, 1);
+        Assert.All(ramped, b => Assert.All(b.Points, p => Assert.InRange(p.Z + 0.87, 0.05 - 1e-9, Math.Min(Face(p.X), Face(p.Y)) - 0.05 - 0.00625 + 1e-9)));
+        Assert.Equal(0.87 - 0.05625 * Math.Sqrt(1 + 0.376 * 0.376), ramped.Max(b => b.Points.Max(p => p.Z)) + 0.87, 9);
         var fill = Assert.Single(r.Notes, n => n.Id == "ATERRO_NAO_INFORMADO");
         Assert.True(PendingChecks.IsPending(fill));
         Assert.DoesNotContain(FoundationDesigner.Check(f with { FillHeight = 0 }, _ => [new("ELS", false, 500)], At).Notes, n => n.Id == "ATERRO_NAO_INFORMADO");

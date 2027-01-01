@@ -189,6 +189,43 @@ public sealed partial class ConcreteMemberDesigner
         }
     }
 
+    // Malha de cima da sapata piramidal: cada barra segue a face de cima no plano dela, pela rampa até a mesa (ou até a altura da rampa transversal) e de volta,
+    // com o cobrimento medido normal à rampa. below é o que fica entre ela e a face (a camada em a).
+    private static IEnumerable<RebarPlacement> SlopedTop(string mark, Foundation f, Vector3 center, Vector3 dir, Vector3 across, Vector3 up, bool alongA, FoundationBars bar, double below)
+    {
+        var (phi, c, h0) = (bar.Diameter, f.Cover, f.EdgeHeight!.Value);
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        // O pilar nos eixos da sapata; sem folga gravada, a padrão da ADR 0267.
+        var (ca, cb, margin) = (-f.OffsetX * cos - f.OffsetY * sin, f.OffsetX * sin - f.OffsetY * cos, f.TopMargin ?? 0.025);
+        var (halfA, halfB) = (f.Columns[0].Ap / 2 + margin, f.Columns[0].Bp / 2 + margin);
+        var (length, at, table, width, atT, tableT) = alongA ? (f.A, ca, halfA, f.B, cb, halfB) : (f.B, cb, halfB, f.A, ca, halfA);
+        var (left, right) = (Math.Max(length / 2 + at - table, 0), Math.Max(length / 2 - at - table, 0));
+        double Rise(double run, double from) => run <= 1e-9 ? f.H : h0 + (f.H - h0) * Math.Clamp(from / run, 0, 1);
+        double Steepest(double run) => run <= 1e-9 ? 1 : Math.Sqrt(1 + Math.Pow((f.H - h0) / run, 2));
+        var end = length / 2 - c - phi / 2;
+        var free = width - 2 * c - phi;
+        for (var k = 0; k < bar.Count; k++)
+        {
+            var t = bar.Count > 1 ? -free / 2 + free * k / (bar.Count - 1) : 0;
+            var (sideRun, sideFrom) = t < atT ? (width / 2 + atT - tableT, width / 2 + t) : (width / 2 - atT - tableT, width / 2 - t);
+            var ceiling = Rise(Math.Max(sideRun, 0), sideFrom);
+            var depth = (c + below + phi / 2) * new[] { Steepest(left), Steepest(right), Steepest(Math.Max(sideRun, 0)) }.Max();
+            Vector3 P(double x, double z) => center + dir * x + across * t + up * (z - depth);
+            // Onde a rampa da direção da barra encontra a altura dela.
+            double Knee(double run) => run * (ceiling - h0) / (f.H - h0);
+            var points = new List<Vector3> { P(-end, Math.Min(Rise(left, length / 2 - end), ceiling)) };
+            if (-length / 2 + Knee(left) is var x1 && x1 > -end + phi)
+                points.Add(P(x1, ceiling));
+            if (length / 2 - Knee(right) is var x2 && x2 < end - phi && x2 > x1 + 1e-6)
+                points.Add(P(x2, ceiling));
+            points.Add(P(end, Math.Min(Rise(right, length / 2 - end), ceiling)));
+            double Room(Vector3 p) => Math.Max(p.Z - center.Z - c, 0);
+            yield return new RebarPlacement(mark, RebarKind.Longitudinal, phi,
+                [.. HookPoints(points[0], dir, across, up * -1, phi, Room(points[0])).Reverse(), .. points, .. HookPoints(points[^1], dir * -1, across, up * -1, phi, Room(points[^1]))],
+                0, 0, BeamDetailing.MandrelDiameter(phi), 1, 0, across);
+        }
+    }
+
     // Estribos fechados na largura toda, com os de dentro quando são mais de dois ramos.
     private static IEnumerable<RebarPlacement> HoopSet(string mark, AdoptedStirrups bar, Func<double, double, double, Vector3> at, double first, int count, double step,
         double width, double c, double low, double top, Vector3 dir)

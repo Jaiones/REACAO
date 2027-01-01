@@ -315,13 +315,16 @@ public sealed partial class FoundationsViewModel
         }).ToList();
         var marks = rebars.Bars.Select(b => b.Mark).Distinct().Select((m, i) => (m, i)).ToDictionary(x => x.m, x => x.i + 1);
         var spacing = rebars.Bars.Where(b => b.Count > 1 && (f.Kind != FoundationKind.PileCap || b.Kind == RebarKind.Stirrup) && (b.Kind == RebarKind.Stirrup || !ConcreteMemberDesigner.IsLeverMark(b.Mark))).GroupBy(b => b.Mark).ToDictionary(g => g.Key, g => g.First().Spacing);
-        var lines = ConcreteMemberDesigner.ScheduleOf(rebars).Select(m => (m.Mark, Text: string.Format(_l.Culture, "N{0}   {1} φ {2:0.#}{3}   C = {4:0} cm",
+        var lines = ConcreteMemberDesigner.ScheduleOf(rebars).Select(m => (m.Mark, m.Quantity, m.Diameter, m.Length, Text: string.Format(_l.Culture, "N{0}   {1} φ {2:0.#}{3}   C = {4:0} cm",
             marks[m.Mark], m.Quantity, m.Diameter * 1000,
             spacing.TryGetValue(m.Mark, out var s) ? string.Format(_l.Culture, " c/ {0:0.#}", s * 100) : "", m.Length * 100))).ToList();
         var schedule = lines.Select(x => x.Text + "   " + Purpose(x.Mark)).ToList();
         return new FoundationDetail(f, rebars.Bars, columns, center, pedestal, marks, schedule)
         {
-            Labels = lines.GroupBy(x => x.Mark).ToDictionary(g => g.Key, g => string.Join("; ", g.Select((x, i) => i == 0 ? x.Text.Replace("   ", " ") : x.Text[(x.Text.IndexOf("   ", StringComparison.Ordinal) + 3)..].Replace("   ", " ")))),
+            Labels = lines.GroupBy(x => x.Mark).ToDictionary(g => g.Key, g => g.Count() > 2 && g.All(x => x.Diameter == g.First().Diameter)
+                // Malha de cima da piramidal: cada par tem um comprimento, e a chamada traz a faixa; a lista traz todos.
+                ? string.Format(_l.Culture, "N{0} {1} φ {2:0.#} C = {3:0}–{4:0} cm", marks[g.Key], g.Sum(x => x.Quantity), g.First().Diameter * 1000, g.Min(x => x.Length) * 100, g.Max(x => x.Length) * 100)
+                : string.Join("; ", g.Select((x, i) => i == 0 ? x.Text.Replace("   ", " ") : x.Text[(x.Text.IndexOf("   ", StringComparison.Ordinal) + 3)..].Replace("   ", " ")))),
             Lever = ConcreteMemberDesigner.DrawLever(model, f, rebars.Bars, center.Z) ?? ConcreteMemberDesigner.DrawCombined(model, f, rebars.Bars, center.Z),
         };
     }

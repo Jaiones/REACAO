@@ -367,8 +367,7 @@ public static partial class FoundationDesigner
             }
 
             var (totalA, totalB) = (Total("a"), Total("b"));
-            var positions = f.Sloped ? "o desenho automático não traz essa armadura na piramidal"
-                : $"sugira ou digite no Detalhamento {string.Join(" e ", new[] { (totalA, CapBars.TopA), (totalB, CapBars.TopB) }.Where(x => x.Item1 > 0).Select(x => $"\"{x.Item2}\""))} e grave";
+            var positions = $"sugira ou digite no Detalhamento {string.Join(" e ", new[] { (totalA, CapBars.TopA), (totalB, CapBars.TopB) }.Where(x => x.Item1 > 0).Select(x => $"\"{x.Item2}\""))} e grave";
             checks.Add(new MemberCheck("FLEXAO_FACE_SUPERIOR", "Face de cima da aba sem solo embaixo", Norm with { Item = "22.6.4.1.3 e 17.3.5.2.1" }, lifted.Combination, 0,
                 asTop.X / asTop.XLimit,
                 Step("FLEXAO_FACE_SUPERIOR", $"Aba na direção de {lifted.Dir} do lado que descola, em balanço da face do pilar", "x ≤ x,lim", asTop.X / asTop.XLimit,
@@ -390,8 +389,10 @@ public static partial class FoundationDesigner
             {
                 var nt = -l.N;
                 var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(nt * (aw / f.A) * (bw / f.B), aw, bw, f.Ap, f.Bp, f.D, concrete);
-                var ta = SpreadFooting.Tie(nt * (aw / f.A), aw, f.Ap, f.D);
-                var tb = SpreadFooting.Tie(nt * (bw / f.B), bw, f.Bp, f.D);
+                // Na piramidal as barras de cima descem com a rampa: o tirante usa a altura útil média da seção na face do pilar.
+                double TopDepth(bool alongA) => f.FaceSection(alongA).Mean - (f.H - f.D);
+                var ta = SpreadFooting.Tie(nt * (aw / f.A), aw, f.Ap, TopDepth(true));
+                var tb = SpreadFooting.Tie(nt * (bw / f.B), bw, f.Bp, TopDepth(false));
                 var u = ta is null || tb is null ? double.PositiveInfinity : tauSd / tauRd2;
                 return new MemberCheck("BIELA_TRACAO", "Pilar tracionado: bielas e tirantes de cima", Norm with { Item = "22.6.2.2 e 22.6.3" }, l.Combination, 0, u,
                     Step("BIELA_TRACAO", "Sapata invertida, segura pelo peso", "τSd ≤ τRd2", u,
