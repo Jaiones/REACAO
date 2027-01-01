@@ -456,6 +456,13 @@ public class ConcreteMemberDesignerTests
         Assert.DoesNotContain(deep.Checks, c => c.Id is "FLEXAO" or "CORTANTE");
         Assert.Equal(11.52, stm.Trail.All().SelectMany(t => t.Symbols).Single(x => x.Name == "As").Value * 1e4, 1);
         Assert.Equal(CheckStatus.Ok, deep.Status);
+        // Com torção, as bielas levam também a dela: VSd/VRd2 + TSd/TRd2 (NBR 6118:2023, 17.7.2.2), na seção do apoio. Com 400 kN·m não passa.
+        MemberCheck Twisted(double t) => new ConcreteMemberDesigner().Check(Simple(2), new Forces([new(0, 0, 0, 1000, t, 0, 0), new(1, 0, 0, 0, t, 500, 0), new(2, 0, 0, -1000, t, 0, 0)]))
+            .Single().Checks.Single(c => c.Id == "TORCAO");
+        double Value(MemberCheck k, string name) => k.Trail.All().SelectMany(t => t.Symbols).Single(x => x.Name == name).Value;
+        var twist = Twisted(100);
+        Assert.Equal(1000 / BeamShear.ModelI(0.30, 1.95, 0, new ConcreteDesignParameters(30)).VRd2 + 100 / Value(twist, "TRd2"), twist.Utilization, 0.01);
+        Assert.True(Twisted(400).Utilization > 1);
         Assert.Contains(deep.Pending(), n => n.Id == "VIGA_PAREDE_DETALHAMENTO");
         Assert.Contains(deep.Pending(), n => n.Id == "VIGA_PAREDE_APOIO");
         Assert.True(RectangularBeamFlexure.Design(0.30, 2, 1.94, 0.06, 500, new ConcreteDesignParameters(30)).As * 1e4 < 0.8 * 11.52);

@@ -192,7 +192,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var d = h - edge;
         // A mesa não muda a conta da viga-parede: tirante e bielas ficam na alma, e o banzo comprimido na largura dela é a favor da segurança.
         if (DeepBeam(model, m, h, d).Span is { } deepSpan)
-            return DeepBeamChecks(model, m, deepSpan, b, h, concrete, stations, forces, criteria) is var deepBeam && criteria.FireMinutes is { } required
+            return DeepBeamChecks(model, m, deepSpan, b, h, edge, concrete, stations, forces, criteria) is var deepBeam && criteria.FireMinutes is { } required
                 ? deepBeam with { Notes = [.. deepBeam.Notes, FirePending(required, "viga-parede")] } : deepBeam;
         var ac = flange is null ? b * h : b * h + (flange.Width - b) * flange.Thickness;
         var maxAs = 0.04 * ac;
@@ -262,39 +262,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     ? ObliqueCheck((stations.FirstOrDefault(s => s.F == at.Worst) is { F: not null } same ? same : (stations[0].Combination, at.Worst), at.U), drawn.Bottom.Area, drawn.Top?.Area ?? 0)
                     : BeamOblique(b, h, edge, concrete, stations, BeamSteel(stations, 1, null, b, h, d, edge, concrete), BeamSteel(stations, -1, null, b, h, d, edge, concrete)));
         }
-        var a90 = 0.0;
-        var tMax = stations.Max(s => Math.Abs(s.F.T));
-        if (tMax > 1e-3)
-        {
-            // 17.5.1 e 17.7.2.2: seção vazada equivalente, c1 até o eixo da barra do canto, cortante no mesmo ponto.
-            // T e L: a alma fica com a parte de TSd pela rigidez dos retângulos (17.5.1.4.2).
-            // c1 é o das barras do detalhamento; sem ele, o cobrimento mais 1,5 cm.
-            var c1 = SavedBeamDetail(model, m.Id, forces)?.TorsionCorner ?? edge - cross;
-            var (share, design, steel, neglected) = BeamTwist(m.Length, b, h, flange, c1, tMax, concrete, criteria);
-            var torsion = design!;
-            a90 = steel.A90PerS;
-            if (neglected)
-                notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_DESPREZADA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-                    $"Torção de até {share * tMax:0.##} kN·m sem armadura própria: fica abaixo de {BeamTorsion.Threshold(b, h, concrete):0.##} kN·m, um quarto da que fissura a seção (ACI 318-19, 22.7.4). Se ela for necessária ao equilíbrio, a NBR 6118 (17.5.1.2) pede a armadura mínima de torção: grave-a na barra.")));
-            // A pior soma, e não o maior TSd: a torção costuma ser constante na barra e a cortante não.
-            var vRd2 = shear.VRd2;
-            var twistAt = stations.MaxBy(s => BeamTorsion.StrutUtilization(s.F.Vz, vRd2, share * s.F.T, torsion.TRd2));
-            var (tsd, vHere) = (Math.Abs(twistAt.F.T), Math.Abs(twistAt.F.Vz));
-            var webTsd = share * tsd;
-            var uTorsion = BeamTorsion.StrutUtilization(vHere, vRd2, webTsd, torsion.TRd2);
-            checks.Add(new MemberCheck("TORCAO", "Torção com cortante", Norm with { Item = "17.5.1 e 17.7.2.2" }, twistAt.Combination, twistAt.F.X, uTorsion,
-                Step("TORCAO", "Compressão das bielas com torção e cortante", "VSd/VRd2 + TSd/TRd2 ≤ 1", uTorsion,
-                    Sym("TSd", webTsd, "kN·m", flange is null ? "torção de cálculo" : $"torção da alma (de {tsd:0.##} kN·m na seção)"), Sym("VSd", vHere, "kN", "cortante no mesmo ponto"),
-                    Sym("TRd2", torsion.TRd2, "kN·m", "resistência das bielas à torção"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
-                    Sym("c1", c1, "m", "da face lateral ao eixo da barra do canto"), Sym("he", torsion.He, "m", "espessura da parede equivalente"), Sym("Ae", torsion.Ae, "m²", "área da parede equivalente"),
-                    Sym("A90/s", steel.A90PerS * 1e4, "cm²/m", neglected ? "torção desprezada" : "estribo do maior TSd da barra, um ramo; a mínima vale para a soma com a cortante"),
-                    Sym("Asl", neglected ? 0 : torsion.Asl * 1e4, "cm²", "armadura longitudinal do maior TSd da barra, no perímetro (já com a mínima)"),
-                    // Asl repartida pelo perímetro ue: a face de cima e a de baixo levam cada uma a parte do lado horizontal de Ae.
-                    Sym("Asl,face", steel.Face * 1e4, "cm²", "parte de Asl na face de cima e na de baixo"),
-                    Sym("Asl,lado", steel.Side * 1e4, "cm²", "parte de Asl em cada lateral"))) { Forces = twistAt.F });
-            if (m.Length <= 2 * h)
-                checks.Add(ShortTwist(shearAt.Combination, shearAt.F, vd, vRd2, m.Length, h));
-        }
+        var a90 = Torsion(m, b, h, flange, edge, cross, shear.VRd2, concrete, stations, model, forces, criteria, checks, notes);
+        if (stations.Max(s => Math.Abs(s.F.T)) > 1e-3 && m.Length <= 2 * h)
+            checks.Add(ShortTwist(shearAt.Combination, shearAt.F, vd, shear.VRd2, m.Length, h));
 
         // ELS de flecha e de fissuras: sem a combinação de serviço, pendência declarada em vez de sumir.
         if (BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { Count: > 0 } deflection)
@@ -325,6 +295,40 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Error, "NORMAL_NA_VIGA",
                 "Compressão acima de 10 % de fcd·Ac: a flexo-compressão, o momento mínimo e a 2ª ordem não foram verificados (barra não verificada). Marque a barra como pilar."));
         return new MemberCheckResult(m.Id, null, checks, notes);
+    }
+
+    // Torção da viga, esbelta ou parede (17.5.1 e 17.7.2.2): a soma com a cortante nas bielas; devolve o A90/s de um ramo.
+    private static double Torsion(Member m, double b, double h, Flange? flange, double edge, double cross, double vRd2, ConcreteDesignParameters concrete,
+        List<(string Combination, SectionForces F)> stations, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, List<MemberCheck> checks, List<CriteriaIssue> notes)
+    {
+        var tMax = stations.Max(s => Math.Abs(s.F.T));
+        if (tMax <= 1e-3)
+            return 0;
+        // 17.5.1 e 17.7.2.2: seção vazada equivalente, c1 até o eixo da barra do canto, cortante no mesmo ponto.
+        // T e L: a alma fica com a parte de TSd pela rigidez dos retângulos (17.5.1.4.2).
+        // c1 é o das barras do detalhamento; sem ele, o cobrimento mais 1,5 cm.
+        var c1 = SavedBeamDetail(model, m.Id, forces)?.TorsionCorner ?? edge - cross;
+        var (share, design, steel, neglected) = BeamTwist(m.Length, b, h, flange, c1, tMax, concrete, criteria);
+        var torsion = design!;
+        if (neglected)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_DESPREZADA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"Torção de até {share * tMax:0.##} kN·m sem armadura própria: fica abaixo de {BeamTorsion.Threshold(b, h, concrete):0.##} kN·m, um quarto da que fissura a seção (ACI 318-19, 22.7.4). Se ela for necessária ao equilíbrio, a NBR 6118 (17.5.1.2) pede a armadura mínima de torção: grave-a na barra.")));
+        // A pior soma, e não o maior TSd: a torção costuma ser constante na barra e a cortante não.
+        var twistAt = stations.MaxBy(s => BeamTorsion.StrutUtilization(s.F.Vz, vRd2, share * s.F.T, torsion.TRd2));
+        var (tsd, vHere) = (Math.Abs(twistAt.F.T), Math.Abs(twistAt.F.Vz));
+        var webTsd = share * tsd;
+        var uTorsion = BeamTorsion.StrutUtilization(vHere, vRd2, webTsd, torsion.TRd2);
+        checks.Add(new MemberCheck("TORCAO", "Torção com cortante", Norm with { Item = "17.5.1 e 17.7.2.2" }, twistAt.Combination, twistAt.F.X, uTorsion,
+            Step("TORCAO", "Compressão das bielas com torção e cortante", "VSd/VRd2 + TSd/TRd2 ≤ 1", uTorsion,
+                Sym("TSd", webTsd, "kN·m", flange is null ? "torção de cálculo" : $"torção da alma (de {tsd:0.##} kN·m na seção)"), Sym("VSd", vHere, "kN", "cortante no mesmo ponto"),
+                Sym("TRd2", torsion.TRd2, "kN·m", "resistência das bielas à torção"), Sym("VRd2", vRd2, "kN", "resistência das bielas à cortante"),
+                Sym("c1", c1, "m", "da face lateral ao eixo da barra do canto"), Sym("he", torsion.He, "m", "espessura da parede equivalente"), Sym("Ae", torsion.Ae, "m²", "área da parede equivalente"),
+                Sym("A90/s", steel.A90PerS * 1e4, "cm²/m", neglected ? "torção desprezada" : "estribo do maior TSd da barra, um ramo; a mínima vale para a soma com a cortante"),
+                Sym("Asl", neglected ? 0 : torsion.Asl * 1e4, "cm²", "armadura longitudinal do maior TSd da barra, no perímetro (já com a mínima)"),
+                // Asl repartida pelo perímetro ue: a face de cima e a de baixo levam cada uma a parte do lado horizontal de Ae.
+                Sym("Asl,face", steel.Face * 1e4, "cm²", "parte de Asl na face de cima e na de baixo"),
+                Sym("Asl,lado", steel.Side * 1e4, "cm²", "parte de Asl em cada lateral"))) { Forces = twistAt.F });
+        return steel.A90PerS;
     }
 
     // Trecho de até 2h com torção, desprezada ou não: 17.5.1.2 limita também a cortante, para a peça poder torcer sem romper as bielas.
@@ -914,7 +918,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// face, e o da contínua também a armadura do apoio por faixas da altura; o tirante em 0,15·h, a ancoragem sem gancho vertical e as
     /// barras do vão dividido ficam a fazer: pendência VIGA_PAREDE_DETALHAMENTO.
     /// </summary>
-    private static MemberCheckResult DeepBeamChecks(StructuralModel model, Member m, DeepSpan span, double b, double h, ConcreteDesignParameters concrete,
+    private static MemberCheckResult DeepBeamChecks(StructuralModel model, Member m, DeepSpan span, double b, double h, double edge, ConcreteDesignParameters concrete,
         List<(string Combination, SectionForces F)> stations, IDesignForces forces, ConcreteCriteria criteria)
     {
         var notes = new List<CriteriaIssue>();
@@ -978,7 +982,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             Step("VIGA_PAREDE", "Banzo, biela e apoio", "y ≤ d; 0,57 ≤ tg θ ≤ 2; R/(b·c) ≤ fcd3; σbiela ≤ fcd3", w.Utilization, [.. symbols]))
         { Forces = stations.Where(s => s.Combination == w.Combination).MaxBy(s => s.F.My).F };
         List<MemberCheck> checks = [check];
-        notes.AddRange(Suspension(model, m, h, forces, checks, legs => DeepHoops(b, legs, concrete)));
+        // A cortante da viga-parede desce pelas bielas, e a torção soma compressão a elas: 17.7.2.2 com a VRd2 da alma.
+        var a90 = Torsion(m, b, h, null, edge, 0, BeamShear.ModelI(b, h - edge, 0, concrete).VRd2, concrete, stations, model, forces, criteria, checks, notes);
+        notes.AddRange(Suspension(model, m, h, forces, checks, legs => DeepHoops(b, legs, concrete) + legs * a90));
         return new MemberCheckResult(m.Id, null, checks, notes);
     }
 

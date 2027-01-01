@@ -141,7 +141,7 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         var concrete = new ConcreteDesignParameters(fck);
         var cover = criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-        var envelope = BeamDetailing.Envelope(ultimate, f => BeamShear.FullTension(f.N, f.My, b, h, h / 2 - cover - 0.015, concrete));
+        var envelope = BeamDetailing.Envelope(ultimate, f => BeamShear.FullTension(f.N, f.My, b, h, h / 2 - cover - 0.015, concrete), h / 2 - 0.1 * (h - cover - 0.015));
         if (envelope.Count < 2)
             return null;
         var phiT = stirrups?.Diameter ?? criteria.StirrupDiameter;
