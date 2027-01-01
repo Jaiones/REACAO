@@ -16,8 +16,7 @@ public sealed class ConcreteStackReasonTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    [AvaloniaFact]
-    public void Lance_sem_verificacao_diz_o_motivo()
+    private static string Cantilever()
     {
         // Pilar 20 × 20 de 12 m em balanço: ℓe = 24 m, i = 0,2/√12 = 5,8 cm, λ ≈ 416.
         var m = new StructuralModel();
@@ -32,7 +31,13 @@ public sealed class ConcreteStackReasonTests : IDisposable
         m.AddLoadCase(g);
         m.AddCombination("ELU", (g, 1.4));
 
-        _s.Vm.Session.OpenJson(ModelFile.ToJson(m));
+        return ModelFile.ToJson(m);
+    }
+
+    [AvaloniaFact]
+    public void Lance_sem_verificacao_diz_o_motivo()
+    {
+        _s.Vm.Session.OpenJson(Cantilever());
         _s.Vm.RunAnalysisNow();
         _s.Vm.OpenConcreteElement(1);
         var vm = _s.Vm.ConcreteModule!;
@@ -77,5 +82,27 @@ public sealed class ConcreteStackReasonTests : IDisposable
         Assert.True(foundation.HasFailures);
         Assert.True(foundation.HasPlainResistance, foundation.ResistanceText);
         Assert.False(vm.StackOk);
+        Assert.StartsWith("A fundação não atende. O lance usa ", vm.StackText, StringComparison.Ordinal);
+    }
+
+    // Com a janela, a prumada abre na hora com aviso e o detalhamento chega depois (pilares de 10 s na casa Beach Life).
+    [AvaloniaFact]
+    public void Prumada_detalha_fora_da_tela()
+    {
+        _s.Vm.Session.OpenJson(Cantilever());
+        _s.Vm.RunAnalysisNow();
+        _s.Vm.OpenConcreteElement(1);
+        var vm = _s.Vm.ConcreteModule!;
+        var pending = new List<(Action Work, Action Then)>();
+        vm.RunInBackground = (work, then) => pending.Add((work, then));
+        vm.OpenStackCommand.Execute(null);
+
+        Assert.Empty(vm.StackRows);
+        Assert.Equal("Detalhando a prumada…", vm.StackText);
+        var (work, then) = pending.Last();
+        work();
+        then();
+        Assert.Single(vm.StackRows);
+        Assert.Equal("1 lance não atende.", vm.StackText);
     }
 }

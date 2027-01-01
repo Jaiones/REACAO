@@ -1,3 +1,5 @@
 {
-  "concreteStack.foundation.notChecked": "This foundation was not checked."
+  "concreteStack.foundation.notChecked": "This foundation was not checked.",
+  "concreteStack.foundation.fails": "The foundation fails.",
+  "concreteStack.working": "Detailing the column stack…"
 }

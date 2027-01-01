@@ -116,11 +116,15 @@ public sealed partial class ConcreteModuleViewModel
     [RelayCommand]
     private void EditLift(StackRow row) => Show(row.Member);
 
+    private int _stackTicket;
+
     // Só com a aba à vista: o detalhamento da prumada inteira não entra na conta de quem está noutra aba.
+    // Com a janela, detalha fora da tela e mostra ao terminar: um pilar pode levar 10 s (casa Beach Life); um clique novo vence o anterior.
     private void ShowStack()
     {
         if (TabIndex != ColumnsTab || ColumnTabIndex != StackView)
             return;
+        var ticket = ++_stackTicket;
         StackRows.Clear();
         (StackText, StackOk) = ("", true);
         if (SelectedStack is not { } item)
@@ -138,27 +142,71 @@ public sealed partial class ConcreteModuleViewModel
 
         var model = Model();
         var forces = Forces(model, set);
-        var stack = ConcreteMemberDesigner.DetailStack(model, item.Members, forces);
         var levels = ConcreteLevelEdits.Levels(_document);
-        string Level(double z) => levels.FirstOrDefault(l => Math.Abs(l.Elevation - z) < 0.01)?.Name ?? N(z, "+0.00;-0.00;0.00");
-        for (var i = stack.Lifts.Count - 1; i >= 0; i--)
-            StackRows.Add(LiftRow(model, forces, stack, i, Level(stack.Lifts[i].Top)));
-        if (stack.Foundation is { } f)
-            StackRows.Add(FoundationRow(model, set, stack, f, Level(stack.Lifts[0].Bottom)));
-
-        var known = stack.Lifts.Select((l, i) => (Lift: l, Number: i + 1)).Where(x => double.IsFinite(x.Lift.Utilization)).ToList();
-        var failing = StackRows.Count(r => !r.Ok);
-        StackOk = failing == 0;
-        var failingText = failing == 0 ? "" : failing == 1 ? _l["concreteStack.failing.one"] : _l.Format("concreteStack.failing", failing);
-        if (known.Count == 0)
+        (List<StackRow> Rows, string Text, bool Ok)? built = null;
+        void Work() => built = BuildStack(model, set, forces, levels, item);
+        void Then()
         {
-            StackText = failingText; // sem lance detalhado (λ > 200, seção em L): o cabeçalho ainda diz quantos não atendem
+            if (ticket != _stackTicket || built is not { } b)
+                return;
+            foreach (var row in b.Rows)
+                StackRows.Add(row);
+            (StackText, StackOk) = (b.Text, b.Ok);
+        }
+
+        if (RunInBackground is null)
+        {
+            Work();
+            Then();
             return;
         }
+
+        StackText = _l["concreteStack.working"];
+        RunInBackground(() =>
+        {
+            try
+            {
+                Work();
+            }
+            catch (Exception e)
+            {
+                built = ([], e.Message, false);
+            }
+        }, Then);
+    }
+
+    private (List<StackRow> Rows, string Text, bool Ok) BuildStack(StructuralModel model, ResultSet set, ResultDesignForces forces,
+        IReadOnlyList<ConcreteLevel> levels, StackItem item)
+    {
+        var stack = ConcreteMemberDesigner.DetailStack(model, item.Members, forces);
+        string Level(double z) => levels.FirstOrDefault(l => Math.Abs(l.Elevation - z) < 0.01)?.Name ?? N(z, "+0.00;-0.00;0.00");
+        var rows = new List<StackRow>();
+        for (var i = stack.Lifts.Count - 1; i >= 0; i--)
+            rows.Add(LiftRow(model, forces, stack, i, Level(stack.Lifts[i].Top)));
+        var liftsFailing = rows.Count(r => !r.Ok);
+        var foundationFails = false;
+        if (stack.Foundation is { } f)
+        {
+            var row = FoundationRow(model, set, stack, f, Level(stack.Lifts[0].Bottom));
+            rows.Add(row);
+            foundationFails = !row.Ok;
+        }
+
+        // Lances e fundação contados à parte: antes a sapata entrava como mais um "lance".
+        var failingText = string.Join(" ", new[]
+        {
+            liftsFailing == 0 ? "" : liftsFailing == 1 ? _l["concreteStack.failing.one"] : _l.Format("concreteStack.failing", liftsFailing),
+            foundationFails ? _l["concreteStack.foundation.fails"] : "",
+        }.Where(t => t.Length > 0));
+        var ok = liftsFailing == 0 && !foundationFails;
+        var known = stack.Lifts.Select((l, i) => (Lift: l, Number: i + 1)).Where(x => double.IsFinite(x.Lift.Utilization)).ToList();
+        if (known.Count == 0)
+            return (rows, failingText, ok); // sem lance detalhado (λ > 200, seção em L): o cabeçalho ainda diz o que não atende
         var (most, least) = (known.MaxBy(x => x.Lift.Utilization), known.MinBy(x => x.Lift.Utilization));
-        StackText = (failing > 0 ? failingText + " " : "") + (known.Count == 1
+        var summary = known.Count == 1
             ? _l.Format("concreteStack.summary.one", Percent(most.Lift.Utilization))
-            : _l.Format("concreteStack.summary", most.Number, Percent(most.Lift.Utilization), least.Number, Percent(least.Lift.Utilization)));
+            : _l.Format("concreteStack.summary", most.Number, Percent(most.Lift.Utilization), least.Number, Percent(least.Lift.Utilization));
+        return (rows, failingText.Length > 0 ? failingText + " " + summary : summary, ok);
     }
 
     private string Size(ConcreteColumnDetail d) => d.Circle ? $"Ø {N(d.Width * 100, "0.#")}" : $"{N(d.Width * 100, "0.#")} × {N(d.Height * 100, "0.#")}";
