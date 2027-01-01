@@ -171,7 +171,9 @@ public static class ReacaoEngine
                             last.Members.ToDictionary(x => x.Key, x => new MemberEndForces(x.Key, -x.Value.Axial, 0, 0, 0, 0, 0, x.Value.Axial, 0, 0, 0, 0, 0))));
                         break;
                     case TimeHistoryRequest th:
-                        statics.Add(Peaks(model, th.Name, TimeHistoryAnalysis.RunDirect(model, th.History, th.Options)));
+                        var history = TimeHistoryAnalysis.RunDirect(model, th.History, th.Options);
+                        statics.Add(Peaks(model, th.Name, history));
+                        diagnostics.AddRange(history.Diagnostics);
                         break;
                     case SpectrumRequest sr:
                         var spectrumModes = ModalAnalysis.Run(model, sr.Modes, sr.Options);

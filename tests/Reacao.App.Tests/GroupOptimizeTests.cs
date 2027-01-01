@@ -157,6 +157,35 @@ public sealed class GroupOptimizeTests : IDisposable
     }
 
     [Fact]
+    public async Task Gallery_shed_swapped_in_second_order_passes_every_check()
+    {
+        // Galpão da galeria (P-Delta ligada): a troca começa em 2ª ordem e, sem convergir, confirma o arranjo final com mais
+        // uma análise. Antes o pilar ficava em W 310 x 38,7, escolhido com a viga W 460 antiga, e o painel da alma (NBR 8800
+        // 5.7.7) reprovava a 115 % com a viga W 250 da proposta.
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.True(g.Generate(), g.Summary);
+        Assert.True(vm.Registry.Run("loads.wind"));
+        vm.Wind!.V0 = "30";
+        vm.Wind.GenerateCommand.Execute(null);
+        await vm.RunAnalysisAsync();
+
+        var optimize = new GroupOptimizeViewModel(_s.L, vm.Session.Document);
+        Assert.True(optimize.SecondOrder);
+        optimize.Cancel();
+        await optimize.RunAsync(TestContext.Current.CancellationToken);
+        vm.Session.History.Execute(optimize.Accept()!);
+        await vm.RunAnalysisAsync();
+        await vm.OpenMemberChecksAsync();
+        var failing = vm.MemberChecks!.Rows.Where(r => r.Result.Status != Reacao.Codes.Design.CheckStatus.Ok)
+            .Select(r => $"{r.Section} {r.Result.Utilization:P0} {string.Join(",", r.Result.Checks.Where(c => c.Utilization > 1).Select(c => c.Id))}").Distinct().ToList();
+        Assert.True(failing.Count == 0, optimize.Message + " · " + string.Join(" · ", failing));
+    }
+
+    [Fact]
     public async Task Lost_p_delta_combinations_say_nothing_was_checked_in_second_order()
     {
         // Pedido do coordenador (bateria de galpões, 25/12): a troca com P-Delta que perde combinações não pode parecer pronta.

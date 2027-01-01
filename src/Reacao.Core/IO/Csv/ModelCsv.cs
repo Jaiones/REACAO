@@ -20,7 +20,7 @@ public sealed record ModelCsvImport(StructuralModel? Model, IReadOnlyList<LoadTa
 /// trechos rígidos das barras vão. Ficam fora disposição da seção, mísulas, critérios de projeto, aberturas, tipo de laje e regiões das placas,
 /// propriedades extras das cascas (espessura de flexão, base elástica, ortotropia), sólidos e cargas pontuais e de borda
 /// de casca; o arquivo .reacao guarda tudo. Liberações e molas nas pontas das barras, tirantes/escoras, cascas, placas
-/// (contorno, tipo, espessura, malha e fator de rigidez), panos, peso próprio dos casos e combinações vão.</para>
+/// (contorno, tipo, espessura, malha, fatores de rigidez e de torção, apoio sem continuidade e alinhamento), panos, peso próprio dos casos e combinações vão.</para>
 /// </summary>
 public static class ModelCsv
 {
@@ -158,9 +158,9 @@ public static class ModelCsv
 
         if (model.Plates.Count > 0)
         {
-            sb.Append(Plates).Append("\nplaca;tipo;espessura;material;malha;fator_rigidez;contorno\n");
+            sb.Append(Plates).Append("\nplaca;tipo;espessura;material;malha;fator_rigidez;contorno;fator_torcao;apoiada;alinhamento\n");
             foreach (var p in model.Plates)
-                sb.Append($"{p.Id};{(p.Kind == PlateKind.Wall ? "parede" : "laje")};{N(p.Thickness)};{T(materials[p.Material])};{N(p.MeshSize)};{N(p.StiffnessFactor)};{Outline(p.Outline)}\n");
+                sb.Append($"{p.Id};{(p.Kind == PlateKind.Wall ? "parede" : "laje")};{N(p.Thickness)};{T(materials[p.Material])};{N(p.MeshSize)};{N(p.StiffnessFactor)};{Outline(p.Outline)};{(p.TwistFactor == 1 ? "" : N(p.TwistFactor))};{(p.Hinged ? "sim" : "")};{p.Alignment switch { PlateAlignment.Top => "topo", PlateAlignment.Bottom => "base", _ => "" }}\n");
         }
 
         if (model.LoadPanels.Count > 0)
@@ -335,6 +335,21 @@ public static class ModelCsv
                     _ => throw new FormatException($"Tipo de placa \"{Cell(c, 1)}\" desconhecido (use laje ou parede)."),
                 },
                 StiffnessFactor = Cell(c, 5).Length == 0 ? 1 : Num(c, 5, "fator_rigidez"),
+                // Colunas do fim (01/01/2027): CSV antigo sem elas lê a laje contínua, torção cheia e no meio.
+                TwistFactor = Cell(c, 7).Length == 0 ? 1 : Num(c, 7, "fator_torcao"),
+                Hinged = LoadTableCsv.Normalize(Cell(c, 8)) switch
+                {
+                    "" or "nao" => false,
+                    "sim" => true,
+                    _ => throw new FormatException($"Apoiada \"{Cell(c, 8)}\" desconhecido (use sim ou deixe vazio)."),
+                },
+                Alignment = LoadTableCsv.Normalize(Cell(c, 9)) switch
+                {
+                    "" or "meio" => PlateAlignment.Middle,
+                    "topo" => PlateAlignment.Top,
+                    "base" => PlateAlignment.Bottom,
+                    _ => throw new FormatException($"Alinhamento \"{Cell(c, 9)}\" desconhecido (use topo, meio ou base)."),
+                },
             };
             model.SetPlate(Valid(plate, plate.Validate()));
         });
