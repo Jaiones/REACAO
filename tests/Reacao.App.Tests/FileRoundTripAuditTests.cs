@@ -73,6 +73,8 @@ public sealed class FileRoundTripAuditTests
         ];
         Assert.True(Counts(model).SequenceEqual(Counts(back)), $"{string.Join(",", Counts(model))} -> {string.Join(",", Counts(back))}; {string.Join(" | ", import.Warnings)}");
         Assert.Equal(model.LoadCases.Sum(c => c.DistributedLoads.Count), back.LoadCases.Sum(c => c.DistributedLoads.Count));
+        // As faixas do vento (formato 65) voltam junto com a carga do pano.
+        Assert.Equal(model.LoadCases.SelectMany(c => c.PanelLoads), back.LoadCases.SelectMany(c => c.PanelLoads));
     }
 
     [Fact]
@@ -90,6 +92,9 @@ public sealed class FileRoundTripAuditTests
             Assert.Contains("2 peça(s) composta(s) e ligação(ões) de madeira", text);
             Assert.Contains("1 sólido(s)", text);
         }
+
+        Assert.Contains("1 faixa(s) do vento em carga de pano", csv);
+        Assert.DoesNotContain("faixa(s) do vento", ifc);
 
         // O IFC leva ligações, fundações e o resto que aponta para nós e barras no conjunto Reacao_Model, só para o Reação.
         Assert.Contains("1 sólido(s)", ifc);

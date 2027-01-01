@@ -54,6 +54,7 @@ internal static class ConnectionForm
                 ("base.a1", Mm(b.A1)), ("base.a2", Mm(b.A2)), ("base.tp", Mm(b.PlateThickness)), ("base.plateSteel", b.PlateSteel),
                 ("base.anchorSteel", b.AnchorSteel), ("base.fck", (b.Fck / 1000).ToString("0.##", culture)),
                 ("base.ratio", b.ConcreteAreaRatio.ToString("0.##", culture)), ("base.arm", b.AnchorArm is { } arm ? Mm(arm) : ""),
+                ("base.weldLeg", Mm(b.WeldLeg)),
                 ("lug.depth", b.ShearLug is { } l ? Mm(l.Depth) : ""), ("lug.w", b.ShearLug is { } w ? Mm(w.Width) : ""),
                 ("lug.t", b.ShearLug is { } t ? Mm(t.Thickness) : ""),
             ],
@@ -93,6 +94,7 @@ internal static class ConnectionForm
                 M("base.tp"), Text("base.plateSteel"), Text("base.anchorSteel"), Num("base.fck") * 1000, Num("base.ratio"))
             {
                 AnchorArm = Blank("base.arm") ? null : M("base.arm"),
+                WeldLeg = M("base.weldLeg"),
                 ShearLug = Blank("lug.depth") && Blank("lug.w") && Blank("lug.t") ? null : new ShearLug(M("lug.depth"), M("lug.w"), M("lug.t")),
             },
             "splice" => new SpliceConnection(id, node, supporting, supported, Plate("flangePlate"), Bolts("flangeBolts"), Plate("webPlate"), Bolts("webBolts")),

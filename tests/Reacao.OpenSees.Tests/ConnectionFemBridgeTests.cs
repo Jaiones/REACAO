@@ -117,7 +117,7 @@ public class ConnectionFemBridgeTests : BridgeTestBase
     {
         var model = Frame();
         var c = ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange);
-        // Malha grossa: a flambagem pela ponte monta matrizes cheias, com limite de 3000 equações.
+        // Malha grossa: a flambagem pela ponte monta matrizes cheias, com limite de 6000 equações.
         var fem = ConnectionFem.Buckling(model, c, new[] { new MemberLoad(2, new Vector3(0, 0, -50), new Vector3(0, 30, 0)) }, 2, meshSize: 0.1, depths: 1);
         var mesh = fem.Linear.Mesh;
         var (_, reacao, opensees) = await CompareAsync(mesh, new EngineAnalysis[] { new BucklingRequest(mesh.LoadCases[0], 2) });

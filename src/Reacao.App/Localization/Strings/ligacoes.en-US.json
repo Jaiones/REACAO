@@ -191,6 +191,7 @@
   "connections.field.fck": "concrete fck (MPa)",
   "connections.field.ratio": "A₂/A₁ (1 to 4)",
   "connections.field.arm": "lever arm a (mm, blank = from geometry)",
+  "connections.field.weldLeg": "column-to-plate fillet (mm)",
   "connections.field.depth": "depth (mm)",
   "connections.error.base": "For a column base, select only the column member, which starts at a supported node.",
   "connections.error.baseExists": "Node {0} already has a column base for that member.",

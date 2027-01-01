@@ -12,7 +12,14 @@ namespace Reacao.Connections.Design;
 /// Só na barra de apoio que passa pelo nó sem terminar nele (pilar contínuo): <paramref name="Forces"/> é a seção logo
 /// antes do nó e esta, logo depois, no sentido da barra. A diferença é o que a ligação transfere à barra (equilíbrio do nó).
 /// </param>
-public sealed record MemberEndForces(int Member, string Combination, SectionForces Forces, SectionForces? After = null);
+public sealed record MemberEndForces(int Member, string Combination, SectionForces Forces, SectionForces? After = null)
+{
+    /// <summary>
+    /// Na base de pilar, a força global que as outras barras aplicam perto do pé, no próprio nó (altura 0) ou num nó até
+    /// duas alturas do perfil acima: já está em <see cref="Forces"/>, mas não desce pelo pilar (<see cref="MemberLoad.Feet"/>).
+    /// </summary>
+    public IReadOnlyList<(double Height, Vector3 Force)> Feet { get; init; } = [];
+}
 
 /// <summary>Como reduzir a lista de combinações de cada barra (ADR 0161).</summary>
 public enum ForceFilter
@@ -107,6 +114,7 @@ public static class ConnectionForces
         var (x, y, z) = (Axis(0), Axis(1), Axis(2));
         var sign = column.Start.Id == node ? 1 : -1;
         var result = new List<MemberEndForces>();
+        var segments = Segments(model, column, node);
         foreach (var name in forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name))
         {
             if (End(forces, column, node, name) is not { } own)
@@ -127,7 +135,43 @@ public static class ConnectionForces
                 };
             }
 
-            result.Add(own with { Forces = f });
+            // Cada trecho do pilar aplica menos que o de baixo: a diferença entrou no nó entre os dois.
+            var feet = new List<(double, Vector3)>();
+            var below = ConnectionFem.At(model, node, own with { Forces = f }).Force;
+            foreach (var (member, at, height) in segments)
+            {
+                if (End(forces, member, at, name) is { } end && ConnectionFem.At(model, at, end).Force is var above && (below - above).Length > 0.01)
+                {
+                    feet.Add((height, below - above));
+                    below = above;
+                }
+            }
+
+            result.Add(own with { Forces = f, Feet = feet });
+        }
+
+        return result;
+    }
+
+    /// <summary>O pilar e os trechos em linha acima dele que começam até duas alturas do perfil (ou 0,3 m) do nó, com a altura de cada um.</summary>
+    private static List<(Member Member, int Node, double Height)> Segments(StructuralModel model, Member column, int node)
+    {
+        var result = new List<(Member, int, double)> { (column, node, 0) };
+        var reach = Math.Max(0.3, 2 * (ConnectionChecks.Dimension(column, "d") ?? 0));
+        var (member, at, height) = (column, node, 0.0);
+        while ((height += member.Length) < reach)
+        {
+            var away = member.Start.Id == at ? member.EndPoint - member.StartPoint : member.StartPoint - member.EndPoint;
+            at = member.Start.Id == at ? member.End.Id : member.Start.Id;
+            var next = model.Members.FirstOrDefault(m => m.Id != member.Id && m.Section.Name == member.Section.Name && (m.Start.Id == at || m.End.Id == at)
+                && Vector3.Dot(away.Normalized(), (m.Start.Id == at ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized()) > 0.999);
+            if (next is null)
+            {
+                break;
+            }
+
+            result.Add((next, at, height));
+            member = next;
         }
 
         return result;

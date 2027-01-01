@@ -363,6 +363,20 @@ public sealed partial class ConcreteMemberDesigner
         var above = detail.Lap > 0 && !detail.Circle ? Above(model, m) is { } up ? ColumnFrame(model, up.Id, forces) : null : null;
         var upper = above is { } u && !u.Detail.Circle ? u.Positions.Select(p => u.At(u.Bottom, p.Y, p.Z)).ToList() : null;
         var phiUp = above?.Detail.Bars.Diameter ?? phi;
+        // Lance de cima maior: a espera fica dentro do contorno dos dois lances, e o traspasse cresce do que passar de 4φ livres (9.5.2.2.1).
+        var common = above is null ? null : WiderAbove(model, m)?.Common;
+        Vector3 Spot(int j)
+        {
+            if (common is not { } k)
+                return Beside(j);
+            var q = above!.Positions[j];
+            var (y, z) = InCommon(k, q.Y - above.Detail.Width / 2, q.Z - above.Detail.Height / 2, c, stirrups.Diameter, phi, phiUp);
+            var origin = above.At(above.Bottom, above.Detail.Width / 2 + y, above.Detail.Height / 2 + z);
+            return Flat(origin - upper![j]).Length < (phi + phiUp) / 2 - 1e-9 ? Beside(j) : origin;
+        }
+
+        double LapAt(Vector3 spot, int j) => detail.Lap + (Flat(spot - upper![j]).Length - (phi + phiUp) / 2 is var clear && common is not null && clear > 4 * Math.Max(phi, phiUp) ? clear : 0);
+
         // Ao lado da barra de cima, encostada nela, para dentro do lance de cima: do lado de fora ela sairia do estribo dele.
         // A intermediária vai reto para dentro, perpendicular à face, ou ao longo da face, o que tirar menos largura das barras
         // das vigas do nó: em pilar de 20 cm as duas emendas para dentro fechavam a passagem das barras de cima da viga.
@@ -457,13 +471,13 @@ public sealed partial class ConcreteMemberDesigner
                 // Desvio até encostar por dentro na barra de cima, ou um φ para dentro sem lance em cima.
                 var shift = Inward(foot) * phi;
                 if (upper is not null && match[i] is { } j)
-                    shift = Flat(Beside(j) - foot);
+                    shift = Flat(Spot(j) - foot);
                 else if (upper is not null)
                     shift = new Vector3(double.NaN, 0, 0); // sem barra em cima: termina no topo
 
                 points = own || !double.IsFinite(shift.X) || shift.Length > MaxColumnBarOffset
                     ? [At(bottom, p.Y, p.Z), foot]
-                    : [At(bottom, p.Y, p.Z), foot - ex * (6 * Math.Max(shift.Length, 1e-9)), foot + shift, foot + shift + ex * detail.Lap];
+                    : [At(bottom, p.Y, p.Z), foot - ex * (6 * Math.Max(shift.Length, 1e-9)), foot + shift, foot + shift + ex * (match[i] is { } over ? LapAt(foot + shift, over) : detail.Lap)];
             }
 
             list.Add(new RebarPlacement("N1", RebarKind.Longitudinal, phi, points, 0, 0, pinTop));
@@ -478,8 +492,8 @@ public sealed partial class ConcreteMemberDesigner
                 var i = Array.IndexOf(match, j);
                 if (i >= 0 && list[i].Points.Count > 2)
                     continue;
-                var spot = Beside(j);
-                list.Add(new RebarPlacement("N4", RebarKind.Longitudinal, phiUp, [spot - ex * lb, spot + ex * detail.Lap], 0, 0, BeamDetailing.MandrelDiameter(phiUp)));
+                var spot = Spot(j);
+                list.Add(new RebarPlacement("N4", RebarKind.Longitudinal, phiUp, [spot - ex * lb, spot + ex * LapAt(spot, j)], 0, 0, BeamDetailing.MandrelDiameter(phiUp)));
             }
         }
 
