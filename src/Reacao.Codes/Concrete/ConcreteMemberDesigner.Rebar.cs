@@ -298,7 +298,7 @@ public sealed partial class ConcreteMemberDesigner
     /// estribos como conjunto. Null quando o pilar não se detalha (<see cref="DetailColumn"/>).
     /// </summary>
     public static MemberRebars? ColumnRebars(StructuralModel model, int memberId, IDesignForces forces) =>
-        ColumnCage(model, memberId, forces) is { } cage ? cage with { Bars = [.. cage.Bars, .. BeamStarterBars(model, memberId, forces, cage.Bars)] } : null;
+        ColumnCage(model, memberId, forces) is { } cage ? cage with { Bars = [.. cage.Bars, .. BeamStarterBars(model, memberId, forces, cage.Bars), .. OpeningCornerBars(model, memberId, forces, cage.Bars).Bars.SelectMany(x => x.Bars)] } : null;
 
     // Pilar que nasce em viga: uma espera por barra, das barras de baixo da viga ao traspasse acima da face de cima dela. As vigas se
     // resolvem sem elas, e cada espera procura o lugar mais livre entre as barras das vigas, dentro da gaiola do pilar.

@@ -85,13 +85,19 @@ public sealed partial class ConcreteMemberDesigner
             bool Loose(ConcreteBeamDetail d) => d.Result.Checks.Any(k => !k.Ok && !double.IsNaN(k.Provided) && k.Id == (low ? "ANCORAGEM_APOIO" : "ANCORAGEM_APOIO_SUPERIOR"));
             if ((low ? bottom ?? (object?)phi.Bottom : top ?? (object?)phi.Top) is not null || detail is null || !Loose(detail) || (low ? detail.Bottom : detail.Top) is not { } bars)
                 continue;
+            bool Better(ConcreteBeamDetail next) => !Loose(next) && next.Result.Checks.Count(k => !k.Ok) < detail!.Result.Checks.Count(k => !k.Ok);
+            var found = false;
             foreach (var thinner in ConcreteCriteria.For(model, model.GetMember(memberId)).BarDiameters.Where(d => d < bars.Diameter - 1e-9).OrderDescending())
-                if (DetailWith(model, memberId, forces, bottom, top, stirrups, low ? (thinner, phi.Top) : (phi.Bottom, thinner)) is { } next && !Loose(next)
-                    && next.Result.Checks.Count(k => !k.Ok) < detail.Result.Checks.Count(k => !k.Ok))
+                if (DetailWith(model, memberId, forces, bottom, top, stirrups, low ? (thinner, phi.Top) : (phi.Bottom, thinner)) is { } next && Better(next))
                 {
-                    (detail, phi) = (next, low ? (thinner, phi.Top) : (phi.Bottom, thinner));
+                    (detail, phi, found) = (next, low ? (thinner, phi.Top) : (phi.Bottom, thinner), true);
                     break;
                 }
+
+            // Nenhuma mais fina serve: a mesma bitola com uma ou duas barras a mais, que baixam a tensão e o ℓb,nec (9.4.2.5).
+            for (var extra = 1; extra <= 2 && !found; extra++)
+                if (bars with { Count = bars.Count + extra } is var more && DetailWith(model, memberId, forces, low ? more : bottom, low ? top : more, stirrups, phi) is { } next && Better(next))
+                    (detail, bottom, top, found) = (next, low ? more : bottom, low ? top : more, true);
         }
 
         return detail;

@@ -64,7 +64,7 @@ public static class PendingReasons
         ["LIGACAO_MESA_ALMA"] = D("Confira se as barras da laje que cruzam a viga cobrem a armadura transversal pedida na mesa; se não, acrescente."),
         ["SOBRECARGA_SEM_ALTERNANCIA"] = U("Gere as combinações de novo: os casos da sobrecarga alternada saem com elas. Se o aviso continuar, lance a laje dividida por vão, com viga ou parede entre as partes."),
         ["VIGA_ROTULADA_NO_EIXO"] = U("Leve a rótula da viga até o ponto de apoio pela excentricidade da ponta da barra, considerada no cálculo, ou digite o momento no nó, e calcule de novo."),
-        ["NO_ABRINDO"] = D("Acrescente no canto de dentro do nó as barras inclinadas indicadas na nota, ancoradas na viga e no pilar."),
+        ["NO_ABRINDO"] = D("Confira o canto de cobertura que abre: as barras inclinadas da nota, ancoradas na viga e no pilar, e a barra de baixo da viga fechada em laço dentro do nó."),
         ["VIGA_PARALELA_VIGOTA"] = D("Some à viga, como carga em linha, a faixa de laje indicada na nota, ou confira que ela tem folga para isso."),
         ["COMPOSTA_PRESILHAS_DIMENSIONAMENTO"] = U("Dimensione as presilhas e suas ligações à mão."),
         ["COMPOSTA_FLUXO_CISALHAMENTO"] = U("Confira o fluxo de cisalhamento nas presilhas ou na solda intermitente."),

@@ -21,7 +21,7 @@ public sealed class ConcreteStackTests : IDisposable
 
     // Dois pilares de três lances de 3 m com viga em cada piso. O da esquerda (11, 12 e 13) passa de 20 × 40 para 20 × 30 no
     // último lance e nasce numa sapata; o da direita (21 a 23) é 20 × 30 inteiro. Os números não seguem a altura de propósito.
-    private static string Frame()
+    private static string Frame(double roof = -10)
     {
         var c25 = Concrete.FromFck(25).ToCoreMaterial();
         var m = new StructuralModel();
@@ -44,7 +44,7 @@ public sealed class ConcreteStackTests : IDisposable
             Column(21 + i, 20 + i, 0.30);
             m.AddMember(new Member(1 + i, m.GetNode(11 + i), m.GetNode(21 + i), new RectangleSection(0.14, 0.40).ToCoreSection(), c25)
                 { Design = new MemberDesign { Role = MemberRole.Beam } });
-            q.Add(new MemberUniformLoad(m.GetMember(1 + i), LoadDirection.GlobalZ, -10));
+            q.Add(new MemberUniformLoad(m.GetMember(1 + i), LoadDirection.GlobalZ, i == 2 ? roof : -10));
             q.Add(new NodalLoad(m.GetNode(11 + i), Fz: -100));
             foreach (var node in new[] { 11 + i, 21 + i }) // travado fora do plano em cada piso
                 m.AddSupport(new Support(m.GetNode(node), [false, true, false, false, false, false]));
@@ -76,6 +76,19 @@ public sealed class ConcreteStackTests : IDisposable
             window.CaptureRenderedFrame()?.Save(Path.Combine(shots, $"{name}-{w}.png"), new PngBitmapEncoderOptions());
             window.Close();
         }
+    }
+
+    // Vento que levanta a cobertura abre o nó de cima: as barras inclinadas do canto de dentro aparecem no último lance, da mesma cor das esperas.
+    [AvaloniaFact]
+    public void Inclined_bars_of_an_opening_roof_corner_show_in_the_last_lift()
+    {
+        var vm = Open(Frame(roof: 15), 11);
+        vm.OpenStackCommand.Execute(null);
+        var last = vm.StackRows[0].Stack.Lifts[^1];
+        Assert.Equal(11, last.MemberId);
+        Assert.True(last.Bars.Count(b => b.Mark == "N6") >= 2);
+        Assert.DoesNotContain(vm.StackRows[0].Stack.Lifts[0].Bars, b => b.Mark == "N6");
+        Shot(vm, "prumada-canto-que-abre");
     }
 
     [AvaloniaFact]

@@ -236,6 +236,10 @@ public sealed partial class ConcreteMemberDesigner
                 return r;
             // Pilar: o que o detalhamento não fecha, fora a As, que a flexo-compressão e ARMADURA_ADOTADA já cobram.
             if (model.EffectiveDesign(m).Role == MemberRole.Column)
+            {
+                // Barras inclinadas do canto que abre: a nota passa a dizer quais saíram e o que falta.
+                if (r.Notes.Any(n => n.Id == "NO_ABRINDO") && ColumnCage(model, m.Id, forces) is { } cage && OpeningCornerBars(model, m.Id, forces, cage.Bars) is { Complete: true, Bars: { Count: > 0 } inclined })
+                    r = r with { Notes = [.. r.Notes.Select(n => n.Id == "NO_ABRINDO" ? WithInclinedBars(n, inclined) : n)] };
                 return r with
                 {
                     Notes = !ThinLapStirrups(model, m.Id, forces) ? r.Notes : [.. r.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "ESTRIBO_FINO_NA_EMENDA",
@@ -248,6 +252,8 @@ public sealed partial class ConcreteMemberDesigner
                             Step(c.Id, c.Title, "", u, Sym("limite", c.Required, c.Unit, "pedido pela norma"), Sym("adotado", c.Provided, c.Unit, "do detalhamento"))) { Forces = r.Checks[0].Forces };
                     })],
                 };
+            }
+
             if (SavedBeamDetail(model, r.MemberId, forces) is not { } d)
                 return r;
             var at = r.Checks.FirstOrDefault(c => c.Id == "CORTANTE") ?? r.Checks[0];

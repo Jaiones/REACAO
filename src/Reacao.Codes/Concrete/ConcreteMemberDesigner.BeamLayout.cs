@@ -879,7 +879,7 @@ public sealed partial class ConcreteMemberDesigner
             var cost = 0.0;
             foreach (var id in r.Bar.Spans)
             {
-                if (!needs.TryGetValue((id, r.Bar.Bottom), out var need) || !corner.ContainsKey((id, r.Bar.Bottom)))
+                if (!needs.TryGetValue((id, r.Bar.Bottom), out var need))
                     continue;
                 var (area, moment) = (0.0, 0.0);
                 void Count(BeamBar bar, double at)
@@ -895,8 +895,8 @@ public sealed partial class ConcreteMemberDesigner
                         Count(o.Bar, o.Bar.Depth);
                 // Enquanto a face não está completa não há o que comparar.
                 if (area >= need.Area - 1e-9 && moment < need.Moment - 1e-12)
-                    cost += 20 * Tight * (1 + 10 * (need.Moment - moment) / need.Moment);
-                if (area >= need.Area - 1e-9)
+                    cost += 20 * Tight * (1 + 200 * (need.Moment - moment) / need.Moment); // a busca sobe uma barra por vez: cada uma tem de compensar sozinha o choque que aceita
+                if (area >= need.Area - 1e-9 && corner.ContainsKey((id, r.Bar.Bottom)))
                     cost += Corners(id, r, y, depth, others);
             }
 

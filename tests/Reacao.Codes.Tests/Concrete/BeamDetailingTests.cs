@@ -1425,6 +1425,16 @@ public class ConcreteBeamDetailTests
         var free = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
         Assert.False(Loose(free));
         Assert.True(free.Top!.Diameter < 0.016);
+
+        // Sem bitola mais fina para escolher, mais barras da mesma baixam a tensão e o ℓb,nec (9.4.2.5); a escolhida pelo engenheiro fica como está.
+        m.SetDesignCriterion(new("Só φ 16", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new() { Role = Reacao.Core.Model.MemberRole.Beam })
+            { Options = new Dictionary<string, string> { [ConcreteCriteriaKeys.BarDiameters] = "16" } });
+        m.RemoveMember(1);
+        m.AddMember(new(1, m.GetNode(11), m.GetNode(12), Rect(0.14, 0.35), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam }, Criterion = new("Só φ 16") });
+        var more = ConcreteMemberDesigner.DetailBeam(m, 1, forces)!;
+        Assert.False(Loose(more));
+        Assert.Equal((0.016, 3), (more.Top!.Diameter, more.Top.Count));
+        Assert.True(Loose(ConcreteMemberDesigner.DetailBeam(m, 1, forces, top: new(2, 0.016))!));
     }
 
     [Fact]
