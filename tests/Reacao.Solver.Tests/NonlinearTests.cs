@@ -273,6 +273,33 @@ public class NonlinearTests
     }
 
     /// <summary>
+    /// Balanço espacial sobre seis molas, com carga pequena: grandes deslocamentos dão o resultado de 1ª ordem. Os giros
+    /// do nó das molas ficam perto de 1e-9 rad, onde o arco cosseno do traço perdia o ângulo (relato da ponte OpenSees).
+    /// </summary>
+    [Fact]
+    public void Grandes_deslocamentos_em_balanco_sobre_molas_com_carga_pequena_dao_a_1a_ordem()
+    {
+        const double p = 1e-3;
+        var model = new StructuralModel();
+        var a = model.AddNode(1, 0, 0, 0);
+        var b = model.AddNode(2, 2, 1.5, 1);
+        model.AddMember(new Member(1, a, b, new Section("I", 5e-3, 8e-5, 2e-5, 3e-7), new Material("aço", 200e6, 0, 77e6)));
+        model.AddSupport(new Support(a, [false, false, false, false, false, false], [1e6, 2e6, 3e6, 4e5, 5e5, 6e5]));
+        var lc = new LoadCase("P").Add(new NodalLoad(b, Fx: p, Fy: -2 * p, Fz: -p, Mx: p, Mz: -p));
+        var linear = LinearStaticAnalysis.Run(model, lc);
+        var large = LargeDisplacementAnalysis.Run(model, lc, steps: 1)[^1].Displacements;
+        foreach (var id in new[] { 1, 2 })
+        {
+            var (x, y) = (linear.Displacement(id), large[id]);
+            var scale = new[] { x.Ux, x.Uy, x.Uz, x.Rx, x.Ry, x.Rz }.Max(Math.Abs);
+            foreach (var (u, v) in new[] { (x.Ux, y.Ux), (x.Uy, y.Uy), (x.Uz, y.Uz), (x.Rx, y.Rx), (x.Ry, y.Ry), (x.Rz, y.Rz) })
+            {
+                Near(u, v, absolute: 1e-3 * scale);
+            }
+        }
+    }
+
+    /// <summary>
     /// Rótulas com interação N–M num pórtico de um vão com carga lateral (viga sem rótulas, rótulas no pé e no topo
     /// dos pilares). Diagrama linear, Mp(N) = M0·(1 − |N|/Ny). No colapso por deslocamento lateral as quatro rótulas
     /// escoam com o mesmo |N| = V = 2·Mp/L (cortante da viga), o que dá Mp = M0/(1 + 2·M0/(L·Ny)) e H = 4·Mp/h
