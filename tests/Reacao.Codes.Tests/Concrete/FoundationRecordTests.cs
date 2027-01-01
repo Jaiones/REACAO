@@ -519,6 +519,17 @@ public class FoundationRecordTests
         // M = 40·1,6/8 = 8 kN·m em 2 m: cabe no concreto simples da face de cima (σct,Rd·h²/6 por metro), sem pendência. Com sismo o concreto
         // simples não vale (24.2) e a sapata pede a posição de cima, que gravada entra na verificação.
         Assert.DoesNotContain(r.Notes, n => n.Id == "TIRANTE_DE_CIMA");
+        // Base que descola com sismo: a malha de cima é pedida nas duas posições que tiverem tração, e gravada tira a pendência.
+        FoundationLoad[] tilted = [new("ELS", false, 30), new("ELU", true, 40, 85)];
+        var flat = f with { A = 2.0, B = 1.2, FillHeight = 1.4 };
+        var open = FoundationDesigner.Check(flat, _ => tilted, At, seismic: true);
+        Assert.Contains("\"superior a\"", open.Notes.Single(n => n.Id == "SAPATA_FACE_SUPERIOR").Message);
+        var face = open.Checks.Single(k => k.Id == "FLEXAO_FACE_SUPERIOR").Trail.Symbols;
+        Assert.Equal(face.Single(s => s.Name == "As,sup").Value * 1.2, face.Single(s => s.Name == "As,sup,a").Value, 9);
+        var meshed = FoundationDesigner.Check(flat with { Bars = [new("superior a", 0.0125, 12), new("superior b", 0.0125, 20)] }, _ => tilted, At, seismic: true);
+        Assert.DoesNotContain(meshed.Notes, n => n.Id == "SAPATA_FACE_SUPERIOR");
+        Assert.Equal(face.Single(s => s.Name == "As,sup,a").Value / (12 * Math.PI * 1.25 * 1.25 / 4), meshed.Checks.Single(k => k.Id == "ARMADURA_SUPERIOR_A").Utilization, 9);
+
         var wide = f with { A = 3, B = 3, H = 0.87, FillHeight = 6 };
         FoundationLoad[] Strong(int _) => [new("ELS", false, 500), new("ELU", true, 700), new("VENTO", true, -600)];
         var bare = FoundationDesigner.Check(wide, Strong, At, seismic: true);

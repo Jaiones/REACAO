@@ -203,6 +203,25 @@ public sealed class FoundationsWindowStateTests : IDisposable
         Assert.True(f.Checks.Single(c => c.Item == "Barras de cima em a").Ok);
     }
 
+    // Base que descola com fck acima de 40 MPa (sem concreto simples, 24.3): a malha de cima aparece sozinha, e sugerida tira a pendência.
+    [Fact]
+    public void Top_mesh_of_a_lifted_base_is_suggested()
+    {
+        var f = Open();
+        f.Kind = f.Kinds[0];
+        (f.A, f.B, f.H, f.FillHeight, f.Ap, f.Bp, f.Fck) = ("2,0", "1,2", "0,6", "1,4", "0,3", "0,2", "45");
+        f.Loads.Clear();
+        f.Loads.Add(new FootingLoadRow("ELS", "30", "0", "0", false));
+        f.Loads.Add(new FootingLoadRow("ELU", "40", "85", "0", true));
+        f.CheckCommand.Execute(null);
+        Assert.Contains(f.Notes, n => n.Contains("A base descola", StringComparison.Ordinal));
+        f.SuggestBarsCommand.Execute(null);
+        Assert.True(int.Parse(f.Bars.Single(b => b.Position == "superior a").Count, CultureInfo.InvariantCulture) >= 7);
+        f.CheckCommand.Execute(null);
+        Assert.True(f.Checks.Single(c => c.Item == "Barras de cima em a").Ok);
+        Assert.DoesNotContain(f.Notes, n => n.Contains("A base descola", StringComparison.Ordinal));
+    }
+
     // NBR 6118:2023, 20.1: barras da armadura de flexão a no máximo 20 cm.
     [Fact]
     public void Suggested_footing_bars_cover_the_base_at_no_more_than_20_cm()

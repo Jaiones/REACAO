@@ -99,7 +99,7 @@ public static partial class FoundationDesigner
             WidestGap(piles), steel * 1e4), Norm with { Item = "22.7.4.1.3" });
 
     /// <summary>
-    /// Sapata com o pilar tracionado: os tirantes de cima (As,sup,a e As,sup,b) contra as posições "superior a" e "superior b" gravadas; sem elas, a
+    /// Sapata com o pilar tracionado ou com a base descolada: as barras de cima (As,sup,a e As,sup,b) contra as posições "superior a" e "superior b" gravadas; sem elas, a
     /// pendência TIRANTE_DE_CIMA, a não ser quando a tração cabe no concreto simples da face de cima (24.5.2, como em FLEXAO_FACE_SUPERIOR).
     /// shortcut: na piramidal e na associada a posição não é desenhada, e a pendência fica.
     /// </summary>
@@ -108,26 +108,32 @@ public static partial class FoundationDesigner
         var concrete = new ConcreteDesignParameters(f.Fck / 1000);
         var drawn = !f.IsSloped && f.Kind != FoundationKind.CombinedFooting;
         var plain = drawn && !seismic && concrete.FckMPa <= 40 ? 0.85 * 0.7 * concrete.Fctm / (1.2 * 1.4) * f.H * f.H / 6 : 0;
+        var covered = true;
         foreach (var (symbol, position, id, width) in new[] { ("As,sup,a", CapBars.TopA, "ARMADURA_SUPERIOR_A", f.B), ("As,sup,b", CapBars.TopB, "ARMADURA_SUPERIOR_B", f.A) })
         {
-            if (result.Checks.FirstOrDefault(c => c.Trail.Symbols.Any(s => s.Name == symbol && s.Value > 0)) is not { } source)
+            // Do pilar tracionado (bielas) e da base que descola (FLEXAO_FACE_SUPERIOR, com a nota dela): vale a maior.
+            double Of(MemberCheck c) => c.Trail.Symbols.FirstOrDefault(s => s.Name == symbol)?.Value is > 0 and var v ? v / 1e4 : 0;
+            if (result.Checks.Where(c => Of(c) > 0).MaxBy(Of) is not { } source)
                 continue;
-            var need = source.Trail.Symbols.First(s => s.Name == symbol).Value / 1e4;
+            var need = Of(source);
+            var flap = result.Checks.Any(c => c.Id == "FLEXAO_FACE_SUPERIOR" && Of(c) > 0);
             var have = drawn ? (f.Bars ?? []).Where(b => CapBars.Is(b, position)).Sum(b => b.Count * Area(b.Diameter)) : 0;
             if (have > 0)
             {
                 var u = need / have;
                 result = result with { Checks = [.. result.Checks, new MemberCheck(id, $"Barras de cima em {position[^1]}", Norm with { Item = "22.6.3" }, source.Combination, 0, u,
-                    Step(id, $"Posição \"{position}\" gravada contra o tirante do pilar tracionado", "As,nec ≤ As,adot", u,
-                        Sym("As,nec", need * 1e4, "cm²", "tirante de cima"), Sym("As,adot", have * 1e4, "cm²", "barras gravadas na posição")))] };
+                    Step(id, $"Posição \"{position}\" gravada contra a armadura da face de cima", "As,nec ≤ As,adot", u,
+                        Sym("As,nec", need * 1e4, "cm²", "tirante do pilar tracionado ou flexão da aba que descola"), Sym("As,adot", have * 1e4, "cm²", "barras gravadas na posição")))] };
             }
-            else if (need * Nbr6118.Fyd(500_000) * (f.H - f.Cover - 0.01) / width > plain)
+            covered &= have > 0 || !flap;
+            if (have <= 0 && result.Checks.Where(c => c.Id != "FLEXAO_FACE_SUPERIOR" && Of(c) > 0).MaxBy(Of) is { } pulled && Of(pulled) * Nbr6118.Fyd(500_000) * (f.H - f.Cover - 0.01) / width > plain)
                 result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "TIRANTE_DE_CIMA", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
-                    "Pilar tracionado em {0}: a face de cima da sapata pede {1:0.00} cm² na direção {2}{3}.", source.Combination, need * 1e4, position[^1],
+                    "Pilar tracionado em {0}: a face de cima da sapata pede {1:0.00} cm² na direção {2}{3}.", pulled.Combination, Of(pulled) * 1e4, position[^1],
                     drawn ? $"; sugira ou digite a posição \"{position}\" no Detalhamento e grave" : ", junto ao pilar tracionado, que o desenho automático não traz"), Norm with { Item = "22.6.3" })] };
         }
 
-        return result;
+        return covered && drawn && result.Checks.Any(c => c.Id.StartsWith("ARMADURA_SUPERIOR", StringComparison.Ordinal))
+            ? result with { Notes = [.. result.Notes.Where(n => n.Id != "SAPATA_FACE_SUPERIOR")] } : result;
     }
 
     /// <summary>Barras gravadas de cima ("superior a", "superior b") e de "suspensão" contra o que o bloco pede; sem a posição

@@ -341,7 +341,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         // Sapata com o pilar tracionado: só onde o concreto simples não basta ou a posição já está na lista.
-        bool Topped(string position) => !IsCombined && (result.Notes.Any(n => n.Id == "TIRANTE_DE_CIMA" && n.Message.Contains($"\"{position}\"", StringComparison.Ordinal)) || Bars.Any(b => b.Position == position));
+        bool Topped(string position) => !IsCombined && (result.Notes.Any(n => n.Id is "TIRANTE_DE_CIMA" or "SAPATA_FACE_SUPERIOR" && n.Message.Contains($"\"{position}\"", StringComparison.Ordinal)) || Bars.Any(b => b.Position == position));
 
         if (result.Checks.FirstOrDefault(c => c.Id == "VIGA_ALAVANCA_SECAO") is { } lever)
         {
