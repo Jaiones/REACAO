@@ -313,20 +313,40 @@ public sealed partial class ConcreteMemberDesigner
                 var free = one.Bar.Phi + ClearNeed(one.Bar.Phi, one.Bar.Phi, vertical: false, aggregate);
                 var moved = all.Where(o => o != one && o != other && o.Up == one.Up && Overlap(one, o) > 0.1).OrderByDescending(o => o.Bar.Phi).ToList();
                 var still = all.Except(moved).ToList();
+                var rest = still.Where(o => o != one && o != other).ToList();
                 var best = (Cost: Total(), State: Snapshot([one, other, .. moved]));
                 var depths = Across(one).SelectMany(c => new[] { c.A.Z, c.B.Z }).Select(z => one.Up * (z - one.Z0) + (one.Bar.Phi + 0.008) / 2)
                     .Where(d => d > one.IdealDepth && d < one.IdealDepth + one.Bar.Pitch).Append(one.IdealDepth).Append(one.Bar.Depth).Append(other.Bar.Depth).DistinctBy(d => Math.Round(d, 3)).ToList();
                 var tries = new List<(double Cost, double Y, double Gap, double Depth, (double From, double To) Retreat)>();
                 foreach (var retreat in Retreats(one))
                 foreach (var depth in depths)
-                for (var y = one.Bar.Low; y <= one.Bar.High - free + 1e-9; y += 0.002)
-                for (var gap = one.Bar.High - y; gap >= free - 1e-9; gap -= 0.004)
                 {
-                    Set(y, gap, depth, retreat);
-                    tries.Add((Cost(one, one.Bar.Y, depth, still) + Cost(other, other.Bar.Y, depth, still), y, gap, depth, retreat));
+                    // O piso do custo de cada uma sem a outra: na viga larga são centenas de milhares de pares, e quase nenhum precisa da conta inteira.
+                    Set(one.Bar.Low, 0, depth, retreat);
+                    var floors = new List<double>();
+                    for (var at = one.Bar.High; at >= one.Bar.Low + free - 0.002; at -= 0.004)
+                        floors.Add(Cost(other, at, depth, rest, floor: true) - 1e-6);
+                    for (var y = one.Bar.Low; y <= one.Bar.High - free + 1e-9; y += 0.002)
+                    {
+                        var mine = Cost(one, y, depth, rest, floor: true);
+                        var k = 0;
+                        for (var gap = one.Bar.High - y; gap >= free - 1e-9; gap -= 0.004, k++)
+                        {
+                            var worst = tries.Count < 12 ? double.MaxValue : tries[^1].Cost;
+                            if (mine + floors[k] >= worst)
+                                continue;
+                            Set(y, gap, depth, retreat);
+                            var cost = Cost(one, one.Bar.Y, depth, still) + Cost(other, other.Bar.Y, depth, still);
+                            if (cost >= worst)
+                                continue;
+                            tries.Insert(tries.FindIndex(t => t.Cost > cost) is >= 0 and var i ? i : tries.Count, (cost, y, gap, depth, retreat));
+                            if (tries.Count > 12)
+                                tries.RemoveAt(12);
+                        }
+                    }
                 }
 
-                foreach (var (_, y, gap, depth, retreat) in tries.OrderBy(t => t.Cost).Take(12))
+                foreach (var (_, y, gap, depth, retreat) in tries)
                 {
                     Set(y, gap, depth, retreat);
                     var others = still.ToList();
@@ -751,7 +771,7 @@ public sealed partial class ConcreteMemberDesigner
         static double Leaving(RunBar r, double y, double depth) => 10 * Math.Abs(y - r.IdealY) / Math.Max(r.Bar.High - r.Bar.Low, 0.01)
             + 1000 * Math.Max(0, depth - r.IdealDepth) + 100 * (r.Bar.RetreatFrom + r.Bar.RetreatTo);
 
-        double Cost(RunBar r, double y, double depth, List<RunBar> others, double limit = double.MaxValue)
+        double Cost(RunBar r, double y, double depth, List<RunBar> others, double limit = double.MaxValue, bool floor = false)
         {
             var cost = Leaving(r, y, depth);
             var at = r.At(y, depth);
@@ -845,7 +865,7 @@ public sealed partial class ConcreteMemberDesigner
             bool Blocks(double phi, double leg, double y) => Math.Abs(y - leg) < (phi + SideBar) / 2 - 5e-4;
             if (Tall(r) && sideways.Any(f => f.Any(y => Blocks(r.Bar.Phi, at.Y, y)) && f.All(y => Blocks(r.Bar.Phi, at.Y, y) || others.Any(o => o != r && Tall(o) && Blocks(o.Bar.Phi, o.Seat.Y, y)))))
                 cost += Tight;
-            return cost >= limit ? cost : cost + Short(r, y, depth, others);
+            return floor || cost >= limit ? cost : cost + Short(r, y, depth, others);
         }
 
         // Barra com perna que desce pelas alturas das laterais.
