@@ -64,6 +64,7 @@ public partial class MainWindow : Window
         vm.ConnectionsRequested += ShowConnections;
         vm.FoundationsRequested -= ShowFoundations;
         vm.FoundationsRequested += ShowFoundations;
+        vm.RunInBackground = Reacao.App.Modules.Concreto.ConcreteModuleWindow.Background;
         vm.ConcreteModuleRequested -= ShowConcreteModule;
         vm.ConcreteModuleRequested += ShowConcreteModule;
         vm.ConcreteSettingsRequested -= ShowConcreteSettings;

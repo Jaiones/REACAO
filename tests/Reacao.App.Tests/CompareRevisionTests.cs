@@ -31,7 +31,7 @@ public sealed class CompareRevisionTests : IDisposable
 
         public Task ShowErrorAsync(string title, string message) => throw new InvalidOperationException(message);
 
-        public Task<Section?> PickSectionAsync(string? current, CatalogReference? composite = null) => Task.FromResult<Section?>(null);
+        public Task<Section?> PickSectionAsync(string? current, CatalogReference? composite = null, bool lying = false) => Task.FromResult<Section?>(null);
 
         public Task ShowRunComparisonAsync(string title, IReadOnlyList<RunComparisonRow> rows)
         {
