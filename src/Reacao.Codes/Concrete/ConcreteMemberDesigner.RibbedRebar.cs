@@ -289,7 +289,7 @@ public sealed partial class ConcreteMemberDesigner
         var (rect, lb) = (Rect(frame, plate.Outline), new ConcreteDesignParameters(fck));
         var cover = ConcreteCriteria.ForSlab(model, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
         var chord = system.Type == SlabType.Ribbed ? null : JoistChord(plate);
-        var bars = system.Type == SlabType.Ribbed ? RibBars(model, plate, asPerRib) is var r ? (r.Phi, r.N) : default : JoistExtra(plate, asPerRib) ?? (0, 0);
+        var bars = system.Type == SlabType.Ribbed ? RibBars(model, plate, asPerRib) is var r ? (r.Phi, r.N) : default : JoistExtra(model, plate, asPerRib, frame, rect, cover, lb) ?? (0, 0);
         var span = cross ? rect.Y1 - rect.Y0 : rect.X1 - rect.X0;
         double? worst = null;
         (double Room, double Minimum)? tight = null;

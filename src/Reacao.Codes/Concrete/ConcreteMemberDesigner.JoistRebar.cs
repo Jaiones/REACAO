@@ -60,13 +60,19 @@ public sealed partial class ConcreteMemberDesigner
         return (double.NaN, double.NaN, alongX || system.TwoWay ? need : double.NaN, !alongX || system.TwoWay ? need : double.NaN);
     }
 
-    /// <summary>Barra adicional da vigota: o que falta de <paramref name="asPerRib"/> depois do aço da peça; nula se ela basta.</summary>
-    private static (double Phi, int N)? JoistExtra(Plate plate, double asPerRib)
+    /// <summary>Barra adicional da vigota: o que falta de <paramref name="asPerRib"/> depois do aço da peça; nula se ela basta. Antes da
+    /// menor área, a bitola cujo mínimo de 9.4.2.5 cabe na viga de borda mais estreita.</summary>
+    private static (double Phi, int N)? JoistExtra(StructuralModel model, Plate plate, double asPerRib, (Vector3 Origin, Vector3 Ex, Vector3 Ey, Vector3 Ez) frame,
+        (double X0, double X1, double Y0, double Y1) rect, double cover, ConcreteDesignParameters? lb)
     {
         if (asPerRib - (JoistChord(plate)?.Area ?? 0) is not (> 1e-9 and var extra))
             return null;
         int Count(double d) => Math.Max(1, (int)Math.Ceiling(extra / (Math.PI * d * d / 4) - 1e-9));
-        return JoistDiameters.Select(d => (Phi: d, N: Count(d))).Where(x => x.N <= 2).OrderBy(x => x.N * x.Phi * x.Phi).Append((Phi: JoistDiameters[^1], N: Count(JoistDiameters[^1]))).First();
+        var room = new[] { (true, rect.X0), (true, rect.X1), (false, rect.Y0), (false, rect.Y1) }.Where(e => e.Item1 || plate.System!.TwoWay)
+            .Select(e => RibEnd(model, plate.Id, frame, rect, e.Item1, e.Item2, JoistDiameters[0], 0, cover, lb).Half).Where(half => half > 0)
+            .Select(half => 2 * half - cover).DefaultIfEmpty(double.PositiveInfinity).Min();
+        bool Anchors(double d) => lb is null || Anchorage.Necessary(d, lb, 0, 1) <= room + 1e-9;
+        return JoistDiameters.Select(d => (Phi: d, N: Count(d))).Where(x => x.N <= 2).OrderBy(x => !Anchors(x.Phi)).ThenBy(x => x.N * x.Phi * x.Phi).Append((Phi: JoistDiameters[^1], N: Count(JoistDiameters[^1]))).First();
     }
 
     // Parte da barra adicional a ancorar na viga de borda: ela leva sozinha a força do apoio, porque o aço da vigota pode parar na
@@ -126,9 +132,9 @@ public sealed partial class ConcreteMemberDesigner
                     0, 0, BeamDetailing.MandrelDiameter(phi), n, spacing, alongX ? ey : ex)));
         }
 
-        if (JoistExtra(plate, asPerRib) is var (phi, n))
+        var lb = Fck(plate.Material) is { } strength ? new ConcreteDesignParameters(strength) : null;
+        if (JoistExtra(model, plate, asPerRib, frame, rect, cover, lb) is var (phi, n))
         {
-            var lb = Fck(plate.Material) is { } strength ? new ConcreteDesignParameters(strength) : null;
             var gap = Math.Max(0.02, phi) + phi;
             void Joists(bool alongX)
             {

@@ -67,6 +67,22 @@ public class JoistRebarsTests
         Assert.Null(ConcreteMemberDesigner.RibAnchored(Model(), Model().Plates.First(), 0.80e-4)); // sem viga de borda
     }
 
+    // Faltam 1,15 cm²: uma φ12,5 (1,23) cobre com menos aço que duas φ10 (1,57). Na viga de 14 cm sobram 11,5 cm retos, e em C25 a
+    // φ12,5 pede 0,3·ℓb = 14 cm (9.4.2.5): vão duas φ10, que pedem 11,3. Na de 20 cm, a φ12,5 cabe.
+    [Theory]
+    [InlineData(0.14, 0.010, 14)]
+    [InlineData(0.20, 0.0125, 7)]
+    public void Extra_bar_is_thinner_where_the_hook_does_not_fit(double width, double phi, int count)
+    {
+        var m = Model();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(width, 0.40).ToCoreSection();
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 3), m.AddNode(2, 3, 0, 3), section, Reacao.Catalogs.Materials.Concrete.FromFck(25).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var extra = ConcreteMemberDesigner.JoistRebars(m, 1, 1.54e-4, 0)!.Bars.Where(b => b.Mark == "N1").ToList();
+        Assert.All(extra, b => Assert.Equal(phi, b.Diameter));
+        Assert.Equal(count, extra.Sum(b => b.Count));
+        Assert.Null(ConcreteMemberDesigner.RibAnchored(m, m.Plates.First(), 1.54e-4)!.Value.Short);
+    }
+
     // Duas biapoiadas de 4,0 m em y lado a lado na linha das vigotas (y = 4): vão de 4 m, menor lado de 3 m.
     [Theory]
     [InlineData(0.80e-4, 0.9e-4)] // 0,15 × 0,80 / 0,42 = 0,29 cm²/m: manda o mínimo de 0,9
