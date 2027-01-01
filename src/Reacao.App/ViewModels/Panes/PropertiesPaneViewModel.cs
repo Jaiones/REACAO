@@ -642,6 +642,26 @@ public sealed partial class PropertiesPaneViewModel : Tool
                 return null;
             }, u.LengthSymbol));
         }
+
+        // Incluir e tirar cantos pelo número: o canto novo nasce no meio do lado e se leva ao lugar no campo dele.
+        string? Corner(string text, Func<int, IReadOnlyList<Reacao.Editor.Scene.Vec3>?> outlineFor, string refusal)
+        {
+            var count = _document.Plates[id].Outline.Count;
+            if (!int.TryParse(text.Trim(), out var n) || n < 1 || n > count)
+                return _l.Format("plate.corner.number", count);
+            if (outlineFor(n - 1) is not { } next)
+                return refusal;
+            if (PlateEdits.OutlineProblem(_document, id, next) is { } problem)
+                return problem;
+            Run(PlateEdits.SetOutline(id, next));
+            return null;
+        }
+
+        Fields.Add(new TextField(_l["plate.corner.insert"], "", _l["plate.corner.placeholder"],
+            text => Corner(text, i => PlateEdits.WithCornerAfter(_document, id, i), _l.Format("plate.corner.number", outline.Count))));
+        if (outline.Count > 3)
+            Fields.Add(new TextField(_l["plate.corner.remove"], "", _l["plate.corner.placeholder"],
+                text => Corner(text, i => PlateEdits.WithoutCorner(_document, id, i), _l["plate.corner.minimum"])));
     }
 
     /// <summary>Direções das cargas de laje: (direção do núcleo, sinal) na ordem da lista; as seis globais são as do pano.</summary>
