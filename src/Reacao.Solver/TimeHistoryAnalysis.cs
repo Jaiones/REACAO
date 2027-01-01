@@ -130,6 +130,9 @@ public sealed class TimeHistoryResult
 
     public IReadOnlyList<double> Times { get; }
 
+    /// <summary>Avisos da integração (passo grande para o período da resposta ou para o registro dado).</summary>
+    public IReadOnlyList<Reacao.Core.Diagnostics.Diagnostic> Diagnostics { get; init; } = [];
+
     /// <summary>Histórico de uma grandeza linear (deslocamento, reação, esforço) em todos os instantes.</summary>
     public double[] History(Func<AnalysisResult, double> quantity)
     {
@@ -405,7 +408,47 @@ public static class TimeHistoryAnalysis
         }
 
         AddFixedState(basis, coordinates, fixedState, options, times);
-        return new TimeHistoryResult(times, basis, coordinates.ToArray());
+        return new TimeHistoryResult(times, basis, coordinates.ToArray()) { Diagnostics = StepWarnings(k, m, history, options) };
+    }
+
+    /// <summary>
+    /// Passo grande demais para a integração direta. O período que domina a resposta sai do quociente de Rayleigh
+    /// uᵀKu/uᵀMu no instante de maior deslocamento; com Δt acima de T/10 a aceleração média alonga o período (≈ π²/12·(Δt/T)²)
+    /// e o pico entre dois passos pode ficar de fora (Chopra, Dynamics of Structures, seç. 5.3; Logan, 4ª ed., seç. 16.3).
+    /// Registro dado com pontos mais juntos que Δt também perde picos: o passo só lê a função nos seus instantes.
+    /// </summary>
+    internal static IReadOnlyList<Reacao.Core.Diagnostics.Diagnostic> StepWarnings(SparseMatrix k, SparseMatrix m, double[][] history, TimeHistoryOptions options)
+    {
+        var notes = new List<Reacao.Core.Diagnostics.Diagnostic>();
+        var dt = options.TimeStep;
+        var n = history.Length;
+        var steps = n == 0 ? 0 : history[0].Length;
+        var peak = Enumerable.Range(0, steps).Select(s => (Step: s, Norm: Enumerable.Range(0, n).Sum(i => history[i][s] * history[i][s]))).MaxBy(x => x.Norm);
+        if (peak.Norm > 0)
+        {
+            var u = Enumerable.Range(0, n).Select(i => history[i][peak.Step]).ToArray();
+            double Quad(SparseMatrix a) => a.Multiply(u).Zip(u, (x, y) => x * y).Sum();
+            var (ku, mu) = (Quad(k), Quad(m));
+            if (ku > 0 && mu > 0)
+            {
+                var period = 2 * Math.PI * Math.Sqrt(mu / ku);
+                if (dt > period / 10)
+                    notes.Add(new("HISTORICO_PASSO_GRANDE", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                        $"O passo de {dt:0.####} s passa de um décimo do período que domina a resposta ({period:0.####} s): a integração alonga o período e pode perder o pico. Use um passo de até {period / 10:0.####} s.")));
+            }
+        }
+
+        foreach (var (name, f) in new[] { ("aceleração da base", options.GroundAcceleration), ("função da carga", options.LoadFunction) })
+        {
+            if (f is null || f.Times.Count < 2)
+                continue;
+            var finest = f.Times.Zip(f.Times.Skip(1), (a, b) => b - a).Min();
+            if (finest < dt * (1 - 1e-9))
+                notes.Add(new("HISTORICO_PASSO_MAIOR_QUE_REGISTRO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                    $"A {name} tem pontos a cada {finest:0.####} s, menos que o passo de {dt:0.####} s: os picos entre dois passos ficam de fora. Use um passo de até {finest:0.####} s.")));
+        }
+
+        return notes;
     }
 
     /// <summary>
