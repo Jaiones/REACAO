@@ -19,7 +19,7 @@ public static class DesignCoverage
         var list = new List<string>();
         var slabs = model.Plates.Count(p => p.Kind == Core.Model.PlateKind.Slab);
         if (slabs > 0 && !slabsChecked)
-            list.Add($"{slabs} laje(s): flexão e punção pela NBR 6118 em reacao_concreto (só lajes maciças de concreto).");
+            list.Add($"{slabs} laje(s): flexão e punção pela NBR 6118 em reacao_concreto (maciças, nervuradas, treliçadas e protendidas; steel deck também).");
         var checkedWalls = model.Plates.Count(Results.SlabChecks.IsConcreteWall);
         if (checkedWalls > 0 && !slabsChecked)
             list.Add($"{checkedWalls} parede(s) de concreto: armadura pela NBR 6118 em reacao_concreto.");

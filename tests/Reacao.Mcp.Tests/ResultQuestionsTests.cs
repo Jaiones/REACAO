@@ -65,6 +65,11 @@ public sealed class ResultQuestionsTests
         Timed("todas as verificações", () => DesignTools.Checks(path, limite: 40));
         // Refeita a análise, o objeto seria outro. Tempo não serve de prova: com a máquina do CI cheia, a segunda passava da primeira.
         Assert.Same(analysis, AssistantReports.Analyze(ReadTools.Open(path).Document));
+        // A verificação de todas as barras também fica guardada: a revisão e a barra pedida depois não refazem a conta.
+        var doc = ReadTools.Open(path).Document;
+        var all = AssistantReports.Design(AssistantReports.ModelOf(doc), new Reacao.Editor.Results.ResultDesignForces(analysis), null).Results;
+        Assert.Same(all.Single(r => r.MemberId == column.No),
+            AssistantReports.Design(AssistantReports.ModelOf(doc), new Reacao.Editor.Results.ResultDesignForces(analysis), [column.No]).Results.Single());
         Timed("vento de 40 m/s", () => ProposalTools.Analyze(ProposalTools.Read("[" + Wind.Replace("{v0}", "40") + "]"), path));
         foreach (var (what, ms) in times)
             TestContext.Current.TestOutputHelper?.WriteLine($"{what}: {ms:0} ms");

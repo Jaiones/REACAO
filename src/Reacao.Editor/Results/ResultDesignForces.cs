@@ -93,7 +93,13 @@ public sealed class ResultDesignForces : IDesignForces
     /// repetiam os elementos finitos dos nós (no galpão do teste, 70 s cada).
     /// </summary>
     public IReadOnlyList<Reacao.Connections.Design.ConnectionCheckResult> ConnectionChecks() =>
-        ConnectionChecksCache.GetValue(Set, _ => Reacao.Connections.Design.ConnectionChecks.Run(AnalysisRunner.WholeOf(_model) ?? _model, this));
+        ConnectionChecksCache.GetValue(Set, _ =>
+        {
+            // Perfis do usuário do arquivo: sem eles o nó soldado de U do galpão IBLab derrubava a aba inteira, e a lista
+            // guardada aqui seguia para o memorial.
+            using var profiles = Catalog.ProfileScope.For(_model);
+            return Reacao.Connections.Design.ConnectionChecks.Run(AnalysisRunner.WholeOf(_model) ?? _model, this);
+        });
 
     public ResultDesignForces(ResultSet set)
     {

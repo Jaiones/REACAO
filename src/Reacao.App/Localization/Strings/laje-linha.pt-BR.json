@@ -1,0 +1,10 @@
+{
+  "cmd.loads.slabLine": "Linha na laje",
+  "tip.loads.slabLine": "Carga em linha na laje, em kN/m, como o peso de uma parede sem viga embaixo: clique o início e o fim em planta, sobre a laje, no caso ativo. Segue encadeada até o Esc.",
+  "slabLine.note": "Clique o início e o fim da linha sobre uma laje. Negativo é para baixo. A próxima linha começa no fim desta; Esc encerra.",
+  "tool.slabline.prompt0": "Linha na laje: clique o início",
+  "tool.slabline.prompt1": "Linha na laje: clique o fim (Esc encerra)",
+  "tool.slabline.done": "Carga de {0} kN/m em {1} m na laje {2}.",
+  "tool.slabline.none": "As duas pontas precisam estar sobre a mesma laje horizontal.",
+  "edit.addPlateLineLoad": "Carga em linha na laje"
+}

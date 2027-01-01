@@ -1306,6 +1306,37 @@ public sealed class SlabChecksTests
     }
 
     /// <summary>
+    /// Nervuras a 45° num painel quadrado apoiado nos quatro lados: a casca equivalente flete nos eixos delas, e não nos da malha. As
+    /// diagonais curtas junto aos cantos enrijecem o painel: no cálculo com o material ortotrópico girado a flecha é 0,55 da de 0°
+    /// (ShellFeatureTests, Nervuras_giradas). Antes saía a mesma flecha em qualquer direção.
+    /// </summary>
+    [Fact]
+    public void Ribs_rotated_from_the_mesh_bend_along_themselves()
+    {
+        double Deflection(double degrees)
+        {
+            var m = new StructuralModel();
+            Vector3[] outline = [new(0, 0, 0), new(8, 0, 0), new(8, 8, 0), new(0, 8, 0)];
+            var (c, s) = (Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180));
+            var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.8, RibWidth = 0.12, TotalHeight = 0.30, Topping = 0.05, Direction = new Vector3(c, s, 0) };
+            m.SetPlate(new Plate(1, outline, 0.30, C30, 0.5) { Name = "L1", System = system });
+            for (var i = 0; i < 4; i++)
+                m.AddSupport(new Support(m.AddNode(i + 1, outline[i].X, outline[i].Y, 0), [true, true, true, false, false, true]));
+            for (var i = 0; i < 4; i++)
+                m.AddMember(new Member(i + 1, m.GetNode(i + 1), m.GetNode((i + 1) % 4 + 1), new Section("viga", 1, 1, 1, 1e-6), C30));
+            var q = new LoadCase("Q");
+            q.Add(new PlatePressure(1, -Q));
+            m.AddLoadCase(q);
+            m.AddCombination("ELU", (q, 1.4));
+            var set = Run(m);
+            var state = set.States.Single(x => x.Name == "ELU").State!;
+            return set.Plumb!.Nodes.Max(n => -state.Displacement(n.Id).Uz);
+        }
+
+        Assert.InRange(Deflection(45) / Deflection(0), 0.48, 0.62);
+    }
+
+    /// <summary>
     /// Treliçada em dois vãos de 6 m (duas lajes), nervuras de 0,5 m com apoio a cada nervura nas três linhas. Engastada na
     /// viga (padrão), a nervura é contínua: M⁻ = q·s·L²/8 = 22,5 kN·m no apoio do meio e M⁺ = 9/128·q·s·L² = 12,7 kN·m.
     /// Com a vigota biapoiada (PinnedRibs, ADR 00200), cada vão é biapoiado: M⁺ = q·s·L²/8 = 22,5 kN·m (média) e nada de M⁻

@@ -53,7 +53,11 @@ public static class FlyBraceDesign
     /// <param name="cd">C_d (4.12.3.3): 2 na contenção mais próxima do ponto de inflexão, 1 nas outras.</param>
     /// <param name="finEdge">Do furo à borda da chapa da tesoura, na direção da força; nula = a mesma borda da cantoneira.</param>
     public static CalcStep Check(FlyBraceLayout l, double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, int id = 0,
-        double? purlinDepth = null, double cd = 1, double? finEdge = null)
+        double? purlinDepth = null, double cd = 1, double? finEdge = null) => Check(l, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, id, purlinDepth, cd, finEdge, floor: false);
+
+    // floor: a ligação vale pelos 45 kN mesmo com momento de ruído (escolha da cantoneira).
+    private static CalcStep Check(FlyBraceLayout l, double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, int id,
+        double? purlinDepth, double cd, double? finEdge, bool floor)
     {
         ArgumentNullException.ThrowIfNull(l);
         if (!(length > 0) || !(reach > 0) || !(h0 > 0) || !(lbr > 0) || !(purlinWeb > 0))
@@ -70,7 +74,7 @@ public static class FlyBraceDesign
         // Momento nulo não pede travamento (BeamBracing exige momento positivo).
         var (pbr, required) = mr > 0 && Nbr8800.BeamBracing(mr, h0, lbr, cd) is var need ? (need.Force, need.Stiffness) : (0, 0);
         var analysis = pbr * length / reach;
-        var force = analysis > MinimumForce.Noise ? Math.Max(analysis, MinimumForce.Value) : analysis;
+        var force = analysis > MinimumForce.Noise || floor ? Math.Max(analysis, MinimumForce.Value) : analysis;
         root.Add(new CalcStep
         {
             Id = $"{Prefix}.forca",
@@ -131,7 +135,8 @@ public static class FlyBraceDesign
 
     /// <summary>
     /// A menor cantoneira que passa, com dois parafusos de 16 mm na terça e um na chapa da tesoura (com um só na terça, a alma
-    /// fina não chega à força mínima de 45 kN de 6.1.5.2); a maior, se nenhuma passar.
+    /// fina não chega à força mínima de 45 kN de 6.1.5.2); a maior, se nenhuma passar. Escolhe sempre para os 45 kN: com momento
+    /// quase nulo na análise da escolha, a L 38,10 (44 kN na seção líquida) passava e reprovava assim que o momento crescia.
     /// </summary>
     public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, double? purlinDepth = null, double cd = 1, double? finEdge = null)
     {
@@ -139,7 +144,7 @@ public static class FlyBraceDesign
         foreach (var angle in Angles)
         {
             last = new FlyBraceLayout(angle, 0.016, 2, 0.040);
-            if (Check(last, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, purlinDepth: purlinDepth, cd: cd, finEdge: finEdge).Verdict!.Ok)
+            if (Check(last, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, 0, purlinDepth, cd, finEdge, floor: true).Verdict!.Ok)
             {
                 return last;
             }

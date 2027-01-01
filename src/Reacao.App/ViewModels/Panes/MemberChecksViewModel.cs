@@ -271,6 +271,7 @@ public sealed partial class MemberChecksViewModel : Document
             var results = await Work.RunAsync(_l["progress.stage.members"], (progress, token) =>
             {
                 var done = 0;
+                using var profiles = Reacao.Editor.Catalog.ProfileScope.For(model); // perfis do usuário gravados no arquivo
                 var checks = Reacao.Editor.Reports.ProjectMemorial.CheckWithProgress(designer, model, forces, ids,
                     n => progress.Report(new AnalysisProgress(done += n, ids.Count, "")), token);
                 // Espaçamento livre (18.3.2.2) como pendência da viga, como no memorial e no assistente.

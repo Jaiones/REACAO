@@ -170,4 +170,16 @@ public class FlyBraceTests
             .Single(s => s.Title == "Cantoneira tracionada");
         Assert.Equal(44.0, step.Value, 44.0 * 0.02);
     }
+
+    /// <summary>
+    /// A escolha vale pelos 45 kN de 6.1.5.2 mesmo com momento de ruído na análise: a L 38,10 × 4,76 com um parafuso (44,0 kN
+    /// na seção líquida, teste acima) não sai, porque reprovaria a 1,02 assim que o momento da tesoura crescesse.
+    /// </summary>
+    [Fact]
+    public void Escolha_da_cantoneira_vale_pelos_45_kN_mesmo_com_momento_quase_nulo()
+    {
+        var layout = FlyBraceDesign.Size(0.5, 0.35, 0.246, 1e-6, 4, 0.00225, "MR250", purlinDepth: 0.150, finEdge: 0.034);
+        Assert.NotEqual("L 38,10 x 4,76", layout.Angle);
+        Assert.True(FlyBraceDesign.Check(layout, 0.5, 0.35, 0.246, 20, 4, 0.00225, "MR250", purlinDepth: 0.150, finEdge: 0.034).Verdict!.Ok);
+    }
 }

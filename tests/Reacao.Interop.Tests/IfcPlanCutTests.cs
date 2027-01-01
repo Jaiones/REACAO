@@ -39,15 +39,52 @@ public sealed class IfcPlanCutTests
         Assert.Equal(24, table.Count);
         Assert.All(table, l => Assert.Equal(0.5, double.Hypot(l.X1 - 1, l.Y1 - 1.5), 9));
 
-        // Faces 3D para o fundo transparente: a parede extrudada é uma caixa de 6 faces, no pavimento dela.
+        // Faces 3D para o fundo transparente: a parede extrudada é uma caixa no pavimento dela, com a porta (0,90 × 2,10 m) e a
+        // janela (1,00 × 0,60 m) vazadas nas duas faces grandes, para a viga que passa pelo vão aparecer.
         var wall = plan.Faces.Where(f => f.Layer == "Térreo · IfcWall").ToList();
-        Assert.Equal(6, wall.Count);
+        var height = wall.SelectMany(f => f.Points).Max(p => p[2]) - wall.SelectMany(f => f.Points).Min(p => p[2]);
+        var sides = wall.Where(f => f.Points.All(p => Math.Abs(p[1]) < 1e-9) || f.Points.All(p => Math.Abs(p[1] - 0.2) < 1e-9)).ToList();
+        Assert.Equal(2 * (4 * height - 0.9 * 2.1 - 1.0 * 0.6), sides.Sum(f => Area(f.Points)), 6);
+        Assert.Equal(4, wall.Count - sides.Count); // topo, base e as duas pontas continuam inteiros
         Assert.All(wall, f => Assert.Equal(0, f.Floor));
         Assert.All(wall.SelectMany(f => f.Points), p => Assert.True(p[0] is > -1e-9 and < 4 + 1e-9 && p[1] is > -1e-9 and < 0.2 + 1e-9));
         Assert.All(plan.Faces.Where(f => f.Layer == "Pavimento 1 · IfcWall"), f => Assert.Equal(3, f.Floor));
 
         Assert.Contains(plan.Warnings, w => w.Contains("IFCSWEPTDISKSOLID", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(plan.Lines, l => l.Layer.EndsWith("IfcBuildingElementProxy", StringComparison.Ordinal));
+    }
+
+    /// <summary>Área de um polígono plano (m²), pelo produto vetorial.</summary>
+    private static double Area(IReadOnlyList<double[]> p)
+    {
+        var (x, y, z) = (0.0, 0.0, 0.0);
+        for (var i = 0; i < p.Count; i++)
+        {
+            var (a, b) = (p[i], p[(i + 1) % p.Count]);
+            x += a[1] * b[2] - a[2] * b[1];
+            y += a[2] * b[0] - a[0] * b[2];
+            z += a[0] * b[1] - a[1] * b[0];
+        }
+
+        return Math.Sqrt(x * x + y * y + z * z) / 2;
+    }
+
+    /// <summary>
+    /// Vão no meio da face da parede (5 × 3 m, janela de 1,2 × 1,0 m com peitoril 1,1 m): quatro retângulos em volta; vão
+    /// que não cruza a face (do outro lado da parede) não muda nada.
+    /// </summary>
+    [Fact]
+    public void Wall_face_is_pierced_by_the_opening_that_crosses_it()
+    {
+        List<double[]> face = [[0, 0, 0], [5, 0, 0], [5, 0, 3], [0, 0, 3]];
+        List<double[]> Box(double y0, double y1) => [[2, y0, 1.1], [3.2, y0, 1.1], [3.2, y1, 2.1], [2, y1, 2.1]];
+        var pieces = IfcPlanCut.Pierce(face, [Box(-0.1, 0.3)]);
+        Assert.Equal(4, pieces.Count);
+        Assert.Equal(15 - 1.2, pieces.Sum(Area), 9);
+        Assert.All(pieces.SelectMany(p => p), q => Assert.Equal(0, q[1], 9));
+        Assert.Single(IfcPlanCut.Pierce(face, [Box(0.1, 0.3)]));
+        // porta (vão saindo do piso): três pedaços
+        Assert.Equal(3, IfcPlanCut.Pierce(face, [[[1, -0.1, 0], [2, 0.3, 2.1]]]).Count);
     }
 
     [Fact]

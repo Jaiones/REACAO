@@ -50,8 +50,7 @@ public static partial class ProjectMemorial
         // Perfis do usuário gravados no arquivo (formato 37): sem eles, o memorial montado fora da tela (varredura de projetos,
         // revisão antiga no Comparar revisões) deixava as barras desses perfis sem verificação (seção sem catálogo).
         ArgumentNullException.ThrowIfNull(document);
-        using var profiles = document.ProfileDefinitions is not { Count: > 0 } own ? null
-            : Catalog.ProfileScope.For(new Document.ModelDocument { ProfileDefinitions = [.. own] });
+        using var profiles = Catalog.ProfileScope.For(document);
         try
         {
             System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture = PtBr;

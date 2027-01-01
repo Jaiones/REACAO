@@ -79,6 +79,23 @@ public sealed class ConcreteModuleTests : IDisposable
     }
 
     [Fact]
+    public void The_first_opening_already_details_off_screen()
+    {
+        _s.Vm.Session.OpenJson(Model());
+        _s.Vm.RunAnalysisNow();
+        var queued = new List<(Action Work, Action Then)>();
+        _s.Vm.RunInBackground = (work, then) => queued.Add((work, then));
+        _s.Vm.OpenConcreteModule();
+
+        // Antes ia à conta na hora, antes de a janela existir: 7 s no Superleste e 97 s no Beachlife com a tela parada.
+        Assert.Single(queued);
+        Assert.Equal(_s.L["concreteModule.working"], _s.Vm.ConcreteModule!.WorkingText);
+        queued[0].Work();
+        queued[0].Then();
+        Assert.NotEmpty(_s.Vm.ConcreteModule.Bars);
+    }
+
+    [Fact]
     public void Element_tab_details_beam_and_accepts_edited_bars()
     {
         _s.Vm.Session.OpenJson(Model());

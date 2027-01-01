@@ -113,7 +113,7 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         await Escapable(dialog).ShowDialog(owner);
     }
 
-    public async Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null)
+    public async Task<Reacao.Core.Model.Section?> PickSectionAsync(string? current, Reacao.Core.Model.CatalogReference? composite = null, bool lying = false)
     {
         var vm = new ViewModels.SectionPickerViewModel(l.Culture, current)
         {
@@ -122,6 +122,8 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         };
         if (composite?.Arrangement is not null)
             vm.OpenComposite(composite);
+        else
+            vm.Lying = lying;
         var ok = false;
         var view = new Views.SectionPickerView { DataContext = vm };
         var window = new Window
