@@ -46,8 +46,18 @@ public sealed partial class PropertiesPaneViewModel
         if (type == SlabType.Ribbed && SlabCatalog.Embedded.RibForms.FirstOrDefault() is { } form)
             total = form.Heights[0].Height / 1000 + 0.05;
         var ribbed = type == SlabType.Ribbed;
-        return new SlabSystemOp(id, SlabTypeNames[type], Direcao: [1, 0, 0], AlturaTotal: total, Capa: type == SlabType.PostTensioned ? null : 0.05,
-            Enchimento: ribbed ? product : null, Produto: ribbed ? null : product);
+        // Treliçada e vigota sem entre-eixo, nervura e altura não eram verificadas ("Faltam o entre-eixo...") e a tela não tinha
+        // onde informar: nascem com 42 cm de entre-eixo, nervura de 10 cm e a altura da treliça mais a capa, editáveis.
+        double? spacing = null, rib = null;
+        if (type is SlabType.Lattice or SlabType.PrecastJoist)
+        {
+            spacing = 0.42;
+            rib = 0.10;
+            total = (product is not null && SlabCatalog.Embedded.Find(product) is LatticeGirder g ? g.Height / 1000 : 0.08) + 0.05;
+        }
+
+        return new SlabSystemOp(id, SlabTypeNames[type], Direcao: [1, 0, 0], EntreEixo: spacing, LarguraNervura: rib, AlturaTotal: total,
+            Capa: type == SlabType.PostTensioned ? null : 0.05, Enchimento: ribbed ? product : null, Produto: ribbed ? null : product);
     }
 
     /// <summary>A proposta equivalente ao tipo gravado, para mudar um campo e remontar.</summary>
@@ -163,9 +173,16 @@ public sealed partial class PropertiesPaneViewModel
         string Cm(double? v) => v is { } x ? (x * 100).ToString("0.#", _l.Culture) : "";
         Func<string, string?> Length(Func<SlabSystemOp, double, SlabSystemOp> set) => text =>
             Number(text, out var cm) is { } error ? error : !(cm > 0) ? _l["properties.error.number"] : Edit(o => set(o, cm / 100));
-        if (type == SlabType.Ribbed)
+        if (type is SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist)
             Fields.Add(new TextField(_l["plate.slabTotal"], Common(systems, s => Cm(s.TotalHeight)) ?? "", Many,
                 Length((o, v) => o with { AlturaTotal = v }), "cm"));
+        if (type is SlabType.Lattice or SlabType.PrecastJoist)
+        {
+            Fields.Add(new TextField(_l["plate.slabSpacing"], Common(systems, s => Cm(s.RibSpacing)) ?? "", Many,
+                Length((o, v) => o with { EntreEixo = v }), "cm"));
+            Fields.Add(new TextField(_l["plate.slabRib"], Common(systems, s => Cm(s.RibWidth)) ?? "", Many,
+                Length((o, v) => o with { LarguraNervura = v }), "cm"));
+        }
         if (type != SlabType.PostTensioned)
             Fields.Add(new TextField(_l["plate.slabTopping"], Common(systems, s => Cm(s.Topping)) ?? "", Many,
                 Length((o, v) => o with { Capa = v }), "cm"));

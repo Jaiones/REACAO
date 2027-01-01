@@ -84,4 +84,41 @@ public sealed class SlabTypeInspectorTests : IDisposable
         _s.Vm.Session.History.Undo();
         Assert.Equal(s, _s.Vm.Session.Document.Plates[2].System);
     }
+
+    // Casa lançada do zero pela tela (01/01/2027): a treliçada escolhida no inspetor ficava sem entre-eixo, nervura e altura,
+    // a verificação dizia "Faltam o entre-eixo..." e a tela não tinha onde informar. Valores iniciais 42/10 cm (os dos testes
+    // de treliçada do repositório) e altura = treliça + capa; todos editáveis.
+    [Fact]
+    public void Lattice_slab_from_the_inspector_has_editable_rib_geometry()
+    {
+        _s.Vm.Session.History.Execute(PlateEdits.AddPlate(
+            [new Vec3(0, 0, 3), new Vec3(4, 0, 3), new Vec3(4, 3.5, 3), new Vec3(0, 3.5, 3)], new PlateSpec(0.12, new Material("C25", 28e6, 0.2, 25), 1)));
+        _s.Vm.Interaction.Selection = SelectionSet.Of(plates: [1]);
+        Pick(Choice("Tipo de laje"), "Treliçada");
+        var s = _s.Vm.Session.Document.Plates[1].System!;
+        var truss = (LatticeGirder)SlabCatalog.Embedded.Find(s.Product!)!;
+        Assert.Equal((0.42, 0.10, truss.Height / 1000 + 0.05), (s.RibSpacing!.Value, s.RibWidth!.Value, s.TotalHeight!.Value));
+        Assert.True(s.RibWidth < s.RibSpacing && s.Topping < s.TotalHeight);
+
+        TextField Field(string label) => _s.Vm.Dock.Properties.Fields.OfType<TextField>().Single(f => f.Label == label);
+        Assert.Equal("42", Field("Entre-eixo das vigotas").Text);
+        Field("Entre-eixo das vigotas").Text = "50";
+        Field("Entre-eixo das vigotas").Commit();
+        Field("Largura da nervura").Text = "9";
+        Field("Largura da nervura").Commit();
+        Field("Altura total").Text = "16";
+        Field("Altura total").Commit();
+        s = _s.Vm.Session.Document.Plates[1].System!;
+        Assert.Equal((0.50, 0.09, 0.16), (s.RibSpacing!.Value, s.RibWidth!.Value, s.TotalHeight!.Value));
+    }
+
+    // Na mesma casa, vigas e pilares C25 e a ferramenta de laje oferecia C30 sem avisar.
+    [Fact]
+    public void Slab_tool_offers_the_concrete_the_frame_already_uses()
+    {
+        var sec = new Section("20x20", 0.04, 1.333e-4, 1.333e-4, 2.25e-4) { Bounds = new(-0.1, 0.1, -0.1, 0.1) };
+        _s.Vm.Session.History.Execute(DrawEdits.AddMember(new Vec3(0, 0, 0), new Vec3(0, 0, 2.8), sec, new Material("C25", 28e6, 25, 11.7e6), role: MemberRole.Column));
+        _s.Vm.Registry.Run("model.slab");
+        Assert.Equal("C25", _s.Vm.Tools.Options.PlateMaterial!.Name);
+    }
 }
