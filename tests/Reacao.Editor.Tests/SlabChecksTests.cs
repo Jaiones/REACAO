@@ -533,6 +533,19 @@ public sealed class SlabChecksTests
         Assert.InRange(-row.MdTopX, 0.8 * root, 1.1 * root); // lido no centro da primeira casca, a 10 cm da raiz: (1,1/1,2)² = 0,84
     }
 
+    [Fact]
+    public void Balcony_held_only_by_a_wall_is_an_overhang()
+    {
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new(0, 0, 3), new(1.2, 0, 3), new(1.2, 3, 3), new(0, 3, 3)], 0.12, C30, 0.4));
+        Assert.Empty(SlabChecks.Overhangs(m, m.Plates.Single())); // solta
+        Plate Wall(int id, double x) => new(id, [new(x, 0, 0), new(x, 3, 0), new(x, 3, 3), new(x, 0, 3)], 0.15, C30, 0.4) { Kind = PlateKind.Wall };
+        m.SetPlate(Wall(2, 0));
+        Assert.Single(SlabChecks.Overhangs(m, m.Plates.Single(p => p.Id == 1)));
+        m.SetPlate(Wall(3, 1.2)); // parede dos dois lados
+        Assert.Empty(SlabChecks.Overhangs(m, m.Plates.Single(p => p.Id == 1)));
+    }
+
     // Laje em balanço de C × 3 m sobre uma viga presa em nós a cada 0,5 m, com 1,4·q.
     private static (StructuralModel Model, LoadCase Load) Balcony(double c, double h)
     {

@@ -693,7 +693,7 @@ public static partial class SlabChecks
     /// <summary>
     /// Laje em balanço para o γn da Tabela 13.2: uma borda só com viga e nenhum outro apoio fora da linha dela, seja um nó
     /// apoiado, um pilar ou tirante, uma viga que sai da borda de apoio (mesmo em balanço) ou uma laje vizinha, encostada noutra
-    /// borda, que se apoia noutro lugar. Sem viga em borda nenhuma, a raiz é a borda em comum com a laje que a segura.
+    /// borda, que se apoia noutro lugar. Sem viga em borda nenhuma, a raiz é a borda em comum com a laje ou a parede que a segura.
     /// </summary>
     internal static bool IsOverhang(StructuralModel document, Plate plate)
     {
@@ -747,16 +747,16 @@ public static partial class SlabChecks
             .Any(n => OnPlane(plate, n) && !skip(new(n.X, n.Y, n.Z)))
         || WallsUnder(document, plate).Any(w => SharesEdge(plate.Outline, w.Outline, (p, q) => skip(p) && skip(q)));
 
-    /// <summary>Balanço preso só na laje vizinha, sem viga na borda em comum.</summary>
+    /// <summary>Balanço preso só na laje vizinha ou numa parede, sem viga na borda em comum.</summary>
     internal static bool HangsFromSlab(StructuralModel document, Plate plate) => SupportedEdges(document, plate).Count == 0 && IsOverhang(document, plate);
 
-    // Borda, numa reta só, em que a laje sem vigas encosta nas vizinhas apoiadas (em viga, pilar, parede ou apoio); nula com mais de uma reta.
+    // Borda, numa reta só, em que a laje sem vigas encosta nas vizinhas apoiadas (em viga, pilar, parede ou apoio) ou numa parede embaixo; nula com mais de uma reta.
     // shortcut: a sacada presa noutra sacada também sem viga não acha a raiz; seguir a cadeia de lajes se isso aparecer.
     private static (Vector3 P, Vector3 Q)? SlabRoot(StructuralModel document, Plate plate)
     {
         var o = plate.Outline;
         var held = document.Plates.Where(p => p.Id != plate.Id && p.Kind == PlateKind.Slab && SharesEdge(o, p.Outline, (_, _) => false)
-            && (SupportedEdges(document, p).Count > 0 || Held(document, p, _ => false))).ToList();
+            && (SupportedEdges(document, p).Count > 0 || Held(document, p, _ => false))).Concat(WallsUnder(document, plate)).ToList();
         var edges = Enumerable.Range(0, o.Count).Select(i => (P: o[i], Q: o[(i + 1) % o.Count]))
             .Where(e => Distance2(e.P, e.Q) > 0.01 && held.Any(p => SharesEdge([e.P, e.Q], p.Outline, (_, _) => false))).ToList();
         return edges.Count > 0 && edges.All(e => OffLine(edges[0].P, edges[0].Q, e.P) < 0.01 && OffLine(edges[0].P, edges[0].Q, e.Q) < 0.01) ? edges[0] : null;
