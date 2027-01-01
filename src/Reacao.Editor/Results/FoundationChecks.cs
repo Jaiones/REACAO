@@ -38,6 +38,21 @@ public static class FoundationChecks
         WithHooks(model, f, WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
             HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model)));
 
+    /// <summary>
+    /// Com a fundação baixa para ancorar as barras do pilar de concreto, a nota ANCORAGEM_ESPERAS com a altura que resolve. Quem reprova é o
+    /// pilar (ANCORAGEM_FUNDACAO); a altura gravada não muda sozinha.
+    /// shortcut: só na janela de Fundações, porque dimensiona o pilar de novo (uns 0,2 s cada); em <see cref="Run"/> entra quando isso for lido do pilar já verificado.
+    /// </summary>
+    public static MemberCheckResult WithStarters(StructuralModel model, Foundation f, MemberCheckResult result, IDesignForces forces)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(result);
+        var starters = ConcreteMemberDesigner.StarterHeight(model, f, forces);
+        return f.H >= f.Cover + starters - 1e-9 ? result : result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "ANCORAGEM_ESPERAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"As barras do pilar não ancoram na altura da fundação: h = {100 * f.H:0} cm, e pedem {100 * (f.Cover + starters):0.0} cm com o cobrimento e as malhas. Use h = {100 * ConcreteMemberDesigner.HeightToAnchor(f, starters):0} cm ou, no pilar, barras mais finas ou em maior número."),
+            new NormReference("ABNT NBR 6118", "2023", f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5"))] };
+    }
+
     // Tirantes nos lados do bloco: os ganchos que não acharam lugar entre as barras do lado vizinho.
     private static MemberCheckResult WithHooks(StructuralModel model, Foundation f, MemberCheckResult result) =>
         f.Bars?.Any(b => CapBars.Is(b, CapBars.Sides)) == true && ConcreteMemberDesigner.FoundationRebars(model, f.Id) is { } rebars

@@ -879,6 +879,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
             Notes.Add(_l["foundations.note.secondOnlyN"]);
         var loadsAt = (int n) => (IReadOnlyList<FoundationLoad>)(n == record.Columns[0].Node ? first : second);
         var result = Reacao.Editor.Results.FoundationChecks.Check(model, record, loadsAt);
+        if (_results() is { Model: not null } computed)
+            result = Reacao.Editor.Results.FoundationChecks.WithStarters(model, record, result, new ResultDesignForces(computed));
 
         _checked = (record, result, model, loadsAt);
         ShowRequired(result);

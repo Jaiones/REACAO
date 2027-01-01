@@ -148,6 +148,9 @@ public sealed partial class ConcreteMemberDesigner
             return detail?.Checks.FirstOrDefault(c => c.Id == "ANCORAGEM_FUNDACAO")?.Required + MeshHeight(f) ?? 0;
         }).DefaultIfEmpty(0).Max();
 
+    /// <summary>Menor altura, de 5 em 5 cm, que ancora as barras do pilar com <paramref name="starters"/> (<see cref="StarterHeight"/>) acima do cobrimento, m.</summary>
+    public static double HeightToAnchor(Foundation f, double starters) => Math.Round(Math.Ceiling((f.Cover + starters) / 0.05 - 1e-6) * 0.05, 2);
+
     // As duas malhas de baixo; sem barras gravadas, duas de φ10. No bloco de uma estaca, os horizontais e os dois verticais de φ 6,3.
     private static double MeshHeight(Foundation f) =>
         f.Bars is { Count: > 0 } laid ? laid.Where(x => !Foundations.CapBars.Is(x, Foundations.CapBars.TopA) && !Foundations.CapBars.Is(x, Foundations.CapBars.TopB) && !Foundations.CapBars.Is(x, CombinedPositions.Top) && !LeverPositions.IsLever(x)).GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter) + (Foundations.CapBars.Is(g.First(), Foundations.CapBars.Hoops) ? 2 * 0.0063 : 0)) : 0.02;
@@ -303,7 +306,8 @@ public sealed partial class ConcreteMemberDesigner
         {
             var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), asCalc, bars.Area);
             var room = f.H - f.Cover - MeshHeight(f);
-            yield return new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)",
+            yield return new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)"
+                    + (room >= need - 1e-9 ? "" : $": a fundação {f.Id} tem {100 * f.H:0} cm e ancora com {100 * HeightToAnchor(f, need + MeshHeight(f)):0} cm; ou use no pilar barras mais finas ou em maior número"),
                 f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5", need, room, "m", room >= need - 1e-9);
         }
     }

@@ -54,6 +54,7 @@ public static class PendingChecks
         "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, sem as posições de cima gravadas
         "TIRANTE_DE_CIMA", // sapata com pilar tracionado, sem as barras de cima gravadas
         "VIGA_ALAVANCA_TRACAO", // viga alavanca com tração embaixo: gancho na ponta da divisa, que o desenho não traz
+        "ANCORAGEM_ESPERAS", // fundação baixa para ancorar as barras do pilar: o pilar reprova, e a nota traz a altura que resolve
         "BLOCO_UMA_ESTACA", // estribos horizontais contra o fendilhamento, sem a posição gravada
         "ESPACAMENTO_LIVRE", // detalhamento automático com barras abaixo da folga de 18.3.2.2 (inclusive nas emendas)
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, em viga sem detalhamento e em bloco
