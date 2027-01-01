@@ -308,8 +308,7 @@ public static class ConnectionTemplates
             PlateOperation.Rectangle(1, ly, lx, c.PlateThickness, c.PlateSteel, under),
             // shortcut: ancoragem de 12·d_b só para o desenho; trocar quando a verificação da ancoragem no concreto entrar.
             new AnchorOperation(2, new BoltGroup(c.AnchorDiameter, c.AnchorSteel, 2, c.Anchors / 2, 2 * arm, c.A2, c.A1, c.A1), under, new[] { 1 }, 12 * c.AnchorDiameter),
-            // shortcut: filete de 6 mm em todo o contorno das mesas e da alma; trocar quando a solda da base for verificada.
-            new WeldOperation(3, 1, c.Column, true, new FilletWeld(0.006, 4 * bf + 2 * (d - 2 * tf), 485e3)),
+            new WeldOperation(3, 1, c.Column, true, new FilletWeld(c.WeldLeg, 4 * bf + 2 * (d - 2 * tf), 485e3)),
         };
         if (c.ShearLug is { } lug)
         {

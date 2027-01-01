@@ -540,11 +540,11 @@ public static class ClassicTemplates
             var plate = next;
             ops.Add(PlateOperation.Rectangle(plate, height, width, thickness, c.PlateSteel,
                 new PartPlacement(c.Column, height / 2, 0, up > 0 ? d / 2 : -d / 2 - thickness, PartPlane.XY)));
-            ops.Add(new WeldOperation(next + 1, plate, 1, false, new FilletWeld(0.006, 2 * width, 485e3)));
+            ops.Add(new WeldOperation(next + 1, plate, 1, false, new FilletWeld(c.WeldLeg, 2 * width, 485e3)));
             ops.Add(bolted
                 ? new BoltOperation(next + 2, new BoltGroup(bolt, grade, 2, 2, Math.Min(0.100, bf - 0.060), height / 2, 0.035, height / 4, ThreadsInShearPlane: true),
                     new PartPlacement(c.Column, height / 2, 0, up * d / 2, PartPlane.XY), new[] { plate, -c.Column })
-                : new WeldOperation(next + 2, plate, c.Column, true, new FilletWeld(0.006, 2 * height, 485e3)));
+                : new WeldOperation(next + 2, plate, c.Column, true, new FilletWeld(c.WeldLeg, 2 * height, 485e3)));
             next += 3;
         }
 

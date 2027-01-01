@@ -755,6 +755,15 @@ public static class ConnectionChecks
         Parts.Close(trail);
     }
 
+    /// <summary>O que a malha dos elementos finitos reprova na base (<see cref="WeakMoment"/> e <see cref="Uncovered"/>), pelo título.</summary>
+    internal static IReadOnlyList<string> MeshFailures(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    {
+        var trail = new CalcStep { Id = "malha", Title = "malha" };
+        WeakMoment(model, forces, c, c.Column, trail);
+        Uncovered(model, forces, c, c.Column, trail, axial: true, flat: true);
+        return [.. trail.All().Where(s => s.Steps.Count == 0 && s.Verdict is { Ok: false }).Select(s => s.Title)];
+    }
+
     /// <summary>A emenda ou a base como genérica nos elementos finitos, um passo por combinação; nulo se a malha não monta.</summary>
     private static CalcStep? WeakByFem(StructuralModel model, SteelConnection c, IReadOnlyList<MemberEndForces> ends, IEnumerable<string> combinations)
     {
