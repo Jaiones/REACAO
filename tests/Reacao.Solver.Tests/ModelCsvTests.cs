@@ -22,7 +22,7 @@ public sealed class ModelCsvTests
         m.AddNode(4, 6, 0, 3.5);
         m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), column, steel));
         m.AddMember(new Member(2, m.GetNode(2), m.GetNode(4), column, steel) { RollAngle = 90 });
-        m.AddMember(new Member(3, m.GetNode(3), m.GetNode(4), beam, steel));
+        m.AddMember(new Member(3, m.GetNode(3), m.GetNode(4), beam, steel) { Modifiers = StiffnessModifiers.Bending(0.8), OffsetAtStart = new Vector3(0.1, 0, 0), OffsetAtEnd = new Vector3(-0.1, 0, 0) });
         m.AddMember(new Member(4, m.GetNode(1), m.GetNode(4), beam, steel, MemberBehavior.Truss));
         m.AddSupport(Support.Fixed(m.GetNode(1)));
         m.AddSupport(new Support(m.GetNode(2), [true, true, true, false, false, false], [0, 0, 0, 1500, 0, 0]));
@@ -59,6 +59,19 @@ public sealed class ModelCsvTests
                 Assert.Equal([u.Ux, u.Uy, u.Uz, u.Rx, u.Ry, u.Rz], [v.Ux, v.Uy, v.Uz, v.Rx, v.Ry, v.Rz]);
             }
         }
+    }
+
+    /// <summary>Modificadores de rigidez (Beachlife: 0,8 na flexão em 178 barras) e trechos rígidos mudam o cálculo: vão e voltam.</summary>
+    [Fact]
+    public void Modificadores_e_trechos_rigidos_voltam()
+    {
+        var back = ModelCsv.Read(ModelCsv.Write(Frame())).Model!.GetMember(3);
+        Assert.Equal(StiffnessModifiers.Bending(0.8), back.Modifiers);
+        Assert.Equal((new Vector3(0.1, 0, 0), new Vector3(-0.1, 0, 0)), (back.OffsetAtStart, back.OffsetAtEnd));
+        Assert.Null(ModelCsv.Read(ModelCsv.Write(Frame())).Model!.GetMember(1).Modifiers);
+
+        var bad = ModelCsv.Write(Frame()).Replace("1/0,8/0,8/1/1/1", "1/0/0,8/1/1/1", StringComparison.Ordinal);
+        Assert.Contains(ModelCsv.Read(bad).Errors, e => e.Message.Contains("positivo", StringComparison.Ordinal));
     }
 
     [Fact]

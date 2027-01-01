@@ -16,8 +16,8 @@ public sealed record ModelCsvImport(StructuralModel? Model, IReadOnlyList<LoadTa
 /// Excel em português abre; a tabela de cargas é a do <see cref="LoadTableCsv"/>. Unidades do núcleo (m, kN, kN/m²) e
 /// sinais de <c>docs/convencoes.md</c>.
 /// <para>Leva o fio e as propriedades que a análise usa: a seção vai pelas propriedades (área, inércias, torção, áreas de
-/// cisalhamento) e perde a referência ao catálogo, a não ser que quem lê passe <c>sections</c>. Ficam fora
-/// excentricidades, mísulas, critérios de projeto, aberturas, tipo de laje e regiões das placas,
+/// cisalhamento) e perde a referência ao catálogo, a não ser que quem lê passe <c>sections</c>. Modificadores de rigidez e
+/// trechos rígidos das barras vão. Ficam fora disposição da seção, mísulas, critérios de projeto, aberturas, tipo de laje e regiões das placas,
 /// propriedades extras das cascas (espessura de flexão, base elástica, ortotropia), sólidos e cargas pontuais e de borda
 /// de casca; o arquivo .reacao guarda tudo. Liberações e molas nas pontas das barras, tirantes/escoras, cascas, placas
 /// (contorno, tipo, espessura, malha e fator de rigidez), panos, peso próprio dos casos e combinações vão.</para>
@@ -92,6 +92,34 @@ public static class ModelCsv
         return new EndConnection(k[0], k[1], k[2], k[3], k[4], k[5]);
     }
 
+    // Modificadores de rigidez: vazio = nenhum; senão axial/flexão y/flexão z/torção/cortante y/cortante z.
+    private static string Modifiers(StiffnessModifiers? k) => k is null ? "" : string.Join('/', k.Values.Select(v => N(v)));
+
+    private static StiffnessModifiers? ModifiersOf(string text)
+    {
+        if (text.Length == 0)
+            return null;
+        var k = text.Split('/').Select(p => LoadTableCsv.ParseNumber(p.Trim(), "modificadores", ';')).ToArray();
+        if (k.Length != 6)
+            throw new FormatException($"Modificadores \"{text}\" precisam de seis valores separados por / (axial, flexão y, flexão z, torção, cortante y, cortante z).");
+        if (k.Any(v => !(v > 0) || !double.IsFinite(v)))
+            throw new FormatException($"Modificadores \"{text}\": cada fator precisa ser positivo.");
+        return new StiffnessModifiers(k[0], k[1], k[2], k[3], k[4], k[5]);
+    }
+
+    // Trecho rígido da ponta, do nó ao início da parte deformável, em eixos globais (m): vazio = nenhum; senão "x y z".
+    private static string Offset(Vector3 v) => v.IsZero ? "" : $"{N(v.X)} {N(v.Y)} {N(v.Z)}";
+
+    private static Vector3 OffsetOf(string text, string column)
+    {
+        if (text.Length == 0)
+            return Vector3.Zero;
+        var xyz = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (xyz.Length != 3)
+            throw new FormatException($"Trecho rígido \"{text}\" precisa de x y z separados por espaço.");
+        return new Vector3(LoadTableCsv.ParseNumber(xyz[0], column, ';'), LoadTableCsv.ParseNumber(xyz[1], column, ';'), LoadTableCsv.ParseNumber(xyz[2], column, ';'));
+    }
+
     private static string Limit(AxialLimit l) => l switch
     {
         AxialLimit.TensionOnly => "tracao",
@@ -114,9 +142,9 @@ public static class ModelCsv
         sb.Append(Nodes).Append("\nno;x;y;z\n");
         foreach (var n in model.Nodes)
             sb.Append($"{n.Id};{N(n.X)};{N(n.Y)};{N(n.Z)}\n");
-        sb.Append(Members).Append("\nbarra;no_inicial;no_final;secao;material;tipo;rotacao;limite;ligacao_inicio;ligacao_fim\n");
+        sb.Append(Members).Append("\nbarra;no_inicial;no_final;secao;material;tipo;rotacao;limite;ligacao_inicio;ligacao_fim;modificadores;trecho_inicio;trecho_fim\n");
         foreach (var b in model.Members)
-            sb.Append($"{b.Id};{b.Start.Id};{b.End.Id};{T(sections[b.Section])};{T(materials[b.Material])};{(b.Behavior == MemberBehavior.Truss ? "trelica" : "portico")};{N(b.RollAngle)};{Limit(b.AxialLimit)};{Ends(b.ConnectionAtStart)};{Ends(b.ConnectionAtEnd)}\n");
+            sb.Append($"{b.Id};{b.Start.Id};{b.End.Id};{T(sections[b.Section])};{T(materials[b.Material])};{(b.Behavior == MemberBehavior.Truss ? "trelica" : "portico")};{N(b.RollAngle)};{Limit(b.AxialLimit)};{Ends(b.ConnectionAtStart)};{Ends(b.ConnectionAtEnd)};{Modifiers(b.Modifiers)};{Offset(b.OffsetAtStart)};{Offset(b.OffsetAtEnd)}\n");
         sb.Append(Supports).Append("\nno;ux;uy;uz;rx;ry;rz;kux;kuy;kuz;krx;kry;krz\n");
         foreach (var s in model.Supports)
             sb.Append(s.Node.Id).Append(';').Append(string.Join(';', s.Fixes.Select(f => f ? "1" : "0")))
@@ -267,6 +295,9 @@ public static class ModelCsv
                 },
                 ConnectionAtStart = EndsOf(Cell(c, 8)),
                 ConnectionAtEnd = EndsOf(Cell(c, 9)),
+                Modifiers = ModifiersOf(Cell(c, 10)),
+                OffsetAtStart = OffsetOf(Cell(c, 11), "trecho_inicio"),
+                OffsetAtEnd = OffsetOf(Cell(c, 12), "trecho_fim"),
             });
         });
         Each(Supports, c =>
