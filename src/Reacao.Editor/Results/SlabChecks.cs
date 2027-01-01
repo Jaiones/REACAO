@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Concrete.Slabs;
@@ -43,6 +44,18 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
     /// <summary>Combinação da maior <see cref="ShearUtilization"/>.</summary>
     public string ShearCombination { get; init; } = "";
 
+    /// <summary>
+    /// Pré-laje: maior τSd/τRd no contato entre a placa e a capa (NBR 9062:2017, 6.3.3 e 6.3.4, superfície áspera e sem armadura de costura),
+    /// ao longo das placas; 0 nas outras lajes.
+    /// </summary>
+    public double InterfaceUtilization { get; init; }
+
+    /// <summary>Combinação da maior <see cref="InterfaceUtilization"/>.</summary>
+    public string InterfaceCombination { get; init; } = "";
+
+    /// <summary>Altura útil da armadura de cima em y, na pré-laje; nula = <see cref="D"/> menos uma barra.</summary>
+    public double? DepthY { get; init; }
+
     /// <summary>γn da laje em balanço (NBR 6118:2023, 13.2.4.1 e Tabela 13.2), já nos momentos e na cortante; 1 nas outras.</summary>
     public double GammaN { get; init; } = 1;
 
@@ -64,7 +77,7 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
     public bool RoofOnly => Ok && ThicknessOk && Thickness < SlabGeometry.MinimumThickness(SolidSlabUse.Floor) - 1e-9;
 
     /// <summary>Cálculo feito, com a espessura mínima, sem armadura de compressão pendente, cortante sem estribos e com a malha gravada suficiente.</summary>
-    public bool MeshOk => Ok && ThicknessOk && !NeedsCompressionSteel && !NoBars && ShearUtilization <= 1 + 1e-9 && MeshUtilization <= 1 + 1e-9;
+    public bool MeshOk => Ok && ThicknessOk && !NeedsCompressionSteel && !NoBars && ShearUtilization <= 1 + 1e-9 && InterfaceUtilization <= 1 + 1e-9 && MeshUtilization <= 1 + 1e-9;
 }
 
 /// <summary>Punção num pilar que apoia a laje sem vigas (NBR 6118:2023, 19.5), na combinação que governa.</summary>
@@ -195,7 +208,7 @@ public static partial class SlabChecks
             // As placas que se encontram no pilar trabalham como uma laje só: um contorno crítico, com a força inteira.
             var around = slabs.Where(s => OnPlane(s.Plate, node)).ToList();
             // Nervurada, treliçada ou steel deck direto no pilar: só a região maciça em volta dele leva a punção.
-            if (document.Plates.FirstOrDefault(p => p is { Kind: PlateKind.Slab, System.Type: not SlabType.Solid } && OnPlane(p, node) && around.All(s => s.Plate.Id != p.Id)) is { } hollow)
+            if (document.Plates.FirstOrDefault(p => p is { Kind: PlateKind.Slab, System.IsSolid: false } && OnPlane(p, node) && around.All(s => s.Plate.Id != p.Id)) is { } hollow)
             {
                 rows.Add(new((other ?? columns[0]).Id, hollow.Id, PunchingPosition.Interior, "", 0, 0, 0, new PunchingResult(0, 0, 0, 0, 0), 0) { Error = NoSolidZoneText });
                 continue;
@@ -205,10 +218,10 @@ public static partial class SlabChecks
                 continue;
             var plate = around[0].Plate;
             var thickness = around.Min(s => s.Plate.Thickness);
-            var thinnest = around.MinBy(s => s.Flexure.D);
+            var thinnest = around.MinBy(s => s.Flexure.D + (s.Flexure.DepthY ?? s.Flexure.D - Bar));
             var concrete = new ConcreteDesignParameters(around.Min(s => Fck(s.Plate.Material)!.Value));
             var dx = thinnest.Flexure.D;
-            var dy = dx - Bar;
+            var dy = thinnest.Flexure.DepthY ?? dx - Bar;
             // De que lado do nó está cada pilar, pela cota da outra ponta: a barra pode ter sido lançada de cima para baixo.
             var below = columns.FirstOrDefault(m => Other(m, node).Z < node.Z);
             var above = columns.FirstOrDefault(m => Other(m, node).Z > node.Z);
@@ -238,7 +251,7 @@ public static partial class SlabChecks
             var center = new Vector3(node.X, node.Y, node.Z);
             // A caixa da seção em L ou T não tem o centro no nó, que é o centroide.
             (double X, double Y) Boxed(Vector3 p) => plan(p) is var q ? (q.X - (b.YMin + b.YMax) / 2, q.Y - (b.ZMin + b.ZMax) / 2) : default;
-            if (around.Any(s => s.Plate.System is { Type: not SlabType.Solid }) && !Covered([.. around.Select(s => s.Plate)], node, column, c1, c2, dx + dy))
+            if (around.Any(s => s.Plate.System is { IsSolid: false }) && !Covered([.. around.Select(s => s.Plate)], node, column, c1, c2, dx + dy))
             {
                 rows.Add(Fail(column.Id, string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                     $"A região maciça da nervurada precisa passar da face do pilar pelo menos {dx + dy:0.00} m (2d), até o contorno C' da punção: aumente-a. Punção não verificada.")));
@@ -367,7 +380,7 @@ public static partial class SlabChecks
                 var (y, z) = ((b.YMin + b.YMax) / 2 + sx * (c1 / 2 + r * Math.Cos(angle)), (b.ZMin + b.ZMax) / 2 + sy * (c2 / 2 + r * Math.Sin(angle)));
                 var p = center + new Vector3(a[1, 0], a[1, 1], a[1, 2]) * y + new Vector3(a[2, 0], a[2, 1], a[2, 2]) * z;
                 var on = plates.Where(s => Inside(s.Outline, p, PlaneGeometry.Normal(s.Outline))).ToList();
-                if (on.Count > 0 && !on.Any(s => s.System is null or { Type: SlabType.Solid }
+                if (on.Count > 0 && !on.Any(s => s.System is null or { IsSolid: true }
                     || (s.Regions ?? []).Any(g => g.Kind == SlabRegionKind.Solid && Inside(g.Outline, p, PlaneGeometry.Normal(s.Outline)))))
                     return false;
             }
@@ -471,10 +484,10 @@ public static partial class SlabChecks
     /// <summary>Lajes nervuradas, treliçadas e de vigota de concreto armado (as protendidas e alveolares vão pela tabela do fabricante).</summary>
     public static IReadOnlyList<RibbedSlabRow> Ribbed(StructuralModel document, ResultSet set)
     {
-        var (rows, ribs, ribModel, forces) = RibbedStrength(document, set);
+        var (rows, ribs, ribModel) = RibbedStrength(document, set);
         if (rows.Count == 0)
             return [];
-        var beams = BeamCorrections(document, set, forces!);
+        var beams = BeamCorrections(document, set);
         return rows.Select(x =>
         {
             var (p, row, topping) = x;
@@ -486,13 +499,16 @@ public static partial class SlabChecks
     }
 
     // Estados-limites últimos das nervuradas, sem os de serviço.
-    private static (IReadOnlyList<(Plate Plate, RibbedSlabRow Row, double Topping)> Rows, IReadOnlyDictionary<int, IReadOnlyList<int>>? Ribs, StructuralModel? RibModel, ResultDesignForces? Forces)
-        RibbedStrength(StructuralModel document, ResultSet set)
+    private static (IReadOnlyList<(Plate Plate, RibbedSlabRow Row, double Topping)> Rows, IReadOnlyDictionary<int, IReadOnlyList<int>>? Ribs, StructuralModel? RibModel)
+        RibbedStrength(StructuralModel document, ResultSet set) => Keep(document, set, "nervuradas", () => NewRibbedStrength(document, set));
+
+    private static (IReadOnlyList<(Plate Plate, RibbedSlabRow Row, double Topping)> Rows, IReadOnlyDictionary<int, IReadOnlyList<int>>? Ribs, StructuralModel? RibModel)
+        NewRibbedStrength(StructuralModel document, ResultSet set)
     {
         var plates = document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist }
             && ConcreteMemberDesigner.IsConcrete(p.Material)).OrderBy(p => p.Id).ToList();
         if (plates.Count == 0 || set.Plumb is null)
-            return ([], null, null, null);
+            return ([], null, null);
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         // A grelha do modelo calculado (sem ela, refeita do documento: mesma malha e mesmos números).
@@ -502,7 +518,7 @@ public static partial class SlabChecks
         {
             var topping = ribs.GetValueOrDefault(p.Id) is [var first, ..] && !p.System!.PinnedRibs ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1;
             return (p, RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id), topping), topping);
-        })], ribs, ribModel, forces);
+        })], ribs, ribModel);
     }
 
     /// <summary>Texto da pendência da vigota engastada no contorno.</summary>
@@ -967,11 +983,11 @@ public static partial class SlabChecks
             && slabs.Any(p => OnPlane(p, g.Key)));
     }
 
-    /// <summary>Lajes de concreto armado: as maciças sem cabos.</summary>
+    /// <summary>Lajes de concreto armado: as maciças sem cabos e as pré-lajes.</summary>
     private static IEnumerable<Plate> Reinforced(StructuralModel document) => Slabs(document).Where(p => p.Tendons is not { Count: > 0 });
 
     private static IEnumerable<Plate> Slabs(StructuralModel document) =>
-        document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null or { Type: SlabType.Solid } && ConcreteMemberDesigner.IsConcrete(p.Material))
+        document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is null or { IsSolid: true } && ConcreteMemberDesigner.IsConcrete(p.Material))
             .OrderBy(p => p.Id);
 
     private static bool IsColumn(StructuralModel model, Member m) =>
@@ -1121,6 +1137,13 @@ public static partial class SlabChecks
     internal static SlabFlexureRow FlexureOf(StructuralModel document, ResultSet set, Plate plate,
         out Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell)
     {
+        (var row, perShell) = Keep(document, set, plate, () => (NewFlexureOf(document, set, plate, out var steel), steel));
+        return row;
+    }
+
+    private static SlabFlexureRow NewFlexureOf(StructuralModel document, ResultSet set, Plate plate,
+        out Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell)
+    {
         perShell = [];
         var name = plate.Name ?? "";
         SlabFlexureRow Fail(string error) => new(plate.Id, name, plate.Thickness, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
@@ -1130,9 +1153,12 @@ public static partial class SlabChecks
             return Fail("Sem resultados.");
         var h = plate.Thickness;
         var cover = Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab);
-        var d = h - cover - Bar / 2;
-        if (!(d > Bar && d < h))
-            return Fail("Laje fina demais para o cobrimento.");
+        var depths = ConcreteMemberDesigner.SlabDepths(plate, cover, Bar, Bar, Bar, Bar);
+        var (d, dy) = plate.PlanksAlongX is null ? (h - cover - Bar / 2, h - cover - 1.5 * Bar) : (Math.Min(depths.BottomX, depths.TopX), Math.Min(depths.BottomY, depths.TopY));
+        if (!(Math.Min(d, plate.PlanksAlongX is null ? d : dy) > Bar && d < h))
+            return Fail(plate.PlanksAlongX is null ? "Laje fina demais para o cobrimento." : "Capa da pré-laje fina demais para o cobrimento e a armadura de cima.");
+        // Seção que trabalha em cada direção: atravessando as juntas da pré-laje, só a capa.
+        var (hx, hy) = (plate.PlanksAlongX == false ? h - plate.PlankThickness : h, plate.PlanksAlongX == true ? h - plate.PlankThickness : h);
         var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
         var shells = set.Plumb.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
         if (shells.Count == 0)
@@ -1143,7 +1169,6 @@ public static partial class SlabChecks
             return Fail("Não há combinações últimas nos resultados.");
 
         var concrete = new ConcreteDesignParameters(fck);
-        var dy = d - Bar;
         var compression = false;
         // Balanço (Tabela 13.2): abaixo de 10 cm a laje reprova pela espessura, com o γn do limite.
         // Na placa única que passa além da viga, só as cascas do balanço levam o fator.
@@ -1159,9 +1184,9 @@ public static partial class SlabChecks
             return f with { Mx = g * f.Mx, My = g * f.My, Mxy = g * f.Mxy, Qx = g * f.Qx, Qy = g * f.Qy };
         }
 
-        double Steel(double md, double dd)
+        double Steel(double md, double dd, double depth)
         {
-            var r = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, h, dd, h - dd, md, concrete);
+            var r = Reacao.Codes.Concrete.Beams.RectangularBeamFlexure.Design(1, depth, dd, depth - dd, md, concrete);
             compression |= r.DoubleReinforced;
             return r.AsRequired;
         }
@@ -1231,7 +1256,7 @@ public static partial class SlabChecks
 
             try
             {
-                perShell[sh.Id] = (Steel(sbx, d), Steel(sby, dy), Steel(stx, d), Steel(sty, dy));
+                perShell[sh.Id] = (Steel(sbx, d, hx), Steel(sby, dy, hy), Steel(stx, d, hx), Steel(sty, dy, hy));
             }
             catch (ArgumentException)
             {
@@ -1271,15 +1296,53 @@ public static partial class SlabChecks
             }
         }
 
+        var (contact, contactCombination) = plate.PlanksAlongX is { } alongX
+            ? PlankContact([.. shells.Where(x => !inside.ContainsKey(x.Id))], states, all, q, axes, alongX, alongX ? d : dy, GammaOf, PrecastInterface.Resistance(0, concrete)) : (0, "");
         var row = new SlabFlexureRow(plate.Id, name, h, d, bx, by, tx, ty,
-            Math.Max(Steel(bx, d), minBottom), Math.Max(Steel(by, dy), minBottom),
-            Math.Max(Steel(tx, d), minTop), Math.Max(Steel(ty, dy), minTop), minBottom, minTop, null)
+            Math.Max(Steel(bx, d, hx), minBottom), Math.Max(Steel(by, dy, hy), minBottom),
+            Math.Max(Steel(tx, d, hx), minTop), Math.Max(Steel(ty, dy, hy), minTop), minBottom, minTop, null)
         {
             NeedsCompressionSteel = compression, ShearUtilization = shearU, ShearCombination = shearCombination, GammaN = gammaN,
+            InterfaceUtilization = contact, InterfaceCombination = contactCombination, DepthY = plate.PlanksAlongX is null ? null : dy,
             MinimumThickness = Math.Max(overhang ? SlabGeometry.MinimumThickness(SolidSlabUse.Cantilever) : 0, SlabGeometry.MinimumThickness(FlatUse(document, plate, columns))),
         };
         var layers = ConcreteMemberDesigner.SlabLayers(document, plate.Id, (row.AsBottomX, row.AsBottomY, row.AsTopX, row.AsTopY));
         return row with { NoBars = layers.BottomX is null || layers.BottomY is null || layers.TopX is null || layers.TopY is null };
+    }
+
+    // Contato da pré-laje com a capa (NBR 9062:2017, 6.3.3): τSd = Fd/(av·b), com av do apoio, ou do momento nulo, ao momento máximo. Como
+    // dF/dx = V/z, a média de V/(0,9·d) no trecho em que a cortante e o momento não mudam de sinal dá o mesmo valor, sem achar o momento máximo.
+    private static (double Utilization, string Combination) PlankContact(IReadOnlyList<Reacao.Core.Model.ShellElement> shells, IReadOnlyList<ResultState> states,
+        Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces> all, Dictionary<(string Combination, int Shell), (double Qx, double Qy)> shear,
+        Vector3 axes, bool alongX, double d, Func<int, double> gamma, double resistance)
+    {
+        var (worst, name) = (0.0, "");
+        // Faixas da largura da malha, com as cascas na ordem das placas.
+        var size = Math.Sqrt(shells.Average(s => s.Area));
+        var strips = shells.Select(s => (Shell: s, At: s.LocalAxes().Item4, Normal: s.LocalAxes().Z)).Select(s => (s.Shell, X: Vector3.Dot(s.At, axes), Y: Vector3.Dot(s.At, Vector3.Cross(s.Normal, axes))))
+            .Select(s => (s.Shell, Along: alongX ? s.X : s.Y, Across: alongX ? s.Y : s.X)).GroupBy(s => Math.Round(s.Across / size)).Select(g => g.OrderBy(s => s.Along).ToList()).ToList();
+        foreach (var st in states)
+            foreach (var strip in strips)
+            {
+                var runs = new List<(int V, int M, double Sum, int Count)>();
+                foreach (var (shell, _, _) in strip)
+                {
+                    if (!shear.TryGetValue((st.Name, shell.Id), out var q))
+                        continue;
+                    var f = Along(all[(st.Name, shell.Id)] with { Qx = q.Qx, Qy = q.Qy }, shell, axes);
+                    var (v, m) = alongX ? (gamma(shell.Id) * f.Qx, f.Mx) : (gamma(shell.Id) * f.Qy, f.My);
+                    if (runs.Count > 0 && runs[^1].V == Math.Sign(v) && runs[^1].M == Math.Sign(m))
+                        runs[^1] = runs[^1] with { Sum = runs[^1].Sum + Math.Abs(v), Count = runs[^1].Count + 1 };
+                    else
+                        runs.Add((Math.Sign(v), Math.Sign(m), Math.Abs(v), 1));
+                }
+
+                foreach (var run in runs)
+                    if (run.Sum / run.Count / (0.9 * d) / resistance is var u && u > worst)
+                        (worst, name) = (u, st.Name);
+            }
+
+        return (worst, name);
     }
 
     // Laje lisa: algum pilar de baixo direto nela. O radier (pilares só para cima) não é laje deste item.

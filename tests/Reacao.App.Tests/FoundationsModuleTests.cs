@@ -54,7 +54,11 @@ public sealed class FoundationsModuleTests : IDisposable
         f.PileSpt = string.Join("\n", Enumerable.Repeat("12 Areia siltosa", 12)) + "\n15 barro";
         f.CheckCommand.Execute(null);
         Assert.Contains("linha 13", f.Error);
-        f.PileSpt = string.Join("\n", Enumerable.Repeat("12 Areia siltosa", 13));
+        // Linha vazia no meio deslocaria a profundidade das de baixo; no fim, não conta.
+        f.PileSpt = "12 Areia siltosa\n\n" + string.Join("\n", Enumerable.Repeat("12 Areia siltosa", 12));
+        f.CheckCommand.Execute(null);
+        Assert.Contains("linha 2", f.Error);
+        f.PileSpt = string.Join("\n", Enumerable.Repeat("12 Areia siltosa", 13)) + "\n\n";
         f.CheckCommand.Execute(null);
         Assert.Equal("", f.Error);
         Assert.Contains("Aoki-Velloso", f.PileSoilText);

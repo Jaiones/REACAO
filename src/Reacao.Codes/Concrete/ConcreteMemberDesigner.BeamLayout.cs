@@ -215,6 +215,7 @@ public sealed partial class ConcreteMemberDesigner
         var aggregate = AggregateOf(model, first);
         var (stock, lengthStep, equal, ratio) = BarLengthsOf(model, first);
         var result = new List<RunBar>();
+        RunBar? blocker = null; // a última barra que barrou uma posição em Cost
         var nearPost = Leg; // perna perto demais da barra do pilar; Even baixa
         var nudge = false; // a barra que entra pouco na do pilar custa na proporção; só para o par que não achou outro lugar
         var beside = new Dictionary<RunBar, List<(Vector3 Low, Vector3 High, double Phi)>>(ReferenceEqualityComparer.Instance);
@@ -711,6 +712,7 @@ public sealed partial class ConcreteMemberDesigner
             depths = [.. depths.DistinctBy(d => Math.Round(d, 4)).Order()];
             var best = (Cost: double.MaxValue, Y: bar.Y, Depth: bar.Depth, Retreat: (0.0, 0.0));
             var ys = new List<double>();
+            blocker = null;
             foreach (var retreat in Retreats(r))
             foreach (var depth in depths)
             {
@@ -778,6 +780,9 @@ public sealed partial class ConcreteMemberDesigner
                 {
                     if (Leaving(r, y, depth) >= best.Cost)
                         break;
+                    // A barra que barrou a posição anterior costuma barrar esta também: sozinha ela já diz que não serve, sem a conta inteira.
+                    if (blocker is not null && Near(blocker, r) && Leaving(r, y, depth) + Pair(r, blocker, r.At(y, depth)) >= best.Cost)
+                        continue;
                     var cost = Cost(r, y, depth, near, best.Cost);
                     if (cost < best.Cost - 1e-9)
                         best = (cost, y, depth, retreat);
@@ -803,37 +808,9 @@ public sealed partial class ConcreteMemberDesigner
                     return cost;
                 if (o == r || !Near(o, r))
                     continue;
-                var overlap = Math.Min(o.S1, r.S1) - Math.Max(o.S0, r.S0);
-                var need = ClearNeed(r.Bar.Phi, o.Bar.Phi, vertical: false, aggregate);
-                var reach = (r.Bar.Phi + o.Bar.Phi) / 2;
-                var (dy, dz) = (o.Seat.Y - at.Y, o.Seat.Z - at.Z);
-                // O par igual fica na mesma camada: uma sobre a outra, as duas saíam do canto, que ia para a barra avulsa.
-                if (Math.Abs(dz) > 0.005 && SameRow(r, o))
-                    cost += Leg;
-                if (overlap > 1e-6)
-                {
-                    var d = Math.Sqrt(dy * dy + dz * dz);
-                    cost += Gap(d - reach, Math.Abs(dz) > 0.7 * d ? ClearNeed(r.Bar.Phi, o.Bar.Phi, vertical: true, aggregate) : need, overlap, o.Bar.Member == r.Bar.Member, LongestLap * Math.Max(r.Bar.Phi, o.Bar.Phi));
-                }
-
-                // Pernas dos ganchos: uma ao lado da outra, ou no caminho da barra.
-                foreach (var (s, length) in r.Legs)
-                {
-                    foreach (var (os, other) in o.Legs)
-                    {
-                        var along = Math.Min(Math.Max(at.Z, at.Z + r.Up * length), Math.Max(o.Seat.Z, o.Seat.Z + o.Up * other))
-                            - Math.Max(Math.Min(at.Z, at.Z + r.Up * length), Math.Min(o.Seat.Z, o.Seat.Z + o.Up * other));
-                        if (along > 1e-6)
-                            cost += Gap(Math.Sqrt((s - os) * (s - os) + dy * dy) - reach, need, along, o.Bar.Member == r.Bar.Member);
-                    }
-
-                    if (Crosses(s, at.Z, r.Up * length, o.S0, o.S1, o.Seat.Z) && Math.Abs(dy) < reach - 1e-4)
-                        cost += 3 * Tight;
-                }
-
-                foreach (var (os, other) in o.Legs)
-                    if (Crosses(os, o.Seat.Z, o.Up * other, r.S0, r.S1, at.Z) && Math.Abs(dy) < reach - 1e-4)
-                        cost += 3 * Tight;
+                cost += Pair(r, o, at);
+                if (cost >= limit)
+                    blocker = o;
             }
 
             foreach (var c in Across(r))
@@ -884,10 +861,54 @@ public sealed partial class ConcreteMemberDesigner
             }
 
             // A lateral é uma reta só: conta também as outras pernas do caminho dela.
-            bool Blocks(double phi, double leg, double y) => Math.Abs(y - leg) < (phi + SideBar) / 2 - 5e-4;
-            if (Tall(r) && sideways.Any(f => f.Any(y => Blocks(r.Bar.Phi, at.Y, y)) && f.All(y => Blocks(r.Bar.Phi, at.Y, y) || others.Any(o => o != r && Tall(o) && Blocks(o.Bar.Phi, o.Seat.Y, y)))))
+            if (Tall(r) && Shut(r, at.Y, others))
                 cost += Tight;
             return floor || cost >= limit ? cost : cost + Short(r, y, depth, others);
+        }
+
+        // O que a barra o custa a r posta com o centro em at: lado a lado e pernas dos ganchos.
+        double Pair(RunBar r, RunBar o, (double Y, double Z) at)
+        {
+            var cost = 0.0;
+            var overlap = Math.Min(o.S1, r.S1) - Math.Max(o.S0, r.S0);
+            var need = ClearNeed(r.Bar.Phi, o.Bar.Phi, vertical: false, aggregate);
+            var reach = (r.Bar.Phi + o.Bar.Phi) / 2;
+            var (dy, dz) = (o.Seat.Y - at.Y, o.Seat.Z - at.Z);
+            // O par igual fica na mesma camada: uma sobre a outra, as duas saíam do canto, que ia para a barra avulsa.
+            if (Math.Abs(dz) > 0.005 && SameRow(r, o))
+                cost += Leg;
+            if (overlap > 1e-6)
+            {
+                var d = Math.Sqrt(dy * dy + dz * dz);
+                cost += Gap(d - reach, Math.Abs(dz) > 0.7 * d ? ClearNeed(r.Bar.Phi, o.Bar.Phi, vertical: true, aggregate) : need, overlap, o.Bar.Member == r.Bar.Member, LongestLap * Math.Max(r.Bar.Phi, o.Bar.Phi));
+            }
+
+            // Pernas dos ganchos: uma ao lado da outra, ou no caminho da barra.
+            foreach (var (s, length) in r.Legs)
+            {
+                foreach (var (os, other) in o.Legs)
+                {
+                    var along = Math.Min(Math.Max(at.Z, at.Z + r.Up * length), Math.Max(o.Seat.Z, o.Seat.Z + o.Up * other))
+                        - Math.Max(Math.Min(at.Z, at.Z + r.Up * length), Math.Min(o.Seat.Z, o.Seat.Z + o.Up * other));
+                    if (along > 1e-6)
+                        cost += Gap(Math.Sqrt((s - os) * (s - os) + dy * dy) - reach, need, along, o.Bar.Member == r.Bar.Member);
+                }
+
+                if (Crosses(s, at.Z, r.Up * length, o.S0, o.S1, o.Seat.Z) && Math.Abs(dy) < reach - 1e-4)
+                    cost += 3 * Tight;
+            }
+
+            foreach (var (os, other) in o.Legs)
+                if (Crosses(os, o.Seat.Z, o.Up * other, r.S0, r.S1, at.Z) && Math.Abs(dy) < reach - 1e-4)
+                    cost += 3 * Tight;
+            return cost;
+        }
+
+        // Nenhum lugar sobra para a lateral de uma das faces.
+        bool Shut(RunBar r, double own, List<RunBar> others)
+        {
+            static bool Blocks(double phi, double leg, double y) => Math.Abs(y - leg) < (phi + SideBar) / 2 - 5e-4;
+            return sideways.Any(f => f.Any(y => Blocks(r.Bar.Phi, own, y)) && f.All(y => Blocks(r.Bar.Phi, own, y) || others.Any(o => o != r && Tall(o) && Blocks(o.Bar.Phi, o.Seat.Y, y))));
         }
 
         // Barra com perna que desce pelas alturas das laterais.

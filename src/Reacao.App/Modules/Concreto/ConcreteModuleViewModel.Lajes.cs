@@ -147,6 +147,9 @@ public sealed partial class ConcreteModuleViewModel
         var plate = model.Plates.First(p => p.Id == item.Id);
         string Num(double v, string f = "0.##") => double.IsFinite(v) ? v.ToString(f, _l.Culture) : "—";
 
+        string Shores(string kind) => LatticeShoring.Of(plate) is not { } e ? "" : e.Lines == 0 ? _l[$"slabPlan.{kind}.noShores"]
+            : _l.Format($"slabPlan.{kind}.{(e.Lines == 1 ? "shore" : "shores")}", e.Lines, Num(e.Spacing), Num(e.LineLoad, "0.0"));
+
         // As necessária pelas cascas ou pela nervura, quando há resultados; sem ela, só as malhas gravadas.
         (double, double, double, double)? required = null;
         var set = _results();
@@ -166,7 +169,7 @@ public sealed partial class ConcreteModuleViewModel
             {
                 required = (row.AsBottomX, row.AsBottomY, row.AsTopX, row.AsTopY);
                 SlabRequiredText = _l.Format("concreteModule.slab.required", Num(row.AsBottomX * 1e4), Num(row.AsBottomY * 1e4),
-                    Num(row.AsTopX * 1e4), Num(row.AsTopY * 1e4));
+                    Num(row.AsTopX * 1e4), Num(row.AsTopY * 1e4)) + (Shores("plank") is { Length: > 0 } text ? "\n" + text : "");
             }
             else
                 SlabMessage = row.Error!;
@@ -179,8 +182,7 @@ public sealed partial class ConcreteModuleViewModel
                 ConcreteMemberDesigner.JoistChord(plate) is var (area, phi, count) ? _l.Format(area >= rib.AsPerRib ? "slabPlan.rib.chordEnough" : "slabPlan.rib.chord",
                     plate.System!.Product!, Num(phi * 1000, "0.0"), Num(area * 1e4), Num((rib.AsPerRib - area) * 1e4), count) : "",
                 plate.System is { PinnedRibs: true } && rib.AsTopPerRib <= 0 ? _l["slabPlan.rib.pinned"] : "",
-                LatticeShoring.Of(plate) is { } shores ? shores.Lines == 0 ? _l["slabPlan.rib.noShores"]
-                    : _l.Format(shores.Lines == 1 ? "slabPlan.rib.shore" : "slabPlan.rib.shores", shores.Lines, Num(shores.Spacing), Num(shores.LineLoad, "0.0")) : "",
+                Shores("rib"),
             }.Where(t => t.Length > 0));
         else if (!SlabIsMesh)
             SlabMessage = _l["slabPlan.rib.failed"];

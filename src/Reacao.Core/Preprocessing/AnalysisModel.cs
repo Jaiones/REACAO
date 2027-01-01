@@ -572,7 +572,7 @@ public sealed class AnalysisModel
         var region = (plate.Regions ?? []).FirstOrDefault(r => r.Kind != SlabRegionKind.Recess && r.Thickness is not null && InsidePlate(plate with { Outline = r.Outline, Openings = null }, p, 0));
         return region?.Thickness is { } solid ? (solid, solid) : plate.System switch
         {
-            null or { Type: SlabType.Solid or SlabType.PostTensioned } => (plate.Thickness, plate.Thickness),
+            null or { IsSolid: true } or { Type: SlabType.PostTensioned } => (plate.Thickness, plate.Thickness),
             { Type: SlabType.Ribbed, TwoWay: true, TotalHeight: { } h } => (SlabThickness(plate, []).Membrane, h),
             { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist, Topping: { } hf, TotalHeight: { } h } => (hf, h),
             _ => (0, plate.Thickness),
@@ -1117,7 +1117,7 @@ public sealed class AnalysisModel
     {
         switch (plate.System)
         {
-            case null or { Type: SlabType.Solid }:
+            case null or { IsSolid: true }:
                 return (plate.Thickness, null);
             case { Type: SlabType.Ribbed, TwoWay: true, RibSpacing: { } s, RibWidth: { } bw, TotalHeight: { } h, Topping: { } hf }:
                 var web = h - hf;

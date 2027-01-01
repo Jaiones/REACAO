@@ -700,7 +700,13 @@ public sealed partial class ToolOptions : ObservableObject
         foreach (var m in PlateMaterialChoices(document))
             PlateMaterials.Add(m);
 
-        PlateMaterial = PlateMaterials.FirstOrDefault(m => m.Name == keepPlate) ?? PlateMaterials.FirstOrDefault(m => m.Name == "C30") ?? PlateMaterials.First();
+        // O concreto que a estrutura já usa vem antes do C30 fixo: a casa com vigas e pilares C25 ganhava lajes C30 caladas.
+        var concretes = document.Plates.Values.Select(p => p.Material.Name)
+            .Concat(document.Members.Values.Where(m => Reacao.Codes.Concrete.ConcreteMemberDesigner.IsConcrete(m.Material)).Select(m => m.Material.Name))
+            .GroupBy(n => n).OrderByDescending(g => g.Count()).Select(g => g.Key).ToList();
+        PlateMaterial = PlateMaterials.FirstOrDefault(m => m.Name == keepPlate && (concretes.Count == 0 || concretes.Contains(m.Name)))
+                        ?? PlateMaterials.FirstOrDefault(m => concretes.Count > 0 && m.Name == concretes[0])
+                        ?? PlateMaterials.FirstOrDefault(m => m.Name == keepPlate) ?? PlateMaterials.FirstOrDefault(m => m.Name == "C30") ?? PlateMaterials.First();
 
         var kind = MemberKind?.Value ?? Editor.Editing.MemberKind.Frame;
         MemberKindChoices.Clear();

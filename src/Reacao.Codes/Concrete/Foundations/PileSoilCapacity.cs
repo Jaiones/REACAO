@@ -81,8 +81,7 @@ public static class PileSoilCapacity
         // N da ponta: média dela com a leitura de cima e a de baixo; as do fuste vão de 3 a 15, ou a 50 na estaca de deslocamento, sem as da ponta.
         var above = Math.Max(at - 1, 1);
         var limit = pile.Type is PileType.Franki or PileType.Precast ? MaxN : 15;
-        var own = shaft.Where(x => x.Depth < at - 1).ToList();
-        var nl = (own.Count > 0 ? own : shaft).Select(x => (double)Math.Clamp(N(x.Depth), 3, limit)).DefaultIfEmpty(3).Average();
+        var nl = shaft.Where(x => x.Depth < at - 1).Select(x => (double)Math.Clamp(N(x.Depth), 3, limit)).DefaultIfEmpty(3).Average();
         var decourt = Result("Décourt-Quaresma", Factors(pile.Type, tipSoil.Group).Tip * tipSoil.C * (N(above) + N(at) + N(at + 1)) / 3.0 * area,
             around * 10 * (nl / 3 + 1) * shaft.Sum(x => Factors(pile.Type, Soil(spt[x.Depth - 1].Soil).Group).Shaft * x.Run));
         // Segurança parcial do próprio método: 4 na ponta e 1,3 no atrito.

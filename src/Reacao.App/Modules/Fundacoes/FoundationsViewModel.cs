@@ -208,14 +208,14 @@ public sealed partial class FoundationsViewModel : ObservableObject
 
         SuggestCapExtras(v[2], v[3]);
         var office = Reacao.Editor.Results.FoundationChecks.Criteria(_document.DesignCriteria);
-        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && !IsCapExtra(r.Position) && !IsBeam(r)))
+        foreach (var row in Bars.Where(r => r.Required is > 0 && double.IsFinite(r.Required.Value) && (!IsPileCap || !IsCapExtra(r.Position)) && !IsBeam(r)))
         {
             var ring = row.Position == CapBars.Sides;
             var rows = FourPiles ? 2 : ring ? int.Parse(Piles, CultureInfo.InvariantCulture) : 1; // filas ou lados: a área e as barras de cada um na faixa da estaca
-            var width = FourPiles ? Math.Max(v[3], 0.2) : row.Position == "a" ? v[1] : row.Position == "b" ? v[0] : Math.Max(v[3], 0.2);
+            var width = FourPiles ? Math.Max(v[3], 0.2) : row.Position is "a" or CapBars.TopA ? v[1] : row.Position is "b" or CapBars.TopB ? v[0] : Math.Max(v[3], 0.2);
             try
             {
-                var mesh = !FourPiles && row.Position is ("a" or "b");
+                var mesh = !FourPiles && row.Position is ("a" or "b" or CapBars.TopA or CapBars.TopB);
                 var bars = mesh ? FoundationDesigner.MeshBars(row.Required!.Value / 1e4, width - 2 * v[2], office.FootingBarDiameters) : null;
                 bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, office.Aggregate, office.FootingBarDiameters);
                 // Os lados se cruzam um por cima do outro: o de cima tem menos altura útil e pede mais aço.
@@ -273,12 +273,24 @@ public sealed partial class FoundationsViewModel : ObservableObject
             (cut.Required, whole.Required) = (Math.Min(total, area), Math.Max(total - area, 0));
     }
 
-    private static bool IsCapExtra(string position) => position is CapBars.TopA or CapBars.TopB or CapBars.Suspension;
+    private static bool IsCapExtra(string position) => position is CapBars.TopA or CapBars.TopB or CapBars.Suspension or CapBars.Hoops;
 
     /// <summary>Barras de cima, por fila de estacas, e estribos de suspensão, por lado do bloco: a menor bitola com 10 cm ou mais entre eles.</summary>
     private void SuggestCapExtras(double cover, double diameter)
     {
-        if (!IsPileCap || !int.TryParse(Piles.Trim(), out var count) || count < 2 || Parse(Spacing) is not { } spacing)
+        if (!IsPileCap || !int.TryParse(Piles.Trim(), out var count))
+            return;
+        // Uma estaca: os horizontais na altura toda, a cada 15 cm no máximo e com 10 cm ou mais quando a bitola dá.
+        if (count == 1 && Bars.FirstOrDefault(r => r.Position == CapBars.Hoops) is { Required: > 0 } rings && Parse(H) is { } height)
+        {
+            var run = height - 2 * cover;
+            var all = new[] { 0.0063, 0.008, 0.010, 0.0125, 0.016 }.Select(phi => (Diameter: phi, Count: Math.Max((int)Math.Ceiling(run / 0.15 - 1e-9) + 1,
+                (int)Math.Ceiling(rings.Required!.Value / 1e4 / (Math.PI * phi * phi / 2) - 1e-9)))).ToList();
+            var pick = all.FirstOrDefault(o => run / (o.Count - 1) >= 0.10 - 1e-9, all[^1]);
+            (rings.Diameter, rings.Count, rings.Spacing) = (Num(pick.Diameter * 1000), pick.Count.ToString(CultureInfo.InvariantCulture), "");
+        }
+
+        if (count < 2 || Parse(Spacing) is not { } spacing)
             return;
         var piles = Ring(count, spacing);
         foreach (var row in Bars.Where(r => IsCapExtra(r.Position) && r.Required is > 0 && double.IsFinite(r.Required.Value)))
@@ -323,10 +335,13 @@ public sealed partial class FoundationsViewModel : ObservableObject
         foreach (var sym in result.Checks.SelectMany(c => c.Trail.All()).SelectMany(t => t.Symbols))
         {
             var position = sym.Name switch { "As,a" or "As,x" => "a", "As,b" or "As,y" => "b", "As" => "tirante",
-                "As,sup,a" => CapBars.TopA, "As,sup,b" => CapBars.TopB, "As,susp" => CapBars.Suspension, _ => null };
-            if (position is not null && double.IsFinite(sym.Value) && (!IsCapExtra(position) || (IsPileCap && sym.Value > 1e-6)))
+                "As,sup,a" => CapBars.TopA, "As,sup,b" => CapBars.TopB, "As,susp" => CapBars.Suspension, "As,estribos" => CapBars.Hoops, _ => null };
+            if (position is not null && double.IsFinite(sym.Value) && (!IsCapExtra(position) || ((IsPileCap || Topped(position)) && sym.Value > 1e-6)))
                 required[position] = Math.Max(required.GetValueOrDefault(position), sym.Value);
         }
+
+        // Sapata com o pilar tracionado: só onde o concreto simples não basta ou a posição já está na lista.
+        bool Topped(string position) => !IsCombined && (result.Notes.Any(n => n.Id is "TIRANTE_DE_CIMA" or "SAPATA_FACE_SUPERIOR" && n.Message.Contains($"\"{position}\"", StringComparison.Ordinal)) || Bars.Any(b => b.Position == position));
 
         if (result.Checks.FirstOrDefault(c => c.Id == "VIGA_ALAVANCA_SECAO") is { } lever)
         {
@@ -759,7 +774,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
                 continue;
-            var r = state.Reaction(node);
+            var r = Reacao.Editor.Results.FoundationChecks.Reaction(set, state, c.Name, node);
             // O pilar age na fundação com o oposto da reação: N = Fz (compressão), Ha = −Fx, Hb = −Fy, Ma = −My
             // (plano de a, x) e Mb = Mx (plano de b, y), para que Ma + Ha·h e Mb + Hb·h sejam os momentos na base.
             Loads.Add(new FootingLoadRow(c.Name, Text(r.Fz), Text(-r.My), Text(r.Mx), c.Ultimate, Text(-r.Fx), Text(-r.Fy)));
@@ -853,17 +868,23 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var support = record.Columns[0].Node;
         FoundationLoad Centered(FoundationLoad l) => Reacao.Editor.Results.FoundationChecks.AtCenter(record, support,
             _document.Nodes.TryGetValue(support, out var at) ? (at.X, at.Y) : (0, 0), _loadsFrom is null ? null : _results().Model, l.N, l.Ma, l.Mb) is var (ma, mb) ? l with { Ma = ma, Mb = mb } : l;
-        var first = loads.Select(Centered).Select(ToAxes).ToList();
+        // O pórtico da viga alavanca sai da mesma análise que trouxe a tabela, não da mais recente.
+        var tableResults = _loadsFrom is { } source && source.Results.TryGetTarget(out var loaded) ? loaded : _results();
+        // Com a tabela trazida do cálculo, o empuxo da viga alavanca já está nas horizontais.
+        FoundationLoad Levered(FoundationLoad l) => _loadsFrom?.Node == support.ToString(CultureInfo.InvariantCulture) ? l with { LeverFrame = Reacao.Editor.Results.FoundationChecks.LeverFrame(tableResults, record, l.Combination) } : l;
+        var first = Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, support, [.. loads.Select(Centered).Select(ToAxes).Select(Levered)], SecondColumnLoads);
         // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de
         // serviço, o que tirava os momentos dele do solo, contra a segurança). Sem resultado do nó 2, fica o N2 digitado, com nota.
         var fromModel = IsCombined ? SecondColumnLoads(record.Columns[1].Node) : [];
         var second = fromModel.Count > 0
-            ? fromModel.Select(ToAxes).ToList()
+            ? [.. Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, record.Columns[1].Node, [.. fromModel.Select(ToAxes)], SecondColumnLoads)]
             : loads.Where(l => !l.Ultimate).Select(l => new FoundationLoad(l.Combination, false, Parse(N2) ?? 0)).ToList();
         if (IsCombined && fromModel.Count == 0)
             Notes.Add(_l["foundations.note.secondOnlyN"]);
         var loadsAt = (int n) => (IReadOnlyList<FoundationLoad>)(n == record.Columns[0].Node ? first : second);
         var result = Reacao.Editor.Results.FoundationChecks.Check(model, record, loadsAt);
+        if (_results() is { Model: not null } computed)
+            result = Reacao.Editor.Results.FoundationChecks.WithStarters(model, record, result, new ResultDesignForces(computed));
 
         _checked = (record, result, model, loadsAt);
         ShowRequired(result);
@@ -890,7 +911,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Esforços do pilar 2 da associada em cada combinação do último cálculo, na mesma convenção da aba Cargas (eixos do
+    /// Esforços do pilar 2 da associada, ou do pilar de divisa que se apoia nesta fundação, em cada combinação do último cálculo, na mesma convenção da aba Cargas (eixos do
     /// modelo); vazio sem resultado ou sem apoio no nó.
     /// </summary>
     private List<FoundationLoad> SecondColumnLoads(int node)
@@ -903,7 +924,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             if (set.States.FirstOrDefault(x => x.Name == c.Name)?.State is not { } state)
                 continue;
-            var r = state.Reaction(node);
+            var r = Reacao.Editor.Results.FoundationChecks.Reaction(set, state, c.Name, node);
             list.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, -r.My, r.Mx, -r.Fx, -r.Fy));
         }
 

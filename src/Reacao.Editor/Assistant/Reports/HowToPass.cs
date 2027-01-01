@@ -28,6 +28,12 @@ public static partial class AssistantReports
         var row = why.Barras.FirstOrDefault();
         if (row is null)
             return new HowToPassReport(source, null, [], why.Aviso ?? "A barra não foi verificada: veja as mensagens.");
+        // Já passa: refazer o cálculo com outras seções (cada uma é a análise inteira) não responde nada. A pendência não some
+        // trocando a seção: ela pede o que a nota diz.
+        if (row.Situacao == "atende")
+            return new HowToPassReport(source, row, [], $"A barra {barra} já atende (aproveitamento {row.Aproveitamento:0.###}): não há o que trocar. Repita a verificação que governa.");
+        if (row.Situacao == AtendeComPendencia)
+            return new HowToPassReport(source, row, [], $"A barra {barra} atende no que foi verificado, com pendência: trocar a seção não tira a pendência. Leia as notas ao usuário; elas dizem o que falta conferir ou gravar.");
         var member = document.Members[barra];
         if (ConcreteMemberDesigner.IsConcrete(member.Material)
             && System.Text.RegularExpressions.Regex.Match(member.Section.Name, @"^Ret (\d+)x(\d+)$") is { Success: true } ret)
@@ -93,6 +99,7 @@ public static partial class AssistantReports
         double Kg(double area) => area * member.Material.UnitWeight / 9.80665 * 1000;
         static double R(double v, int d = 3) => Math.Round(v, d);
         var current = Kg(member.Section.Area);
+        var forces = new ResultDesignForces(Analyze(document));
         var options = new List<PassOption>();
         var tried = 0;
         // Pilar (pela função ou em pé): os dois lados podem crescer, do menor acréscimo de área para o maior.
@@ -108,8 +115,11 @@ public static partial class AssistantReports
             var name = $"Ret {width}x{depth}";
             if (!ConcreteSections.TryParse(name, out var profile) || profile is null)
                 continue;
-            tried++;
             var doc = PropertyEdits.SetMembers([barra], new MemberChanges { Section = profile.ToCoreSection() }).Apply(document);
+            // triagem com os esforços de agora, como no aço: só o que passa vai ao cálculo refeito
+            if (Design(ModelBridge.ToModel(doc), forces, [barra]).Results.Single().Status != CheckStatus.Ok)
+                continue;
+            tried++;
             var r = Design(ModelBridge.ToModel(doc), new ResultDesignForces(AnalysisRunner.Run(doc, version: 0, Cancel.Value)), [barra]).Results.Single();
             if (r.Status != CheckStatus.Ok)
                 continue;
