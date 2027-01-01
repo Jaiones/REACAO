@@ -107,6 +107,12 @@ public sealed record TimeHistoryOptions
 
     /// <summary>Amortecimento de Rayleigh C = a·M + b·K: coeficiente b (proporcional à rigidez).</summary>
     public double StiffnessProportional { get; init; }
+
+    /// <summary>
+    /// Superposição modal: soma a resposta estática dos modos que ficaram de fora (correção estática, ou aceleração
+    /// modal), para a carga e para a aceleração da base. Falso = só os modos calculados.
+    /// </summary>
+    public bool StaticCorrection { get; init; } = true;
 }
 
 /// <summary>
@@ -237,6 +243,8 @@ public static class TimeHistoryAnalysis
             basis.Add(() => ModalAnalysis.Recover(model, modal.Stiffness, vector));
         }
 
+        if (options.StaticCorrection)
+            AddStaticCorrection(modal, load, options, times, basis, coordinates);
         AddFixedState(basis, coordinates, fixedState, options, times);
         return new TimeHistoryResult(times, basis, coordinates.ToArray());
     }
@@ -502,6 +510,45 @@ public static class TimeHistoryAnalysis
         var zeros = new double[snapshot.Independent.Length];
         fixedState = () => ModalAnalysis.Recover(model, axial, zeros, loadCase);
         return snapshot.ReducedLoad;
+    }
+
+    /// <summary>
+    /// Correção estática dos modos cortados (Cook, Malkus e Plesha, 3ª ed., seç. 13.11; Chopra, Dynamics of Structures,
+    /// seç. 12.12): para cada excitação f·g(t), os modos de fora respondem quase estáticos, com
+    /// u_c = K⁻¹·f − Σ φᵢ·(φᵢᵀ·f)/ωᵢ², somado com a coordenada g(t). Na base, f = −M·r e g(t) = a_g(t).
+    /// </summary>
+    private static void AddStaticCorrection(ModalResult modal, double[]? load, TimeHistoryOptions options, double[] times,
+        List<Func<AnalysisResult>> basis, List<double[]> coordinates)
+    {
+        if (modal.Snapshot is not { } snapshot || modal.Model is not { } model)
+            return;
+        var excitations = new List<(double[] Force, double[] Factor)>();
+        if (load is not null)
+            excitations.Add((load, times.Select(t => LoadFactor(options, t)).ToArray()));
+        if (options.GroundAcceleration is { } ground && snapshot.Extra is { } mass)
+            excitations.Add((mass.Multiply(snapshot.Influence((int)options.GroundDirection)).Select(x => -x).ToArray(), times.Select(ground.At).ToArray()));
+        if (excitations.Count == 0)
+            return;
+        var chol = Cholesky.TryFactor(snapshot.Stiffness, out _);
+        if (chol is null)
+            return;
+        foreach (var (force, factor) in excitations)
+        {
+            var u = chol.Solve(force);
+            var full = ModalAnalysis.Dot(u, force);
+            foreach (var mode in modal.Modes)
+            {
+                var c = ModalAnalysis.Dot(mode.Vector, force) / (mode.AngularFrequency * mode.AngularFrequency);
+                for (var i = 0; i < u.Length; i++)
+                    u[i] -= c * mode.Vector[i];
+            }
+
+            // Energia estática que sobra fora dos modos: desprezível quando eles já a levam quase toda.
+            if (!(full > 0) || ModalAnalysis.Dot(u, force) <= 1e-9 * full)
+                continue;
+            basis.Add(() => ModalAnalysis.Recover(model, modal.Stiffness, u));
+            coordinates.Add(factor);
+        }
     }
 
     private static void AddFixedState(
