@@ -250,6 +250,24 @@ public class PileCapUpliftTests
             { SoilPressure = 300, FillHeight = 0, Bars = [new("a", 0.0125, 11), new("b", 0.0125, 11)] }, _ => [new("ELS", false, 500), new("ELU", true, 700)], _ => (0, 0)).Checks, c => c.Id == "ANCORAGEM_TIRANTE");
     }
 
+    [Fact]
+    public void FlexibleCapAndPileOutsideItAreNotCheckedInSilence()
+    {
+        // NBR 6118:2023, 22.7.1: pilar 30 em bloco de 2,40 pede h ≥ (2,40 − 0,30)/3 = 0,70 m. Com 0,60 a biela tem tg θ = 0,54/0,825 = 0,65, dentro do
+        // limite de 0,57, e o bloco saía como atendido.
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.3, 0.3)], 2.4, 0.6, 0.6, 0.05, 25_000)
+        { PileDiameter = 0.3, PileCapacity = 450, FillHeight = 0, Piles = [new(-0.9, 0), new(0.9, 0)] };
+        MemberCheckResult Check(Foundation x) => FoundationDesigner.Check(x, _ => [new("ELS", false, 200), new("ELU", true, 280)], _ => (0, 0));
+        var low = Check(f);
+        Assert.All(low.Checks, c => Assert.True(c.Ok));
+        Assert.DoesNotContain(low.Notes, n => n.Id == "ANGULO_BIELA");
+        Assert.Contains("0,7 m", Assert.Single(low.Notes, n => n.Id == "BLOCO_FLEXIVEL" && n.Kind == CriteriaIssueKind.Error).Message);
+        Assert.NotEqual(CheckStatus.Ok, low.Status);
+        Assert.DoesNotContain(Check(f with { H = 0.7 }).Notes, n => n.Id is "BLOCO_FLEXIVEL" or "ESTACA_FORA_DO_BLOCO");
+        // Estaca φ30 a 0,90 m do centro em bloco de 1,90 passa 0,90 + 0,15 − 0,95 = 10 cm da face.
+        Assert.Contains("10 cm", Assert.Single(Check(f with { A = 1.9 }).Notes, n => n.Id == "ESTACA_FORA_DO_BLOCO").Message);
+    }
+
     // Triângulo de estacas φ30 a 90 cm com 4 φ12,5 por lado: as pontas recuam até os ganchos subirem livres entre as barras do vizinho, sem
     // sair do cobrimento nem parar antes da estaca. Com 7 φ20 por lado em estacas φ50 não há lugar, e o encontro é contado.
     [Theory]

@@ -138,6 +138,30 @@ public static partial class FoundationDesigner
     }
 
     /// <summary>
+    /// Forma do bloco que o modelo de bielas supõe: rígido, h ≥ (a − ap)/3 nas duas direções (22.7.1, com a maior aba dobrada quando o pilar sai do
+    /// centro), e cada estaca inteira embaixo dele. O flexível pede flexão, cortante e punção (22.7.3), que não são feitas aqui.
+    /// </summary>
+    private static MemberCheckResult WithCapShape(Foundation f, MemberCheckResult result)
+    {
+        if (f.Kind != FoundationKind.PileCap || f.Piles is not { Count: > 0 } piles || f.Columns.Count == 0 || result.Checks.Count == 0)
+            return result;
+        var ptBr = CultureInfo.GetCultureInfo("pt-BR");
+        var notes = result.Notes.ToList();
+        var (oa, ob) = OffsetAxes(f);
+        var rigid = Math.Max(f.A + 2 * Math.Abs(oa) - f.Columns[0].Ap, f.B + 2 * Math.Abs(ob) - f.Columns[0].Bp) / 3;
+        // Com uma estaca a carga desce direto do pilar a ela: não há aba que trabalhe.
+        if (piles.Count > 1 && f.H < rigid - 1e-6)
+            notes.Add(new(CriteriaIssueKind.Error, "BLOCO_FLEXIVEL", string.Format(ptBr,
+                "Bloco flexível: a altura de {0:0.##} m é menor que um terço da aba, {1:0.##} m, e as bielas não bastam (faltam flexão, cortante e punção). Aumente a altura até {1:0.##} m ou aproxime as estacas.",
+                f.H, Math.Ceiling(rigid * 100 - 1e-6) / 100), Norm with { Item = "22.7.1 e 22.7.3" }));
+        var half = (f.PileDiameter ?? 0) / 2;
+        if (piles.Max(p => Math.Max(Math.Abs(p.X) - f.A / 2, Math.Abs(p.Y) - f.B / 2)) + half is > 1e-6 and var over)
+            notes.Add(new(CriteriaIssueKind.Error, "ESTACA_FORA_DO_BLOCO", string.Format(ptBr,
+                "Alguma estaca passa {0:0.#} cm da face do bloco em planta: a biela não teria onde apoiar. Aumente o bloco ou aproxime as estacas.", over * 100), Norm with { Item = "22.7" }));
+        return result with { Notes = notes };
+    }
+
+    /// <summary>
     /// Ancoragem do tirante do bloco (22.7.4.1.1) a partir da face de dentro da estaca, com o gancho da ponta (α = 0,7, 9.4.2.5: a faixa fica longe da
     /// face lateral) e a compressão da estaca sobre as barras, que a norma deixa contar: 1 − 0,04·p ≥ 0,7, p em MPa (EN 1992-1-1, 8.4.4, α5).
     /// shortcut: p é o da reação média da combinação da biela; com momento, a estaca menos carregada aperta menos as barras, mas o tirante já

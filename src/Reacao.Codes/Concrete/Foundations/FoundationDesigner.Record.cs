@@ -40,7 +40,7 @@ public static partial class FoundationDesigner
         if (f.Kind != FoundationKind.PileCap)
             result = WithTop(f, result, seismic);
         if (f.Columns.Count > 0)
-            result = WithPile(f, result, loadsAt(f.Columns[0].Node), criteria ?? ConcreteCriteria.Default);
+            result = WithPile(f, WithCapShape(f, result), loadsAt(f.Columns[0].Node), criteria ?? ConcreteCriteria.Default);
         if (result.Checks.Count > 0)
             result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
         // Sapata isolada com lado abaixo de 60 cm em planta (NBR 6122:2019, 7.7.1).
