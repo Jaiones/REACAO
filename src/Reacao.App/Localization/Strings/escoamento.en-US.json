@@ -5,6 +5,7 @@
   "openfoam.flow.view": "View",
   "openfoam.flow.plan": "Plan, at mid height",
   "openfoam.flow.section": "Section along the wind",
+  "openfoam.flow.cpLegend": "Face Cp: red up to {0} (pressure), blue down to {1} (suction); the strongest colour is the largest value",
   "openfoam.flow.legend": "Speed from 0 to {0} m/s",
   "openfoam.flow.missing": "This run did not save the flow fields. Run it again to see the wind."
 }

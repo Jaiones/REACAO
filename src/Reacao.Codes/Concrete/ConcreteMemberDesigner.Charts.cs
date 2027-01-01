@@ -156,9 +156,11 @@ public sealed partial class ConcreteMemberDesigner
             var points = Enumerable.Range(0, n + 1).Select(i => x0 + (x1 - x0) * i / n).Select(x =>
             {
                 double Moment(Func<BeamEnvelopePoint, double> value) => Math.Max(0, BeamDetailing.Shifted(detail.Envelope, x, detail.Result.Shift, value));
+                // A tração normal, com o mesmo z = 0,9·d do corte das barras.
+                double Pulled(Func<BeamEnvelopePoint, double> value, bool bottom) => Moment(value) / (0.9 * (h - Edge(bottom)) * Nbr6118.Fyd(500_000));
                 var (positive, negative) = (Flexure(true, Moment(p => p.MPositive)), Flexure(false, Moment(p => -p.MNegative)));
-                return new BeamSteelPoint(x, Math.Max(positive.AsRequired, negative.AsCompression) + detail.Torsion.Face,
-                    Math.Max(negative.AsRequired, positive.AsCompression) + detail.Torsion.Face, Have(true, x), Have(false, x));
+                return new BeamSteelPoint(x, Math.Max(positive.AsRequired, negative.AsCompression) + detail.Torsion.Face + Pulled(p => p.BottomPull, true),
+                    Math.Max(negative.AsRequired, positive.AsCompression) + detail.Torsion.Face + Pulled(p => p.TopPull, false), Have(true, x), Have(false, x));
             }).ToList();
             return new BeamSteelChart(points, Flexure(true, 0).AsMin, Flexure(false, 0).AsMin, [.. bars.Where(k => k.Mark.Length > 0)], start, end);
         }

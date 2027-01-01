@@ -236,6 +236,10 @@ public sealed partial class ConcreteMemberDesigner
                 return r;
             // Pilar: o que o detalhamento não fecha, fora a As, que a flexo-compressão e ARMADURA_ADOTADA já cobram.
             if (model.EffectiveDesign(m).Role == MemberRole.Column)
+            {
+                // Barras inclinadas do canto que abre: a nota passa a dizer quais saíram e o que falta.
+                if (r.Notes.Any(n => n.Id == "NO_ABRINDO") && ColumnCage(model, m.Id, forces) is { } cage && OpeningCornerBars(model, m.Id, forces, cage.Bars) is { Complete: true, Bars: { Count: > 0 } inclined })
+                    r = r with { Notes = [.. r.Notes.Select(n => n.Id == "NO_ABRINDO" ? WithInclinedBars(n, inclined) : n)] };
                 return r with
                 {
                     Notes = !ThinLapStirrups(model, m.Id, forces) ? r.Notes : [.. r.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "ESTRIBO_FINO_NA_EMENDA",
@@ -248,12 +252,17 @@ public sealed partial class ConcreteMemberDesigner
                             Step(c.Id, c.Title, "", u, Sym("limite", c.Required, c.Unit, "pedido pela norma"), Sym("adotado", c.Provided, c.Unit, "do detalhamento"))) { Forces = r.Checks[0].Forces };
                     })],
                 };
+            }
+
             if (SavedBeamDetail(model, r.MemberId, forces) is not { } d)
                 return r;
             var at = r.Checks.FirstOrDefault(c => c.Id == "CORTANTE") ?? r.Checks[0];
+            var lowered = LoweredBars(model, m, d, forces).ToList();
             return r with
             {
-                Notes = [.. r.Notes, .. new[] { m.Start, m.End }.Where(n => d.Result.Checks.Any(c => !c.Ok && double.IsNaN(c.Provided)) && EndSupportOf(model, m, n, forces).Unknown).Select(n =>
+                Notes = [.. r.Notes, .. AnchorageNotes(model, m, d, forces), .. BeamRebars(model, m.Id, forces) is { ThinLaps: true } ? [new CriteriaIssue(CriteriaIssueKind.Note, "ESTRIBO_FINO_NA_EMENDA",
+                        "Numa emenda das barras os estribos só somam, em cada terço extremo, a força de uma barra emendada com passo menor que 3 cm, que não se monta: use estribo mais grosso ou barra mais fina.",
+                        Norm with { Item = "9.5.2.4" })] : Array.Empty<CriteriaIssue>(), .. new[] { m.Start, m.End }.Where(n => d.Result.Checks.Any(c => !c.Ok && double.IsNaN(c.Provided)) && EndSupportOf(model, m, n, forces).Unknown).Select(n =>
                 {
                     var on = Carrier(model, m, n, forces)!;
                     var why = WebOf(on) is var (_, height) && height < d.Height - 1e-3 && !IsRole(model, on, MemberRole.Column)
@@ -262,7 +271,7 @@ public sealed partial class ConcreteMemberDesigner
                     return new CriteriaIssue(CriteriaIssueKind.Error, "ANCORAGEM_APOIO_PENDENTE", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                         $"Ancoragem das barras de baixo não verificada no nó {n.Id}: a peça {on.Id}, que apoia esta viga, {why}. Pedidos {d.Result.Checks.First(c => double.IsNaN(c.Provided)).Required * 100:0.0} cm."), Norm with { Item = "18.3.2.4.1" });
                 }), .. new[] { m.Start, m.End }.Where(n => ContinuesAt(model, m, n) is null && EndSupportOf(model, m, n, forces) is { Width: <= 0, Unknown: false } && (model.GetSupport(n.Id) is not null || WallBelow(model, n)) && EndShear(m, n, forces) > 0)
-                    .Select(n => new CriteriaIssue(CriteriaIssueKind.Note, "ANCORAGEM_APOIO_SEM_LARGURA", $"A ancoragem das barras de baixo no nó {n.Id} não foi conferida: a largura do apoio não está no modelo. Confira à mão ou lance o pilar.", Norm with { Item = "18.3.2.4.1" }))],
+                    .Select(n => new CriteriaIssue(CriteriaIssueKind.Note, "ANCORAGEM_APOIO_SEM_LARGURA", $"A ancoragem das barras de baixo{(d.Envelope[n == m.Start ? 0 : ^1].MNegative < 0.02 * d.Envelope.Min(p => p.MNegative) ? " e de cima" : "")} no nó {n.Id} não foi conferida: a largura do apoio não está no modelo. Confira à mão ou lance o pilar.", Norm with { Item = "18.3.2.4.1" })), .. AlmostAligned(model, m)],
                 Checks = [.. r.Checks, .. d.Result.Checks.Where(c => !c.Ok && c.Id == "RAMOS_ESTRIBO")
                     .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Provided / c.Required,
                         Step(c.Id, c.Title, "st ≤ st,máx", c.Provided / c.Required, Sym("st", c.Provided, "m", "entre ramos vizinhos"), Sym("st,máx", c.Required, "m", "18.3.3.2")))
@@ -273,6 +282,10 @@ public sealed partial class ConcreteMemberDesigner
                     .. d.Result.Checks.Where(c => !c.Ok && c.Id == "DOBRA_NO_PORTICO")
                     .Select(c => new MemberCheck(c.Id, c.Title, Norm with { Item = c.Item }, at.Combination, at.X, c.Required / Math.Max(c.Provided, 1e-3),
                         Step(c.Id, c.Title, "D ≥ 15φ·σs/fyd", c.Required / Math.Max(c.Provided, 1e-3), Sym("D,nec", c.Required, "m", "pino pedido"), Sym("D", c.Provided, "m", "que cabe no apoio")))
+                        { Forces = at.Forces }),
+                    // A barra que desceu de camada ao se acertar com as vizinhas, no braço que sobrou.
+                    .. lowered.Select(x => new MemberCheck("ARMADURA_DESCIDA", $"Armadura {(x.Bottom ? "inferior" : "superior")} com as barras na camada em que couberam", Norm with { Item = "17.2.2" }, at.Combination, at.X, x.Required / x.Given,
+                        Step("ARMADURA_DESCIDA", "Armadura × braço com as barras na camada em que couberam", "As,nec·d ≤ ΣAs,i·d_i", x.Required / x.Given, Sym("As,nec·d", x.Required * 1e6, "cm³", "pedida, com a altura útil do detalhamento"), Sym("ΣAs,i·d_i", x.Given * 1e6, "cm³", "barras nas camadas do desenho")))
                         { Forces = at.Forces }),
                     // Barras a menos no d real delas: a bitola e as camadas afastam o centro da face mais que os 1,5 cm da flexão.
                     .. d.Result.Checks.Where(c => !c.Ok && (c.Id is "AS_INFERIOR" or "AS_SUPERIOR" && !r.Checks.Any(k => k.Id == "ARMADURA_ADOTADA" && k.Utilization > 1)))
@@ -285,6 +298,41 @@ public sealed partial class ConcreteMemberDesigner
                         { Forces = at.Forces })],
             };
         })];
+    }
+
+    // Vigas da mesma largura que seguem uma da outra com um desvio pequeno em planta (planta traçada à mão, nó fora de lugar): para o detalhamento são duas
+    // linhas, cada uma com gancho no apoio, e as barras das duas disputam o mesmo pilar.
+    // shortcut: só avisa até 3°; juntar as duas pede a barra dobrada no nó e a corrida desdobrada no Arrange, se aparecer projeto com planta curva.
+    private static IEnumerable<CriteriaIssue> AlmostAligned(StructuralModel model, Member m)
+    {
+        foreach (var node in new[] { m.Start, m.End })
+        {
+            if (ContinuesAt(model, m, node) is not null)
+                continue;
+            Vector3 Away(Member o) => (o.Start == node ? o.EndPoint - o.StartPoint : o.StartPoint - o.EndPoint).Normalized();
+            foreach (var o in model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material) && IsRole(model, o, MemberRole.Beam)
+                         && WebOf(o) is var (width, _) && WebOf(m) is var (own, _) && Math.Abs(width - own) < 1e-6))
+                if (Math.Acos(Math.Clamp(-Vector3.Dot(Away(m), Away(o)), -1, 1)) is var angle && angle < 3 * Math.PI / 180)
+                    yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_QUASE_ALINHADA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                        $"No nó {node.Id} a viga {o.Id} segue esta com {angle * 180 / Math.PI:0.0#}° de desvio ({Math.Sin(angle) * o.Length * 100:0.0} cm na outra ponta). As duas saem separadas, com gancho no apoio. Se na obra é uma linha só, alinhe os nós para as barras passarem de um vão ao outro."),
+                        Norm with { Item = "18.3.2" });
+        }
+    }
+
+    // Saída da ancoragem que não cabe no apoio de extremidade, por nó: a largura que falta.
+    private static IEnumerable<CriteriaIssue> AnchorageNotes(StructuralModel model, Member m, ConcreteBeamDetail d, IDesignForces forces)
+    {
+        var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        foreach (var a in d.Result.Anchorages.Where(a => a.Room < a.Needed - 1e-9))
+        {
+            var node = a.AtStart ? m.Start : m.End;
+            var more = Math.Ceiling((a.Needed - a.Room) * 100 - 1e-6);
+            var wider = Carrier(model, m, node, forces) is { } on && !IsRole(model, on, MemberRole.Column) && WebOf(on) is var (width, _)
+                ? string.Create(pt, $"alargue a peça {on.Id}, que apoia esta viga, de {width * 100:0.#} para {width * 100 + more:0.#} cm")
+                : string.Create(pt, $"aumente em {more:0} cm a medida do apoio na direção da viga");
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "ANCORAGEM_APOIO_SAIDA", string.Create(pt,
+                $"No nó {node.Id} as barras de baixo pedem {a.Needed * 100:0.0} cm de ancoragem e cabem {a.Room * 100:0.0} cm. Saída: {wider}."), Norm with { Item = "18.3.2.4.1" });
+        }
     }
 
     /// <summary>Os mesmos avisos só da viga <paramref name="memberId"/>, contra as peças de concreto que tocam os nós dela.</summary>

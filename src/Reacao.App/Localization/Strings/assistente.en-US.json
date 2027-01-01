@@ -109,6 +109,7 @@
   "assistant.op.PolarCopyOp": "Polar copy",
   "assistant.op.WallPressureOp": "Wall pressure",
   "assistant.op.PartitionLoadOp": "Movable partitions",
+  "assistant.op.BarrierLoadOp": "Guardrail load",
   "assistant.op.VehicleImpactOp": "Vehicle impact on columns",
   "assistant.op.LoadReductionOp": "Floor uses (NBR 6120 reduction)",
   "assistant.op.ProjectConnectionsOp": "Project connections from the analysis",
