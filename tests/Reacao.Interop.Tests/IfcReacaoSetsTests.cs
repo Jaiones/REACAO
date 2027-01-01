@@ -101,6 +101,31 @@ public sealed class IfcReacaoSetsTests
     }
 
     /// <summary>
+    /// Trecho rígido e base elástica mudam o cálculo: vão em Reacao_Member e voltam iguais, com um aviso só por tipo
+    /// (antes um "não exportado" por barra).
+    /// </summary>
+    [Fact]
+    public void Rigid_offsets_and_elastic_foundation_come_back()
+    {
+        var model = new StructuralModel();
+        var (a, b, c) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), model.AddNode(3, 12, 0, 0));
+        var section = new Section("V 20x50", 0.1, 2.08e-3, 3.3e-4, 1.1e-3);
+        var bed = new ElasticFoundation(Kz: 3000, KzEnd: 4500);
+        model.AddMember(new Member(1, a, b, section, Concrete) { OffsetAtStart = new Vector3(0.15, 0, 0), OffsetAtEnd = new Vector3(-0.1, 0, 0.05) });
+        model.AddMember(new Member(2, b, c, section, Concrete) { Foundation = bed, OffsetAtEnd = new Vector3(-0.2, 0, 0) });
+
+        var export = IfcExporter.Export(model);
+        Assert.Single(export.Warnings, w => w.StartsWith("Barras 1, 2: trecho rígido", StringComparison.Ordinal));
+        Assert.Single(export.Warnings, w => w.StartsWith("Barra 2: base elástica", StringComparison.Ordinal));
+        var back = IfcImporter.Import(export.Text).Model;
+
+        Assert.Equal((new Vector3(0.15, 0, 0), new Vector3(-0.1, 0, 0.05)), (back.FindMember(1)!.OffsetAtStart, back.FindMember(1)!.OffsetAtEnd));
+        Assert.Equal((Vector3.Zero, new Vector3(-0.2, 0, 0)), (back.FindMember(2)!.OffsetAtStart, back.FindMember(2)!.OffsetAtEnd));
+        Assert.Equal(bed, back.FindMember(2)!.Foundation);
+        Assert.Null(back.FindMember(1)!.Foundation);
+    }
+
+    /// <summary>
     /// Furos na alma (formato 47): o IFC analítico leva em Reacao_Member e volta igual; o físico corta a alma com
     /// IfcOpeningElement (redondo e retangular de canto arredondado).
     /// </summary>

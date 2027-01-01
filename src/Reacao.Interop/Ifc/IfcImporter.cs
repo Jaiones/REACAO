@@ -226,6 +226,9 @@ public static class IfcImporter
             }
 
             var roll = model.Space == ModelSpace.PlaneXZ || c.Axis is null ? 0.0 : Roll(start, end, section, material, c.Axis);
+            // Trecho rígido gravado pelo Reação (a barra do arquivo vai de nó a nó); a ponta fora do nó, de outro programa, vale antes.
+            var own = IfcNames.FromJson<Vector3[]>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Offsets)) is { Length: 2 } o
+                && o.All(v => double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z)) ? o : null;
             // Ponto de inserção sem as dimensões da seção não se posiciona: fica o centroide com os deslocamentos, avisado.
             SectionPlacement? PlacementOf(int number)
             {
@@ -241,8 +244,9 @@ public static class IfcImporter
             members[c] = model.AddMember(new Member(id, start, end, section, material, behavior)
             {
                 RollAngle = roll,
-                OffsetAtStart = offsetAtStart,
-                OffsetAtEnd = offsetAtEnd,
+                OffsetAtStart = own is { Length: 2 } && offsetAtStart.IsZero && offsetAtEnd.IsZero ? own[0] : offsetAtStart,
+                OffsetAtEnd = own is { Length: 2 } && offsetAtStart.IsZero && offsetAtEnd.IsZero ? own[1] : offsetAtEnd,
+                Foundation = IfcNames.FromJson<ElasticFoundation>(Text(OwnSets(c), IfcNames.MemberSet, IfcNames.Foundation)) is { IsActive: true } bed ? bed : null,
                 AxialLimit = limit,
                 ConnectionAtStart = Connection(start),
                 ConnectionAtEnd = Connection(end),

@@ -67,7 +67,6 @@ public static class IfcExporter
         var members = new Dictionary<int, IfcStructuralCurveMember>();
         foreach (var m in model.Members.OrderBy(m => m.Id))
         {
-            Warn(m, warnings);
             if (!usages.TryGetValue((m.Section, m.Material), out var usage))
             {
                 if (!materials.TryGetValue(m.Material, out var material))
@@ -114,11 +113,20 @@ public static class IfcExporter
                 ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Modifiers, new IfcText(IfcNames.Json(modifiers))));
             if (m.Criterion is { } criterion)
                 ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Criterion, new IfcText(IfcNames.Json(criterion))));
+            if (!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero)
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Offsets, new IfcText(IfcNames.Json(new[] { m.OffsetAtStart, m.OffsetAtEnd }))));
+            if (m.Foundation is { IsActive: true } foundation)
+                ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Foundation, new IfcText(IfcNames.Json(foundation))));
             if (m.Placement is { } placement)
                 ownMember.Add(new IfcPropertySingleValue(db, IfcNames.Placement, new IfcText(IfcNames.Json(placement))));
             if (ownMember.Count > 0)
                 _ = new IfcPropertySet(member, IfcNames.MemberSet, ownMember);
         }
+
+        var ordered = model.Members.OrderBy(m => m.Id).ToList();
+        Warn(ordered, m => !m.IsPrismatic, "seção variável exportada com a seção inicial.", warnings);
+        Warn(ordered, m => !m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero, "trecho rígido só no conjunto Reacao_Member, que outros programas não leem (a barra vai de nó a nó).", warnings);
+        Warn(ordered, m => m.Foundation is { IsActive: true }, "base elástica só no conjunto Reacao_Member, que outros programas não leem.", warnings);
 
         // Lajes e paredes: superfície do modelo analítico (contorno, aberturas, espessura e material).
         var plates = new Dictionary<int, IfcStructuralSurfaceMember>();
@@ -185,23 +193,12 @@ public static class IfcExporter
         return new IfcExportResult(db.ToString(FormatIfcSerialization.STEP), warnings);
     }
 
-    private static void Warn(Member m, List<string> warnings)
+    /// <summary>Um aviso por tipo, com as barras: um por barra encheria a barra de mensagens.</summary>
+    private static void Warn(IEnumerable<Member> members, Func<Member, bool> has, string what, List<string> warnings)
     {
-        if (!m.IsPrismatic)
-        {
-            warnings.Add($"Barra {m.Id}: seção variável exportada com a seção inicial.");
-        }
-
-        if (!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero)
-        {
-            warnings.Add($"Barra {m.Id}: trecho rígido não exportado.");
-        }
-
-        if (m.Foundation is { IsActive: true })
-        {
-            warnings.Add($"Barra {m.Id}: base elástica não exportada.");
-        }
-
+        var ids = members.Where(has).Select(m => m.Id).ToList();
+        if (ids.Count > 0)
+            warnings.Add($"{(ids.Count == 1 ? "Barra" : "Barras")} {string.Join(", ", ids.Take(10))}{(ids.Count > 10 ? $" e mais {ids.Count - 10}" : "")}: {what}");
     }
 
     private static IfcStructuralLoadCase ExportCase(
@@ -557,6 +554,8 @@ internal static class IfcNames
     public const string Criterion = "Criterion";
     public const string Placement = "Placement";
     public const string Bounds = "Bounds";
+    public const string Offsets = "Offsets";
+    public const string Foundation = "Foundation";
     public const string CaseSet = "Reacao_LoadCase";
     public const string Case = "Case";
     public const string ModelSet = "Reacao_Model";
