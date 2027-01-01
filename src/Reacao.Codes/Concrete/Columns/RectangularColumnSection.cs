@@ -428,9 +428,10 @@ public sealed class RectangularColumnSection
         var at = (nd - low) / step;
         // Perto da tração e da compressão máximas a envoltória fecha: vale a conta inteira.
         if (!(at >= 1 && at < Slices - 1)) return false;
-        var k = (int)at;
         double? Reach(int i) => EdgeAcross(_slices[i] ??= new Ring(low + i * step, new Corner?[72]), mxd / m, myd / m, 72);
-        return Reach(k) is { } p && Reach(k + 1) is { } q && m < 0.98 * utilization * (p + (at - k) * (q - p));
+        // Primeiro entre fatias espaçadas, que servem a muitas combinações e bastam para as folgadas; depois entre as vizinhas.
+        bool Inside(int wide) => (int)at / wide * wide is var k && Reach(k) is { } p && Reach(k + wide) is { } q && m < 0.98 * utilization * (p + (at - k) / wide * (q - p));
+        return Inside(8) || Inside(1);
     }
 
     // Vértices da envoltória sob a última normal: os casos de momento de uma combinação, nos dois sentidos, usam os mesmos.
