@@ -20,7 +20,10 @@ builder.Services
         Reacao.Editor.Assistant.AssistantReports.Cancel.Value = ct;
         try
         {
-            return await next(context, ct);
+            // reacao_propor avisa a janela na hora: não passa pela espera longa
+            return context.Params?.Name == "reacao_propor"
+                ? await next(context, ct)
+                : await Reacao.Mcp.SlowCalls.Run(Reacao.Mcp.SlowCalls.Key(context.Params), c => next(context, c), ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

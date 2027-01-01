@@ -64,6 +64,9 @@ public enum ToolMode
     /// <summary>Dois pontos da linha de base em planta: parede vertical com a altura da ferramenta (7.1d); segue encadeada.</summary>
     Wall,
 
+    /// <summary>Dois pontos em planta sobre uma laje: carga em linha (parede sobre laje sem viga) no caso ativo; segue encadeada.</summary>
+    SlabLine,
+
     /// <summary>Cantos da abertura; fecha no primeiro ponto (ou Enter) e vaza a laje que a contém.</summary>
     Opening,
 

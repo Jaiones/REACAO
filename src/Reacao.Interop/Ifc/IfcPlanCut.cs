@@ -204,8 +204,7 @@ public static class IfcPlanCut
                 cut = (zMin + zMax) / 2;
             var layer = IfcPlan.Layer(storey is null ? NoStorey : Name(storey), element.StepClassName);
             var color = Color(element);
-            // shortcut: só o contorno externo de cada face (portas e janelas não vazam a parede no 3D); recortar pelos vãos se pedirem.
-            solids.AddRange(faces.Where(f => f.Count > 0 && f[0].Count >= 3).Select(f => new IfcPlanFace(layer, color, f[0], floor)));
+            var holes3D = new List<List<double[]>>();
             var segments = faces.SelectMany(f => Cut(f, cut)).ToList();
             // Parede que começa acima do corte (sanca, testeira, fechamento sobre o forro) não desce ao piso: fica no desenho,
             // mas não tem eixo, para a proposta não pôr viga nem pilar sobre ela (no Duplex, pilar no meio da sala).
@@ -220,6 +219,7 @@ public static class IfcPlanCut
                 foreach (var rep in opening.Representation.Representations)
                     foreach (var item in rep.Items)
                         Collect(item, p => Scale(at(p), length), holeFaces, skipped);
+                holes3D.Add(holeFaces.SelectMany(f => f).SelectMany(l => l).ToList());
                 var hole = holeFaces.SelectMany(f => Cut(f, cut)).ToList();
                 if (hole.Count > 0)
                     segments = Subtract(segments, hole);
@@ -239,6 +239,11 @@ public static class IfcPlanCut
                     }
                 }
             }
+
+            // Faces do 3D: o contorno externo de cada face, com os vãos de porta e janela vazados nas faces verticais retangulares
+            // (parede), para a viga que passa pela janela aparecer. Face com furo próprio (B-rep) fica cheia.
+            foreach (var f in faces.Where(f => f.Count > 0 && f[0].Count >= 3))
+                solids.AddRange(Pierce(f[0], holes3D).Select(piece => new IfcPlanFace(layer, color, piece, floor)));
 
             if (axis is { } ax)
             {
@@ -375,6 +380,28 @@ public static class IfcPlanCut
                     faces.Add(Loops(f, place));
                 break;
 
+#pragma warning disable CS0618 // obsoleta no IFC4, mas é a forma das janelas e portas de arquivos IFC2x3 (Duplex, Clínica)
+            case IfcFaceBasedSurfaceModel fb:
+                foreach (var shell in fb.FbsmFaces)
+                    foreach (var f in shell.CfsFaces)
+                        faces.Add(Loops(f, place));
+                break;
+#pragma warning restore CS0618
+
+            case IfcBoundingBox box:
+            {
+                // Caixa (objeto sem forma detalhada): as seis faces.
+                var corner = Point(box.Corner);
+                double[] P(int i, int j, int k) => place([corner[0] + i * box.XDim, corner[1] + j * box.YDim, corner[2] + k * box.ZDim]);
+                faces.Add([[P(0, 0, 0), P(1, 0, 0), P(1, 1, 0), P(0, 1, 0)]]);
+                faces.Add([[P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1)]]);
+                faces.Add([[P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1)]]);
+                faces.Add([[P(0, 1, 0), P(1, 1, 0), P(1, 1, 1), P(0, 1, 1)]]);
+                faces.Add([[P(0, 0, 0), P(0, 1, 0), P(0, 1, 1), P(0, 0, 1)]]);
+                faces.Add([[P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1)]]);
+                break;
+            }
+
             case IfcShellBasedSurfaceModel s:
                 foreach (var shell in s.SbsmBoundary.OfType<IfcConnectedFaceSet>())
                     foreach (var f in shell.CfsFaces)
@@ -400,6 +427,66 @@ public static class IfcPlanCut
                 skipped[name] = skipped.TryGetValue(name, out var c) ? c + 1 : 1;
                 break;
         }
+    }
+
+    /// <summary>
+    /// Face vertical retangular sem os vãos que a atravessam (caixa do vão no plano da face), em até quatro retângulos por
+    /// vão: esquerda, direita, abaixo e acima. Outra face volta inteira.
+    /// </summary>
+    internal static List<List<double[]>> Pierce(List<double[]> face, IReadOnlyList<List<double[]>> holes)
+    {
+        if (holes.Count == 0 || face.Count != 4)
+            return [face];
+        // Normal horizontal da face (Newell); face inclinada ou deitada fica inteira.
+        var (nx, ny, nz) = (0.0, 0.0, 0.0);
+        for (var i = 0; i < 4; i++)
+        {
+            var (a, b) = (face[i], face[(i + 1) % 4]);
+            nx += (a[1] - b[1]) * (a[2] + b[2]);
+            ny += (a[2] - b[2]) * (a[0] + b[0]);
+            nz += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+
+        var n = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+        if (n < 1e-12 || Math.Abs(nz / n) > 1e-6)
+            return [face];
+        (nx, ny) = (nx / n, ny / n);
+        var (ux, uy) = (-ny, nx);
+        double U(double[] p) => p[0] * ux + p[1] * uy;
+        double D(double[] p) => (p[0] - face[0][0]) * nx + (p[1] - face[0][1]) * ny;
+        var (u0, u1, v0, v1) = (face.Min(U), face.Max(U), face.Min(p => p[2]), face.Max(p => p[2]));
+        const double tol = 1e-6;
+        if (face.Any(p => (Math.Abs(U(p) - u0) > tol && Math.Abs(U(p) - u1) > tol) || (Math.Abs(p[2] - v0) > tol && Math.Abs(p[2] - v1) > tol)))
+            return [face];
+
+        // Ponto do plano com u = 0 e z = 0: dele sai cada canto (u, z).
+        var (ox, oy) = (face[0][0] - U(face[0]) * ux, face[0][1] - U(face[0]) * uy);
+        List<double[]> Rect(double a0, double a1, double b0, double b1) =>
+            [[ox + a0 * ux, oy + a0 * uy, b0], [ox + a1 * ux, oy + a1 * uy, b0], [ox + a1 * ux, oy + a1 * uy, b1], [ox + a0 * ux, oy + a0 * uy, b1]];
+
+        var pieces = new List<(double A0, double A1, double B0, double B1)> { (u0, u1, v0, v1) };
+        foreach (var hole in holes.Where(h => h.Count > 0 && h.Min(D) <= tol && h.Max(D) >= -tol))
+        {
+            var (h0, h1, k0, k1) = (hole.Min(U), hole.Max(U), hole.Min(p => p[2]), hole.Max(p => p[2]));
+            var next = new List<(double, double, double, double)>();
+            foreach (var (a0, a1, b0, b1) in pieces)
+            {
+                var (c0, c1, d0, d1) = (Math.Max(a0, h0), Math.Min(a1, h1), Math.Max(b0, k0), Math.Min(b1, k1));
+                if (c1 - c0 <= tol || d1 - d0 <= tol)
+                {
+                    next.Add((a0, a1, b0, b1));
+                    continue;
+                }
+
+                foreach (var r in new[] { (a0, c0, b0, b1), (c1, a1, b0, b1), (c0, c1, b0, d0), (c0, c1, d1, b1) })
+                    if (r.Item2 - r.Item1 > tol && r.Item4 - r.Item3 > tol)
+                        next.Add(r);
+            }
+
+            pieces = next;
+        }
+
+        return pieces.Count == 1 && pieces[0] == (u0, u1, v0, v1) ? [face] : pieces.Select(r => Rect(r.A0, r.A1, r.B0, r.B1)).ToList();
     }
 
     private static List<List<double[]>> Loops(IfcFace f, Func<double[], double[]> place) =>

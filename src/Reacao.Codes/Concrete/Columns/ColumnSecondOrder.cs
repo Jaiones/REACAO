@@ -140,7 +140,12 @@ public static class ColumnSecondOrder
     /// <param name="creepEccentricity">ecc de <see cref="CreepEccentricity"/>, m; obrigatória com λ &gt; 90.</param>
     /// <exception cref="InvalidOperationException">Nd·ℓe²/10 ≥ (EI)sec ou a curva não chega a MRd/γf3: o pilar perde estabilidade.</exception>
     public static ColumnMoment DesignWithDiagram(RectangularColumnSection section, double le, double nd, double m1dTop,
-        double m1dBottom, double? creepEccentricity = null, bool alphaBIsOne = false)
+        double m1dBottom, double? creepEccentricity = null, bool alphaBIsOne = false) =>
+        DiagramCore(section, le, nd, m1dTop, m1dBottom, creepEccentricity, alphaBIsOne, null);
+
+    // stiffness: a rigidez já achada, que só depende da seção e de Nd (a envoltória mínima usa a mesma).
+    private static ColumnMoment DiagramCore(RectangularColumnSection section, double le, double nd, double m1dTop,
+        double m1dBottom, double? creepEccentricity, bool alphaBIsOne, double? stiffness)
     {
         var h = section.Height;
         nd = Math.Abs(nd);
@@ -155,14 +160,14 @@ public static class ColumnSecondOrder
         if (lambda <= lambda1)
             return Enveloped(new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, m1dA, false));
 
-        var ei = section.SecantStiffness(nd)
+        var ei = stiffness ?? section.SecantStiffness(nd)
             ?? throw new InvalidOperationException("A relação momento-curvatura não chega a MRd/γf3 sob Nd/γf3.");
         var amplifier = 1 - nd * le * le / (10 * ei);
         if (amplifier <= 0) throw new InvalidOperationException("Nd·ℓe²/10 ≥ (EI)sec: o pilar perde estabilidade.");
-        return Enveloped(new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, Math.Max(alphaB * m1dA / amplifier, m1dA), true));
+        return Enveloped(new ColumnMoment(lambda, lambda1, alphaB, mMin, m1dA, Math.Max(alphaB * m1dA / amplifier, m1dA), true), ei);
 
-        ColumnMoment Enveloped(ColumnMoment real) =>
-            alphaB < 1 ? Envelope(real, DesignWithDiagram(section, le, nd, 0, 0, creepEccentricity)) : real;
+        ColumnMoment Enveloped(ColumnMoment real, double? known = null) =>
+            alphaB < 1 ? Envelope(real, DiagramCore(section, le, nd, 0, 0, creepEccentricity, false, known)) : real;
     }
 
     /// <summary>γn1 = 1 + (λ − 140)/140 ≥ 1, que majora os efeitos locais de 2ª ordem acima de λ = 140 (15.8.1).</summary>

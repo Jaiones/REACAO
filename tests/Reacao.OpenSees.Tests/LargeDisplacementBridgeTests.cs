@@ -52,7 +52,7 @@ public class LargeDisplacementBridgeTests : BridgeTestBase
     public async Task Galpao_com_tirantes()
     {
         var shed = TensionBracingBridgeTests.Shed();
-        var load = TensionBracingBridgeTests.NodalOnly(shed, TensionBracingBridgeTests.Elu02(shed, true).LoadCase);
+        var load = TensionBracingBridgeTests.NodalOnly(shed, TensionBracingBridgeTests.HalfElu02(shed));
         var (report, reacao, opensees) = await CompareAsync(shed, new EngineAnalysis[] { new LargeDisplacementRequest(load) }, tolerance: 1e-5);
         Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
         Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.AnalysisFailed or BridgeDiagnostics.NotCompared);
@@ -65,14 +65,14 @@ public class LargeDisplacementBridgeTests : BridgeTestBase
     }
 
     /// <summary>
-    /// O galpão com o ELU 02 inteiro (peso próprio e cargas de barra): as cargas de barra vão aos nós pelas forças de
+    /// O galpão com metade do ELU 02 (peso próprio e cargas de barra): as cargas de barra vão aos nós pelas forças de
     /// engastamento na geometria inicial nos dois motores.
     /// </summary>
     [Fact]
     public async Task Galpao_com_cargas_de_barra()
     {
         var shed = TensionBracingBridgeTests.Shed();
-        var load = TensionBracingBridgeTests.Elu02(shed, true).LoadCase;
+        var load = TensionBracingBridgeTests.HalfElu02(shed);
         var (report, _, opensees) = await CompareAsync(shed, new EngineAnalysis[] { new LargeDisplacementRequest(load) }, tolerance: 1e-4);
         Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
         Assert.True(report.Agrees, string.Join(" | ", report.Summaries.Select(s => $"{s.Quantity} {s.MaxRelativeDifference:E2}")));

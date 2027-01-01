@@ -577,7 +577,9 @@ public sealed partial class UnderlaysViewModel : Document
                 : storeys.Select((s, i) => (Underlay.Create(Rows.Count + 1 + i, path, drawing, s.Elevation) with
                 {
                     // Os eixos das paredes entram ocultos: servem ao encaixe e à proposta de estrutura, não à leitura da planta.
+                    // O mobiliário também: só enche a planta e o 3D (no Duplex são 8 mil faces de 12 mil); volta pelas camadas.
                     HiddenLayers = drawing.Layers.Where(l => l.EndsWith(IfcPlan.AxesLayer, StringComparison.Ordinal)
+                        || l.EndsWith(IfcPlan.Layer("", "IfcFurnishingElement"), StringComparison.Ordinal)
                         || (!l.StartsWith(IfcPlan.Layer(s.Name, ""), StringComparison.Ordinal)
                             && (i > 0 || all.Any(o => l.StartsWith(IfcPlan.Layer(o.Name, ""), StringComparison.Ordinal))))).ToHashSet(StringComparer.OrdinalIgnoreCase),
                 }).ToModel()).ToList();
