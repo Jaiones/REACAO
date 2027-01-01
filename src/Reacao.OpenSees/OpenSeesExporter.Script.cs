@@ -1200,14 +1200,39 @@ public static partial class OpenSeesExporter
                 }
 
                 // Elemento empenado: a força atua na projeção do nó no plano médio, a −h·z do nó (como no Reação).
-                var (_, _, height) = ShellPlane(s);
-                var z = s.LocalAxes().Z;
+                var (px, py, height) = ShellPlane(s);
+                var (x, y, z, _) = s.LocalAxes();
+                var couples = new Vector3[s.Nodes.Count];
+                var hot = c.ShellTemperatures.Where(l => ReferenceEquals(l.Shell, s)).ToArray();
+                if (hot.Length > 0)
+                {
+                    // Dilatação impedida, σ = E·α·ΔT/(1 − ν) nas duas direções: a tensão uniforme equilibra-se nos lados do elemento, com
+                    // N·L/2 em cada nó na normal do lado e M·L/2 em torno do lado (Timoshenko e Woinowsky-Krieger, art. 14).
+                    var f = s.Modifiers ?? new ShellModifiers();
+                    var tb = s.BendingThickness ?? s.Thickness;
+                    var modulus = s.Material.ElasticModulus * s.Material.ThermalExpansion;
+                    var force = modulus / (1 - s.PoissonRatio) * s.Thickness * f.Membrane * hot.Sum(l => l.Uniform);
+                    var couple = modulus / (f.Ribbed ? 1 : 1 - s.PoissonRatio) * tb * tb * tb / 12 * f.Bending * hot.Sum(l => l.Gradient);
+                    for (var i = 0; i < s.Nodes.Count; i++)
+                    {
+                        var j = (i + 1) % s.Nodes.Count;
+                        var normal = (x * (py[j] - py[i]) + y * (px[i] - px[j])) * 0.5; // normal externa × L/2
+                        foreach (var k in new[] { i, j })
+                        {
+                            total[k, 0] += normal.X * force;
+                            total[k, 1] += normal.Y * force;
+                            total[k, 2] += normal.Z * force;
+                            couples[k] += Vector3.Cross(z, normal) * couple;
+                        }
+                    }
+                }
+
                 for (var i = 0; i < s.Nodes.Count; i++)
                 {
                     var force = new Vector3(total[i, 0], total[i, 1], total[i, 2]);
-                    if (!force.IsZero)
+                    if (!force.IsZero || !couples[i].IsZero)
                     {
-                        var moment = Vector3.Cross(z * -height[i], force);
+                        var moment = Vector3.Cross(z * -height[i], force) + couples[i];
                         yield return (s.Nodes[i].Id, new[] { force.X, force.Y, force.Z, moment.X, moment.Y, moment.Z });
                     }
                 }

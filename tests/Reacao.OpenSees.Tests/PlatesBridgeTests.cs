@@ -86,6 +86,90 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
     }
 
     /// <summary>
+    /// Placa livre aquecida, presa só contra o movimento de corpo rígido: cresce α·ΔT em todas as direções e curva α·g, sem reação
+    /// (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2ª ed., art. 14). Malha distorcida, empenada ou de triângulos.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 0.0)]
+    [InlineData(false, 0.1)]
+    [InlineData(true, 0.0)]
+    public async Task Placa_livre_aquecida(bool triangles, double warp)
+    {
+        const double heat = 30, gradient = 50, alpha = 1e-5;
+        var hot = Concrete with { ThermalExpansion = alpha };
+        var model = new StructuralModel();
+        var n = new Node[3, 3];
+        for (var i = 0; i < 9; i++)
+        {
+            var (x, y) = (i % 3, i / 3);
+            var (px, py) = i == 4 ? (1.15, 0.9) : (x, y);
+            n[x, y] = model.AddNode(i + 1, px, py, warp * x * y);
+        }
+
+        var id = 0;
+        for (var i = 0; i < 4; i++)
+        {
+            var (x, y) = (i % 2, i / 2);
+            var q = new[] { n[x, y], n[x + 1, y], n[x + 1, y + 1], n[x, y + 1] };
+            foreach (var nodes in triangles ? new[] { new[] { q[0], q[1], q[2] }, new[] { q[0], q[2], q[3] } } : new[] { q })
+            {
+                model.AddShell(triangles ? new ShellElement(++id, nodes[0], nodes[1], nodes[2], 0.2, hot) : new ShellElement(++id, nodes[0], nodes[1], nodes[2], nodes[3], 0.2, hot));
+            }
+        }
+
+        // Isostática: nada impede a dilatação.
+        model.AddSupport(Support.Pinned(n[0, 0]));
+        model.AddSupport(new Support(n[2, 0], new[] { false, true, true, false, false, false }));
+        model.AddSupport(Support.RollerZ(n[0, 2]));
+        var uniform = model.AddLoadCase(new LoadCase("aquecida"));
+        var curved = model.AddLoadCase(new LoadCase("gradiente"));
+        foreach (var s in model.Shells)
+        {
+            uniform.Add(new ShellTemperature(s, heat));
+            curved.Add(new ShellTemperature(s, 0, gradient));
+        }
+
+        var cases = warp == 0 ? new[] { uniform, curved } : [uniform];
+        var (_, program, opensees) = await CompareAsync(model, cases.Select(c => (EngineAnalysis)new StaticAnalysis(c)).ToArray());
+        Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+        // Na malha empenada só o OpenSees: a carga térmica do Reação ainda não leva a força do plano médio ao nó.
+        var tolerance = warp == 0 ? 1e-9 : 1e-5;
+        foreach (var engine in warp == 0 ? new[] { program, opensees.Results } : [opensees.Results])
+        {
+            foreach (var node in model.Nodes)
+            {
+                var u = engine.Statics[0].Displacements[node.Id];
+                Assert.Equal(alpha * heat * node.X, u.Ux, tolerance);
+                Assert.Equal(alpha * heat * node.Y, u.Uy, tolerance);
+                Assert.Equal(alpha * heat * node.Z, u.Uz, tolerance);
+                if (warp == 0)
+                {
+                    var w = engine.Statics[1].Displacements[node.Id];
+                    Assert.Equal(alpha * gradient * (node.X * (2 - node.X) + node.Y * (2 - node.Y)) / 2, w.Uz, 1e-9);
+                    Assert.Equal(alpha * gradient * (node.X - 1), w.Ry, 1e-9);
+                }
+            }
+        }
+    }
+
+    /// <summary>Laje do pavimento aquecida na média e na espessura: vigas e pilares impedem a dilatação.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Laje_aquecida(bool ribbed)
+    {
+        var ribs = new SlabSystem(SlabType.Ribbed) { RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.30, Topping = 0.05, TwoWay = true };
+        var (model, _) = Floor(p => p with { Material = p.Material with { ThermalExpansion = 1e-5 }, Thickness = ribbed ? 0.30 : 0.12, System = ribbed ? ribs : null });
+        var heat = model.AddLoadCase(new LoadCase("calor"));
+        foreach (var s in model.Shells)
+        {
+            heat.Add(new ShellTemperature(s, 20, 40));
+        }
+
+        await AssertAgreesAsync(model, new EngineAnalysis[] { new StaticAnalysis(heat) }, 5e-3);
+    }
+
+    /// <summary>
     /// Cargas dos formatos 60 a 62: parede em linha oblíqua à malha, escada entre a laje e o terreno e empuxo de água numa parede em
     /// balanço. Além de os programas concordarem, as reações do OpenSees somam as resultantes de mão.
     /// </summary>

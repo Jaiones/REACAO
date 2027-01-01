@@ -1364,12 +1364,12 @@ public static partial class OpenSeesExporter
                 // Momentos ao longo da barra, temperatura e variação de comprimento: o OpenSees não tem essas cargas no
                 // elemento; vão aos nós pelas forças de engastamento e voltam às pontas no resultado (ImposedFixedEnd),
                 // o que só vale na estática de 1ª ordem.
+                var firstOrderOnly = !HasGeometricStiffness
+                    && !_analyses.OfType<LargeDisplacementRequest>().Any(a => ReferenceEquals(a.LoadCase, c))
+                    && !_analyses.OfType<TimeHistoryRequest>().Any(t => ReferenceEquals(t.History.Load, c));
                 var imposed = _members.Where(m => HasImposedLoads(m, c)).ToArray();
                 if (imposed.Length > 0)
                 {
-                    var firstOrderOnly = !HasGeometricStiffness
-                        && !_analyses.OfType<LargeDisplacementRequest>().Any(a => ReferenceEquals(a.LoadCase, c))
-                        && !_analyses.OfType<TimeHistoryRequest>().Any(t => ReferenceEquals(t.History.Load, c));
                     if (!firstOrderOnly)
                     {
                         BlockLoad("momento, temperatura ou variação de comprimento na barra fora da estática de 1ª ordem", "Essas cargas vão aos nós pelas forças de engastamento, que voltam às pontas só no resultado da estática de 1ª ordem.", imposed.Select(m => EntityRef.Member(m.Id)).ToArray());
@@ -1383,9 +1383,9 @@ public static partial class OpenSeesExporter
                     }
                 }
 
-                if (c.ShellTemperatures.Count > 0)
+                if (c.ShellTemperatures.Count > 0 && !firstOrderOnly)
                 {
-                    BlockLoad("temperatura em casca", "A seção elástica de casca do OpenSees não tem carga de temperatura.", c.ShellTemperatures.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
+                    BlockLoad("temperatura em casca fora da estática de 1ª ordem", "A dilatação impedida vai aos nós, e a rigidez geométrica do OpenSees não a desconta da força de membrana.", c.ShellTemperatures.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
                 }
 
                 var outside = c.ShellPointLoads.Where(l => ShellShapeAt(l.Shell, l.Point) is null).Select(l => EntityRef.Shell(l.Shell.Id)).Distinct().ToArray();
