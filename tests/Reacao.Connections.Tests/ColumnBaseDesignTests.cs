@@ -231,7 +231,8 @@ public class ColumnBaseDesignTests
             return root.Steps.Single(x => x.Id == "ligacao.chumbador.posicao");
         }
 
-        Assert.Equal(0.0395 / 0.05, Step(0.40, 0.30).Verdict!.Utilization, 6);
+        Assert.True(Step(0.40, 0.30).Verdict is { Ok: true, Utilization: 0 });
+        Assert.Equal(0.05, Step(0.40, 0.30).Symbols!.Single(x => x.Name == "c_a").Value, 6);
         Assert.Equal(0.0395 / 0.035, Step(0.37, 0.30).Verdict!.Utilization, 6);
         Assert.Contains("cobrimento pede 40 mm", Step(0.37, 0.30).Comment, StringComparison.Ordinal);
         Assert.Equal(0.076 / 0.07, Step(0.40, 0.07).Verdict!.Utilization, 6);

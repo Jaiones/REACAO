@@ -328,7 +328,8 @@ internal static class AnchorBreakout
             }
         }
 
-        step.Verdict = new TrailVerdict(use <= 1 + 1e-9, use);
+        // Medida atendida não é aproveitamento: com a razão dela, a base leve esconderia o esforço que a governa.
+        step.Verdict = new TrailVerdict(use <= 1 + 1e-9, use <= 1 + 1e-9 ? 0 : use);
         return step;
     }
 
