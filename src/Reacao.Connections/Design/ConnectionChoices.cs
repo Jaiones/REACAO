@@ -413,7 +413,7 @@ public static class ConnectionChoices
         DoubleAngleConnection a => (a.Angles, a.BeamBolts, a.SupportBolts),
         EndPlateConnection e => (e.Plate, e.Bolts, e.FlangeWeld, e.WebWeld),
         SpliceConnection s => (s.FlangePlate, s.FlangeBolts, s.WebPlate, s.WebBolts),
-        ColumnBaseConnection b => (b.Type, b.Anchors, b.AnchorDiameter, b.A1, b.A2, b.PlateThickness, b.PlateSteel, b.AnchorSteel, b.AnchorArm, b.ShearLug),
+        ColumnBaseConnection b => (b.Type, b.Anchors, b.AnchorDiameter, b.A1, b.A2, b.PlateThickness, b.PlateSteel, b.AnchorSteel, b.AnchorArm, b.ShearLug, b.WeldLeg),
         _ => null,
     };
 
@@ -426,7 +426,7 @@ public static class ConnectionChoices
         (SpliceConnection s, SpliceConnection d) => new SpliceConnection(s.Id, s.Node, s.MemberA, s.MemberB, d.FlangePlate, d.FlangeBolts, d.WebPlate, d.WebBolts),
         // O bloco (f_ck e A_2/A_1) é da fundação de cada pilar: fica o dele.
         (ColumnBaseConnection b, ColumnBaseConnection d) => new ColumnBaseConnection(b.Id, b.Node, b.Column, d.Type, d.Anchors, d.AnchorDiameter, d.A1, d.A2,
-            d.PlateThickness, d.PlateSteel, d.AnchorSteel, b.Fck, b.ConcreteAreaRatio) { AnchorArm = d.AnchorArm, ShearLug = d.ShearLug },
+            d.PlateThickness, d.PlateSteel, d.AnchorSteel, b.Fck, b.ConcreteAreaRatio) { AnchorArm = d.AnchorArm, ShearLug = d.ShearLug, WeldLeg = d.WeldLeg },
         _ => null,
     };
 
