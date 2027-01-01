@@ -53,6 +53,8 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
         _document = document;
         _analyze = analyze;
         HasUserGroups = document.MemberGroups.Count > 0;
+        // Projeto calculado em 2ª ordem (galpão gerado): a troca também, senão o perfil leve escolhido na 1ª ordem pode reprovar.
+        _secondOrder = document.Analysis.PDelta.Enabled;
     }
 
     /// <summary>
@@ -95,7 +97,7 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
 
     partial void OnLimitDriftChanged(bool value) => _ = RunAsync();
 
-    /// <summary>Cada análise da troca pela P-Delta: o perfil leve é escolhido com os efeitos de 2ª ordem. Mais lento.</summary>
+    /// <summary>Cada análise da troca pela P-Delta: o perfil leve é escolhido com os efeitos de 2ª ordem. Mais lento. Começa marcada quando o projeto calcula com P-Delta.</summary>
     [ObservableProperty]
     private bool _secondOrder;
 

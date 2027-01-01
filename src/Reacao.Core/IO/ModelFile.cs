@@ -186,6 +186,10 @@ namespace Reacao.Core.IO;
 /// só para o desenho; omitida no meio (padrão).
 /// </para>
 /// <para>
+/// Versão 64 (ADR 0288): estaca do bloco pela sondagem (<c>foundations[].pile</c>: <c>type</c>, <c>length</c> em m e <c>spt</c>, com <c>n</c> e
+/// <c>soil</c> de cada metro), omitida quando só há a carga digitada.
+/// </para>
+/// <para>
 /// Versão 63 (ADR 0287): barras de cima curtas da viga alavanca, na posição "viga superior curta" de <c>foundations[].bars</c>, com
 /// <c>length</c> (m, da divisa à ponta), omitido nas demais.
 /// </para>
@@ -239,7 +243,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 63;
+    public const int FormatVersion = 64;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";

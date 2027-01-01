@@ -47,6 +47,60 @@ public sealed class IfcReacaoSetsTests
     }
 
     /// <summary>
+    /// Ida e volta de modelos reais (Beachlife e galpão da v1.0, 01/01/2027) perdia o que o IFC não tem campo:
+    /// modificadores de rigidez, critério e inserção da barra, dimensões da seção, alinhamento e malha da laje, dados
+    /// dos casos (descrição, vento gerado, imperfeição, cor) e os do projeto (P-Delta, nível das correções, critérios,
+    /// níveis). Agora vão nos conjuntos do Reação e voltam iguais; giro de −π volta como π.
+    /// </summary>
+    [Fact]
+    public void Real_model_details_come_back()
+    {
+        var model = new StructuralModel { SavedFixLevel = 7 };
+        model.Analysis = model.Analysis with { PDelta = new PDeltaSettings { Enabled = true, MaxIterations = 30 } };
+        var criterion = new DesignCriterion("Pilar enterrado", MaterialKind.CastInPlaceConcrete, MemberDesign.Default with { Role = MemberRole.Column });
+        model.SetDesignCriterion(criterion);
+        model.AddLevel(new Level("Térreo", 0));
+        var (a, b, c, d) = (model.AddNode(1, 0, 0, 3), model.AddNode(2, 6, 0, 3), model.AddNode(3, 6, 4, 3), model.AddNode(4, 0, 4, 3));
+        var section = new Section("V 20x40", 0.08, 1.07e-3, 2.7e-4, 7e-4) { Bounds = new SectionBounds(-0.1, 0.1, -0.2, 0.2) };
+        var modifiers = StiffnessModifiers.Bending(0.8);
+        var placement = new SectionPlacement { Point = InsertionPoint.TopCenter, GlobalOffsetAtStart = new Vector3(0, 0.075, 0), AffectsAnalysis = true };
+        model.AddMember(new Member(1, a, b, section, Concrete) { Modifiers = modifiers, Criterion = new CriterionLink(criterion.Name), Placement = placement });
+        model.AddMember(new Member(2, b, c, section, Concrete) { RollAngle = Math.PI });
+        model.SetPlate(new Plate(1, [P(a), P(b), P(c), P(d)], 0.12, Concrete, 0.5) { Alignment = PlateAlignment.Top });
+        var dead = new LoadCase("G", true) { Description = "Peso próprio e revestimento", Color = "#804020" };
+        var wind = new LoadCase("V0") { Nature = LoadNature.Wind, WindOrigin = new WindCaseOrigin(0, 0.2) };
+        var sway = new LoadCase("Imp G") { Imperfection = new ImperfectionLink(dead, LoadDirection.GlobalX, 1 / 333.0) };
+        foreach (var lc in new[] { dead, wind, sway })
+            model.AddLoadCase(lc);
+
+        var export = IfcExporter.Export(model);
+        Assert.DoesNotContain(export.Warnings, w => w.Contains("modificadores", StringComparison.Ordinal) || w.Contains("critério", StringComparison.Ordinal));
+        var back = IfcImporter.Import(export.Text).Model;
+
+        var m1 = back.FindMember(1)!;
+        Assert.Equal((modifiers, criterion.Name, placement), (m1.Modifiers, m1.Criterion?.Name, m1.Placement));
+        Assert.Equal(section.Bounds, m1.Section.Bounds);
+        Assert.Equal(Math.PI, back.FindMember(2)!.RollAngle);
+        var plate = Assert.Single(back.Plates);
+        Assert.Equal((PlateAlignment.Top, 0.5), (plate.Alignment, plate.MeshSize));
+        var cases = back.LoadCases.ToDictionary(x => x.Name);
+        Assert.Equal(("Peso próprio e revestimento", "#804020"), (cases["G"].Description, cases["G"].Color));
+        Assert.Equal(wind.WindOrigin, cases["V0"].WindOrigin);
+        Assert.Same(cases["G"], cases["Imp G"].Imperfection?.Source);
+        Assert.Equal((LoadDirection.GlobalX, 1 / 333.0), (cases["Imp G"].Imperfection!.Direction, cases["Imp G"].Imperfection!.Angle));
+        Assert.Equal(model.Analysis.PDelta, back.Analysis.PDelta);
+        Assert.Equal(7, back.SavedFixLevel);
+        Assert.Equal(criterion, Assert.Single(back.DesignCriteria));
+        Assert.Equal("Térreo", Assert.Single(back.Levels).Name);
+
+        // Arquivo editado sem as dimensões da seção: a inserção fica no centroide, com os deslocamentos e um aviso.
+        var noBounds = IfcImporter.Import(export.Text.Replace("'Bounds'", "'BoundsX'", StringComparison.Ordinal));
+        var kept = noBounds.Model.FindMember(1)!.Placement;
+        Assert.Equal(placement with { Point = InsertionPoint.Centroid }, kept);
+        Assert.Contains(noBounds.Warnings, w => w.StartsWith("Barra 1: ponto de inserção 8", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Furos na alma (formato 47): o IFC analítico leva em Reacao_Member e volta igual; o físico corta a alma com
     /// IfcOpeningElement (redondo e retangular de canto arredondado).
     /// </summary>

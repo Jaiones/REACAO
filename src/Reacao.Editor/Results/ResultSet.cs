@@ -1049,6 +1049,10 @@ public static class AnalysisRunner
             return new ResultSet(version, prepared, [], messages);
         var model = prepared;
         var s = model.Analysis.Modal;
+        // Capa sem flexão entre vigotas: sem prender, os nós soltos vibram sozinhos (modos falsos).
+        if (LooseToppingNodes.TieToRibs(model) is > 0 and var tied)
+            messages.Add(new ResultMessage(MessageSeverity.Note, "CAPA_SOLTA_MODAL",
+                $"{tied} nós da capa entre vigotas ou faixas (sem flexão no modelo) acompanham na vertical a vigota mais próxima na análise modal: a massa deles anda com ela, sem modos locais da capa.", []));
         try
         {
             var options = new ModalOptions
