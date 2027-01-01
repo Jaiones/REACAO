@@ -221,6 +221,9 @@ public class ConnectionCollapseBridgeTests(ITestOutputHelper output) : BridgeTes
         // Momento negativo na barra traciona a mesa de cima; o M_j,Rd sai do aproveitamento.
         double Norm(GenericConnection x) => 100 / EndPlateMomentDesign.Governing(model, new Moment(topTension ? -100 : 100), x)!.Steps.Single(s => s.Id == "ligacao.momento.mj").Verdict!.Utilization;
         var norm = twoSided ? model.Connections.OfType<GenericConnection>().Min(Norm) : Norm(c);
+        // Fora da mísula a viga tem só o M_pl,Rd dela (VS 450 × 51: 200 × 9,5 e 431 × 6,3): na cumeeira a ligação resiste a mais, e o
+        // colapso é o da viga, que a verificação da barra confere.
+        norm = Math.Min(norm, (0.2 * 0.0095 * 0.4405 + 0.0063 * 0.431 * 0.431 / 4) * 250e3 / 1.1);
 
         var fem = ConnectionFem.Analyze(model, c, new[] { new MemberLoad(c.SupportedMember, Vector3.Zero, new Vector3(0, topTension ? 10 : -10, 0)) }, 0.03);
         var layout = c.Operations.OfType<BoltOperation>().First().Layout;
