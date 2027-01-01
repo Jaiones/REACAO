@@ -21,6 +21,12 @@ public sealed record IfcStructureChoice(string Column, string Beam, string Mater
     /// <summary>Aço (padrões do gerador de prédio, PR #1203): pilar W 360 x 32,9 e viga W 360 x 44,6 em A572-50; laje de 12 cm em C25.</summary>
     public static IfcStructureChoice Steel { get; } = new("W 360 x 32,9", "W 360 x 44,6", "ASTM A572 Grau 50", 0.12, "C25");
 
+    /// <summary>
+    /// Pré-dimensionamento em concreto: pilar de 14 a 18 cm embutido na parede fina (abaixo de 19 cm), com os esforços
+    /// majorados por γn (NBR 6118:2023, 13.2.3); falso = lado mínimo de 19 cm, saliente na parede fina.
+    /// </summary>
+    public bool ThinColumns { get; init; } = true;
+
     /// <summary>Seção da viga sobre parede de espessura <paramref name="wall"/> (m).</summary>
     public string BeamOn(double wall)
     {
@@ -80,10 +86,15 @@ public static class IfcStructureProposal
         foreach (var c in layout.Columns.Where(c => !Exists(new(c.X, c.Y, c.Bottom), new(c.X, c.Y, c.Top))))
         {
             // aço com as seções de partida (não trocadas pelo usuário): o pilar sai pelo comprimento e pela carga, não fixo
-            var (section, roll) = fck is { } f ? ColumnSection(layout, c, f) : (choice == IfcStructureChoice.Steel ? SteelColumn(layout, c) : choice.Column, null);
+            var (section, roll) = fck is { } f ? ColumnSection(layout, c, f, choice.ThinColumns) : (choice == IfcStructureChoice.Steel ? SteelColumn(layout, c) : choice.Column, null);
             ops.Add(new AddMemberOp(c.X, c.Y, c.Bottom, c.X, c.Y, c.Top, section, choice.Material, Funcao: "pilar", Rotacao: roll));
             items.Add((c.Storey, "pilar"));
         }
+
+        var thinCount = ops.OfType<AddMemberOp>().Count(o => o.Secao is { } sec && Regex.Match(sec, @"^Ret (\d+)x(\d+)$") is { Success: true } m
+            && Math.Min(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)) < 19);
+        if (thinCount > 0)
+            warnings?.Add($"{thinCount} pilar(es) de 14 a 18 cm embutido(s) em parede fina, com os esforços majorados por γn (NBR 6118, 13.2.3): se algum reprovar, troque por 19 cm ou desligue a opção de pilar em parede fina.");
 
         var split = layout.Beams.SelectMany(b => Split(layout, b)).ToList();
         var sections = split.Select(b => fck is { } fb ? BeamSection(layout, b, warnings, fb) : choice == IfcStructureChoice.Steel ? SteelBeam(layout, b) : choice.BeamOn(b.WallThickness)).ToList();
@@ -358,13 +369,13 @@ public static class IfcStructureProposal
     /// de cada um ao longo da parede (o do mesmo pavimento a menos de 1 m; pilar novo fica com a de partida).
     /// <paramref name="propose"/> recebe a distância ao batente por pavimento e lugar (nula na primeira vez).
     /// </summary>
-    public static IfcStructureLayout Layout(Func<Func<string, double, double, double>?, IfcStructureLayout> propose, bool preSize, string material)
+    public static IfcStructureLayout Layout(Func<Func<string, double, double, double>?, IfcStructureLayout> propose, bool preSize, IfcStructureChoice choice)
     {
         var first = propose(null);
-        if (!preSize || Regex.Match(material, @"^C(\d+)$") is not { Success: true } mf)
+        if (!preSize || Regex.Match(choice.Material, @"^C(\d+)$") is not { Success: true } mf)
             return first;
         var fck = double.Parse(mf.Groups[1].Value, CultureInfo.InvariantCulture);
-        var halves = first.Columns.Select(c => (c, ColumnSection(layout: first, c, fck).Section)).Select(x => (x.c, M: Regex.Match(x.Section, @"^Ret (\d+)x(\d+)$")))
+        var halves = first.Columns.Select(c => (c, ColumnSection(first, c, fck, choice.ThinColumns).Section)).Select(x => (x.c, M: Regex.Match(x.Section, @"^Ret (\d+)x(\d+)$")))
             .Where(x => x.M.Success).Select(x => (x.c.Storey, x.c.X, x.c.Y,
                 Half: Math.Max(int.Parse(x.M.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(x.M.Groups[2].Value, CultureInfo.InvariantCulture)) / 200.0)).ToList();
         if (halves.All(h => Math.Abs(h.Half - IfcStructureLayout.DefaultJambHalf) < 0.005))
@@ -380,7 +391,10 @@ public static class IfcStructureProposal
     /// cobrimento, NBR 6118:2023, 9.4.2.5 e 18.3.2.4.1; no Duplex, 6 vigas reprovavam a ancoragem no pilar de 20 cm).
     /// Devolve a seção (b no eixo y local) e o giro, em graus, quando as paredes não seguem X e Y.
     /// </summary>
-    private static (string Section, double? Roll) ColumnSection(IfcStructureLayout layout, IfcProposedColumn c, double fck)
+    /// <summary>Esbeltez de través até a qual o pilar de parede fina (14 a 18 cm) é proposto.</summary>
+    public const double ThinSlenderness = 70;
+
+    private static (string Section, double? Roll) ColumnSection(IfcStructureLayout layout, IfcProposedColumn c, double fck, bool thin = true)
     {
         var (area, above, position) = Influence(layout, c);
         // esbeltez: λ = 3,46·ℓ/b até MaxColumnSlenderness, com ℓ a altura do lance
@@ -405,6 +419,26 @@ public static class IfcStructureProposal
         if (!layout.Columns.Any(o => Math.Abs(o.Top - c.Bottom) < Near && Math.Abs(o.X - c.X) < Near && Math.Abs(o.Y - c.Y) < Near)
             && layout.Beams.FirstOrDefault(b => Math.Abs(b.Z - c.Bottom) < Near && OnOutline([(b.X1, b.Y1), (b.X2, b.Y2)], (c.X, c.Y))) is { } seat)
             (theta, seated) = (Math.Atan2(seat.Y2 - seat.Y1, seat.X2 - seat.X1), true);
+        // Parede fina reta (abaixo de 19 cm, todas as vigas do topo na mesma linha; no encontro em T ou L o lado comprido
+        // sairia da parede que cruza): pilar embutido, com a espessura dela (14 cm no mínimo) de través e γn nos esforços
+        // (13.2.3, Tabela 13.1); a área pela carga cresce por γn, nunca abaixo de 360 cm². Só com pilar seguindo acima: no topo
+        // do último lance a viga da parede fina é mais estreita que ele e as barras do pilar não têm onde dobrar
+        // (ANCORAGEM_TOPO_PILAR no Duplex).
+        // shortcut: λ de través até 70, e não os 90 da norma: no Duplex o 14 × 40 com λ 77 (lance de 3,1 m) não coube as barras;
+        // subir quando a proposta puder rodar a verificação do pilar.
+        var wall = beams.Max(x => x.B!.WallThickness);
+        var straight = beams.All(x => Math.Abs(x.Dx * main.Dx + x.Dy * main.Dy) > 0.999);
+        var continues = layout.Columns.Any(o => Math.Abs(o.Bottom - c.Top) < Near && Math.Abs(o.X - c.X) < Near && Math.Abs(o.Y - c.Y) < Near);
+        if (thin && straight && continues && wall > 0 && wall < 0.19 - 1e-9 && !seated)
+        {
+            var t = Math.Max(Math.Max(0.14, Math.Ceiling(wall * 100 - 1e-9) / 100), Math.Ceiling(3.46 * (c.Top - c.Bottom) / ThinSlenderness * 100 - 1e-9) / 100);
+            if (t < 0.19 - 1e-9)
+            {
+                var need = Math.Max(0.036, PreDesign.ColumnArea(area, above, fck, position) * Reacao.Codes.Concrete.Columns.ColumnSecondOrder.GammaN(t));
+                (across, along) = (t, Math.Max(Math.Ceiling(need / t / 0.05 - 1e-9) * 0.05, t));
+            }
+        }
+
         var hook = Math.Ceiling((Reacao.Codes.Concrete.Detailing.Anchorage.Necessary(0.01, new ConcreteDesignParameters(fck), 1, 1,
             Reacao.Codes.Concrete.Detailing.AnchorageEnd.Hook) + 0.05) / 0.05 - 1e-9) * 0.05;
         foreach (var x in beams.Where(x => !beams.Any(o => o.Dx * x.Dx + o.Dy * x.Dy < -0.999)))
