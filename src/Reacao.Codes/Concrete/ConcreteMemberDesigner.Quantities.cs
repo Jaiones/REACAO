@@ -148,9 +148,12 @@ public sealed partial class ConcreteMemberDesigner
             return detail?.Checks.FirstOrDefault(c => c.Id == "ANCORAGEM_FUNDACAO")?.Required + MeshHeight(f) ?? 0;
         }).DefaultIfEmpty(0).Max();
 
-    // As duas malhas de baixo; sem barras gravadas, duas de φ10.
+    /// <summary>Menor altura, de 5 em 5 cm, que ancora as barras do pilar com <paramref name="starters"/> (<see cref="StarterHeight"/>) acima do cobrimento, m.</summary>
+    public static double HeightToAnchor(Foundation f, double starters) => Math.Round(Math.Ceiling((f.Cover + starters) / 0.05 - 1e-6) * 0.05, 2);
+
+    // As duas malhas de baixo; sem barras gravadas, duas de φ10. No bloco de uma estaca, os horizontais e os dois verticais de φ 6,3.
     private static double MeshHeight(Foundation f) =>
-        f.Bars is { Count: > 0 } laid ? laid.Where(x => !Foundations.CapBars.Is(x, Foundations.CapBars.TopA) && !Foundations.CapBars.Is(x, Foundations.CapBars.TopB) && !Foundations.CapBars.Is(x, CombinedPositions.Top) && !LeverPositions.IsLever(x)).GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter)) : 0.02;
+        f.Bars is { Count: > 0 } laid ? laid.Where(x => !Foundations.CapBars.Is(x, Foundations.CapBars.TopA) && !Foundations.CapBars.Is(x, Foundations.CapBars.TopB) && !Foundations.CapBars.Is(x, CombinedPositions.Top) && !LeverPositions.IsLever(x)).GroupBy(x => x.Position.Trim().ToLowerInvariant()).Sum(g => g.Max(x => x.Diameter) + (Foundations.CapBars.Is(g.First(), Foundations.CapBars.Hoops) ? 2 * 0.0063 : 0)) : 0.02;
 
     /// <summary>
     /// Detalha um pilar retangular ou circular (Width = Height = D, <c>Circle</c>) de concreto com as barras dadas ou, nas nulas, com as automáticas: barras iguais de
@@ -303,7 +306,8 @@ public sealed partial class ConcreteMemberDesigner
         {
             var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), asCalc, bars.Area);
             var room = f.H - f.Cover - MeshHeight(f);
-            yield return new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)",
+            yield return new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)"
+                    + (room >= need - 1e-9 ? "" : $": a fundação {f.Id} tem {100 * f.H:0} cm e ancora com {100 * HeightToAnchor(f, need + MeshHeight(f)):0} cm; ou use no pilar barras mais finas ou em maior número"),
                 f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5", need, room, "m", room >= need - 1e-9);
         }
     }
@@ -311,11 +315,15 @@ public sealed partial class ConcreteMemberDesigner
     // Aço a mais que se aceita para ter menos barras: poucas barras grossas pedem menos ganchos e estribos mais espaçados.
     private const double FewerBarsWorth = 1.10;
 
+    // Aço a mais que se aceita, quando nenhum arranjo ancora, para faltar menos altura de fundação ou de viga.
+    private const double CloserAnchorageWorth = 1.25;
+
     /// <summary>
     /// Barras automáticas do pilar: entre as que cobrem <paramref name="required"/> e passam no detalhamento, a menor área e, até
     /// 10 % acima dela, o menor número de barras (<see cref="ConcreteCriteria.ColumnLeastSteel"/>: a menor área sem mais). Parte de
     /// <see cref="ConcreteCriteria.ColumnMinBars"/> ou das que o espaçamento máximo de 18.4.2.2 pede, com φ ≥ 10 mm, e prefere as que
-    /// ancoram na fundação e no topo. Sem nenhuma que passe, a de menos barras que cobre a As (o detalhamento acusa).
+    /// ancoram na fundação, na viga em que o pilar nasce e no topo; se nenhuma ancora, até 25 % acima da menor área, a que chega mais perto (a fundação
+    /// ou a viga cresce menos). Sem nenhuma que passe no detalhamento, a de menos barras que cobre a As (o detalhamento acusa).
     /// </summary>
     /// <param name="above">As que o lance de cima pede no pé dele e quantas barras ele tem: quando cabem, as daqui a cobrem e não são
     /// menos, para servirem de espera e o nó não levar barras a mais.</param>
@@ -336,20 +344,23 @@ public sealed partial class ConcreteMemberDesigner
         var enough = Enumerable.Range(0, Math.Max(1, (64 - least) / 2 + 1)).SelectMany(k => criteria.BarDiameters.Where(d => d >= 0.010).Select(phi => new AdoptedBars(least + 2 * k, phi)))
             .Where(x => x.Area >= floor - 1e-12).ToList();
         var last = Above(model, m) is null;
-        bool Anchors(AdoptedBars x) => ColumnAnchorage(model, m, circle, b, h, cover, criteria.StirrupDiameter, x, full ? x.Area : required, last).All(c => c.Ok);
+        List<DetailingCheck> Anchorages(AdoptedBars x) => [.. ColumnAnchorage(model, m, circle, b, h, cover, criteria.StirrupDiameter, x, full ? x.Area : required, last)];
+        // Comprimento pedido sobre o que há, na ponta em que mais falta.
+        double Shortfall(AdoptedBars x) => Anchorages(x).Where(c => !c.Ok).Select(c => c.Required / c.Provided).DefaultIfEmpty(0).Max();
         var fits = enough.OrderBy(x => x.Area).Where(x => ColumnChecks(b, h, circle, floor, x, cover, criteria).All(c => c.Ok) && (inPlace is not { } i || i.Resists(x)));
-        return Pick(fits.Where(Anchors)) ?? Pick(fits) ?? (inPlace is null ? enough.FirstOrDefault() : null);
+        return Pick(fits.Where(x => Anchorages(x).All(c => c.Ok))) ?? Pick(fits, Shortfall) ?? (inPlace is null ? enough.FirstOrDefault() : null);
 
-        AdoptedBars? Pick(IEnumerable<AdoptedBars> lightestFirst)
+        AdoptedBars? Pick(IEnumerable<AdoptedBars> lightestFirst, Func<AdoptedBars, double>? worst = null)
         {
             AdoptedBars? pick = null;
-            var limit = double.PositiveInfinity;
+            var (limit, closest) = (double.PositiveInfinity, double.PositiveInfinity);
             foreach (var x in lightestFirst.TakeWhile(x => x.Area <= limit))
             {
                 if (pick is null)
-                    limit = x.Area * (criteria.ColumnLeastSteel ? 1 + 1e-9 : FewerBarsWorth);
-                if (pick is null || x.Count < pick.Count)
-                    pick = x;
+                    limit = x.Area * (criteria.ColumnLeastSteel ? 1 + 1e-9 : worst is null ? FewerBarsWorth : CloserAnchorageWorth);
+                var w = worst?.Invoke(x) ?? 0;
+                if (pick is null || w < closest - 1e-9 || w <= closest + 1e-9 && x.Count < pick.Count)
+                    (pick, closest) = (x, w);
             }
 
             return pick;

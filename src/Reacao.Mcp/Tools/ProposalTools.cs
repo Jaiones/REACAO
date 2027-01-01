@@ -339,7 +339,7 @@ public sealed class ProposalTools
         "acrescentar_placa {contorno [[x,y,z],...] em m, espessura (m), material, malha (0.5 m), elemento laje|parede, alinhamento topo|meio|base (onde o contorno fica na espessura, só desenho; topo = laje com o topo no nível)}: laje ou parede pelo contorno que o usuário deu; a parede fica num plano vertical; " +
         "cor_caso {caso (nome), cor #RRGGBB ou nula para automática}: cor do caso de carga na tela; " +
         "acrescentar_ligacao {ligacao chapa_cisalhamento|cantoneiras|chapa_extremidade, no, apoio (barra que apoia), apoiada (barra apoiada), face mesa|alma|viga, e as peças em m: chapa {espessura, largura, altura, aco}, cantoneiras {abaViga, abaApoio, espessura, comprimento, aco}, parafusos e parafusosApoio {diametro, material (ex. ASTM F3125 A325), linhas, colunas, espacamento, gabarito, borda, extremidade, roscaNoPlano}, solda, soldaMesas e soldaAlma {perna, comprimento, fw em MPa (485)}}: ligação de aço no nó; as duas barras terminam no nó; as medidas são do usuário: pergunte o que faltar e nunca invente; " +
-        "tipo_laje {laje (número da placa), sistema macica|nervurada|trelicada|vigota|vigota_protendida|alveolar|steel_deck|protendida, direcao [x,y,z] no plano da laje (tipos de uma direção), duasDirecoes, em m: entreEixo, larguraNervura, alturaTotal, capa (mesa, capa ou concreto sobre a chapa), faixa; enchimento (cubeta ou bloco do catálogo de lajes), produto (treliça, vigota, painel alveolar ou chapa do catálogo), colaborante (steel deck)}: na nervurada com cubeta, entre-eixo e nervura saem do catálogo pela altura da fôrma; no alveolar, peso e inércia do painel. Os nomes e medidas são do usuário; " +
+        "tipo_laje {laje (número da placa), sistema macica|nervurada|trelicada|vigota|vigota_protendida|alveolar|steel_deck|protendida|pre_laje, direcao [x,y,z] no plano da laje (tipos de uma direção e pré-laje), duasDirecoes, em m: entreEixo (na pré-laje, a distância entre treliças), larguraNervura, alturaTotal, capa (mesa, capa ou concreto sobre a chapa), faixa; enchimento (cubeta ou bloco do catálogo de lajes), produto (treliça, vigota, painel alveolar ou chapa do catálogo), colaborante (steel deck)}: a pré-laje é maciça da espessura da placa, com a capa concretada na obra; na nervurada com cubeta, entre-eixo e nervura saem do catálogo pela altura da fôrma; no alveolar, peso e inércia do painel. Os nomes e medidas são do usuário; " +
         "agrupar_barras {nome, barras [ids]}: grupo de barras com as propriedades da primeira; mudar uma muda as outras; " +
         "unir_peca {barras [ids], nome (opcional, P1, P2...)}: barras alinhadas em cadeia viram uma peça verificada como um elemento só; " +
         "ligacoes_projeto {modo: escolher (tipo mais leve que atende em cada encontro e apoio sem ligação) | padronizar (o mesmo, juntando detalhes repetidos) | refazer (troca as gravadas que não passam, com o mesmo número), folga (0.10: peso a mais aceito na padronização)}: as ligações do projeto inteiro pelo cálculo, como o quadro Ligações do projeto da janela de Ligações; precisa de combinações; o que fica sem tipo que atenda vem com o motivo; " +
@@ -424,7 +424,11 @@ public sealed class ProposalTools
         }
 
         var (then, states, checks) = AssistantReports.CompareWithChecks(document, proposal.Preview);
-        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then), checks);
+        var combinations = then.States.Count(st => st.Kind == Reacao.Editor.Results.ResultKind.Combination);
+        return new ProposalAnalysis(source, then.Engine.Name, then.Engine.Version, proposal.Changes, states, ReadTools.Messages(then), checks,
+            combinations > AssistantReports.MaxCombinationsCompared
+                ? $"{combinations} combinações: em Estados vêm só os casos e a envoltória (que cobre todas as combinações); as combinações uma a uma ficam fora."
+                : null);
     }
 
     internal static ChannelResponse Send(ChannelRequest request)
@@ -443,4 +447,4 @@ public sealed record ProposalStatusReply(string Id, string Situacao, IReadOnlyLi
 
 /// <summary>Resposta de <c>reacao_analisar_proposta</c>: a diferença das operações e a comparação feita pelo solver.</summary>
 public sealed record ProposalAnalysis(string Arquivo, string Motor, string Versao, IReadOnlyList<IReadOnlyList<ProposalChange>> Alteracoes,
-    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens, CheckChanges? Verificacoes = null);
+    IReadOnlyList<StateComparison> Estados, IReadOnlyList<MessageInfo> Mensagens, CheckChanges? Verificacoes = null, string? Aviso = null);

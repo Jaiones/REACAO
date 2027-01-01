@@ -18,6 +18,9 @@
   "slabPlan.rib.noShores": "Concreting: the joist spans without props.",
   "slabPlan.rib.shore": "Concreting: one line of props at midspan, {1} m from the beams, carrying {2} kN/m.",
   "slabPlan.rib.shores": "Concreting: {0} lines of props, every {1} m, carrying up to {2} kN/m each. Check the girder manufacturer's limit too.",
+  "slabPlan.plank.noShores": "Concreting: the plank spans without props.",
+  "slabPlan.plank.shore": "Concreting: 1 line of props at midspan, carrying up to {2} kN/m. Check the plank manufacturer's limit too.",
+  "slabPlan.plank.shores": "Concreting: {0} lines of props, every {1} m, carrying up to {2} kN/m each. Check the plank manufacturer's limit too.",
   "slabPlan.rib.failed": "The joist or rib failed in bending or was not analysed: no bars to draw. See why in Results, Concrete NBR 6118, Slabs tab.",
   "slabPlan.noBars": "no bars calculated"
 }

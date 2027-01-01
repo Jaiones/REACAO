@@ -3273,18 +3273,11 @@ public static class LargeDisplacementAnalysis
                 var stiffness = MemberMatrices.Stiffness(member);
                 var local = MemberMatrices.ApplyConnections(
                     member, stiffness.GJ, MemberMatrices.LocalStiffness(stiffness), new double[MemberMatrices.Size]).K;
-                _ea = local[6, 6] * _l0 * factors.Axial;
-                _gj = local[9, 9] * _l0 * factors.Torsion;
+                // A matriz da análise linear já tem os fatores de rigidez (Modifiers): multiplicar de novo dava 0,16·EI com 0,4.
+                _ea = local[6, 6] * _l0;
+                _gj = local[9, 9] * _l0;
                 _kby = new[,] { { local[4, 4], local[4, 10] }, { local[10, 4], local[10, 10] } };
                 _kbz = new[,] { { local[5, 5], local[5, 11] }, { local[11, 5], local[11, 11] } };
-                for (var i = 0; i < 2; i++)
-                {
-                    for (var j = 0; j < 2; j++)
-                    {
-                        _kby[i, j] *= factors.BendingY;
-                        _kbz[i, j] *= factors.BendingZ;
-                    }
-                }
             }
             _beta0 = Math.Atan2(member.EndPoint.Z - member.StartPoint.Z, member.EndPoint.X - member.StartPoint.X);
             _offA = new[] { member.OffsetAtStart.X, member.OffsetAtStart.Y, member.OffsetAtStart.Z };

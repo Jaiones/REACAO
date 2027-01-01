@@ -247,6 +247,8 @@ public sealed partial class MemberChecksViewModel
             Add(s.Plate, s.Name, "Fails", "LAJE_SEM_BARRAS", _l["slab.status.noBars"]);
         foreach (var s in slabs.Where(s => s.Ok && s.ShearUtilization > 1 + 1e-9))
             Add(s.Plate, s.Name, "Fails", "LAJE_CORTANTE", Fails(_l["slab.status.solidShear"], s.ShearUtilization, s.ShearCombination));
+        foreach (var s in slabs.Where(s => s.Ok && s.InterfaceUtilization > 1 + 1e-9))
+            Add(s.Plate, s.Name, "Fails", "PRE_LAJE_CONTATO", Fails(_l["slab.status.plankContact"], s.InterfaceUtilization, s.InterfaceCombination));
         foreach (var s in slabs.Where(s => s.Ok && s.MeshUtilization > 1 + 1e-9))
             Add(s.Plate, s.Name, "Fails", "LAJE_MALHA", _l.Format("slab.status.mesh", s.MeshUtilization.ToString("0.00", c)));
         foreach (var r in ribbed.Where(r => !r.Ok))
