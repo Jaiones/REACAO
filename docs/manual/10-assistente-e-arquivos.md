@@ -29,17 +29,19 @@ programas ou com a planilha.
 | Nós e barras | sim | sim | sim (só o fio) |
 | Seção | propriedades e nome | propriedades e nome | nome da camada (procurado no catálogo) |
 | Material | sim (com tipo, f_y e f_u) | sim | não (volta como A572-50) |
-| Giro da barra, treliça | sim | sim | treliça sim, giro não |
-| Tirante/escora | sim | sim | não |
-| Liberações e molas nas pontas | sim | sim | não |
+| Giro da barra, treliça | sim | sim | sim (giro nos dados estendidos da linha) |
+| Tirante/escora | sim | sim | sim (dados estendidos da linha) |
+| Liberações e molas nas pontas | sim | sim | sim (dados estendidos da linha) |
 | Apoios e molas de apoio | sim | sim | não |
 | Casos e peso próprio | sim | sim | não |
 | Cargas de nó e de barra | sim (gradiente de temperatura vira só a parte uniforme) | sim | não |
 | Cargas de casca, placa, pano e sólido | pressão de placa | pressão e temperatura de casca, pressão de placa e carga de pano | não |
 | Combinações | sim | sim | não |
-| Cascas, placas e panos | placas (lajes e paredes, com aberturas; sem tipo de laje, regiões e cabos) | sim (sem aberturas, tipo de laje, regiões e cabos) | não |
-| Ligações, critérios, sólidos, vínculos entre nós | não | não | não |
-| Fundações, armaduras, madeira, grupos de barras, vento, vizinhança, túnel e sismo | não | não | não |
+| Cascas, placas e panos | placas (lajes e paredes, com aberturas; tipo de laje, regiões e cabos só na volta ao Reação) | sim (sem aberturas, tipo de laje, regiões e cabos) | não |
+| Critérios de projeto, níveis e eixos | sim (só na volta ao Reação) | não | não |
+| Ligações, sólidos, vínculos entre nós | não | não | não |
+| Vento, vizinhança e túnel | sim (só na volta ao Reação) | não | não |
+| Fundações, armaduras, madeira, grupos de barras e sismo | não | não | não |
 
 Ao exportar, a barra de mensagens conta o que ficou só no `.reacao` (por exemplo "76 ligação(ões), 1 fundação(ões)"),
 nos três formatos.

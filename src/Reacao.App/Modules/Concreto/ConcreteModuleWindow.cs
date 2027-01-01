@@ -16,6 +16,8 @@ public static class ConcreteModuleWindow
             return w;
         }
 
+        // A peça escolhida é detalhada fora da tela: o primeiro detalhe pode levar dezenas de segundos.
+        vm.RunInBackground ??= (work, then) => Task.Run(work).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(then), TaskScheduler.Default);
         var window = new Window
         {
             Title = Localizer.Instance["concreteModule.title"],

@@ -617,6 +617,7 @@ public static partial class SlabChecks
             foreach (var column in rows.Values.Select(x => x.Column).Distinct())
                 if (Transfer(document, forces, ultimate, neighbors, massive, column, d) is var floor)
                     (solidBottom, solidTop) = (Math.Max(solidBottom, Math.Max(floor.BottomX, floor.BottomY)), Math.Max(solidTop, Math.Max(floor.TopX, floor.TopY)));
+            var ribMoments = new Dictionary<(string Combination, int Shell), (double BottomX, double BottomY, double TopX, double TopY)>();
             var moments = new Dictionary<(string Combination, int Shell), SlabDesignMoments>();
             SlabDesignMoments Design(Reacao.Solver.IResultState state, string combination, int id) => moments.TryGetValue((combination, id), out var known) ? known
                 : moments[(combination, id)] = Along(state.Shell(id), set.Plumb.GetShell(id), ribs) is var g ? WoodArmer.Moments(g.Mx, g.My, g.Mxy) : default!;
@@ -653,20 +654,35 @@ public static partial class SlabChecks
                             continue;
                         }
 
-                        // Cada direção com o momento dela: antes o maior das duas armava as duas, e num painel com lados na
-                        // razão 1,5 a nervura longa levava quase o dobro do que pede.
-                        (mPos, mNeg) = (Math.Max(mPos, m.BottomX * s), Math.Min(mNeg, m.TopX * s));
-                        (yPos, yNeg) = (Math.Max(yPos, m.BottomY * s), Math.Min(yNeg, m.TopY * s));
+                        var known = ribMoments.GetValueOrDefault((st.Name, sh.Id));
+                        ribMoments[(st.Name, sh.Id)] = (Math.Max(known.BottomX, m.BottomX), Math.Max(known.BottomY, m.BottomY), Math.Min(known.TopX, m.TopX), Math.Min(known.TopY, m.TopY));
                     }
                 }
             }
 
+            // A nervura leva o momento do entre-eixo dela, como a cortante: o pico de uma casca sobre o canto de dentro da laje ou
+            // ao lado de um pilar crescia com a malha. Cada direção com o momento dela: antes o maior das duas armava as duas, e
+            // num painel com lados na razão 1,5 a nervura longa levava quase o dobro do que pede.
+            var momentStrips = RibStrips([.. shells.Where(x => !solid.Contains(x.Id))], ribs, across, s);
+            foreach (var (shId, strip) in momentStrips)
+                foreach (var st in states)
+                {
+                    double Mean(List<RowPart> row, Func<(double BottomX, double BottomY, double TopX, double TopY), double> value) => s * row.Sum(p => p.Width * value(ribMoments[(st.Name, p.Shell)]));
+                    (mPos, mNeg) = (Math.Max(mPos, Mean(strip.X, m => m.BottomX)), Math.Min(mNeg, Mean(strip.X, m => m.TopX)));
+                    (yPos, yNeg) = (Math.Max(yPos, Mean(strip.Y, m => m.BottomY)), Math.Min(yNeg, Mean(strip.Y, m => m.TopY)));
+                }
+
             // Cortante pelo equilíbrio dos momentos, como na maciça (a do elemento erra o dobro ou mais junto aos apoios), fora
             // das cascas que caem dentro da viga de apoio.
             var byId = shells.ToDictionary(x => x.Id);
+            // Malha grossa: a casca do maciço que passa da face com o centro dentro da viga, sem outra do maciço além dela, vale
+            // no centro (a favor da segurança). Sem ela, a cortante do maciço ali não seria lida.
+            var clear = shells.Where(x => solid.Contains(x.Id) && !inside.ContainsKey(x.Id)).SelectMany(x => x.Nodes).Select(n => n.Id).ToHashSet();
+            bool LastOfSolid(ShellElement sh) => solid.Contains(sh.Id) && inside[sh.Id] is { } step && !sh.Nodes.Any(n => clear.Contains(n.Id))
+                && sh.Nodes.Max(n => Vector3.Dot(new Vector3(n.X, n.Y, n.Z) - sh.LocalAxes().Center, step.Normalized())) > step.Length + Tolerance;
             var shears = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all,
                     Punched(shells.Where(x => solid.Contains(x.Id)), columns, ribs, across, d - Bar / 2))
-                .Where(x => !inside.ContainsKey(x.Key.Shell))
+                .Where(x => !inside.ContainsKey(x.Key.Shell) || LastOfSolid(byId[x.Key.Shell]))
                 .ToDictionary(x => x.Key, x => Along(all[x.Key] with { Qx = x.Value.Qx, Qy = x.Value.Qy }, byId[x.Key.Shell], ribs));
             // A nervura leva a cortante do entre-eixo dela: o pico da casca no canto da região maciça ou no canto de dentro da
             // laje crescia sem parar com a malha (de 149 para 206 kN, de 0,50 para 0,25 m).
@@ -992,6 +1008,7 @@ public static partial class SlabChecks
             .Select(m => (A: P(m.Start), B: P(m.End), Half: m.Section.Bounds is { } b ? (b.YMax - b.YMin) / 2 : 0)).ToList();
         var walls = document.Plates.Where(p => Math.Abs(Vector3.Dot(PlaneGeometry.Normal(p.Outline), normal)) < 0.5).ToList();
         var fixedNodes = analysis.Supports.Where(s => s.Fixes[2]).Select(s => s.Node.Id).ToHashSet();
+        var strips = inside is null ? [] : BeamStrips(beams);
         var result = new Dictionary<int, List<Vector3>>();
         foreach (var sh in shells)
         {
@@ -1020,6 +1037,38 @@ public static partial class SlabChecks
                     list.Add(foot.Normalized() * reach);
                 }
             }
+
+            // Viga larga ou malha fina: as cascas dentro da viga que não encostam no eixo dela. Sem isto, a cortante lida ao lado
+            // do pilar crescia com a malha (viga-faixa de 2 m: 139 e 243 kN/m, com malha de 0,75 e 0,25 m).
+            if (inside is null || inside.ContainsKey(sh.Id))
+                continue;
+            var over = strips.Select(x => (Strip: x, Away: center - x.Origin - x.Axis * Vector3.Dot(center - x.Origin, x.Axis), At: Vector3.Dot(center - x.Origin, x.Axis)))
+                .Where(x => x.At > x.Strip.From && x.At < x.Strip.To && x.Away.Length is var r && r > Tolerance && r < x.Strip.Half - Tolerance).ToList();
+            if (over.Count > 0)
+                inside[sh.Id] = over.Count > 1 ? null : over[0].Away.Normalized() * (over[0].Strip.Half - over[0].Away.Length);
+        }
+
+        return result;
+    }
+
+    // Faixa em planta de cada linha de vigas: os trechos alinhados, de mesma largura e em sequência viram um só.
+    private static List<(Vector3 Origin, Vector3 Axis, double From, double To, double Half)> BeamStrips(IReadOnlyList<(Vector3 A, Vector3 B, double Half)> beams)
+    {
+        var result = new List<(Vector3 Origin, Vector3 Axis, double From, double To, double Half)>();
+        foreach (var (a, b, half) in beams.Where(x => x.Half > Tolerance))
+        {
+            var i = result.FindIndex(x => Math.Abs(x.Half - half) <= Tolerance && Vector3.Cross(x.Axis, (b - a).Normalized()).Length < 1e-3
+                && (a - x.Origin - x.Axis * Vector3.Dot(a - x.Origin, x.Axis)).Length <= Tolerance
+                && Math.Min(Vector3.Dot(a - x.Origin, x.Axis), Vector3.Dot(b - x.Origin, x.Axis)) <= x.To + Tolerance
+                && Math.Max(Vector3.Dot(a - x.Origin, x.Axis), Vector3.Dot(b - x.Origin, x.Axis)) >= x.From - Tolerance);
+            if (i < 0)
+            {
+                result.Add((a, (b - a).Normalized(), 0, (b - a).Length, half));
+                continue;
+            }
+
+            var (s, t) = (Vector3.Dot(a - result[i].Origin, result[i].Axis), Vector3.Dot(b - result[i].Origin, result[i].Axis));
+            result[i] = result[i] with { From = Math.Min(result[i].From, Math.Min(s, t)), To = Math.Max(result[i].To, Math.Max(s, t)) };
         }
 
         return result;

@@ -4,6 +4,11 @@
   "plate.kind.Wall": "Parede",
   "plate.corner": "Canto {0}",
   "plate.corner.format": "Digite x; y; z separados por ponto e vírgula.",
+  "plate.corner.insert": "Incluir canto depois do",
+  "plate.corner.remove": "Tirar o canto",
+  "plate.corner.placeholder": "nº do canto",
+  "plate.corner.number": "Digite o número de um canto, de 1 a {0}.",
+  "plate.corner.minimum": "A placa precisa de pelo menos 3 cantos.",
   "edit.plateOutline": "Contorno da placa",
   "edit.plateKind": "Papel da placa"
 }
