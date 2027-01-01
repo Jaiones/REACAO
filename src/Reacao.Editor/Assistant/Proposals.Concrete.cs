@@ -95,6 +95,7 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
             Piles = Estacas?.Select(e => new FoundationPile(e[0], e[1])).ToList(),
             PileDiameter = DiametroEstaca,
             PileCapacity = CargaEstaca,
+            Pile = kind == FoundationKind.PileCap ? old?.Pile : null,
             Steel = Aco,
             FillHeight = Aterro ?? old?.FillHeight,
             FillUnitWeight = PesoAterro ?? old?.FillUnitWeight,

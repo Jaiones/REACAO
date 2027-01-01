@@ -41,6 +41,33 @@ public sealed class FoundationsModuleTests : IDisposable
         return _s.Vm.Foundations!;
     }
 
+    /// <summary>Bloco com a sondagem digitada: a menor carga dos dois métodos vai para o campo, a fundação gravada a traz de volta e a linha errada é apontada.</summary>
+    [Fact]
+    public void Pile_cap_takes_its_allowable_load_from_the_typed_boring()
+    {
+        var f = Open();
+        _s.Vm.RunAnalysisNow();
+        f.Kind = f.Kinds.First(k => k.Value == FoundationKind.PileCap);
+        (f.Piles, f.Spacing, f.PileDiameter, f.A, f.B, f.H, f.FillHeight) = ("2", "1,2", "0,4", "2", "0,8", "0,6", "0,4");
+        f.PileType = f.PileTypes.First(t => t.Value == PileType.ContinuousAuger);
+        f.PileLength = "10";
+        f.PileSpt = string.Join("\n", Enumerable.Repeat("12 Areia siltosa", 12)) + "\n15 barro";
+        f.CheckCommand.Execute(null);
+        Assert.Contains("linha 13", f.Error);
+        f.PileSpt = string.Join("\n", Enumerable.Repeat("12 Areia siltosa", 13));
+        f.CheckCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        Assert.Contains("Aoki-Velloso", f.PileSoilText);
+        f.UseSoilCapacityCommand.Execute(null);
+        Assert.Contains(f.Checks, c => c.Item.StartsWith("Carga admissível da estaca", StringComparison.Ordinal) && c.Ok);
+        f.SaveCommand.Execute(null);
+        var saved = Assert.Single(_s.Vm.Session.Document.Foundations);
+        Assert.Equal((13, 10.0), (saved.Pile!.Spt.Count, saved.Pile.Length));
+        (f.SelectedSaved, f.PileSpt) = (null, "");
+        f.SelectedSaved = f.Saved[0];
+        Assert.StartsWith("12 areia siltosa\n", f.PileSpt);
+    }
+
     /// <summary>
     /// Divisa pequena demais no nó 1: "Otimizar as sapatas" traz a sapata, a viga alavanca e as barras; gravadas, a verificação atende, o
     /// memorial leva a viga na figura e na lista de ferros, e o pacote do Revit segue sem ela.
