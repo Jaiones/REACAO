@@ -542,10 +542,13 @@ public static partial class SlabChecks
     {
         const double fyd = 500_000 / 1.15;
         (double Need, double Has)? worst = null;
+        (double Room, double Minimum)? tight = null;
         foreach (var (rib, cross) in row.Ways is var (x, y) ? new[] { (x, false), (y, true) } : [(new RibSteel(row.D, row.MdPositive, row.AsPositive, row.MdNegative, row.AsNegative, row.Vd), false)])
         {
             if (ConcreteMemberDesigner.RibAnchored(document, plate, rib.AsPositive, cross) is not { } at)
                 continue;
+            if (at.Short is { } s && !(tight?.Room <= s.Room))
+                tight = s;
             var need = 1.5 * rib.Vd / fyd;
             if (row.Ways is not null)
                 need = Math.Min(need, 16.2 * rib.D / at.Span * rib.AsPositive);
@@ -553,8 +556,11 @@ public static partial class SlabChecks
                 worst = (need, at.Area);
         }
 
-        return worst is var (required, anchored) ? string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-            $"Na viga de borda a cortante pede {required * 1e4:0.00} cm² ancorados por nervura, e entre as faces da viga ancoram {anchored * 1e4:0.00} cm² (18.3.2.4 e 9.4.2.5): alargue a viga ou ponha grampos ou mais barras finas no apoio.") : null;
+        var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        return worst is var (required, anchored) ? string.Create(pt,
+            $"Na viga de borda a cortante pede {required * 1e4:0.00} cm² ancorados por nervura, e entre as faces da viga ancoram {anchored * 1e4:0.00} cm² (18.3.2.4 e 9.4.2.5): alargue a viga ou ponha grampos ou mais barras finas no apoio.")
+            : tight is var (room, minimum) ? string.Create(pt,
+            $"A viga de borda deixa {room * 100:0.0} cm retos para o gancho da barra de baixo, e o mínimo é {minimum * 100:0.0} cm (9.4.2.5): alargue a viga ou ponha mais barras finas no apoio.") : null;
     }
 
     /// <summary>Por que a nervurada bidirecional com triângulos na malha fica sem verificação.</summary>

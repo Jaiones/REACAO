@@ -277,10 +277,11 @@ public sealed partial class ConcreteMemberDesigner
     /// Área das barras de baixo de uma nervura ou vigota que ancora na pior viga de borda (9.4.2.5, com as barras como saem em
     /// <see cref="PlateRebars"/>), m²; nula sem viga de borda. O aço que já vem na vigota entra reto até a face de fora da viga, com um
     /// cobrimento: é a peça que tem de trazê-lo para fora da ponta. <c>Span</c>: o lado da laje na direção da nervura, m.
+    /// <c>Short</c>: trecho reto que a viga deixa ao gancho e o mínimo de 9.4.2.5, m, quando não chega a ele.
     /// </summary>
     /// <param name="asPerRib">Armadura de baixo por nervura, m².</param>
     /// <param name="cross">As nervuras transversais (N2), e não as principais.</param>
-    public static (double Area, double Span)? RibAnchored(StructuralModel model, Plate plate, double asPerRib, bool cross = false)
+    public static (double Area, double Span, (double Room, double Minimum)? Short)? RibAnchored(StructuralModel model, Plate plate, double asPerRib, bool cross = false)
     {
         if (plate.System is not { } system || Fck(plate.Material) is not { } fck || !(asPerRib > 0))
             return null;
@@ -291,6 +292,7 @@ public sealed partial class ConcreteMemberDesigner
         var bars = system.Type == SlabType.Ribbed ? RibBars(model, plate, asPerRib) is var r ? (r.Phi, r.N) : default : JoistExtra(plate, asPerRib) ?? (0, 0);
         var span = cross ? rect.Y1 - rect.Y0 : rect.X1 - rect.X0;
         double? worst = null;
+        (double Room, double Minimum)? tight = null;
         foreach (var line in cross ? new[] { rect.Y0, rect.Y1 } : [rect.X0, rect.X1])
         {
             var (phi, n) = bars;
@@ -300,12 +302,14 @@ public sealed partial class ConcreteMemberDesigner
                 continue;
             var room = 2 * end.Half - cover;
             var anchored = n == 0 ? 0 : n * Math.PI * phi * phi / 4 * Math.Min(1, (end.Hook ? room / 0.7 : end.Half + end.Beyond) / Anchorage.Basic(phi, lb));
+            if (n > 0 && end.Hook && Anchorage.Necessary(phi, lb, 0, 1) is var minimum && room < minimum - 1e-9 && !(tight?.Room <= room))
+                tight = (room, minimum);
             if (chord is var (area, diameter, _))
                 anchored += area * Math.Min(1, room / Anchorage.Basic(diameter, lb));
             worst = Math.Min(worst ?? double.PositiveInfinity, anchored);
         }
 
-        return worst is { } least ? (least, span) : null;
+        return worst is { } least ? (least, span, tight) : null;
     }
 
     /// <summary>

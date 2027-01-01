@@ -1187,17 +1187,23 @@ public sealed class SlabChecksTests
     }
 
     // A mesma nervurada, VSd = 15 kN: 18.3.2.4 pede 1,5·15/43,48 = 0,52 cm² ancorados por nervura, de 2 φ12,5 (ℓb de uns 42 cm em C30).
-    // Com gancho, a viga de 8 cm ancora 5,5/0,7 cm dos 42 (0,46 cm²); a de 14 cm, o dobro.
+    // Com gancho, a viga de 8 cm ancora 5,5/0,7 cm dos 42 (0,46 cm²); a de 14 cm, o dobro, mas os 11,5 cm retos não chegam ao
+    // mínimo de 9.4.2.5, o maior entre 0,3·42 = 12,6, 10φ = 12,5 e 10 cm. A de 16 cm passa.
     [Theory]
-    [InlineData(0.08, true)]
-    [InlineData(0.14, false)]
-    public void Ribs_that_do_not_anchor_in_the_edge_beam_are_pending(double width, bool pending)
+    [InlineData(0.08, "cm² ancorados")]
+    [InlineData(0.14, "11,5 cm retos")]
+    [InlineData(0.16, null)]
+    public void Ribs_that_do_not_anchor_in_the_edge_beam_are_pending(double width, string? pending)
     {
         var m = RibbedOneWay();
         var set = Run(m);
         m.AddMember(new Member(200, m.AddNode(200, 0, 0, 0), m.AddNode(201, 0, 2, 0), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(width, 0.40)), C30) { Design = new MemberDesign { Role = MemberRole.Beam } });
         var row = Assert.Single(SlabChecks.Ribbed(m, set));
-        Assert.Equal(pending, row.Pending.Any(x => x.Code == "NERVURA_ANCORAGEM"));
+        var text = row.Pending.SingleOrDefault(x => x.Code == "NERVURA_ANCORAGEM").Message;
+        if (pending is null)
+            Assert.Null(text);
+        else
+            Assert.Contains(pending, text);
     }
 
     [Fact]

@@ -61,7 +61,7 @@ public class JoistRebarsTests
         var concrete = new ConcreteDesignParameters(25);
         var room = width - r.Cover;
         double Share(double length, double phi) => Math.PI * phi * phi / 4 * Math.Min(1, length / Reacao.Codes.Concrete.Detailing.Anchorage.Basic(phi, concrete));
-        var (area, span) = ConcreteMemberDesigner.RibAnchored(m, m.Plates.First(), 0.80e-4)!.Value;
+        var (area, span, _) = ConcreteMemberDesigner.RibAnchored(m, m.Plates.First(), 0.80e-4)!.Value;
         Assert.Equal(Share(hooked ? room / 0.7 : width / 2 + 0.04, 0.008) + 2 * Share(room, 0.005), area, 7);
         Assert.Equal(4, span, 9);
         Assert.Null(ConcreteMemberDesigner.RibAnchored(Model(), Model().Plates.First(), 0.80e-4)); // sem viga de borda
