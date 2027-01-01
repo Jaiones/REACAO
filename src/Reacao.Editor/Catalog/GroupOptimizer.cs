@@ -342,7 +342,10 @@ public static class GroupOptimizer
         current = ApplyAll(document, work, chosen);
         // Os grupos que subiram pelos nós mudam a rigidez: a última análise já não vale para os outros (na Warren o banzo ia de
         // 96 % a 109 % na P-Delta refeita). Calcula de novo e sobe o grupo que deixar de atender, até a análise confirmar.
-        for (var extra = 0; jointGroups.Count > 0 && extra < 3; extra++)
+        // Sem convergir (vai e volta, ou o limite de análises), o arranjo final também nunca foi calculado junto: no galpão da
+        // galeria com P-Delta o pilar ficava em W 310 x 38,7, escolhido com a viga antiga, e o painel da alma reprovava a 115 %.
+        var confirm = jointGroups.Count > 0 || !converged;
+        for (var extra = 0; confirm && extra < 3; extra++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var again = analyze(current) ?? firstOrder?.Invoke(current);

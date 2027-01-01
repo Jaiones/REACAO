@@ -175,6 +175,39 @@ internal sealed class LocalLoadSet
         AddPoints(x, inclusive, r);
     }
 
+    /// <summary>
+    /// Torques aplicados (em torno do eixo x local) pesados por <paramref name="weight"/>(posição): Σ T·w(a) nos pontuais e
+    /// ∫ t(s)·w(s) ds nos distribuídos, por Gauss de 5 pontos em 8 partes de cada trecho (w suave).
+    /// </summary>
+    public double Torsion(Func<double, double> weight)
+    {
+        ReadOnlySpan<double> points = [-0.906179845938664, -0.538469310105683, 0.0, 0.538469310105683, 0.906179845938664];
+        ReadOnlySpan<double> weights = [0.236926885056189, 0.478628670499366, 0.568888888888889, 0.478628670499366, 0.236926885056189];
+        var sum = 0.0;
+        foreach (var (a, v, isMoment) in _points)
+        {
+            if (isMoment && v[0] != 0)
+                sum += v[0] * weight(a);
+        }
+
+        foreach (var (a, b, v1, v2, isMoment) in _distributed)
+        {
+            if (!isMoment || (v1.X == 0 && v2.X == 0) || b <= a)
+                continue;
+            var step = (b - a) / 8;
+            for (var i = 0; i < 8; i++)
+            {
+                for (var g = 0; g < points.Length; g++)
+                {
+                    var s = a + (i + 0.5 + points[g] / 2) * step;
+                    sum += step / 2 * weights[g] * (v1.X + (v2.X - v1.X) * (s - a) / (b - a)) * weight(s);
+                }
+            }
+        }
+
+        return sum;
+    }
+
     private static double Component(Vector3 v, int i) => i == 0 ? v.X : i == 1 ? v.Y : v.Z;
 
     private void AddPoints(double x, bool inclusive, Span<double> r)
