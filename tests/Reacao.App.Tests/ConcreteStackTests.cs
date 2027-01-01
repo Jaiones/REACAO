@@ -52,6 +52,7 @@ public sealed class ConcreteStackTests : IDisposable
 
         m.AddLoadCase(q);
         m.AddCombination("ELU 1", (q, 1.4));
+        m.AddCombination(new LoadCombination("ELS", [(q, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent }); // a sapata é verificada no solo com serviço
         m.Foundations = [new Foundation(7, FoundationKind.Footing, [new FoundationColumn(10, 0.20, 0.40)], 1.8, 1.8, 0.5, 0.04, 25_000) { SoilPressure = 300 }];
         return ModelFile.ToJson(m);
     }
