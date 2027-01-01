@@ -194,6 +194,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 180. #1716: Bases de aço com chumbadores: verifique de novo e, nas de 6 ou 8 chumbadores, dimensione de novo (o espaçamento e a borda mínimos do ACI 318-19, 17.9.2, não eram verificados, e em placa estreita o dimensionamento automático podia pôr chumbadores de 19 mm a 24 mm um do outro).
 181. #1759: Bases de pilar com mesa e placa de mais de 19 mm: verifique de novo (o filete do pilar na placa tem 6 mm e a perna mínima da NBR 8800:2024, Tabela 11, é 8 mm; a conta conferia a resistência e não a perna).
 182. #1712: Sapatas de divisa com viga alavanca: verifique de novo os pilares, as vigas e as fundações (o momento da viga alavanca nos pilares ficava fora da armadura).
+183. #1778: Pilares de concreto com menos de 360 cm² de seção: aumente a seção e verifique de novo (a área mínima da norma não era cobrada).
 
 ### Aço e estabilidade (v0.4)
 
