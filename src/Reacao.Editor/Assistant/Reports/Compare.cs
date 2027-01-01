@@ -34,10 +34,10 @@ public static partial class AssistantReports
         var thenForces = new ResultDesignForces(then);
         if (!thenForces.Combinations.Any(c => c.Ultimate))
             return (then, states, null);
-        var beforeModel = ModelBridge.ToModel(before);
+        var beforeModel = ModelOf(before); // o mesmo modelo da leitura anterior: a verificação do antes vem guardada
         var afterModel = ModelBridge.ToModel(after);
         var old = nowForces.Combinations.Any(c => c.Ultimate) ? Design(beforeModel, nowForces, null).Results.ToDictionary(r => r.MemberId) : [];
-        var fresh = Design(afterModel, thenForces, null).Results;
+        var fresh = Design(afterModel, thenForces, [.. afterModel.Members.Select(m => m.Id)]).Results; // com a lista, não toma o lugar da verificação guardada do modelo aberto
         var sections = afterModel.Members.ToDictionary(m => m.Id, m => m.Section.Name);
         double Change(MemberCheckResult r) => old.TryGetValue(r.MemberId, out var o) && o.Checks.Count > 0 ? Math.Abs(r.Utilization - o.Utilization) : double.PositiveInfinity;
         // as que mais mudaram primeiro (nova = sem antes); empate, a que mais trabalha depois
@@ -50,6 +50,9 @@ public static partial class AssistantReports
         return (then, states, new CheckChanges(old.Values.Count(r => r.Status == CheckStatus.Fails), fresh.Count(r => r.Status == CheckStatus.Fails), rows));
     }
 
+    /// <summary>Acima disto, a comparação mostra só os casos e a envoltória, sem cada combinação.</summary>
+    public const int MaxCombinationsCompared = 40;
+
     private static (ResultSet Now, ResultSet Then, List<StateComparison> States) Run(ModelDocument before, ModelDocument after)
     {
         // o antes quase sempre já foi calculado pela leitura anterior (mesmo documento): vem do último cálculo guardado
@@ -57,8 +60,11 @@ public static partial class AssistantReports
         var then = AnalysisRunner.Run(after, version: 0, Cancel.Value);
         var nowScene = SceneModel.Build(before);
         var thenScene = SceneModel.Build(after);
-        var current = now.States.ToDictionary(StateName, s => Peaks(s, now, nowScene));
-        var states = then.States.Select(s =>
+        // Com muitas combinações, só casos e envoltória: os picos de cada uma custam a amostragem inteira dos diagramas
+        // (Beachlife, 1.484 combinações: 85 s por lado), e a lista não caberia na resposta.
+        bool Shown(ResultSet r, ResultState s) => s.Kind != ResultKind.Combination || r.States.Count(x => x.Kind == ResultKind.Combination) <= MaxCombinationsCompared;
+        var current = now.States.Where(s => Shown(now, s)).ToDictionary(StateName, s => Peaks(s, now, nowScene));
+        var states = then.States.Where(s => Shown(then, s)).Select(s =>
         {
             var name = StateName(s);
             return new StateComparison(name, s.Kind.ToString(), current.GetValueOrDefault(name), Peaks(s, then, thenScene));
@@ -95,8 +101,18 @@ public static partial class AssistantReports
             return Math.Sqrt(r.Fx * r.Fx + r.Fy * r.Fy + r.Fz * r.Fz);
         }
 
+        var supports = result.Model.Supports.Select(sup => Reaction(sup.Node.Id)).DefaultIfEmpty(0).Max();
+        var combinations = result.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToList();
+        if (state.IsEnvelope && combinations.Count > 0)
+        {
+            // O maior valor absoluto da envoltória é o maior dos das combinações; amostrar a envoltória inteira custava 56 s
+            // no Beachlife (1.484 combinações), e as combinações em paralelo saem em poucos segundos.
+            var each = combinations.AsParallel().Select(c => Peaks(c, result, scene)).ToList();
+            return new Peaks(MaxDisplacement(state, result.Model), each.Max(p => p.Normal), each.Max(p => p.Cortante), each.Max(p => p.Momento), supports);
+        }
+
         return new Peaks(MaxDisplacement(state, result.Model), Max(DiagramQuantity.N), Max(DiagramQuantity.Vy, DiagramQuantity.Vz),
-            Max(DiagramQuantity.My, DiagramQuantity.Mz), result.Model.Supports.Select(sup => Reaction(sup.Node.Id)).DefaultIfEmpty(0).Max());
+            Max(DiagramQuantity.My, DiagramQuantity.Mz), supports);
     }
 
     /// <summary>Maior deslocamento resultante de nó no estado (m); na envoltória, pelo máximo de cada componente.</summary>

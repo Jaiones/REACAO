@@ -24,8 +24,8 @@ da barra chega a 1,8 vez a da média.
   não muda.
 - O gerador corta o pano nos limites das zonas ao longo do vento (x da Tabela 6, a/2, 2h ou b/2 das paredes, zonas da cobertura e
   início do atrito) e junta faixas vizinhas iguais. Pano numa zona só fica sem faixas.
-- Ficam com a média: pano com o vento deslocado (excentricidade 6.1.4), caso alternativo do canto reentrante
-  e a exportação CSV. Pano sobre laje sem barras (vira pressão na placa em `AnalysisModel`) leva a faixa do centro de cada
+- Fica com a média a exportação CSV, que avisa quantas faixas deixou de levar (o IFC leva as faixas). As paredes da excentricidade (6.1.4, de frente para o vento) e as do caso alternativo do
+  canto reentrante têm Ce único ao longo do vento: não têm faixas a guardar. Pano sobre laje sem barras (vira pressão na placa em `AnalysisModel`) leva a faixa do centro de cada
   elemento, reescalada para a força do pano não mudar com a malha.
 - A leitura recusa faixas sem degraus, eixo não unitário, referência nula ou degraus fora de ordem.
 - Arquivo do formato 64 ou anterior abre com a carga uniforme de antes. A lista de correções contra a segurança avisa os projetos
