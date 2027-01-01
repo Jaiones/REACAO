@@ -69,6 +69,8 @@
   "plate.slabType.HollowCore": "Hollow core",
   "plate.slabType.SteelDeck": "Steel deck",
   "plate.slabType.PostTensioned": "Post-tensioned",
+  "plate.slabType.PrecastPlank": "Precast plank",
+  "plate.slabLatticeSpacing": "Lattice girder spacing",
   "plate.slabFiller": "Pan form",
   "plate.slabProduct": "Catalogue product",
   "plate.slabTotal": "Total depth",

@@ -18,6 +18,9 @@
   "slabPlan.rib.noShores": "Concretagem: a vigota vence o vão sem escoras.",
   "slabPlan.rib.shore": "Concretagem: uma linha de escoras no meio do vão, a {1} m das vigas, com {2} kN/m.",
   "slabPlan.rib.shores": "Concretagem: {0} linhas de escoras, a cada {1} m, com até {2} kN/m em cada uma. Confira também o limite do fabricante da treliça.",
+  "slabPlan.plank.noShores": "Concretagem: a pré-laje vence o vão sem escoras.",
+  "slabPlan.plank.shore": "Concretagem: 1 linha de escoras no meio do vão, com até {2} kN/m. Confira também o limite do fabricante da pré-laje.",
+  "slabPlan.plank.shores": "Concretagem: {0} linhas de escoras, a cada {1} m, com até {2} kN/m em cada uma. Confira também o limite do fabricante da pré-laje.",
   "slabPlan.rib.failed": "A vigota ou nervura não passou na flexão ou não foi calculada: sem barras para desenhar. Veja o motivo em Resultados, Concreto NBR 6118, aba Lajes.",
   "slabPlan.noBars": "sem armadura calculada"
 }

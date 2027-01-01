@@ -1864,6 +1864,21 @@ public sealed partial class ConcreteMemberDesigner
             Pick(saved?.TopX, required?.TopX), Pick(saved?.TopY, required?.TopY));
     }
 
+    /// <summary>
+    /// Alturas úteis da laje (m) em cada direção e face para os diâmetros dados: x por fora e y por dentro. Na pré-laje, ao longo das placas a barra
+    /// de baixo está dentro delas e a laje toda trabalha; atravessando as juntas trabalha só a capa, com a barra de baixo apoiada nas placas
+    /// (Elliott, Precast Concrete Structures, 2002, 4.5).
+    /// </summary>
+    public static (double BottomX, double BottomY, double TopX, double TopY) SlabDepths(Plate plate, double cover, double bottomX, double bottomY, double topX, double topY)
+    {
+        var h = plate.Thickness;
+        var topping = h - Math.Max(cover, plate.PlankThickness);
+        var along = plate.PlanksAlongX;
+        return (along == false ? topping - bottomX / 2 : h - cover - bottomX / 2,
+            along switch { true => topping - bottomY / 2, false => h - cover - bottomY / 2, _ => h - cover - bottomX - bottomY / 2 },
+            (along == false ? topping : h) - cover - topX / 2, (along == true ? topping : h) - cover - topX - topY / 2);
+    }
+
     // Quando nenhuma bitola escolhida cobre a área, vale a série inteira: laje sem barra seria pior que bitola fora da lista.
     private static SlabLayer? ChooseLayer(ConcreteCriteria criteria, double required, double h, bool main) =>
         SlabDetailing.Choose(required, h, main, criteria.SlabBarDiameters, criteria.SlabSpacing)
