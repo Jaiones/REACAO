@@ -87,7 +87,8 @@ public sealed class SlabTypeInspectorTests : IDisposable
 
     // Casa lançada do zero pela tela (01/01/2027): a treliçada escolhida no inspetor ficava sem entre-eixo, nervura e altura,
     // a verificação dizia "Faltam o entre-eixo..." e a tela não tinha onde informar. Valores iniciais 42/10 cm (os dos testes
-    // de treliçada do repositório) e altura = treliça + capa; todos editáveis.
+    // de treliçada do repositório) e altura = treliça + capa; todos editáveis. Depois, com TB 8L (13 cm) no vão de 4 m, as 8 lajes
+    // reprovavam na flecha (51 mm contra 16, conferido à mão: elástica 7,0 mm, Branson ×3,7, fluência ×2,3).
     [Fact]
     public void Lattice_slab_from_the_inspector_has_editable_rib_geometry()
     {
@@ -99,6 +100,10 @@ public sealed class SlabTypeInspectorTests : IDisposable
         var truss = (LatticeGirder)SlabCatalog.Embedded.Find(s.Product!)!;
         Assert.Equal((0.42, 0.10, truss.Height / 1000 + 0.05), (s.RibSpacing!.Value, s.RibWidth!.Value, s.TotalHeight!.Value));
         Assert.True(s.RibWidth < s.RibSpacing && s.Topping < s.TotalHeight);
+        // Vigotas no menor vão (3,5 m, Y) e altura ≥ ℓ/25 = 14 cm: TB 12M + 5 cm de capa.
+        Assert.Equal(new Vector3(0, 1, 0), s.Direction);
+        Assert.Equal("TB 12M", s.Product);
+        Assert.Equal(0.17, s.TotalHeight!.Value, 9);
 
         TextField Field(string label) => _s.Vm.Dock.Properties.Fields.OfType<TextField>().Single(f => f.Label == label);
         Assert.Equal("42", Field("Entre-eixo das vigotas").Text);

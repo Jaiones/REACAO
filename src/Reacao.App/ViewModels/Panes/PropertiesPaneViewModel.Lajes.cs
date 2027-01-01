@@ -39,8 +39,13 @@ public sealed partial class PropertiesPaneViewModel
     }
 
     /// <summary>Valores iniciais de um tipo novo: primeiro produto do catálogo, capa de 5 cm e direção X.</summary>
-    private static SlabSystemOp DefaultSlabOp(int id, SlabType type)
+    private SlabSystemOp DefaultSlabOp(int id, SlabType type)
     {
+        // Nervuras, vigotas e chapas vencem o menor vão em planta (era sempre X: a casa com vãos de 4 × 3,5 m saía com as
+        // vigotas no de 4 m).
+        var outline = _document.Plates[id].Outline;
+        var (spanX, spanY) = (outline.Max(v => v.X) - outline.Min(v => v.X), outline.Max(v => v.Y) - outline.Min(v => v.Y));
+        double[] direction = spanY < spanX ? [0, 1, 0] : [1, 0, 0];
         var product = SlabProducts(type).FirstOrDefault();
         double? total = null;
         if (type == SlabType.Ribbed && SlabCatalog.Embedded.RibForms.FirstOrDefault() is { } form)
@@ -53,10 +58,19 @@ public sealed partial class PropertiesPaneViewModel
         {
             spacing = 0.42;
             rib = 0.10;
-            total = (product is not null && SlabCatalog.Embedded.Find(product) is LatticeGirder g ? g.Height / 1000 : 0.08) + 0.05;
+            // shortcut: altura total ≥ ℓ/25 do menor vão é prática de pré-dimensionamento, não item de norma; a verificação
+            // confere. Com a primeira treliça (8 cm) a laje de 3,5 a 4 m da casa dava 51 mm de flecha contra 16 mm.
+            var need = Math.Min(spanX, spanY) / 25 - 0.05;
+            var trusses = SlabCatalog.Embedded.LatticeGirders;
+            var truss = type == SlabType.Lattice && trusses.Count > 0
+                ? trusses.Where(g => g.Height / 1000 >= need - 1e-9).OrderBy(g => g.Height).FirstOrDefault() ?? trusses.MaxBy(g => g.Height)
+                : null;
+            if (truss is not null)
+                product = truss.Designation;
+            total = (truss?.Height / 1000 ?? 0.08) + 0.05;
         }
 
-        return new SlabSystemOp(id, SlabTypeNames[type], Direcao: [1, 0, 0], EntreEixo: spacing, LarguraNervura: rib, AlturaTotal: total,
+        return new SlabSystemOp(id, SlabTypeNames[type], Direcao: direction, EntreEixo: spacing, LarguraNervura: rib, AlturaTotal: total,
             Capa: type == SlabType.PostTensioned ? null : 0.05, Enchimento: ribbed ? product : null, Produto: ribbed ? null : product);
     }
 
