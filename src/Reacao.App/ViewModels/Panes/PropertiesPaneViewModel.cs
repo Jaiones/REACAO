@@ -157,6 +157,8 @@ public sealed partial class PropertiesPaneViewModel : Tool
 
     public bool IsWallTool => Interaction.Tool == ToolMode.Wall;
 
+    public bool IsSlabLineTool => Interaction.Tool == ToolMode.SlabLine;
+
     public bool IsStairTool => Interaction.Tool == ToolMode.Stair;
 
     public bool IsPanelTool => Interaction.Tool == ToolMode.LoadPanel;
@@ -182,7 +184,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
     {
         ToolTitle = ShowTool ? _l[ToolTitleKey(Interaction.Tool)] : "";
         foreach (var n in new[] { nameof(ShowTool), nameof(ShowSelectionPanel), nameof(IsMemberTool), nameof(IsSupportTool),
-                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool), nameof(IsWallTool), nameof(IsStairTool) })
+                     nameof(IsNodalLoadTool), nameof(IsMemberLoadTool), nameof(IsArrayTool), nameof(IsPlateTool), nameof(IsShellLoadTool), nameof(IsPanelTool), nameof(IsWallTool), nameof(IsStairTool), nameof(IsSlabLineTool) })
             OnPropertyChanged(n);
     }
 
@@ -198,6 +200,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
         ToolMode.Stair => "cmd.model.stair",
         ToolMode.Opening => "cmd.model.opening",
         ToolMode.ShellLoad => "cmd.loads.surface",
+        ToolMode.SlabLine => "cmd.loads.slabLine",
         ToolMode.LoadPanel => "cmd.loads.panel",
         ToolMode.ViewSection => "cmd.view.new.section",
         ToolMode.ViewPlane => "cmd.view.new.plane",

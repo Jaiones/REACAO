@@ -180,6 +180,18 @@ public static class ConcreteCriteriaKeys
     /// <summary>Inclinação da biela das vigas, de 30 a 45 graus: cortante e torção pelo modelo II (17.4.2.3); ausente = modelo I.</summary>
     public const string StrutAngle = "concrete.strutAngle";
 
+    /// <summary>Altura da parte pré-moldada da viga que recebe capa no local, em m, de 0,10 a 3; ausente = concretada de uma vez.</summary>
+    public const string PrecastHeight = "concrete.beam.precastHeight";
+
+    /// <summary>"true" = a viga pré-moldada fica escorada até a capa endurecer; ausente = leva sozinha o peso próprio e a obra.</summary>
+    public const string PrecastShored = "concrete.beam.precastShored";
+
+    /// <summary>Sobrecarga de obra na viga pré-moldada sem escora, em kN/m, de 0 a 200; ausente = não somada, com pendência.</summary>
+    public const string ConstructionLoad = "concrete.beam.constructionLoad";
+
+    /// <summary>Largura do contato entre a viga pré-moldada e a capa, em m, de 0,05 a 3; ausente = a largura da alma.</summary>
+    public const string InterfaceWidth = "concrete.beam.interfaceWidth";
+
     /// <summary>δ do momento negativo das vigas nos pilares internos, de 0,75 a 1 (14.6.4.3); ausente = 1, sem redistribuição.</summary>
     public const string Redistribution = "concrete.redistribution";
 
@@ -361,6 +373,25 @@ public static class ConcreteCriteriaFields
             new("Verifica a seção sem trocá-la por outra no dimensionamento.",
                 "Checks the section without replacing it during design.", null));
 
+        CriteriaField Precast(string key, string pt, string en, string unit, string helpPt, string helpEn, string item, string? table = null) => new(
+            key, new(pt, en, null), unit.Length > 0 ? CriteriaFieldKind.Number : CriteriaFieldKind.Boolean, unit, unit.Length > 0 ? null : false,
+            new(helpPt, helpEn, new("ABNT NBR 9062", "2017", item, table)));
+        CriteriaField[] precast =
+        [
+            Precast(ConcreteCriteriaKeys.PrecastHeight, "Viga com capa: altura pré-moldada", "Composite beam: precast height", "m",
+                "Altura da parte que chega pronta; o resto da seção é concretado no local. Verifica a peça sozinha na montagem, o deslizamento entre os dois concretos, e soma a flecha da montagem. Use no material o concreto mais fraco dos dois. Vazio: viga concretada de uma vez.",
+                "Height of the part that arrives ready; the rest of the section is cast on site. Checks the part alone during erection, the slip between the two concretes, and adds the erection deflection. Use the weaker of the two concretes as the material. Empty: beam cast in one go.", "6.3"),
+            Precast(ConcreteCriteriaKeys.PrecastShored, "Viga com capa: escorada na obra", "Composite beam: shored on site", "",
+                "A peça fica escorada até a capa endurecer, e todas as cargas ficam para a seção completa.",
+                "The part stays shored until the topping hardens, and the full section carries every load.", "6.3.1"),
+            Precast(ConcreteCriteriaKeys.ConstructionLoad, "Viga com capa: sobrecarga de obra", "Composite beam: construction load", "kN/m",
+                "Pessoas e equipamento na concretagem, na faixa de laje que a viga recebe: 1,5 kN/m² vezes a largura da faixa é o usual. Só entra na peça sem escora.",
+                "Workers and equipment during casting, over the slab strip the beam carries: 1.5 kN/m² times the strip width is usual. Only for the unshored part.", "6.3.2"),
+            Precast(ConcreteCriteriaKeys.InterfaceWidth, "Viga com capa: largura do contato", "Composite beam: contact width", "m",
+                "Largura em que a capa encosta na peça pré-moldada. Menor que a da viga quando as lajes prontas se apoiam em cima dela. Vazio: a largura da alma.",
+                "Width over which the topping touches the precast part. Less than the beam width when precast slabs sit on it. Empty: the web width.", "6.3.3", "Tabela 10"),
+        ];
+
         var windSoil = new CriteriaField(
             ConcreteCriteriaKeys.WindSoilIncrease,
             new("Acréscimo da tensão do solo com vento principal", "Soil pressure increase with leading wind", null),
@@ -401,7 +432,7 @@ public static class ConcreteCriteriaFields
         return role switch
         {
             MemberRole.Column => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge, checkOnly],
-            MemberRole.Beam => [.. common, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
+            MemberRole.Beam => [.. common, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. precast, checkOnly],
             _ => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge,
                   Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
         };

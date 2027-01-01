@@ -73,9 +73,7 @@ public sealed partial class ConcreteMemberDesigner
         ConcreteDesignParameters concrete, IDesignForces forces, IReadOnlyList<string> combinations)
     {
         var top = m.End.Z >= m.Start.Z ? m.End : m.Start;
-        var roof = Above(model, m) is null;
         MemberCheck? worst = null;
-        (double Moment, double Limit, int Beam, double Steel, string Combination)? opening = null;
         foreach (var j in TopJoints(model, m, b, h, circle, edge))
         {
             var tan = Math.Max(1, j.Lever / j.Along);
@@ -98,22 +96,135 @@ public sealed partial class ConcreteMemberDesigner
                             Sym("Vp", gammaN * Math.Abs(column), "kN", "cortante do lance"), Sym("bj", j.Width, "m", "largura efetiva do nó"),
                             Sym("hp", j.Along, "m", "medida do pilar na direção"), Sym("z", j.Lever, "m", "braço da viga"), Sym("tgθ", tan, "", "biela no nó"),
                             Sym("fcd2", StrutAndTie.StrutStrength(StrutNode.Ctt, concrete), "kPa", "biela atravessada por tirantes"), Sym("VRd,nó", resistance, "kN", "resistência"))) { Forces = own };
-
-                // Canto de cobertura que abre: sem barras inclinadas o nó rompe logo depois de fissurar na diagonal.
-                if (!roof || j.Beams.Any(x => Math.Sign(x.Cos) != Math.Sign(j.Beams[0].Cos)))
-                    continue;
-                foreach (var (x, my) in j.Beams.Zip(moments))
-                {
-                    var crack = 1.5 * 0.7 * concrete.Fctm / concrete.GammaC * x.Width * x.Height * x.Height / 6;
-                    if (my > crack && my / crack > (opening is { } o ? o.Moment / o.Limit : 0))
-                        opening = (my, crack, x.Beam.Id, StrutAndTie.TieSteel(my / x.Lever) / 2, c);
-                }
             }
         }
 
-        return (worst, opening is not { } w ? null : new CriteriaIssue(CriteriaIssueKind.Note, "NO_ABRINDO", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
-            $"No canto da cobertura, a viga {w.Beam} chega com {w.Moment:0.0} kN·m tracionando embaixo ({w.Combination}), que abre o nó e passa de {w.Limit:0.0} kN·m, o que o fissura. Sem barras inclinadas no canto de dentro ele resiste a cerca de um terço do momento da viga: ponha {w.Steel * 1e4:0.0} cm² a 45°, metade da armadura da viga."),
-            Norm with { Item = "21.4" }));
+        return (worst, Openings(model, m, b, h, circle, edge, concrete, forces, combinations).MaxBy(o => o.Moment / o.Limit) is { } w ? OpeningNote(w) : null);
+    }
+
+    /// <summary>Viga que abre o canto da cobertura, na pior combinação, com o momento que fissura o nó e o aço pedido nas barras inclinadas.</summary>
+    private sealed record Opening(JointBeam Beam, double Moment, double Limit, double Steel, string Combination);
+
+    /// <summary>
+    /// Canto de cobertura com momento que traciona embaixo e fissura o nó: as vigas que o abrem. Barras inclinadas no canto de dentro com
+    /// metade da armadura da viga (Wight e MacGregor, 6ª ed., 17-12; Silva e Giongo, cap. 5).
+    /// </summary>
+    private static List<Opening> Openings(StructuralModel model, Member m, double b, double h, bool circle, double edge, ConcreteDesignParameters concrete,
+        IDesignForces forces, IEnumerable<string> combinations)
+    {
+        var top = m.End.Z >= m.Start.Z ? m.End : m.Start;
+        if (Above(model, m) is not null)
+            return [];
+        return [.. TopJoints(model, m, b, h, circle, edge).Where(j => j.Beams.All(x => Math.Sign(x.Cos) == Math.Sign(j.Beams[0].Cos))).SelectMany(j => j.Beams).Select(x =>
+        {
+            var crack = 1.5 * 0.7 * concrete.Fctm / concrete.GammaC * x.Width * x.Height * x.Height / 6;
+            var (my, c) = combinations.Select(c => (Moment: FaceMoment(x, top, forces, c), c)).DefaultIfEmpty().MaxBy(v => v.Moment);
+            return new Opening(x, my, crack, StrutAndTie.TieSteel(Math.Max(my, 0) / x.Lever) / 2, c);
+        }).Where(o => o.Moment > o.Limit).DistinctBy(o => o.Beam.Beam.Id)];
+    }
+
+    private const string NoInclinedBars = "Sem barras inclinadas";
+
+    private static CriteriaIssue OpeningNote(Opening w) => new(CriteriaIssueKind.Note, "NO_ABRINDO", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+        $"No canto da cobertura, a viga {w.Beam.Beam.Id} chega com {w.Moment:0.0} kN·m tracionando embaixo ({w.Combination}), que abre o nó e passa de {w.Limit:0.0} kN·m, o que o fissura. {NoInclinedBars} no canto de dentro ele resiste a cerca de um terço do momento da viga: ponha {w.Steel * 1e4:0.0} cm² a 45°, metade da armadura da viga."),
+        Norm with { Item = "21.4" });
+
+    // Com as barras no detalhamento, a nota diz quais saíram e o que falta (ensaios em Silva e Giongo, cap. 5: a resistência inteira pede laço e barra inclinada).
+    private static CriteriaIssue WithInclinedBars(CriteriaIssue note, IReadOnlyList<CornerBars> bars) => note with
+    {
+        Message = note.Message[..note.Message.IndexOf(NoInclinedBars, StringComparison.Ordinal)] + string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+            $"O detalhamento do pilar põe {string.Join(" e ", bars.Select(x => $"{x.Bars.Count} φ {x.Bars[0].Diameter * 1000:0.#} a 45° no canto de dentro ({x.Bars[0].Mark}, viga {x.Beam})"))}. Falta fechar em laço a barra de baixo da viga dentro do nó: com o gancho que ela tem, o nó pode não chegar à resistência da viga."),
+    };
+
+    /// <summary>Barras inclinadas que o pilar leva por causa da viga <paramref name="Beam"/>.</summary>
+    private sealed record CornerBars(int Beam, IReadOnlyList<RebarPlacement> Bars);
+
+    /// <summary>
+    /// Barras inclinadas do canto de cobertura que abre (<see cref="Openings"/>): passam a 45° rente ao canto de dentro e, onde o trecho inclinado
+    /// não basta para ℓb,nec (9.4.2.5), seguem por baixo das barras de cima da viga e por dentro das de fora do pilar. Procuram o lugar mais
+    /// livre entre as barras do nó. A viga torta em planta ou inclinada, o pilar circular e a barra que não cabe ficam só na nota.
+    /// </summary>
+    // shortcut: as duas pontas contam com má aderência, a favor da segurança (9.3.1 só dá a boa acima de 45°); separar se a perna ficar longa demais.
+    private static (IReadOnlyList<CornerBars> Bars, bool Complete) OpeningCornerBars(StructuralModel model, int memberId, IDesignForces forces, IReadOnlyList<RebarPlacement> cage)
+    {
+        var column = model.GetMember(memberId);
+        if (Above(model, column) is not null || Fck(column.Material) is not { } fck || ColumnFrame(model, memberId, forces) is not { Detail: { Circle: false } detail } frame)
+            return ([], true);
+        var (b, h, c, t) = (detail.Width, detail.Height, detail.Cover, detail.Stirrups.Diameter);
+        var openings = Openings(model, column, b, h, false, c + 0.015, new ConcreteDesignParameters(fck), forces, forces.Combinations.Where(x => x.Ultimate).Select(x => x.Name));
+        if (openings.Count == 0)
+            return ([], true);
+
+        var node = column.End.Z >= column.Start.Z ? column.End : column.Start;
+        var aggregate = AggregateOf(model, column);
+        var taken = new Occupied([node], aggregate);
+        taken.Take(cage);
+        foreach (var o in model.Members.Where(o => (o.Start == node || o.End == node) && IsRole(model, o, MemberRole.Beam) && WebOf(o) is not null))
+            taken.Take(MainRebars(model, o, forces));
+
+        var found = new List<CornerBars>();
+        foreach (var (x, _, _, steel, _) in openings)
+        {
+            var into = Along(x.Beam, node);
+            if (Math.Abs(x.Cos) < 0.99 || Math.Abs(into.Z) > 0.02 || SavedBeamDetail(model, x.Beam.Id, forces) is not { } beam || Fck(x.Beam.Material) is not { } fckBeam)
+                continue;
+            var u = Flat(into).Normalized();
+            var v = new Vector3(-u.Y, u.X, 0);
+            var origin = x.Beam.Start == node ? x.Beam.StartPoint + AxisOffsets(x.Beam).Start : x.Beam.EndPoint + AxisOffsets(x.Beam).End;
+            var (along, across) = Math.Abs(Vector3.Dot((frame.At(frame.Top, b, 0) - frame.At(frame.Top, 0, 0)).Normalized(), u)) > 0.7 ? (b, h) : (h, b);
+            var (center, side) = (Vector3.Dot(Flat(frame.Top - origin), u), Vector3.Dot(Flat(frame.Top - origin), v));
+            var soffit = origin.Z + x.Beam.Section.Bounds!.ZMin;
+            Vector3 At(double s, double w, double z) => new(origin.X + u.X * s + v.X * w, origin.Y + u.Y * s + v.Y * w, z);
+            var concrete = new ConcreteDesignParameters(Math.Min(fck, fckBeam));
+            var options = new List<(double Cost, double Area, IReadOnlyList<RebarPlacement> Bars)>();
+            foreach (var phi in ConcreteCriteria.For(model, x.Beam).BarDiameters.Where(d => d is >= 0.008 and <= 0.0201))
+            {
+                var n = Math.Max(2, (int)Math.Ceiling(steel / (Math.PI * phi * phi / 4) - 1e-6));
+                var step = phi + ClearNeed(phi, phi, vertical: false, aggregate);
+                var from = Math.Max(-beam.Width / 2 + beam.Cover + beam.Stirrups.Diameter, side - across / 2 + c + t) + phi / 2;
+                var to = Math.Min(beam.Width / 2 - beam.Cover - beam.Stirrups.Diameter, side + across / 2 - c - t) - phi / 2;
+                if (to - from < (n - 1) * step - 1e-9)
+                    continue;
+                var area = n * Math.PI * phi * phi / 4;
+                var anchorage = Anchorage.Necessary(phi, concrete, steel, area, goodBond: false);
+                // Eixo da barra a e do canto de dentro; os fins do trecho a 45°, por baixo das barras de cima e por dentro das de fora.
+                var e = (Math.Max(c + t, beam.Cover + beam.Stirrups.Diameter) + phi / 2) / Math.Sqrt(2);
+                var (s0, z0) = (center + along / 2 - e, soffit + e);
+                var high = soffit + beam.Height - beam.Cover - beam.Stirrups.Diameter - (beam.Top?.Diameter ?? beam.Bottom.Diameter) - ClearNeed(phi, beam.Top?.Diameter ?? phi, vertical: true, aggregate) - phi / 2;
+                var outer = center - along / 2 + c + t + detail.Bars.Diameter + ClearNeed(phi, detail.Bars.Diameter, vertical: false, aggregate) + phi / 2;
+                var (rise, fall) = (high - z0, s0 - outer);
+                if (rise <= 0 || fall <= 0)
+                    continue;
+                var (up, down) = (Math.Min(rise, anchorage / Math.Sqrt(2)), Math.Min(fall, anchorage / Math.Sqrt(2)));
+                var (legUp, legDown) = (anchorage - up * Math.Sqrt(2), anchorage - down * Math.Sqrt(2));
+                if (s0 + up + legUp > x.Beam.Length || legDown > column.Length / 2)
+                    continue;
+                Vector3[] Points(double w) => [.. new[] { legDown > 0.01 ? At(s0 - down, w, z0 - down - legDown) : (Vector3?)null, At(s0 - down, w, z0 - down), At(s0 + up, w, z0 + up),
+                    legUp > 0.01 ? At(s0 + up + legUp, w, z0 + up) : null }.OfType<Vector3>()];
+                // n lugares na largura, cada um no mais livre que sobra, sem tirar a folga dos que faltam.
+                var (places, cost) = (new List<double>(), 0.0);
+                for (var i = 0; i < n; i++)
+                {
+                    var (lo, hi) = (from + i * step, to - (n - 1 - i) * step);
+                    lo = Math.Max(lo, places.Count > 0 ? places[^1] + step : lo);
+                    var count = Math.Max(1, (int)Math.Round((hi - lo) / 0.004));
+                    var best = Enumerable.Range(0, count + 1).Select(k => lo + (hi - lo) * k / count).Select(w => (w, Cost: Math.Round(taken.Overlap(phi, Points(w)), 4)))
+                        .OrderBy(y => y.Cost).ThenBy(y => Math.Abs(y.w - (from + (to - from) * (i + 0.5) / n))).First();
+                    places.Add(best.w);
+                    cost += best.Cost;
+                }
+
+                options.Add((cost, area, [.. places.Select(w => new RebarPlacement($"N{6 + found.Count}", RebarKind.Longitudinal, phi, Points(w), 0, 0, BeamDetailing.MandrelDiameter(phi)))]));
+            }
+
+            if (options.Count == 0)
+                continue;
+            var chosen = options.OrderBy(o => o.Cost).ThenBy(o => o.Area).First().Bars;
+            taken.Take(chosen);
+            found.Add(new(x.Beam.Id, chosen));
+        }
+
+        return (found, found.Count == openings.Count);
     }
 
     /// <summary>

@@ -1,0 +1,10 @@
+{
+  "cmd.loads.slabLine": "Line on slab",
+  "tip.loads.slabLine": "Line load on a slab, in kN/m, like the weight of a wall with no beam under it: click the start and the end in plan, on the slab, in the active case. Chains until Esc.",
+  "slabLine.note": "Click the start and end of the line on a slab. Negative is downward. The next line starts at this one's end; Esc stops.",
+  "tool.slabline.prompt0": "Line on slab: click the start",
+  "tool.slabline.prompt1": "Line on slab: click the end (Esc stops)",
+  "tool.slabline.done": "Load of {0} kN/m over {1} m on slab {2}.",
+  "tool.slabline.none": "Both ends must be on the same horizontal slab.",
+  "edit.addPlateLineLoad": "Line load on slab"
+}

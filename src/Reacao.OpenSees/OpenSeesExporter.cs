@@ -210,7 +210,7 @@ public static partial class OpenSeesExporter
         /// <summary>Nó fixo do terreno, coincidente com cada nó de casca sobre base elástica.</summary>
         private readonly SortedDictionary<int, int> _shellGround = new();
         private readonly List<SolidPlan> _solidPlans = new();
-        private readonly Dictionary<(double E, double Nu, double T, double Ratio), int> _shellSections = new();
+        private readonly Dictionary<(double E, double Nu, double T, double Ratio, double Twist, bool Ribbed), int> _shellSections = new();
         private readonly Dictionary<(double E, double Nu), int> _solidMaterials = new();
         private readonly Dictionary<int, bool[]> _fixity = new();
         private readonly Dictionary<int, int> _ground = new();
@@ -668,9 +668,17 @@ public static partial class OpenSeesExporter
                 Block("área de cisalhamento sem módulo G", "A deformação por cortante precisa do módulo transversal do material.", me);
             }
 
+            // Rotulada nas duas pontas nos dois planos, a barra não transmite cortante pelas pontas: a deformação por cortante
+            // não muda a rigidez nem as forças de engastamento, e vale a barra elástica com liberação.
+            if (!hasSpring && !otherThanBending && (_plane ? ci[4] == 0 && cj[4] == 0 : bending.All(k => k == 0)))
+            {
+                timoshenko = false;
+            }
+
             // Ligação geral por nó duplicado e zeroLength: força normal, cortante ou torção liberadas ou com mola,
-            // rótula e mola na mesma barra, e rótula ou mola na barra de Timoshenko (que não tem liberação).
-            var general = otherThanBending || (hasRelease && hasSpring) || ((timoshenko || tapered) && (hasRelease || hasSpring));
+            // rótula e mola na mesma barra, e mola na barra de Timoshenko (a rótula dela vai por equalDOF, em Detach).
+            var general = otherThanBending || (hasRelease && hasSpring) || (tapered && (hasRelease || hasSpring))
+                || (timoshenko && (hasSpring || (hasRelease && ConsistentMass)));
             if (general)
             {
                 var translationReleased = new[] { ci[0], ci[1], ci[2], cj[0], cj[1], cj[2] }.Any(k => !double.IsPositiveInfinity(k));
@@ -738,20 +746,22 @@ public static partial class OpenSeesExporter
             // A ElasticTimoshenkoBeam ignora o trecho rígido da transformação (-jntOffset), sem aviso: ele vai por nó e rigidLink.
             if (plan.OffsetStart is null && plan.OffsetEnd is null && (!m.OffsetAtStart.IsZero || !m.OffsetAtEnd.IsZero))
             {
-                var linkable = !general && !_slaveDofs.ContainsKey(m.Start.Id) && !_slaveDofs.ContainsKey(m.End.Id);
+                // A rótula por nó duplicado ficaria no mesmo nó do fim do trecho.
+                var hinged = hasRelease && (plan.Kind == ElementKind.Timoshenko || HasPointOrPartialLoad(m));
+                var linkable = !general && !hinged && !_slaveDofs.ContainsKey(m.Start.Id) && !_slaveDofs.ContainsKey(m.End.Id);
                 if (plan.Kind == ElementKind.Timoshenko && !linkable)
                 {
                     Block(
-                        "barra com deformação por cortante e trecho rígido, com ligação geral ou em nó dependente de restrição",
+                        "barra com deformação por cortante e trecho rígido, com rótula, ligação geral ou em nó dependente de restrição",
                         "A barra de Timoshenko do OpenSees ignora o trecho rígido, que vai por nó e rigidLink; nesses casos isso encadearia restrições.",
                         me);
                     return;
                 }
 
                 if (linkable && (plan.Kind == ElementKind.Timoshenko
-                    || (HasGeometricStiffness && plan.Kind == ElementKind.Elastic && !hasRelease && m.Foundation is not { IsActive: true } && !_analyses.Any(x => x is LargeDisplacementRequest))))
+                    || (HasGeometricStiffness && plan.Kind is ElementKind.Elastic or ElementKind.ForceBased && plan.Chain is null && m.Foundation is not { IsActive: true } && !_analyses.Any(x => x is LargeDisplacementRequest))))
                 {
-                    plan = plan with { OffsetStart = OffsetNode(m, m.Start, m.OffsetAtStart), OffsetEnd = OffsetNode(m, m.End, m.OffsetAtEnd) };
+                    plan = plan with { OffsetStart = OffsetNode(m, m.Start, m.OffsetAtStart, plan), OffsetEnd = OffsetNode(m, m.End, m.OffsetAtEnd, plan) };
                 }
             }
 
@@ -792,7 +802,7 @@ public static partial class OpenSeesExporter
                 return;
             }
 
-            if (plan.Kind == ElementKind.Elastic && hasRelease && HasPointOrPartialLoad(m))
+            if (hasRelease && (plan.Kind == ElementKind.Timoshenko || (plan.Kind == ElementKind.Elastic && HasPointOrPartialLoad(m))))
             {
                 var detached = Detach(plan);
                 if (detached is null)
@@ -1048,17 +1058,56 @@ public static partial class OpenSeesExporter
             return 1 / reduction;
         }
 
-        /// <summary>Nó no fim do trecho rígido, preso ao nó do modelo por rigidLink; nulo sem trecho.</summary>
-        private int? OffsetNode(Member m, Node node, Vector3 offset)
+        /// <summary>
+        /// Nó no fim do trecho rígido, preso ao nó do modelo por rigidLink; nulo sem trecho. O rigidLink é linear e não tem
+        /// o momento do esforço normal no braço do trecho: na 2ª ordem e na flambagem, a parte do trecho ao longo da barra
+        /// (a que tem rigidez geométrica no Reação, <c>MemberMatrices.LinkGeometric</c>) vai por um elemento com a transformação
+        /// PDelta e 10⁶ vezes a rigidez da barra; a parte transversal segue no rigidLink.
+        /// </summary>
+        private int? OffsetNode(Member m, Node node, Vector3 offset, MemberPlan? plan = null)
         {
             if (offset.IsZero)
             {
                 return null;
             }
 
-            var tag = _nextNodeTag++;
-            _offsetNodes.Add((tag, node.X + offset.X, node.Y + offset.Y, node.Z + offset.Z, m.Id));
-            _constraints.Add(new Cmd("rigidLink", new[] { S("beam"), I(_nodeTag[node.Id]), I(tag) }, $"trecho rígido da barra {m.Id}"));
+            int Add(Vector3 o)
+            {
+                _offsetNodes.Add((_nextNodeTag, node.X + o.X, node.Y + o.Y, node.Z + o.Z, m.Id));
+                return _nextNodeTag++;
+            }
+
+            Cmd Link(int to, string note, Arg? when = null) => new("rigidLink", new[] { S("beam"), I(_nodeTag[node.Id]), I(to) }, note, when);
+
+            var tag = Add(offset);
+            var x = m.LocalAxes();
+            var along = offset.X * x[0, 0] + offset.Y * x[0, 1] + offset.Z * x[0, 2];
+            var inward = ReferenceEquals(node, m.Start) ? along : -along;
+            var note = $"trecho rígido da barra {m.Id}";
+            if (plan is not { } p || !HasGeometricStiffness || inward <= 1e-9 * m.Length)
+            {
+                _constraints.Add(Link(tag, note));
+                return tag;
+            }
+
+            _constraints.Add(Link(tag, note, FirstOrder));
+            var from = _nodeTag[node.Id];
+            var across = new Vector3(offset.X - along * x[0, 0], offset.Y - along * x[0, 1], offset.Z - along * x[0, 2]);
+            if (Math.Max(Math.Abs(across.X), Math.Max(Math.Abs(across.Y), Math.Abs(across.Z))) > 1e-9 * m.Length)
+            {
+                from = Add(across);
+                _constraints.Add(Link(from, note + ", parte transversal"));
+            }
+
+            var element = _nextElementTag++;
+            var scale = 1e6 * inward / m.Length;
+            var shear = p.G > 0 ? p.G : m.Material.ElasticModulus;
+            var (i, j) = ReferenceEquals(node, m.Start) ? (from, tag) : (tag, from);
+            _constraints.Add(new Cmd("geomTransf", new[] { S("PDelta"), I(element), D(Clean(x[2, 0])), D(Clean(x[2, 1])), D(Clean(x[2, 2])) }, When: SecondOrder));
+            _constraints.Add(new Cmd("element", new[]
+            {
+                S("elasticBeamColumn"), I(element), I(i), I(j), D(scale * p.A), D(m.Material.ElasticModulus), D(shear), D(scale * (p.J > 0 ? p.J : p.Iy)), D(scale * p.Iy), D(scale * p.Iz), I(element),
+            }, note + ", parte ao longo dela", SecondOrder));
             return tag;
         }
 
@@ -1120,14 +1169,14 @@ public static partial class OpenSeesExporter
                 }
 
                 var f = s.Modifiers ?? new ShellModifiers();
-                if (!(f.Membrane > 0 && f.Bending > 0 && f.Shear > 0))
+                if (!(f.Membrane > 0 && f.Bending > 0 && f.Shear > 0 && f.Twist > 0))
                 {
                     Block("casca com fator de rigidez nulo", "A seção elástica de casca do OpenSees precisa das rigidezes de membrana, flexão e cortante positivas.", me);
                 }
 
-                if (f.Twist != 1 || f.Ribbed)
+                if (s.IsTriangle && (f.Twist != 1 || f.Ribbed))
                 {
-                    Block("casca com torção reduzida (laje nervurada em duas direções ou com fator de torção)", "A seção elástica de casca do OpenSees é isotrópica na flexão; confira a nervurada pela grelha das nervuras.", me);
+                    Block("casca triangular com torção reduzida", "No triângulo do Reação o fator de torção quase não vale (aviso NERVURADA_EM_TRIANGULOS) e no do OpenSees vale: a diferença seria do elemento.", me);
                 }
 
                 if (s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both)
@@ -1156,7 +1205,7 @@ public static partial class OpenSeesExporter
                 var tb = s.BendingThickness ?? s.Thickness;
                 var h = tb * Math.Sqrt(f.Bending / f.Shear);
                 var membrane = s.Thickness * f.Membrane;
-                var key = (s.Material.ElasticModulus * (membrane / h), s.PoissonRatio, h, tb * f.Shear / membrane);
+                var key = (s.Material.ElasticModulus * (membrane / h), s.PoissonRatio, h, tb * f.Shear / membrane, f.Twist, f.Ribbed);
                 if (!_shellSections.TryGetValue(key, out var section))
                 {
                     _shellSections[key] = section = _shellSections.Count + 1;
@@ -1315,12 +1364,12 @@ public static partial class OpenSeesExporter
                 // Momentos ao longo da barra, temperatura e variação de comprimento: o OpenSees não tem essas cargas no
                 // elemento; vão aos nós pelas forças de engastamento e voltam às pontas no resultado (ImposedFixedEnd),
                 // o que só vale na estática de 1ª ordem.
+                var firstOrderOnly = !HasGeometricStiffness
+                    && !_analyses.OfType<LargeDisplacementRequest>().Any(a => ReferenceEquals(a.LoadCase, c))
+                    && !_analyses.OfType<TimeHistoryRequest>().Any(t => ReferenceEquals(t.History.Load, c));
                 var imposed = _members.Where(m => HasImposedLoads(m, c)).ToArray();
                 if (imposed.Length > 0)
                 {
-                    var firstOrderOnly = !HasGeometricStiffness
-                        && !_analyses.OfType<LargeDisplacementRequest>().Any(a => ReferenceEquals(a.LoadCase, c))
-                        && !_analyses.OfType<TimeHistoryRequest>().Any(t => ReferenceEquals(t.History.Load, c));
                     if (!firstOrderOnly)
                     {
                         BlockLoad("momento, temperatura ou variação de comprimento na barra fora da estática de 1ª ordem", "Essas cargas vão aos nós pelas forças de engastamento, que voltam às pontas só no resultado da estática de 1ª ordem.", imposed.Select(m => EntityRef.Member(m.Id)).ToArray());
@@ -1334,9 +1383,9 @@ public static partial class OpenSeesExporter
                     }
                 }
 
-                if (c.ShellTemperatures.Count > 0)
+                if (c.ShellTemperatures.Count > 0 && !firstOrderOnly)
                 {
-                    BlockLoad("temperatura em casca", "A seção elástica de casca do OpenSees não tem carga de temperatura.", c.ShellTemperatures.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
+                    BlockLoad("temperatura em casca fora da estática de 1ª ordem", "A dilatação impedida vai aos nós, e a rigidez geométrica do OpenSees não a desconta da força de membrana.", c.ShellTemperatures.Select(l => EntityRef.Shell(l.Shell.Id)).ToArray());
                 }
 
                 var outside = c.ShellPointLoads.Where(l => ShellShapeAt(l.Shell, l.Point) is null).Select(l => EntityRef.Shell(l.Shell.Id)).Distinct().ToArray();
@@ -1379,9 +1428,7 @@ public static partial class OpenSeesExporter
                     _slaveDofs.Keys.Order().Select(EntityRef.Node).ToArray());
             }
 
-            var oneSided = _members.Where(m => m.AxialLimit != AxialLimit.None).Select(m => EntityRef.Member(m.Id)).ToArray();
             var solids = _model.Solids.Select(s => EntityRef.Solid(s.Id)).ToArray();
-            var continuum = _model.Shells.Select(s => EntityRef.Shell(s.Id)).Concat(_model.Solids.Select(s => EntityRef.Solid(s.Id))).ToArray();
             foreach (var b in _analyses.OfType<BucklingRequest>())
             {
                 if (b.Modes < 1)
@@ -1405,11 +1452,6 @@ public static partial class OpenSeesExporter
             if (HasSecondOrder && solids.Length > 0)
             {
                 Block("2ª ordem (P-Delta) com sólidos", "Os elementos de sólido do OpenSees exportados não têm rigidez geométrica.", solids);
-            }
-
-            if (oneSided.Length > 0 && _analyses.Any(a => a is BucklingRequest))
-            {
-                Block("barra de um só sentido em análise de flambagem", "O estado das barras frouxas é de uma análise não linear, que a extração das matrizes de flambagem não acompanha.", oneSided);
             }
 
             // O cabo troca o elemento da barra no modelo inteiro, que é um só para todas as análises do script.
@@ -1441,15 +1483,15 @@ public static partial class OpenSeesExporter
                         detached);
                 }
 
-                if (continuum.Length > 0)
+                if (_model.Solids.Count > 0)
                 {
-                    Block("grandes deslocamentos com cascas ou sólidos", "A ponte exporta a análise corrotacional só de barras.", continuum);
+                    Block("grandes deslocamentos com sólidos", "A ponte exporta a análise corrotacional só de barras e cascas.", _model.Solids.Select(s => EntityRef.Solid(s.Id)).ToArray());
                 }
 
-                var shear = _plans.Where(p => p.Kind == ElementKind.Timoshenko).Select(p => EntityRef.Member(p.Member.Id)).ToArray();
-                if (shear.Length > 0)
+                var following = c.ShellPressures.Where(l => l.Follower).Select(l => EntityRef.Shell(l.Shell.Id)).Distinct().ToArray();
+                if (following.Length > 0)
                 {
-                    Block("deformação por cortante em grandes deslocamentos", "A barra de Timoshenko exportada não foi conferida com a transformação corrotacional.", shear);
+                    Block($"pressão que acompanha a casca deformada (caso \"{c.Name}\")", "A pressão vai aos nós na geometria inicial, sem girar com a casca.", following);
                 }
             }
 

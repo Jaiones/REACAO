@@ -423,15 +423,22 @@ public sealed class AnalysisModel
 
             var area = PlaneGeometry.Area(panel.Outline);
             var covered = under.Sum(x => x.Shell.Area);
+            // Faixas do vento (formato 65): cada elemento leva a pressão da faixa do seu centro, reescalada para a força do pano
+            // não mudar com a malha.
+            double At(ShellElement sh) => load.Bands is not { } b ? load.Value
+                : load.At(Vector3.Dot(sh.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).Aggregate((x, y) => x + y) * (1.0 / sh.Nodes.Count), b.Axis));
+            var banded = under.Sum(x => At(x.Shell) * x.Shell.Area);
+            var fix = load.Bands is not null && Math.Abs(banded) > 1e-12 ? load.Value * covered / banded : 1;
             foreach (var (shell, sign) in under)
             {
+                var value = At(shell) * fix;
                 // Normal do pano → normal do elemento (pode ser a oposta); direção global passa como está.
                 c.Add(load.Direction switch
                 {
-                    LoadDirection.GlobalX => new ShellPressure(shell, load.Value, ShellLoadDirection.GlobalX),
-                    LoadDirection.GlobalY => new ShellPressure(shell, load.Value, ShellLoadDirection.GlobalY),
-                    LoadDirection.GlobalZ => new ShellPressure(shell, load.Value, ShellLoadDirection.GlobalZ),
-                    _ => new ShellPressure(shell, sign * load.Value),
+                    LoadDirection.GlobalX => new ShellPressure(shell, value, ShellLoadDirection.GlobalX),
+                    LoadDirection.GlobalY => new ShellPressure(shell, value, ShellLoadDirection.GlobalY),
+                    LoadDirection.GlobalZ => new ShellPressure(shell, value, ShellLoadDirection.GlobalZ),
+                    _ => new ShellPressure(shell, sign * value),
                 });
             }
 
@@ -564,7 +571,7 @@ public sealed class AnalysisModel
         var region = (plate.Regions ?? []).FirstOrDefault(r => r.Kind != SlabRegionKind.Recess && r.Thickness is not null && InsidePlate(plate with { Outline = r.Outline, Openings = null }, p, 0));
         return region?.Thickness is { } solid ? (solid, solid) : plate.System switch
         {
-            null or { Type: SlabType.Solid or SlabType.PostTensioned } => (plate.Thickness, plate.Thickness),
+            null or { IsSolid: true } or { Type: SlabType.PostTensioned } => (plate.Thickness, plate.Thickness),
             { Type: SlabType.Ribbed, TwoWay: true, TotalHeight: { } h } => (SlabThickness(plate, []).Membrane, h),
             { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist, Topping: { } hf, TotalHeight: { } h } => (hf, h),
             _ => (0, plate.Thickness),
@@ -1110,7 +1117,7 @@ public sealed class AnalysisModel
     {
         switch (plate.System)
         {
-            case null or { Type: SlabType.Solid }:
+            case null or { IsSolid: true }:
                 return (plate.Thickness, null);
             case { Type: SlabType.Ribbed, TwoWay: true, RibSpacing: { } s, RibWidth: { } bw, TotalHeight: { } h, Topping: { } hf }:
                 var web = h - hf;

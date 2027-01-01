@@ -100,7 +100,7 @@ public class IfcStructureLayoutTests
     /// <summary>
     /// Viga embutida: sala de 8 × 4 m com paredes de 2,8 m e uma porta (topo 2,1 m) de x = 3,6 a 4,6 na parede de baixo. A
     /// folga sobre a porta (0,7 m) limita o vão a 2,5 m (função de quem chama): a parede de baixo ganha pilares a cada 2 m, e o
-    /// do meio, que cairia na porta, vai para o batente mais perto (3,5 m). A parede de cima, sem abertura, fica nos 5 m.
+    /// do meio, que cairia na porta, vai para 20 cm do batente mais perto (3,4 m). A parede de cima, sem abertura, fica nos 5 m.
     /// </summary>
     [Fact]
     public void Beams_fit_above_doors_and_extra_columns_avoid_the_openings()
@@ -121,10 +121,10 @@ public class IfcStructureLayoutTests
 
         Assert.Equal(0.7, asked!.Value, 9);
         double[] Xs(double y) => [.. layout.Columns.Where(c => Math.Abs(c.Y - y) < 1e-6).Select(c => Math.Round(c.X, 6)).Order()];
-        Assert.Equal([0, 2, 3.5, 6, 8], Xs(0));
+        Assert.Equal([0, 2, 3.4, 6, 8], Xs(0));
         Assert.Equal([0, 4, 8], Xs(4));
         var bottom = layout.Beams.Where(b => b.Y1 == 0 && b.Y2 == 0).ToList();
-        Assert.Equal(0.7, bottom.Single(b => Math.Min(b.X1, b.X2) == 3.5).Clearance, 9);
+        Assert.Equal(0.7, bottom.Single(b => Math.Min(b.X1, b.X2) == 3.4).Clearance, 9);
         Assert.True(double.IsPositiveInfinity(bottom.Single(b => Math.Min(b.X1, b.X2) == 0).Clearance));
     }
 
@@ -283,5 +283,86 @@ public class IfcStructureLayoutTests
 
         Assert.DoesNotContain(layout.Beams, b => Math.Abs(b.X1 - 5) < 0.01 && Math.Abs(b.X2 - 5) < 0.01);
         Assert.DoesNotContain(layout.Columns, c => Math.Abs(c.X - 5) < 0.2 && c.Y > 0.5 && c.Y < 9.5);
+    }
+
+    /// <summary>
+    /// Encontro em T dentro da porta (no Duplex, o pilar do encontro ocupava 10 a 20 cm da porta): sala de 8 × 4 m com parede
+    /// interna em x = 4 e porta de 3,7 a 4,7 na parede de baixo. O pilar do encontro sai; a viga de baixo ganha um pilar a
+    /// 20 cm de cada batente (3,5 e 4,9) e a viga da parede interna apoia nela. Nenhum trecho de viga fica sem pilar.
+    /// </summary>
+    [Fact]
+    public void Column_at_a_wall_junction_inside_a_door_moves_to_the_jambs()
+    {
+        IfcPlanWall W(double x1, double y1, double x2, double y2, params IfcPlanOpening[] o) =>
+            new("Térreo", null, x1, y1, x2, y2, 0.2) { Height = 2.8, Openings = o };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 8, 0, new IfcPlanOpening(3.7, 4.7, 2.1)), W(0, 4, 8, 4), W(0, 0.1, 0, 3.9), W(8, 0.1, 8, 3.9), W(4, 0.1, 4, 3.9)],
+        };
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5);
+
+        double[] Xs(double y) => [.. layout.Columns.Where(c => Math.Abs(c.Y - y) < 1e-6).Select(c => Math.Round(c.X, 6)).Order()];
+        Assert.Equal([0, 3.5, 4.9, 8], Xs(0));
+        Assert.Contains(layout.Beams, b => b.X1 == 4 && b.X2 == 4 && (b.Y1 == 0 || b.Y2 == 0)); // a viga interna chega à de baixo
+        Assert.Contains(layout.Warnings, w => w.StartsWith("1 pilar(es) do Térreo saíram de porta ou janela", StringComparison.Ordinal));
+        AllBeamsReachAColumn(layout);
+    }
+
+    /// <summary>Com a meia largura do pilar dada (30 cm, pilar de 60 cm ao longo da parede), o pilar vai a 30 cm dos batentes.</summary>
+    [Fact]
+    public void Column_keeps_its_own_half_width_from_the_jamb()
+    {
+        IfcPlanWall W(double x1, double y1, double x2, double y2, params IfcPlanOpening[] o) =>
+            new("Térreo", null, x1, y1, x2, y2, 0.2) { Height = 2.8, Openings = o };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 8, 0, new IfcPlanOpening(3.7, 4.7, 2.1)), W(0, 4, 8, 4), W(0, 0.1, 0, 3.9), W(8, 0.1, 8, 3.9), W(4, 0.1, 4, 3.9)],
+        };
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5, jambHalf: (storey, x, y) => storey == "Térreo" ? 0.3 : 0.2);
+
+        Assert.Equal([0, 3.4, 5, 8], layout.Columns.Where(c => Math.Abs(c.Y) < 1e-6).Select(c => Math.Round(c.X, 6)).Order());
+        AllBeamsReachAColumn(layout);
+    }
+
+    /// <summary>
+    /// Porta (3,0 a 3,9) e janela (4,0 a 5,0) com montante de 10 cm entre elas: o pilar do meio do vão da parede de 8 m (vão
+    /// limitado a 2,5 m) não cabe no montante nem cai num vão para fugir do outro; vai para 20 cm antes da porta ou depois da
+    /// janela.
+    /// </summary>
+    [Fact]
+    public void Extra_column_skips_a_door_and_window_side_by_side()
+    {
+        IfcPlanWall W(double x1, double y1, double x2, double y2, params IfcPlanOpening[] o) =>
+            new("Térreo", null, x1, y1, x2, y2, 0.2) { Height = 2.8, Openings = o };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 8, 0, new IfcPlanOpening(3.0, 3.9, 2.1), new IfcPlanOpening(4.0, 5.0, 2.1)), W(0, 4, 8, 4), W(0, 0.1, 0, 3.9), W(8, 0.1, 8, 3.9)],
+        };
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5, spanFor: c => double.IsPositiveInfinity(c) ? c : 2.5);
+
+        Assert.DoesNotContain(layout.Columns, c => Math.Abs(c.Y) < 1e-6 && c.X > 2.8 + 1e-6 && c.X < 5.2 - 1e-6);
+        AllBeamsReachAColumn(layout);
+    }
+
+    // Cada trecho de vigas ligadas tem ao menos um pilar (nenhuma viga solta depois de o pilar mudar de lugar).
+    private static void AllBeamsReachAColumn(IfcStructureLayout layout)
+    {
+        bool Same((double X, double Y) a, (double X, double Y) b) => double.Hypot(a.X - b.X, a.Y - b.Y) < 1e-6;
+        var left = layout.Beams.ToList();
+        while (left.Count > 0)
+        {
+            var part = new List<IfcProposedBeam> { left[0] };
+            left.RemoveAt(0);
+            for (var grew = true; grew;)
+            {
+                var next = left.Where(b => part.Any(p => Same((p.X1, p.Y1), (b.X1, b.Y1)) || Same((p.X1, p.Y1), (b.X2, b.Y2))
+                    || Same((p.X2, p.Y2), (b.X1, b.Y1)) || Same((p.X2, p.Y2), (b.X2, b.Y2)))).ToList();
+                grew = next.Count > 0;
+                part.AddRange(next);
+                left.RemoveAll(next.Contains);
+            }
+
+            Assert.Contains(layout.Columns, c => part.Any(b => Same((c.X, c.Y), (b.X1, b.Y1)) || Same((c.X, c.Y), (b.X2, b.Y2))));
+        }
     }
 }

@@ -794,17 +794,11 @@ internal static class MemberMatrices
     internal const double RigidSpringRatio = 1e8;
 
     /// <summary>
-    /// Aplica as ligações das extremidades (liberações e ligações semirrígidas). Cada grau de liberdade com
-    /// rigidez finita ganha um grau interno ligado ao nó por uma mola de comprimento nulo; os graus internos
-    /// são eliminados por condensação estática. Rigidez zero recai na rótula clássica; rigidez acima de
-    /// <see cref="RigidSpringRatio"/> vezes a da barra no mesmo grau recai na ligação rígida.
+    /// Graus das pontas com mola finita (liberação ou semirrígida), que a condensação elimina, e o engastamento com o torque
+    /// passado ao fim quando a torção está solta só no início. <paramref name="diagonal"/> é a diagonal da rigidez da barra.
     /// </summary>
-    /// <returns>
-    /// A rigidez e o engastamento perfeito referidos aos nós, e a recuperação dos deslocamentos das extremidades
-    /// da barra (lado da barra em cada ligação): d_barra = R·d_nó + r0. Sem ligações, R é nulo (identidade).
-    /// </returns>
-    public static (double[,] K, double[] F, double[,]? R, double[]? R0) ApplyConnections(
-        Member m, double gj, double[,] k, double[] f, (EndConnection Start, EndConnection End)? replace = null)
+    private static List<(int Dof, double Stiffness)> Springs(
+        Member m, double gj, Func<int, double> diagonal, ref double[] f, (EndConnection Start, EndConnection End)? replace)
     {
         var truss = m.Behavior == MemberBehavior.Truss;
         var ends = new[]
@@ -842,7 +836,7 @@ internal static class MemberMatrices
                 // depois subtrai números muitas ordens de grandeza maiores que a rigidez da barra e perde algarismos
                 // (erro da ordem de ε·k/k_barra); tratada como rígida, o erro é k_barra/k. Os dois se igualam em
                 // k/k_barra = 1/√ε ≈ 10⁸, onde ambos valem ~10⁻⁸.
-                var own = k[6 * end + c, 6 * end + c];
+                var own = diagonal(6 * end + c);
                 if (!double.IsPositiveInfinity(stiffness) && !(own > 0 && stiffness > RigidSpringRatio * own))
                 {
                     sprung.Add((6 * end + c, stiffness));
@@ -850,6 +844,115 @@ internal static class MemberMatrices
             }
         }
 
+        return sprung;
+    }
+
+    /// <summary>
+    /// Só as forças nos nós de <see cref="ApplyConnections"/> com a rigidez K + n·K_g, para os deslocamentos d dos nós (eixos
+    /// locais), e os deslocamentos do lado da barra (R·d + r0): resolve os graus internos para esse d em vez de condensar a matriz. Os mesmos números a menos do arredondamento,
+    /// sem montar nem guardar matrizes 12 × 12 (o P-Delta chama isto a cada passo em cada barra com ligação).
+    /// </summary>
+    internal static (double[] Forces, double[] Side) ConnectedForces(Member m, double gj, double[,] k, double[,] kg, double n, double[] f, double[] d)
+    {
+        double K(int i, int j) => k[i, j] + n * kg[i, j];
+        var sprung = Springs(m, gj, i => K(i, i), ref f, null);
+        var side = (double[])d.Clone(); // deslocamentos do lado da barra
+        if (sprung.Count > 0)
+        {
+            var ni = sprung.Count;
+            var inner = new bool[Size];
+            foreach (var (dof, _) in sprung)
+            {
+                inner[dof] = true;
+            }
+
+            var a = new double[ni, ni];
+            var rhs = new double[ni, 1];
+            var scale = 0.0;
+            for (var p = 0; p < ni; p++)
+            {
+                var (dof, stiffness) = sprung[p];
+                for (var q = 0; q < ni; q++)
+                {
+                    a[p, q] = K(dof, sprung[q].Dof);
+                }
+
+                a[p, p] += stiffness;
+                var r = f[dof] - stiffness * d[dof];
+                for (var j = 0; j < Size; j++)
+                {
+                    if (!inner[j])
+                    {
+                        r += K(dof, j) * d[j];
+                    }
+                }
+
+                rhs[p, 0] = -r;
+                scale = Math.Max(scale, Math.Abs(a[p, p]));
+            }
+
+            if (!SolveInPlace(a, rhs, 1e-12 * scale))
+            {
+                // Mecanismo interno: ApplyConnections lança o erro de sempre.
+                _ = ApplyConnections(m, gj, Plus(k, kg, n), f);
+                throw new InvalidOperationException("Condensação singular sem erro de mecanismo.");
+            }
+
+            for (var p = 0; p < ni; p++)
+            {
+                side[sprung[p].Dof] = rhs[p, 0];
+            }
+        }
+
+        var forces = new double[Size];
+        for (var i = 0; i < Size; i++)
+        {
+            var v = f[i];
+            for (var j = 0; j < Size; j++)
+            {
+                v += K(i, j) * side[j];
+            }
+
+            forces[i] = v;
+        }
+
+        // Grau com mola: a força no nó é a da mola, que equilibra a barra no grau interno.
+        foreach (var (dof, stiffness) in sprung)
+        {
+            forces[dof] = stiffness * (d[dof] - side[dof]);
+        }
+
+        return (forces, side);
+
+        static double[,] Plus(double[,] k, double[,] kg, double n)
+        {
+            var sum = (double[,])k.Clone();
+            for (var i = 0; i < Size; i++)
+            {
+                for (var j = 0; j < Size; j++)
+                {
+                    sum[i, j] += n * kg[i, j];
+                }
+            }
+
+            return sum;
+        }
+    }
+
+    /// <summary>
+    /// Aplica as ligações das extremidades (liberações e ligações semirrígidas). Cada grau de liberdade com
+    /// rigidez finita ganha um grau interno ligado ao nó por uma mola de comprimento nulo; os graus internos
+    /// são eliminados por condensação estática. Rigidez zero recai na rótula clássica; rigidez acima de
+    /// <see cref="RigidSpringRatio"/> vezes a da barra no mesmo grau recai na ligação rígida.
+    /// </summary>
+    /// <returns>
+    /// A rigidez e o engastamento perfeito referidos aos nós, e a recuperação dos deslocamentos das extremidades
+    /// da barra (lado da barra em cada ligação): d_barra = R·d_nó + r0. Sem ligações, R é nulo (identidade).
+    /// </returns>
+    public static (double[,] K, double[] F, double[,]? R, double[]? R0) ApplyConnections(
+        Member m, double gj, double[,] k, double[] f, (EndConnection Start, EndConnection End)? replace = null)
+    {
+        var sprung = Springs(m, gj, i => k[i, i], ref f, replace);
         if (sprung.Count == 0)
         {
             return (k, f, null, null);

@@ -59,4 +59,30 @@ public class MemberStressesTests
         // M/W pelo eixo geométrico daria outro valor: a assimetria importa.
         Assert.NotEqual(my / pr.Wx, Math.Max(t, -c), 3);
     }
+
+    // Balanço retangular de altura variável em linha, de h_A na ponta a h_B = 3·h_A no engaste, carga P na ponta:
+    // σ(s) = 6·P·s/(b·h(s)²), com máximo em s = h_A·L/(h_B − h_A) = L/2, σ = 3·P·L/(4·b·h_A²), 12,5% acima do engaste
+    // (Gere, Mecânica dos Materiais, vigas de seção variável; solução fechada de σ = M/W(x)). Antes, a tela usava a
+    // seção do início em toda a barra e dava o valor do engaste.
+    [Fact]
+    public void Tapered_cantilever_peaks_inside_the_span()
+    {
+        const double l = 3, p = 10, width = 0.2, tip = 0.2, root = 0.6;
+        static Section Rect(double h) => new($"R{h}", width * h, width * h * h * h / 12, h * width * width * width / 12, 0.0029 * h)
+        {
+            Bounds = new SectionBounds(-width / 2, width / 2, -h / 2, h / 2),
+        };
+        var m = new StructuralModel();
+        var a = m.AddNode(1, 0, 0, 0);
+        var b = m.AddNode(2, l, 0, 0);
+        m.AddMember(new Member(1, a, b, Rect(root), new Material("C", 25e6, 0, 10e6)) { SectionAtEnd = Rect(tip), InertiaVariation = InertiaVariation.Cubic });
+        m.AddSupport(Support.Fixed(a));
+        m.AddLoadCase(new LoadCase("P").Add(new NodalLoad(b, Fz: -p)));
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+
+        var s = Assert.Single(MemberStresses.Of(m, set.States.First(x => x.Name == "P")));
+        var expected = 3 * p * l / (4 * width * tip * tip);
+        Assert.Equal(expected, s.Tension, expected * 1e-3);
+        Assert.Equal(-expected, s.Compression, expected * 1e-3);
+    }
 }
