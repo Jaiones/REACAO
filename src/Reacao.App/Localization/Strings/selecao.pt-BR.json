@@ -69,6 +69,8 @@
   "plate.slabType.HollowCore": "Alveolar",
   "plate.slabType.SteelDeck": "Steel deck",
   "plate.slabType.PostTensioned": "Protendida (cabos)",
+  "plate.slabType.PrecastPlank": "Pré-laje",
+  "plate.slabLatticeSpacing": "Distância entre treliças",
   "plate.slabFiller": "Cubeta",
   "plate.slabProduct": "Produto do catálogo",
   "plate.slabTotal": "Altura total",

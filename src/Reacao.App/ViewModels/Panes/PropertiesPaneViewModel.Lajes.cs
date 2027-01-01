@@ -22,6 +22,7 @@ public sealed partial class PropertiesPaneViewModel
         [SlabType.HollowCore] = "alveolar",
         [SlabType.SteelDeck] = "steel_deck",
         [SlabType.PostTensioned] = "protendida",
+        [SlabType.PrecastPlank] = "pre_laje",
     };
 
     private static IReadOnlyList<string> SlabProducts(SlabType type)
@@ -30,7 +31,7 @@ public sealed partial class PropertiesPaneViewModel
         return type switch
         {
             SlabType.Ribbed => [.. c.RibForms.Select(f => f.Designation)],
-            SlabType.Lattice => [.. c.LatticeGirders.Select(g => g.Designation)],
+            SlabType.Lattice or SlabType.PrecastPlank => [.. c.LatticeGirders.Select(g => g.Designation)],
             SlabType.PrecastJoist or SlabType.PrestressedJoist => [.. c.PrecastJoists.Select(j => j.Designation)],
             SlabType.HollowCore => [.. c.HollowCorePanels.Select(p => p.Designation)],
             SlabType.SteelDeck => [.. c.SteelDecks.Select(s => s.Designation)],
@@ -53,7 +54,7 @@ public sealed partial class PropertiesPaneViewModel
         var ribbed = type == SlabType.Ribbed;
         // Treliçada e vigota sem entre-eixo, nervura e altura não eram verificadas ("Faltam o entre-eixo...") e a tela não tinha
         // onde informar: nascem com 42 cm de entre-eixo, nervura de 10 cm e a altura da treliça mais a capa, editáveis.
-        double? spacing = null, rib = null;
+        double? spacing = type == SlabType.PrecastPlank ? 0.50 : null, rib = null;
         if (type is SlabType.Lattice or SlabType.PrecastJoist)
         {
             spacing = 0.42;
@@ -200,6 +201,9 @@ public sealed partial class PropertiesPaneViewModel
         if (type != SlabType.PostTensioned)
             Fields.Add(new TextField(_l["plate.slabTopping"], Common(systems, s => Cm(s.Topping)) ?? "", Many,
                 Length((o, v) => o with { Capa = v }), "cm"));
+        if (type == SlabType.PrecastPlank)
+            Fields.Add(new TextField(_l["plate.slabLatticeSpacing"], Common(systems, s => Cm(s.RibSpacing)) ?? "", Many,
+                Length((o, v) => o with { EntreEixo = v }), "cm"));
         if (type == SlabType.PostTensioned)
         {
             AddTendonFields(ids, plates);

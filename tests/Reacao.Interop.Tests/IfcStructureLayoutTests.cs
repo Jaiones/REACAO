@@ -308,6 +308,22 @@ public class IfcStructureLayoutTests
         AllBeamsReachAColumn(layout);
     }
 
+    /// <summary>Com a meia largura do pilar dada (30 cm, pilar de 60 cm ao longo da parede), o pilar vai a 30 cm dos batentes.</summary>
+    [Fact]
+    public void Column_keeps_its_own_half_width_from_the_jamb()
+    {
+        IfcPlanWall W(double x1, double y1, double x2, double y2, params IfcPlanOpening[] o) =>
+            new("Térreo", null, x1, y1, x2, y2, 0.2) { Height = 2.8, Openings = o };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 8, 0, new IfcPlanOpening(3.7, 4.7, 2.1)), W(0, 4, 8, 4), W(0, 0.1, 0, 3.9), W(8, 0.1, 8, 3.9), W(4, 0.1, 4, 3.9)],
+        };
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5, jambHalf: (storey, x, y) => storey == "Térreo" ? 0.3 : 0.2);
+
+        Assert.Equal([0, 3.4, 5, 8], layout.Columns.Where(c => Math.Abs(c.Y) < 1e-6).Select(c => Math.Round(c.X, 6)).Order());
+        AllBeamsReachAColumn(layout);
+    }
+
     /// <summary>
     /// Porta (3,0 a 3,9) e janela (4,0 a 5,0) com montante de 10 cm entre elas: o pilar do meio do vão da parede de 8 m (vão
     /// limitado a 2,5 m) não cabe no montante nem cai num vão para fugir do outro; vai para 20 cm antes da porta ou depois da

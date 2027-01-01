@@ -94,13 +94,14 @@ public static partial class SlabChecks
         var h = plate.Thickness;
         var concrete = new ConcreteDesignParameters(fck);
         var ecs = plate.Material.ElasticModulus;
-        // Direção x por fora (d maior), y por dentro, nas duas faces.
+        // Direção x por fora (d maior), y por dentro, nas duas faces; a pré-laje tem as dela.
+        var depths = ConcreteMemberDesigner.SlabDepths(plate, cover, bx.Diameter, by.Diameter, tx.Diameter, ty.Diameter);
         (Reacao.Codes.Concrete.Detailing.SlabLayer Layer, double D) Face(double moment, bool x) => (moment >= 0, x) switch
         {
-            (true, true) => (bx, h - cover - bx.Diameter / 2),
-            (true, false) => (by, h - cover - bx.Diameter - by.Diameter / 2),
-            (false, true) => (tx, h - cover - tx.Diameter / 2),
-            _ => (ty, h - cover - tx.Diameter - ty.Diameter / 2),
+            (true, true) => (bx, depths.BottomX),
+            (true, false) => (by, depths.BottomY),
+            (false, true) => (tx, depths.TopX),
+            _ => (ty, depths.TopY),
         };
         Func<double, bool, double> Stiffness(double fraction) => (moment, x) =>
         {
@@ -138,7 +139,9 @@ public static partial class SlabChecks
                 if (moment <= 0)
                     continue;
                 var (layer, d) = Face(sign, x);
-                var acr = Math.Min(h - d + 7.5 * layer.Diameter, h / 2);
+                // Atravessando as juntas da pré-laje, só a capa envolve a barra.
+                var depth = plate.PlanksAlongX is { } planks && planks != x ? h - plate.PlankThickness : h;
+                var acr = Math.Min(depth - d + 7.5 * layer.Diameter, depth / 2);
                 var wk = BeamCracking.Width(layer.Diameter, BeamCracking.SteelStress(1, d, layer.AreaPerMeter, moment), layer.AreaPerMeter / acr, concrete).Wk;
                 if (wk > crack.Wk)
                     crack = (wk, moment, layer.Diameter);

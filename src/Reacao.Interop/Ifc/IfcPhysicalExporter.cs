@@ -276,7 +276,7 @@ public static class IfcPhysicalExporter
             List<SectionLoop> main = [new(outer, false), .. holes.Concat(recesses.Select(r => Flat(r.Outline))).Select(h => new SectionLoop(h, true))];
             drawn[(true, p.Id)] = Piece(label, ribbed ? $"capa {layer * 100:0.#} cm" : $"{p.Thickness * 100:0.#} cm", main, top - layer, layer);
 
-            if (s is not null && s.Type != SlabType.Solid && !ribbed)
+            if (s is { IsSolid: false } && !ribbed)
                 warnings.Add($"Placa {p.Id}: sólido maciço na espessura (tipo {s.Type} sem as medidas de nervura, capa e altura).");
 
             if (ribbed)

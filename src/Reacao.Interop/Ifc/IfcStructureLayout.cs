@@ -52,9 +52,10 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
 
     /// <summary>
     /// Distância (m) do eixo do pilar ao batente da porta ou janela: meia largura do pilar maior que o pré-dimensionamento dá
-    /// nas casas e prédios baixos de teste (35 cm no Duplex), com folga. Pilar a menos que isso do vão conta como dentro dele.
+    /// nas casas e prédios baixos de teste (35 cm no Duplex), com folga. Pilar a menos que isso do vão conta como dentro dele. Quem pré-dimensiona passa a meia largura real
+    /// (parâmetro jambHalf de <see cref="Propose"/>).
     /// </summary>
-    private const double JambHalf = 0.2;
+    public const double DefaultJambHalf = 0.2;
 
     /// <summary>Comprimento (m) abaixo do qual uma viga some e as duas pontas viram uma.</summary>
     private const double MinBeam = 0.3;
@@ -93,10 +94,17 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     /// e o pilar a mais vai para o meio da parede, fora dos vãos.
     /// </param>
     /// <param name="structural">Quais paredes levam estrutura; nulo = <see cref="Structural"/>. As outras vão para <see cref="Skipped"/>.</param>
+    /// <param name="jambHalf">
+    /// Distância do eixo do pilar ao batente de porta ou janela (m) pelo pavimento e pelo lugar do pilar: a meia largura dele
+    /// ao longo da parede; pilar mais perto do vão sai dele. Nulo = <see cref="DefaultJambHalf"/> em todos.
+    /// </param>
     public static IfcStructureLayout Propose(IfcPlan plan, double maxSpan = 5.0, double topHeight = 3.0, IReadOnlyCollection<string>? storeys = null,
         double align = 0.3, double maxSlabSpan = 6.0, Func<double, double>? spanFor = null, double minColumnSpacing = 2.5,
-        Func<IfcPlanWall, bool>? structural = null)
+        Func<IfcPlanWall, bool>? structural = null, Func<string, double, double, double>? jambHalf = null)
     {
+        // fora da faixa (valor de pilar que não existe ou erro de quem chama) fica a de partida
+        Func<string, double, double, double> half = jambHalf is null ? (_, _, _) => DefaultJambHalf
+            : (st, x, y) => jambHalf(st, x, y) is var h && h is > 0.05 and <= 0.5 ? h : DefaultJambHalf;
         if (!(maxSpan > 0) || !(topHeight > 0) || !(align >= 0) || !(maxSlabSpan > 0))
             throw new ArgumentOutOfRangeException(nameof(maxSpan), "Vão máximo, pé-direito, alinhamento e vão de laje precisam ser positivos.");
         var keep = structural ?? Structural(plan);
@@ -105,13 +113,13 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         // uma por pano a cada rodada, até os panos caberem (ou não haver mais parede dentro).
         for (var round = 0; ; round++)
         {
-            var layout = Layout(plan, used, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing);
+            var layout = Layout(plan, used, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing, half);
             var added = round >= 30 ? [] : layout.Slabs.Where(f => f.ShortSpan > maxSlabSpan)
                 .Select(f => plan.Walls.Where(w => !used.Contains(w) && !IsGlass(w) && w.Storey == f.Storey && Inside(((w.X1 + w.X2) / 2, (w.Y1 + w.Y2) / 2), f.Outline))
                     .MaxBy(w => w.Length))
                 .OfType<IfcPlanWall>().Distinct().ToList();
             if (added.Count == 0)
-                return Grid(plan, used, layout, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing);
+                return Grid(plan, used, layout, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing, half);
             used.UnionWith(added);
         }
     }
@@ -123,10 +131,10 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     /// (panos fechados por todas as paredes) que nenhuma laje proposta cobre.
     /// </summary>
     private static IfcStructureLayout Grid(IfcPlan plan, HashSet<object?> used, IfcStructureLayout layout, double maxSpan, double topHeight,
-        IReadOnlyCollection<string>? storeys, double align, double maxSlabSpan, Func<double, double>? spanFor, double minColumnSpacing)
+        IReadOnlyCollection<string>? storeys, double align, double maxSlabSpan, Func<double, double>? spanFor, double minColumnSpacing, Func<string, double, double, double> jambHalf)
     {
         var all = plan.Walls.Cast<object?>().ToHashSet(ReferenceEqualityComparer.Instance);
-        var rooms = all.SetEquals(used) ? layout.Slabs : Layout(plan, all, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing).Slabs;
+        var rooms = all.SetEquals(used) ? layout.Slabs : Layout(plan, all, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing, jambHalf).Slabs;
         static double Area(IReadOnlyList<(double X, double Y)> o) =>
             Math.Abs(Enumerable.Range(0, o.Count).Sum(i => o[i].X * o[(i + 1) % o.Count].Y - o[(i + 1) % o.Count].X * o[i].Y)) / 2;
         var good = layout.Slabs.Where(f => f.ShortSpan <= maxSlabSpan).ToList();
@@ -245,7 +253,7 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
 
         if (extra.Count == 0)
             return layout;
-        var grid = Layout(plan, used, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing, extra);
+        var grid = Layout(plan, used, maxSpan, topHeight, storeys, align, maxSlabSpan, spanFor, minColumnSpacing, jambHalf, extra);
         // só pilar novo da grade (o que já estava nas paredes não muda)
         var notes = doubtful.Where(p => grid.Columns.Any(c => Near(c.X, c.Y, p.X, p.Y)) && !layout.Columns.Any(c => Near(c.X, c.Y, p.X, p.Y)))
             .DistinctBy(p => (Math.Round(p.X, 2), Math.Round(p.Y, 2)))
@@ -259,7 +267,7 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     private static (double X, double Y) Centroid(IReadOnlyList<(double X, double Y)> p) => (p.Average(q => q.X), p.Average(q => q.Y));
 
     private static IfcStructureLayout Layout(IfcPlan plan, HashSet<object?> keep, double maxSpan, double topHeight, IReadOnlyCollection<string>? storeys,
-        double align, double maxSlabSpan, Func<double, double>? spanFor, double minColumnSpacing, IReadOnlyList<IfcPlanWall>? extra = null)
+        double align, double maxSlabSpan, Func<double, double>? spanFor, double minColumnSpacing, Func<string, double, double, double> jambHalf, IReadOnlyList<IfcPlanWall>? extra = null)
     {
         var columns = new List<IfcProposedColumn>();
         var beams = new List<IfcProposedBeam>();
@@ -356,7 +364,7 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                         var parts = (int)Math.Ceiling((along[j] - along[j - 1]) / limit - 1e-9);
                         for (var n = 1; n < parts; n++)
                         {
-                            var st = OutOfOpenings(along[j - 1] + (along[j] - along[j - 1]) * n / parts, holes, along[j - 1], along[j]);
+                            var st = OutOfOpenings(along[j - 1] + (along[j] - along[j - 1]) * n / parts, holes, along[j - 1], along[j], jambHalf(group.Key, a.X + ux * (along[j - 1] + along[j]) / 2, a.Y + uy * (along[j - 1] + along[j]) / 2));
                             stations.Add(st);
                             splits.Add((a.X + ux * st, a.Y + uy * st));
                         }
@@ -538,8 +546,9 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                     var (s, d) = ((p.X - w.X1) * ux + (p.Y - w.Y1) * uy, Math.Abs(-(p.X - w.X1) * uy + (p.Y - w.Y1) * ux));
                     if (d > w.Thickness / 2 + Merge)
                         continue;
-                    foreach (var o in Blocks(w.Openings.Select(o => (o.From, o.To))).Where(o => s > o.From - JambHalf + 1e-6 && s < o.To + JambHalf - 1e-6))
-                        foreach (var j in new[] { o.From - JambHalf, o.To + JambHalf })
+                    var hw = jambHalf(group.Key, p.X, p.Y);
+                    foreach (var o in Blocks(w.Openings.Select(o => (o.From, o.To)), hw).Where(o => s > o.From - hw + 1e-6 && s < o.To + hw - 1e-6))
+                        foreach (var j in new[] { o.From - hw, o.To + hw })
                             if (j > -Merge && j < w.Length + Merge) // o batente precisa ter parede
                                 found.Add((w.X1 + ux * j, w.Y1 + uy * j));
                 }
@@ -746,10 +755,9 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     private const double Align = 0.01;
 
     /// <summary>Pilar intermediário que cairia numa porta ou janela vai para o batente mais perto (dentro do trecho).</summary>
-    private static double OutOfOpenings(double s, List<(double From, double To, double Free)> holes, double s0, double s1)
+    private static double OutOfOpenings(double s, List<(double From, double To, double Free)> holes, double s0, double s1, double half)
     {
-        const double half = JambHalf;
-        foreach (var o in Blocks(holes.Select(o => (o.From, o.To))).Where(o => s > o.From - half && s < o.To + half))
+        foreach (var o in Blocks(holes.Select(o => (o.From, o.To)), half).Where(o => s > o.From - half && s < o.To + half))
         {
             double[] sides = [o.From - half, o.To + half];
             var ok = sides.Where(x => x > s0 + Merge && x < s1 - Merge).OrderBy(x => Math.Abs(x - s)).ToList();
@@ -764,11 +772,11 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     /// Vãos da parede juntados quando o pedaço de parede entre eles não cabe um pilar (porta ao lado de janela com montante
     /// de 10 cm, no Duplex): o pilar tirado de um não pode cair no outro.
     /// </summary>
-    private static List<(double From, double To)> Blocks(IEnumerable<(double From, double To)> holes)
+    private static List<(double From, double To)> Blocks(IEnumerable<(double From, double To)> holes, double half)
     {
         var blocks = new List<(double From, double To)>();
         foreach (var h in holes.OrderBy(h => h.From))
-            if (blocks.Count > 0 && h.From < blocks[^1].To + 2 * JambHalf)
+            if (blocks.Count > 0 && h.From < blocks[^1].To + 2 * half)
                 blocks[^1] = (blocks[^1].From, Math.Max(blocks[^1].To, h.To));
             else
                 blocks.Add(h);
