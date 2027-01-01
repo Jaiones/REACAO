@@ -853,8 +853,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var support = record.Columns[0].Node;
         FoundationLoad Centered(FoundationLoad l) => Reacao.Editor.Results.FoundationChecks.AtCenter(record, support,
             _document.Nodes.TryGetValue(support, out var at) ? (at.X, at.Y) : (0, 0), _loadsFrom is null ? null : _results().Model, l.N, l.Ma, l.Mb) is var (ma, mb) ? l with { Ma = ma, Mb = mb } : l;
+        // O pórtico da viga alavanca sai da mesma análise que trouxe a tabela, não da mais recente.
+        var tableResults = _loadsFrom is { } source && source.Results.TryGetTarget(out var loaded) ? loaded : _results();
         // Com a tabela trazida do cálculo, o empuxo da viga alavanca já está nas horizontais.
-        FoundationLoad Levered(FoundationLoad l) => _loadsFrom?.Node == support.ToString(CultureInfo.InvariantCulture) ? l with { LeverFrame = Reacao.Editor.Results.FoundationChecks.LeverFrame(_results(), record, l.Combination) } : l;
+        FoundationLoad Levered(FoundationLoad l) => _loadsFrom?.Node == support.ToString(CultureInfo.InvariantCulture) ? l with { LeverFrame = Reacao.Editor.Results.FoundationChecks.LeverFrame(tableResults, record, l.Combination) } : l;
         var first = loads.Select(Centered).Select(ToAxes).Select(Levered).ToList();
         // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de
         // serviço, o que tirava os momentos dele do solo, contra a segurança). Sem resultado do nó 2, fica o N2 digitado, com nota.

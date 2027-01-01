@@ -379,12 +379,12 @@ public static partial class FoundationDesigner
             (double Moment, double Thrust) Estimate(FoundationLoad l) => f.LeverBeam is { } s && column.Lift is { } lift
                 ? AssociatedFootings.LeverFrame(l.N, e, span, Reacao.Catalogs.Materials.Concrete.FromFck(fck).SecantModulus * s.Width * Math.Pow(s.Height, 3) / 12,
                     lift.Modulus * (column.Round ? Math.PI * Math.Pow(side, 4) / 64 : across * Math.Pow(side, 3) / 12), lift.Length) : default;
-            var pushes = edgeUltimate.Where(l => l.N > 0).Select(l => (l.Combination, Frame: Frame(l))).ToList();
+            var pushes = edgeUltimate.Where(l => l.N > 0).Select(l => (l.Combination, Frame: Frame(l), Whole: l.LeverFrame is not null)).ToList();
             if (pushes.Count > 0 && pushes.MaxBy(p => Math.Abs(p.Frame.Moment)) is var push && Math.Abs(push.Frame.Moment) > 0.05)
             {
                 var (moment, thrust) = (Number(push.Frame.Moment), Number(push.Frame.Thrust));
                 edgeNotes.Add(new(CriteriaIssueKind.Note, "EMPUXO_VIGA_ALAVANCA",
-                    edgeUltimate.Any(l => l.LeverFrame is not null)
+                    push.Whole
                         ? $"Engastado na viga alavanca, o pilar de divisa segura parte do giro dela: {moment} kN·m no pé do pilar e {thrust} kN de empuxo na base ({push.Combination}). A viga não está no modelo de análise: esses esforços são calculados à parte, com a rigidez do prédio inteiro, e já estão somados na armadura dos pilares e das vigas e nas cargas das fundações; os diagramas da análise não os mostram."
                         : $"A viga alavanca não está no pórtico da análise. Engastado nela, o pilar de divisa seguraria parte do giro: até {moment} kN·m no pé do pilar e {thrust} kN de empuxo na base ({push.Combination}), estimados com as seções brutas e a outra ponta do lance engastada. "
                             + $"O empuxo {(f.SoilFriction is null ? "entra no deslizamento quando houver o atrito base–solo" : "já está somado no deslizamento")}; o momento não está na armadura do pilar.",
