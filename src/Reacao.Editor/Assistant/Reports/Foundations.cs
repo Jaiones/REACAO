@@ -47,11 +47,12 @@ public static partial class AssistantReports
                 .Select(x =>
                 {
                     // O pilar age na fundação com o oposto da reação (como FoundationsViewModel.FromModel), já nos eixos a e b.
-                    var r = x.State!.Reaction(node);
+                    var r = FoundationChecks.Reaction(set!, x.State!, x.c.Name, node);
                     var (ma, mb) = FoundationChecks.AtCenter(f, node, document.Nodes.TryGetValue(node, out var at) ? (at.X, at.Y) : (0, 0), set.Model, r.Fz, -r.My, r.Mx);
                     var (ha, hb) = (-r.Fx, -r.Fy);
                     return new FoundationLoad(x.c.Name, x.c.Ultimate, r.Fz, ma * cos + mb * sin, -ma * sin + mb * cos, ha * cos + hb * sin, -ha * sin + hb * cos)
                     {
+                        LeverFrame = FoundationChecks.LeverFrame(set!, f, x.c.Name),
                         SoilFactor = x.c.Ultimate ? 1 : FoundationChecks.SoilFactor(set!.Model!, x.c.Name, FoundationChecks.Criteria(document.DesignCriteria).WindSoilIncrease),
                         QuasiPermanent = FoundationChecks.IsQuasiPermanent(set!.Model!, x.c.Name),
                     };

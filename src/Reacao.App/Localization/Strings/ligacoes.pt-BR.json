@@ -191,6 +191,7 @@
   "connections.field.fck": "fck do bloco (MPa)",
   "connections.field.ratio": "A₂/A₁ (1 a 4)",
   "connections.field.arm": "braço a (mm, em branco = pela geometria)",
+  "connections.field.weldLeg": "filete do pilar na placa (mm)",
   "connections.field.depth": "altura (mm)",
   "connections.error.base": "Para a base de pilar, selecione só a barra do pilar, que nasce num nó com apoio.",
   "connections.error.baseExists": "Já há base de pilar no nó {0} para essa barra.",

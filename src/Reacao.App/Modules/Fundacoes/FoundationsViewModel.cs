@@ -759,7 +759,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             if (set.States.FirstOrDefault(s => s.Name == c.Name)?.State is not { } state)
                 continue;
-            var r = state.Reaction(node);
+            var r = Reacao.Editor.Results.FoundationChecks.Reaction(set, state, c.Name, node);
             // O pilar age na fundação com o oposto da reação: N = Fz (compressão), Ha = −Fx, Hb = −Fy, Ma = −My
             // (plano de a, x) e Mb = Mx (plano de b, y), para que Ma + Ha·h e Mb + Hb·h sejam os momentos na base.
             Loads.Add(new FootingLoadRow(c.Name, Text(r.Fz), Text(-r.My), Text(r.Mx), c.Ultimate, Text(-r.Fx), Text(-r.Fy)));
@@ -853,7 +853,11 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var support = record.Columns[0].Node;
         FoundationLoad Centered(FoundationLoad l) => Reacao.Editor.Results.FoundationChecks.AtCenter(record, support,
             _document.Nodes.TryGetValue(support, out var at) ? (at.X, at.Y) : (0, 0), _loadsFrom is null ? null : _results().Model, l.N, l.Ma, l.Mb) is var (ma, mb) ? l with { Ma = ma, Mb = mb } : l;
-        var first = loads.Select(Centered).Select(ToAxes).ToList();
+        // O pórtico da viga alavanca sai da mesma análise que trouxe a tabela, não da mais recente.
+        var tableResults = _loadsFrom is { } source && source.Results.TryGetTarget(out var loaded) ? loaded : _results();
+        // Com a tabela trazida do cálculo, o empuxo da viga alavanca já está nas horizontais.
+        FoundationLoad Levered(FoundationLoad l) => _loadsFrom?.Node == support.ToString(CultureInfo.InvariantCulture) ? l with { LeverFrame = Reacao.Editor.Results.FoundationChecks.LeverFrame(tableResults, record, l.Combination) } : l;
+        var first = loads.Select(Centered).Select(ToAxes).Select(Levered).ToList();
         // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de
         // serviço, o que tirava os momentos dele do solo, contra a segurança). Sem resultado do nó 2, fica o N2 digitado, com nota.
         var fromModel = IsCombined ? SecondColumnLoads(record.Columns[1].Node) : [];
@@ -903,7 +907,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             if (set.States.FirstOrDefault(x => x.Name == c.Name)?.State is not { } state)
                 continue;
-            var r = state.Reaction(node);
+            var r = Reacao.Editor.Results.FoundationChecks.Reaction(set, state, c.Name, node);
             list.Add(new FoundationLoad(c.Name, c.Ultimate, r.Fz, -r.My, r.Mx, -r.Fx, -r.Fy));
         }
 

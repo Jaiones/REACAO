@@ -469,9 +469,13 @@ public static class Nbr8800Connections
         (1, 1.125, 1.25, 1.125, 1 + 5 / 16.0, 2.5),
     };
 
+    /// <summary>Folga (pol) entre a bitola e o nominal em milímetros dela: 25 mm é 1 pol (25,4) e 12,5 mm é 1/2 (12,7).</summary>
+    private const double NominalInch = 0.4 / 25.4 + 1e-6;
+
     /// <summary>
     /// Dimensões máximas do furo (Tabela 14), para diâmetros em milímetros (16 a 30, e ≥ 36) ou em polegadas
-    /// (1/2 a 1, e ≥ 1 1/8). Outros diâmetros não estão na tabela.
+    /// (1/2 a 1, e ≥ 1 1/8). A bitola em polegadas escrita pelo nominal em milímetros (25 mm para 1 pol, 19 para 3/4)
+    /// usa a linha da polegada. Outros diâmetros não estão na tabela.
     /// </summary>
     public static HoleSize Hole(double diameter, HoleKind kind)
     {
@@ -481,7 +485,7 @@ public static class Nbr8800Connections
         (double Std, double Over, double ShortW, double ShortL, double LongL) row;
         double unit;
         var m = HolesMm.Where(r => Math.Abs(r.D - mm) < 0.05).ToArray();
-        var i = HolesIn.Where(r => Math.Abs(r.D - inch) < 0.002).ToArray();
+        var i = HolesIn.Where(r => Math.Abs(r.D - inch) < NominalInch).ToArray();
         if (m.Length == 1)
             (row, unit) = ((m[0].Std, m[0].Over, m[0].ShortW, m[0].ShortL, m[0].LongL), 0.001);
         else if (i.Length == 1)
@@ -528,7 +532,7 @@ public static class Nbr8800Connections
         (double D, double E)[] tableMm = { (16, 22), (20, 26), (22, 28), (24, 30), (27, 34), (30, 38) };
         (double D, double E)[] tableIn = { (0.5, 19), (0.625, 22), (0.75, 25), (0.875, 28), (1, 32), (1.125, 38), (1.25, 41) };
         var m = tableMm.Where(r => Math.Abs(r.D - mm) < 0.05).ToArray();
-        var i = tableIn.Where(r => Math.Abs(r.D - inch) < 0.002).ToArray();
+        var i = tableIn.Where(r => Math.Abs(r.D - inch) < NominalInch).ToArray();
         if (m.Length == 1)
             baseMm = m[0].E;
         else if (i.Length == 1)
