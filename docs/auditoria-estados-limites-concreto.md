@@ -78,7 +78,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Estado-limite | Item | Situação |
 |---|---|---|
 | Flexão (Wood-Armer) | 14.7, 19.3.3.2 | verificado; malha gravada contra a necessária (`MeshUtilization`) |
-| Tração no próprio plano | 17.2.2 | aviso `LAJE_TRACIONADA_NO_PLANO` acima de fctd, com a armadura a somar **(corrigido)**: passava calada |
+| Tração no próprio plano | 17.2.2 | aviso `LAJE_TRACIONADA_NO_PLANO` acima de fctd; a tração entra na armadura e baixa a VRd1 na maciça e na nervurada em duas direções **(corrigido)**: passava calada |
 | Armadura mínima | 17.3.5.2.1, Tabela 19.1 | verificado |
 | Força cortante | 19.4.1 | verificado: cortante pelo equilíbrio dos momentos (a do elemento de casca erra junto aos apoios), fora das cascas dentro da viga de apoio, contra VRd1 com a armadura adotada; acima de 1, não atende (sem armadura transversal) |
 | Punção | 19.5 | verificado nos pilares sem viga, com capitel, aberturas e estacas de radier, e em pilar L, T e U pelo polígono circunscrito (19.5.2.6); momento de borda ou de canto invertido pelo vento **(corrigido)**: descontava MSd* em vez de somar |
