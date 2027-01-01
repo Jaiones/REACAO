@@ -191,18 +191,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var d = h - edge;
         // A mesa não muda a conta da viga-parede: tirante e bielas ficam na alma, e o banzo comprimido na largura dela é a favor da segurança.
         if (DeepBeam(model, m, h, d).Span is { } deepSpan)
-<<<<<<< HEAD
-            return DeepBeamChecks(model, m, deepSpan, b, h, edge, concrete, stations, forces, criteria) is var deepBeam && criteria.FireMinutes is { } required
-                ? deepBeam with { Notes = [.. deepBeam.Notes, FirePending(required, "viga-parede")] } : deepBeam;
-=======
         {
-            var deepBeam = DeepBeamChecks(model, m, deepSpan, b, h, concrete, stations, forces, criteria);
+            var deepBeam = DeepBeamChecks(model, m, deepSpan, b, h, edge, concrete, stations, forces, criteria);
             if (criteria.FireMinutes is { } required)
                 deepBeam = deepBeam with { Notes = [.. deepBeam.Notes, FirePending(required, "viga-parede")] };
             return criteria.Precast is null ? deepBeam : deepBeam with { Notes = [.. deepBeam.Notes, new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_COM_CAPA",
                 "Viga-parede com capa: a montagem e o contato entre os dois concretos não são verificados (viga com capa não verificada).", Precast with { Item = "6.3" })] };
         }
->>>>>>> origin/main
         var ac = flange is null ? b * h : b * h + (flange.Width - b) * flange.Thickness;
         var maxAs = 0.04 * ac;
         var checks = new List<MemberCheck>();
