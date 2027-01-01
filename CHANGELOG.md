@@ -194,6 +194,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 180. #1716: Bases de aço com chumbadores: verifique de novo e, nas de 6 ou 8 chumbadores, dimensione de novo (o espaçamento e a borda mínimos do ACI 318-19, 17.9.2, não eram verificados, e em placa estreita o dimensionamento automático podia pôr chumbadores de 19 mm a 24 mm um do outro).
 181. #1759: Bases de pilar com mesa e placa de mais de 19 mm: verifique de novo (o filete do pilar na placa tem 6 mm e a perna mínima da NBR 8800:2024, Tabela 11, é 8 mm; a conta conferia a resistência e não a perna).
 182. #1712: Sapatas de divisa com viga alavanca: verifique de novo os pilares, as vigas e as fundações (o momento da viga alavanca nos pilares ficava fora da armadura).
+183. #1714: Sapatas de divisa e associadas: verifique de novo e refaça as barras (com o pilar de divisa tracionado, o peso da sapata era comparado só com a tração, sem o braço da viga alavanca: 45 no lugar de 54 kN num exemplo; a sapata invertida, a viga com tração embaixo e a associada com os pilares tracionados ficavam sem verificação; e a fundação do pilar interno não contava o alívio que a viga alavanca traz; com essa tração, as barras de baixo da viga alavanca eram desenhadas retas na divisa, sem ancorar).
 
 ### Aço e estabilidade (v0.4)
 
@@ -370,6 +371,13 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Radier estaqueado com efeito de grupo (formato 44): cada estaca carregada afunda as vizinhas, e as de canto recebem mais carga. Sem o grupo, o programa agora avisa que as molas são independentes, porque a estaca mais carregada pode sair menor do que é. Conferido com um memorial externo de 16 estacas: a mais carregada a 0,6%, as demais a até 2,5% e o mesmo recalque máximo. Ainda sem campos na tela.
 - Espaçamento (4 diâmetros) e borda (cobrimento) mínimos dos chumbadores, pelo ACI 318-19, 17.9.2, em todas as bases com a fundação no modelo. (#1716)
 - Estaca do bloco pela sondagem (formato 64, ADR 0288): com tipo, comprimento e SPT na janela de Fundações, a carga admissível digitada é comparada com Aoki-Velloso e Décourt-Quaresma, um botão usa a menor delas, e o fuste é verificado pela NBR 6122:2019 (8.6.3 e Tabela 4), com a armadura em nota.
+- Bloco de uma estaca: com a carga centrada, é verificado na biela vertical e no fendilhamento (NBR 6118:2023, 21.2 e 22.7.3), com a área dos estribos horizontais, que a janela sugere, confere e desenha (posição "estribo horizontal"), com os verticais construtivos; antes saía como não verificado.
+- Estaca pela sondagem: linha em branco entre as leituras de N é recusada na tela; antes as leituras de baixo entravam um metro acima.
+- Viga alavanca: a ancoragem no pilar interno usa o menor lado dele quando tem menos de 20 cm; antes valia sempre o do pilar de divisa.
+- Sapata isolada ou de divisa com o pilar tracionado: as barras de cima ganham posição própria ("superior a" e "superior b"), sugeridas, conferidas, desenhadas e na lista de ferros; antes a área só aparecia na trilha. Na piramidal, acompanham a rampa.
+- Fundação baixa para ancorar as barras do pilar: o aviso do pilar e a janela de Fundações dizem a altura que resolve, sem mudar a gravada.
+- Sapatas vizinhas com as bases em cotas diferentes: aviso com o ângulo entre os bordos e a distância que resolve (NBR 6122:2019, 7.7.4).
+- Sapata com a base descolada no ELU: quando o concreto simples não basta (sismo ou fck acima de 40 MPa), a malha de cima é sugerida, desenhada e conferida nas mesmas posições; antes ficava só uma nota.
 - Blocos de 3 e de 5 ou mais estacas: os ganchos dos tirantes de um lado sobem entre as barras do lado vizinho; onde não cabem, sai a nota GANCHOS_NO_VIZINHO.
 
 ### Concreto (NBR 6118:2023)

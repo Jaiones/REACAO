@@ -51,7 +51,12 @@ public static class PendingChecks
         "VIGA_ESTREITA", // viga com menos de 12 cm de largura (13.2.2)
         "INSTABILIDADE_LATERAL", // viga sem laje no modelo e larga de menos para o critério aproximado da 15.10
         "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
-        "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, armadura que o detalhamento não desenha
+        "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, sem as posições de cima gravadas
+        "TIRANTE_DE_CIMA", // sapata com pilar tracionado, sem as barras de cima gravadas
+        "VIGA_ALAVANCA_TRACAO", // viga alavanca com tração embaixo e sem a seção gravada: não verificada
+        "FUNDACOES_COTAS", // sapatas vizinhas em cotas diferentes a menos de 60° (NBR 6122, 7.7.4): depende do solo
+        "ANCORAGEM_ESPERAS", // fundação baixa para ancorar as barras do pilar: o pilar reprova, e a nota traz a altura que resolve
+        "BLOCO_UMA_ESTACA", // estribos horizontais contra o fendilhamento, sem a posição gravada
         "ESPACAMENTO_LIVRE", // detalhamento automático com barras abaixo da folga de 18.3.2.2 (inclusive nas emendas)
         "ARMADURA_SUSPENSAO", // apoio indireto (18.3.6): atende só com os estribos de suspensão, em viga sem detalhamento e em bloco
         "LIGACAO_MESA_ALMA", // viga T ou L (18.3.7): a armadura transversal pedida não é comparada com a da laje

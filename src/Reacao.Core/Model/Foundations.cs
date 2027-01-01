@@ -26,6 +26,10 @@ public sealed record FoundationColumn(int Node, double Ap, double Bp)
     /// <summary>Módulo do concreto (kN/m²) e comprimento (m) do lance que nasce na fundação; nulo fora do pilar de concreto. Também não vai para o arquivo.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public (double Modulus, double Length)? Lift { get; init; }
+
+    /// <summary>Na divisa, menor lado do pilar interno da viga alavanca (m), lido da fundação dele; nulo sem ela. Também não vai para o arquivo.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? LeverSupport { get; init; }
 }
 
 /// <summary>Estaca do bloco: posição em planta (m) nos eixos a e b do bloco, a partir do centro.</summary>
