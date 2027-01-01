@@ -350,6 +350,18 @@ public static partial class OpenSeesExporter
                         AxialLimit.CompressionOnly => new[] { S("Elastic"), I(++material), slack, D(0.0), D(e) },
                         _ => new[] { S("Elastic"), I(++material), D(e) },
                     };
+                    // A rigidez depende do estado da barra: par com as duas frouxas, e a flambagem em torno do equilíbrio do caso.
+                    Arg[] OneSided(int tag, double k, string mass) => new[]
+                    {
+                        S("Elastic"), I(tag), new Arg($"*_tirante({m.Id}, {F(k)}, {(p.AxialLimit == AxialLimit.TensionOnly ? 1 : -1)}, {mass})",
+                            $"{{*}}[tirante {m.Id} {F(k)} {(p.AxialLimit == AxialLimit.TensionOnly ? 1 : -1)} {(mass == "None" ? "-1" : "$" + mass)}]"),
+                    };
+                    var stateful = p.AxialLimit != AxialLimit.None && OneSidedTable().Any();
+                    if (stateful)
+                    {
+                        materialArgs = OneSided(material, e, "massa");
+                    }
+
                     body.Add(new Cmd("uniaxialMaterial", materialArgs, p.AxialLimit switch
                     {
                         AxialLimit.TensionOnly => $"barra {m.Id} só de tração",
@@ -372,7 +384,7 @@ public static partial class OpenSeesExporter
                     // quadrática dela tensiona o tirante muito além da teoria linearizada (catálogo, "tirante-segunda-ordem").
                     var ea = e * p.A;
                     var axial = ++material;
-                    body.Add(new Cmd("uniaxialMaterial", p.AxialLimit == AxialLimit.TensionOnly
+                    body.Add(new Cmd("uniaxialMaterial", stateful ? OneSided(axial, ea, "None") : p.AxialLimit == AxialLimit.TensionOnly
                         ? new[] { S("Elastic"), I(axial), D(ea), D(0.0), D(0.0) }
                         : new[] { S("Elastic"), I(axial), D(0.0), D(0.0), D(ea) }));
                     var flexure = ++material;
@@ -632,10 +644,10 @@ public static partial class OpenSeesExporter
                         args = args.Concat(new[] { S("-local"), D(Clean(x.X)), D(Clean(x.Y)), D(Clean(x.Z)) });
                     }
 
-                    if (HasSecondOrder)
+                    if (HasSecondOrder || _analyses.Any(a => a is LargeDisplacementRequest))
                     {
                         // A força interna do -corotational tem a rigidez geométrica; a matriz tangente (3.8), não: ver _geometrica_cascas.
-                        args = args.Append(new Arg("*(['-corotational'] if transformacao == 'PDelta' else [])", "{*}[expr {$transformacao eq \"PDelta\" ? {-corotational} : {}}]"));
+                        args = args.Append(new Arg("*(['-corotational'] if transformacao in ('PDelta', 'Corotational') else [])", "{*}[expr {$transformacao in {PDelta Corotational} ? {-corotational} : {}}]"));
                     }
 
                     body.Add(new Cmd("element", args.ToArray(), $"casca {s.Shell.Id}"));
@@ -1188,14 +1200,39 @@ public static partial class OpenSeesExporter
                 }
 
                 // Elemento empenado: a força atua na projeção do nó no plano médio, a −h·z do nó (como no Reação).
-                var (_, _, height) = ShellPlane(s);
-                var z = s.LocalAxes().Z;
+                var (px, py, height) = ShellPlane(s);
+                var (x, y, z, _) = s.LocalAxes();
+                var couples = new Vector3[s.Nodes.Count];
+                var hot = c.ShellTemperatures.Where(l => ReferenceEquals(l.Shell, s)).ToArray();
+                if (hot.Length > 0)
+                {
+                    // Dilatação impedida, σ = E·α·ΔT/(1 − ν) nas duas direções: a tensão uniforme equilibra-se nos lados do elemento, com
+                    // N·L/2 em cada nó na normal do lado e M·L/2 em torno do lado (Timoshenko e Woinowsky-Krieger, art. 14).
+                    var f = s.Modifiers ?? new ShellModifiers();
+                    var tb = s.BendingThickness ?? s.Thickness;
+                    var modulus = s.Material.ElasticModulus * s.Material.ThermalExpansion;
+                    var force = modulus / (1 - s.PoissonRatio) * s.Thickness * f.Membrane * hot.Sum(l => l.Uniform);
+                    var couple = modulus / (f.Ribbed ? 1 : 1 - s.PoissonRatio) * tb * tb * tb / 12 * f.Bending * hot.Sum(l => l.Gradient);
+                    for (var i = 0; i < s.Nodes.Count; i++)
+                    {
+                        var j = (i + 1) % s.Nodes.Count;
+                        var normal = (x * (py[j] - py[i]) + y * (px[i] - px[j])) * 0.5; // normal externa × L/2
+                        foreach (var k in new[] { i, j })
+                        {
+                            total[k, 0] += normal.X * force;
+                            total[k, 1] += normal.Y * force;
+                            total[k, 2] += normal.Z * force;
+                            couples[k] += Vector3.Cross(z, normal) * couple;
+                        }
+                    }
+                }
+
                 for (var i = 0; i < s.Nodes.Count; i++)
                 {
                     var force = new Vector3(total[i, 0], total[i, 1], total[i, 2]);
-                    if (!force.IsZero)
+                    if (!force.IsZero || !couples[i].IsZero)
                     {
-                        var moment = Vector3.Cross(z * -height[i], force);
+                        var moment = Vector3.Cross(z * -height[i], force) + couples[i];
                         yield return (s.Nodes[i].Id, new[] { force.X, force.Y, force.Z, moment.X, moment.Y, moment.Z });
                     }
                 }
@@ -1386,6 +1423,11 @@ public static partial class OpenSeesExporter
             return _model.RigidBodies.SelectMany(b => b.Nodes.Skip(1).Where(n => nodes.Contains(n.Id))
                 .Select(n => (n.Id, b.Nodes[0].Id, new[] { n.X - b.Nodes[0].X, n.Y - b.Nodes[0].Y, n.Z - b.Nodes[0].Z })));
         }
+
+        private IEnumerable<(int Member, int Tag, int Sense)> OneSidedTable() =>
+            _analyses.Any(a => a is BucklingRequest) || (_model.BracingPairs.Count > 0 && _analyses.Any(a => a is StaticAnalysis))
+            ? _plans.Where(p => p.AxialLimit != AxialLimit.None).Select(p => (p.Member.Id, p.Tag, p.AxialLimit == AxialLimit.TensionOnly ? 1 : -1))
+            : Array.Empty<(int, int, int)>();
 
         private IEnumerable<(int Slave, int Master, double[] Arm)> RigidShellTable() => _analyses.Any(a => a is BucklingRequest)
             ? RigidShellNodes().Select(r => (_nodeTag[r.Slave], _nodeTag[r.Master], r.Arm))

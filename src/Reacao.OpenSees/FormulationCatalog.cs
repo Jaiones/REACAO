@@ -86,7 +86,6 @@ public static class FormulationCatalog
     private static readonly BookReference McGann = new("mcgann-2015", "McGANN, C. R.; ARDUINO, P.; MACKENZIE-HELNWEIN, P.", "A stabilized single-point finite element formulation for three-dimensional dynamic analysis of saturated soils", null, "Computers and Geotechnics, v. 66", 2015, null, "126–141", false);
     private static readonly BookReference ScottFenves = new("scott-fenves-2006", "SCOTT, M. H.; FENVES, G. L.", "Plastic hinge integration methods for force-based beam–column elements", null, "Journal of Structural Engineering (ASCE), v. 132, n. 2", 2006, null, "244–252", true);
 
-    private static readonly BookReference Cype = new("cype-3d-tirantes", "CYPE INGENIEROS", "CYPE 3D: Memória de cálculo", null, "CYPE Ingenieros", 2020, "tirantes", null, false);
 
     /// <summary>Deformação por cortante: Timoshenko × Euler-Bernoulli.</summary>
     public static FormulationDifference Shear { get; } = new(
@@ -134,7 +133,7 @@ public static class FormulationCatalog
         "Linear buckling: consistent geometric stiffness × OpenSees element with P-δ",
         "Autovalores de (K + λ·Kg)·φ = 0, com a rigidez geométrica consistente da barra (P-Δ e P-δ, funções de forma cúbicas) feita com os esforços normais do caso de carga em análise linear. Nesta comparação o Reação também usa só o normal (`RunAxialOnly`): a flambagem lateral e a por torção, que ele calcula, o OpenSees não tem.",
         "Não tem a análise de autovalores de flambagem. A ponte extrai do OpenSees a rigidez do modelo com a carga vezes 0, +1 e −1 (printA), nas barras contínuas e nas de Timoshenko com o ElasticTimoshenkoBeam e -geomNonlinear (P-δ dentro da barra), e toma Kg = (T(+1) − T(−1))/2; o Reação resolve os autovalores. Nas cascas a tangente do ASDShellQ4 -corotational (3.8) não traz a rigidez geométrica, mas a força interna traz: Kg sai por diferença central da força interna, no estado de membrana da 1ª ordem. Barras com rótula, mola ou seção variável ficam com a Kg só da corda.",
-        "Na barra contínua sem cortante as duas Kg são a mesma, fletida ou não antes da flambagem: os fatores coincidem. Com cortante, a Kg do OpenSees tem a distorção nas funções de forma e a do Reação não: 5·10⁻³ no 4º modo de um prédio com uma barra por lado, 3·10⁻⁴ com quatro. Divida as barras para comparar. Nas cascas, os fatores se aproximam com a malha. Executável sem printA -ret: Kg só da corda. A extração é densa e vale até 3000 equações.",
+        "Na barra contínua sem cortante as duas Kg são a mesma, fletida ou não antes da flambagem: os fatores coincidem. Com cortante, a Kg do OpenSees tem a distorção nas funções de forma e a do Reação não: 5·10⁻³ no 4º modo de um prédio com uma barra por lado, 3·10⁻⁴ com quatro. Divida as barras para comparar. Nas cascas, os fatores se aproximam com a malha. Executável sem printA -ret: Kg só da corda. A extração é densa e vale até 6000 equações.",
         "Continuous members without shear deformation have the same geometric stiffness, so factors match. With shear, OpenSees includes the distortion in the shape functions: 5e-3 in the 4th mode of a building with one element per member, 3e-4 with four. Subdivide members to compare. Shell factors converge with the mesh.",
         "Barras contínuas sem cortante: 10⁻⁸. Com cortante, uma barra por lado: até 5·10⁻³ nos modos superiores. Parede em balanço comprimida com 8 cascas na largura: 3·10⁻⁴ no 1º fator e 3·10⁻³ no 2º. Galpão com mezanino: 2,4·10⁻³.",
         new[] { ComparedQuantity.BucklingFactor },
@@ -231,21 +230,8 @@ public static class FormulationCatalog
         new[] { ComparedQuantity.Translation, ComparedQuantity.ReactionForce, ComparedQuantity.Period, ComparedQuantity.ModeShape },
         new[] { WilsonTaylor, McGann });
 
-    /// <summary>Par de contraventamento com as duas diagonais no sentido proibido.</summary>
-    public static FormulationDifference BracingPairs { get; } = new(
-        "pares-contraventamento",
-        "Pares de contraventamento: meia rigidez × duas diagonais frouxas",
-        "Bracing pairs: half stiffness × both diagonals slack",
-        "Quando as duas diagonais do par ficariam com o esforço que não resistem, continuam ativas com metade da rigidez axial cada (ADR 00191). O X mantém assim a rigidez lateral de uma diagonal.",
-        "Não tem o conceito de par: cada diagonal é um material bilinear por si, e as duas saem quando encurtam.",
-        "A carga vertical encurta os pilares e comprime as duas diagonais. No Reação elas levam uma parcela pequena dessa carga e a devolvem aos apoios; no OpenSees ficam com zero. É uma escolha de modelo, não erro de um dos motores: sem declarar os pares, os dois coincidem. Só vale nos casos com a observação PARES_COM_MEIA_RIGIDEZ.",
-        "Gravity shortens the columns and compresses both diagonals. Reação keeps them active with half the axial stiffness; OpenSees lets both go slack. This is a modelling choice: without declared pairs both engines match. It only applies to cases with the PARES_COM_MEIA_RIGIDEZ note.",
-        "Galpões de exemplo: até 3% nas forças das diagonais e nas reações do 20 × 18 m, até 5,5% no do mezanino; deslocamentos até 6·10⁻³.",
-        new[] { ComparedQuantity.Translation, ComparedQuantity.ReactionForce, ComparedQuantity.EndForce, ComparedQuantity.EndMoment },
-        new[] { Cype });
-
     /// <summary>Todas as diferenças catalogadas.</summary>
-    public static IReadOnlyList<FormulationDifference> All { get; } = new[] { Shear, SecondOrder, TensionTie, Buckling, Mass, Shell, Fibers, SemiRigid, Constraints, Foundation, Hexahedron, BracingPairs };
+    public static IReadOnlyList<FormulationDifference> All { get; } = new[] { Shear, SecondOrder, TensionTie, Buckling, Mass, Shell, Fibers, SemiRigid, Constraints, Foundation, Hexahedron };
 
     /// <summary>
     /// As diferenças que se aplicam a este modelo e a estas análises: são as explicações possíveis de um desvio (e, sem
@@ -305,11 +291,6 @@ public static class FormulationCatalog
         if (model.Solids.Any(s => s.IsHexahedron))
         {
             list.Add(Hexahedron);
-        }
-
-        if (model.BracingPairs.Count > 0 && analyses.OfType<StaticAnalysis>().Any())
-        {
-            list.Add(BracingPairs);
         }
 
         return list;
