@@ -644,10 +644,10 @@ public static partial class OpenSeesExporter
                         args = args.Concat(new[] { S("-local"), D(Clean(x.X)), D(Clean(x.Y)), D(Clean(x.Z)) });
                     }
 
-                    if (HasSecondOrder)
+                    if (HasSecondOrder || _analyses.Any(a => a is LargeDisplacementRequest))
                     {
                         // A força interna do -corotational tem a rigidez geométrica; a matriz tangente (3.8), não: ver _geometrica_cascas.
-                        args = args.Append(new Arg("*(['-corotational'] if transformacao == 'PDelta' else [])", "{*}[expr {$transformacao eq \"PDelta\" ? {-corotational} : {}}]"));
+                        args = args.Append(new Arg("*(['-corotational'] if transformacao in ('PDelta', 'Corotational') else [])", "{*}[expr {$transformacao in {PDelta Corotational} ? {-corotational} : {}}]"));
                     }
 
                     body.Add(new Cmd("element", args.ToArray(), $"casca {s.Shell.Id}"));

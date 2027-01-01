@@ -1429,7 +1429,6 @@ public static partial class OpenSeesExporter
             }
 
             var solids = _model.Solids.Select(s => EntityRef.Solid(s.Id)).ToArray();
-            var continuum = _model.Shells.Select(s => EntityRef.Shell(s.Id)).Concat(_model.Solids.Select(s => EntityRef.Solid(s.Id))).ToArray();
             foreach (var b in _analyses.OfType<BucklingRequest>())
             {
                 if (b.Modes < 1)
@@ -1484,9 +1483,15 @@ public static partial class OpenSeesExporter
                         detached);
                 }
 
-                if (continuum.Length > 0)
+                if (_model.Solids.Count > 0)
                 {
-                    Block("grandes deslocamentos com cascas ou sólidos", "A ponte exporta a análise corrotacional só de barras.", continuum);
+                    Block("grandes deslocamentos com sólidos", "A ponte exporta a análise corrotacional só de barras e cascas.", _model.Solids.Select(s => EntityRef.Solid(s.Id)).ToArray());
+                }
+
+                var following = c.ShellPressures.Where(l => l.Follower).Select(l => EntityRef.Shell(l.Shell.Id)).Distinct().ToArray();
+                if (following.Length > 0)
+                {
+                    Block($"pressão que acompanha a casca deformada (caso \"{c.Name}\")", "A pressão vai aos nós na geometria inicial, sem girar com a casca.", following);
                 }
             }
 

@@ -225,9 +225,14 @@ def _grandes(indice, nome, passos, carga, soltos):
     ops.algorithm('Newton')
     ops.integrator('LoadControl', 1.0 / passos)
     ops.analysis('Static')
-    retorno = ops.analyze(passos)
-    if retorno != 0:
-        raise RuntimeError('analyze devolveu %d (sem convergência ou mecanismo)' % retorno)
+    for _ in range(passos):
+        retorno = ops.analyze(1)
+        if retorno != 0:
+            # A tangente da casca corrotacional não tem a rigidez geométrica: o passo é refeito com o KrylovNewton, e os seguintes também.
+            ops.algorithm('KrylovNewton')
+            retorno = ops.analyze(1)
+        if retorno != 0:
+            raise RuntimeError('analyze devolveu %d (sem convergência ou mecanismo)' % retorno)
     nos, reacoes, _ = _coleta(indice)
     if not all(_finito(v) for v in nos.values()):
         raise RuntimeError('deslocamento não finito')
@@ -748,8 +753,15 @@ proc grandes {indice nome passos carga soltos} {
     algorithm Newton
     integrator LoadControl [expr {1.0 / $passos}]
     analysis Static
-    set retorno [analyze $passos]
-    if {$retorno != 0} { error "analyze devolveu $retorno (sem convergência ou mecanismo)" }
+    for {set k 0} {$k < $passos} {incr k} {
+        set retorno [analyze 1]
+        if {$retorno != 0} {
+            # Ver o script Python: tangente da casca sem a rigidez geométrica.
+            algorithm KrylovNewton
+            set retorno [analyze 1]
+        }
+        if {$retorno != 0} { error "analyze devolveu $retorno (sem convergência ou mecanismo)" }
+    }
     lassign [coleta $indice] nos reacoes
     set barras {}
     dict for {b info} $BARRAS {
