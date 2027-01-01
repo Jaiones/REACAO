@@ -74,4 +74,26 @@ public sealed class ConcreteDefaultNonlinearityTests
         d = DrawEdits.AddMember(new Vec3(0, 0, 3), new Vec3(5, 0, 3), Rect, C25).Apply(d);
         Assert.All(d.Members.Values, m => Assert.Null(m.Modifiers));
     }
+
+    // El Debs, Concreto pré-moldado, 2000, 3.7: pilar engastado na base com vigas articuladas, 0,4·EI.
+    [Fact]
+    public void Columns_that_only_take_pinned_beams_ask_for_the_cantilever_factor()
+    {
+        var d = Column(ModelDocument.Empty());
+        d = DrawEdits.AddMember(new Vec3(6, 0, 0), new Vec3(6, 0, 3), Rect, C25, role: MemberRole.Column).Apply(d);
+        d = DrawEdits.AddMember(new Vec3(0, 0, 3), new Vec3(6, 0, 3), Rect, C25, role: MemberRole.Beam).Apply(d);
+        Assert.Null(Reacao.Editor.Results.AnalysisRunner.CantileverColumns(d));
+
+        var pinned = d with { Members = d.Members.SetItem(3, d.Members[3].WithConnections(EndConnection.Pinned, EndConnection.Pinned)) };
+        var notice = Reacao.Editor.Results.AnalysisRunner.CantileverColumns(pinned)!;
+        Assert.Equal("PILAR_EM_BALANCO_RIGIDEZ", notice.Code);
+        Assert.Equal([1, 2], notice.Entities.Select(e => e.Number));
+
+        // Engastada num dos pilares: só o outro. Com 0,4 ou com contraventamento, nada.
+        var half = d with { Members = d.Members.SetItem(3, d.Members[3].WithConnections(EndConnection.Pinned, EndConnection.Rigid)) };
+        Assert.Equal([1], Reacao.Editor.Results.AnalysisRunner.CantileverColumns(half)!.Entities.Select(e => e.Number));
+        Assert.Null(Reacao.Editor.Results.AnalysisRunner.CantileverColumns(ConcreteSettingsEdits.SetPhysicalNonlinearity(true, new(Column: 0.4)).Apply(pinned)));
+        var braced = DrawEdits.AddMember(new Vec3(0, 0, 0), new Vec3(6, 0, 3), Rect, C25, role: MemberRole.Brace).Apply(pinned);
+        Assert.Null(Reacao.Editor.Results.AnalysisRunner.CantileverColumns(braced));
+    }
 }

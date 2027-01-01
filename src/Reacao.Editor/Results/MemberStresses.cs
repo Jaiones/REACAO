@@ -58,6 +58,25 @@ public static class MemberStresses
         return (Math.Max(0, max), Math.Min(0, min));
     }
 
+    /// <summary>
+    /// Seção na posição <paramref name="x"/> da barra de seção variável (<see cref="Member.SectionAt"/>) e os cantos do
+    /// retângulo envolvente interpolados em linha entre as seções vizinhas (altura variável em linha); nulo sem envolvente.
+    /// </summary>
+    public static (Section Section, (IReadOnlyList<(double Y, double Z)> Points, double Iyz) Geometry)? SectionAt(Member member, double x)
+    {
+        var profile = member.SectionProfile();
+        var i = 0;
+        while (i + 2 < profile.Count && x > profile[i + 1].Position)
+            i++;
+        var (a, b) = (profile[i], profile[i + 1]);
+        if (a.Section.Bounds is not { } ba || b.Section.Bounds is not { } bb)
+            return null;
+        var t = b.Position > a.Position ? Math.Clamp((x - a.Position) / (b.Position - a.Position), 0, 1) : 0;
+        double L(double u, double v) => u + t * (v - u);
+        var (y0, y1, z0, z1) = (L(ba.YMin, bb.YMin), L(ba.YMax, bb.YMax), L(ba.ZMin, bb.ZMin), L(ba.ZMax, bb.ZMax));
+        return (member.SectionAt(x), ([(y0, z0), (y0, z1), (y1, z0), (y1, z1)], 0));
+    }
+
     /// <summary>Extremos de cada barra do documento no estado, amostrada em <paramref name="samples"/> trechos.</summary>
     public static IReadOnlyList<MemberStress> Of(StructuralModel document, ResultState state, int samples = 20)
     {
@@ -73,15 +92,18 @@ public static class MemberStresses
             {
                 for (var k = 0; k <= samples; k++)
                 {
-                    var (id, x) = state.Locate(m.Id, m.Length * k / samples);
+                    var along = m.Length * k / samples;
+                    // Seção variável: a seção e o contorno da própria posição, e não os do início da barra (o máximo pode ficar no vão).
+                    var (section, geometry) = m.IsPrismatic ? (m.Section, g) : SectionAt(m, along) ?? throw new InvalidOperationException();
+                    var (id, x) = state.Locate(m.Id, along);
                     var f = result.InternalForcesAt(id, x);
-                    var (t, c) = At(m.Section, g, f.N, f.My, f.Mz);
+                    var (t, c) = At(section, geometry, f.N, f.My, f.Mz);
                     (tension, compression) = (Math.Max(tension, t), Math.Min(compression, c));
                 }
             }
             catch (Exception e) when (e is KeyNotFoundException or ArgumentException or InvalidOperationException)
             {
-                continue; // barra fora do modelo de análise (tirante desligado, por exemplo)
+                continue; // barra fora do modelo de análise (tirante desligado, por exemplo) ou seção variável sem contorno
             }
 
             list.Add(new MemberStress(m.Id, tension, compression));

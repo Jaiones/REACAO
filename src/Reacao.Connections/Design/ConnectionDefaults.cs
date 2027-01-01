@@ -54,7 +54,7 @@ public static class ConnectionDefaults
 
     /// <summary>
     /// Base tipo 1 com 4 chumbadores de 19 mm a a₁ = 40 mm da face, placa de 25 mm em ASTM A36 com 50 mm a mais que a
-    /// mesa do pilar, sobre concreto de 25 MPa.
+    /// mesa do pilar e ao menos 80 mm entre chumbadores (4·d_a, ACI 318-19, 17.9.2), sobre concreto de 25 MPa.
     /// </summary>
     public static ColumnBaseConnection ColumnBase(StructuralModel model, int id, int node, int column)
     {
@@ -62,7 +62,7 @@ public static class ConnectionDefaults
         var member = model.Members.FirstOrDefault(m => m.Id == column);
         var bf = (member is null ? null : ConnectionChecks.BaseShape(member)?.Bf) ?? 0.200;
         const double a1 = 0.040;
-        return new(id, node, column, 1, 4, 0.019, a1, Math.Max(bf + 0.050 - 2 * a1, 0.060), 0.025, Steel, Steel, 25e3);
+        return new(id, node, column, 1, 4, 0.019, a1, Math.Max(bf + 0.050 - 2 * a1, 0.080), 0.025, Steel, Steel, 25e3);
     }
 
     /// <summary>

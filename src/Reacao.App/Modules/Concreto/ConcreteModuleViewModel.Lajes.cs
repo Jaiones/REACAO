@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Concrete.Slabs;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
@@ -178,6 +179,8 @@ public sealed partial class ConcreteModuleViewModel
                 ConcreteMemberDesigner.JoistChord(plate) is var (area, phi, count) ? _l.Format(area >= rib.AsPerRib ? "slabPlan.rib.chordEnough" : "slabPlan.rib.chord",
                     plate.System!.Product!, Num(phi * 1000, "0.0"), Num(area * 1e4), Num((rib.AsPerRib - area) * 1e4), count) : "",
                 plate.System is { PinnedRibs: true } && rib.AsTopPerRib <= 0 ? _l["slabPlan.rib.pinned"] : "",
+                LatticeShoring.Of(plate) is { } shores ? shores.Lines == 0 ? _l["slabPlan.rib.noShores"]
+                    : _l.Format(shores.Lines == 1 ? "slabPlan.rib.shore" : "slabPlan.rib.shores", shores.Lines, Num(shores.Spacing), Num(shores.LineLoad, "0.0")) : "",
             }.Where(t => t.Length > 0));
         else if (!SlabIsMesh)
             SlabMessage = _l["slabPlan.rib.failed"];

@@ -215,6 +215,40 @@ public class ColumnBaseDesignTests
     }
 
     /// <summary>
+    /// Posição dos chumbadores (ACI 318-19, 17.9.2(a)): φ19 a 0,30 m, 4·d_a = 76 mm; em pilarete de 0,40 m com cobrimento de
+    /// 3 cm, c_a = 0,20 − 0,15 = 0,05 m contra 0,03 + 0,0095 = 0,0395 m; no de 0,37 m, 0,035 m não chega.
+    /// </summary>
+    [Fact]
+    public void Chumbadores_guardam_quatro_diametros_entre_si_e_o_cobrimento_da_borda()
+    {
+        var (model, c) = Model();
+        CalcStep Step(double pedestal, double s)
+        {
+            model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(c.Node, pedestal, pedestal)], 2, 2, 0.6, 0.03, 25e3) { FillHeight = 0.6 }];
+            var root = new CalcStep { Id = "base", Title = "Base" };
+            root.Add(ConnectionChecks.AnchorShear(new CalcStep { Id = "corte", Title = "corte" }, 0, s, s, 0.019));
+            ConnectionChecks.Cone(model, c.Node, root);
+            return root.Steps.Single(x => x.Id == "ligacao.chumbador.posicao");
+        }
+
+        Assert.True(Step(0.40, 0.30).Verdict is { Ok: true, Utilization: 0 });
+        Assert.Equal(0.05, Step(0.40, 0.30).Symbols!.Single(x => x.Name == "c_a").Value, 6);
+        Assert.Equal(0.0395 / 0.035, Step(0.37, 0.30).Verdict!.Utilization, 6);
+        Assert.Contains("cobrimento pede 40 mm", Step(0.37, 0.30).Comment, StringComparison.Ordinal);
+        Assert.Equal(0.076 / 0.07, Step(0.40, 0.07).Verdict!.Utilization, 6);
+
+        // Base de pilar sem fundação no modelo nem tração: só o espaçamento, 72 mm contra 76.
+        model.Foundations = [];
+        model.Connections = [new ColumnBaseConnection(c.Id, c.Node, c.Column, 1, 4, 0.019, 0.04, 0.072, 0.025, "ASTM A36", "ASTM A36", 25e3)];
+        var alone = Assert.Single(ConnectionChecks.Run(model, new Forces())).Trail!.All().Single(x => x.Id == "ligacao.chumbador.posicao");
+        Assert.Equal(76.0 / 72, alone.Verdict!.Utilization, 6);
+
+        // Dimensionada, com contato e tração que pedem a escada toda, os chumbadores seguem a 4·d_a.
+        var sized = SpliceBaseSizing.Size(model, new Crushing(), (ColumnBaseConnection)model.Connections[0]);
+        Assert.True(sized.A2 >= 4 * sized.AnchorDiameter - 1e-9);
+    }
+
+    /// <summary>
     /// Cabeça do chumbador (ACI 318-19, 17.6.3 e 17.6.4; modelo em Eligehausen, Mallée e Silva, "Anchorage in Concrete
     /// Construction", 2006, p. 290 a 292 e 334 a 336): quatro φ19 a 0,30 m num bloco de 0,50 × 0,50 × 1,00 m, C25.
     /// h_ef = 0,90 m, c_a1 = 0,10 m. Porca pesada F = 31,5 mm: 0,866·31,5² − 283,5 = 575,8 mm². Com 120 kN em cada:

@@ -1373,46 +1373,53 @@ public static partial class SlabChecks
             var ring = sh.Nodes.SelectMany(n => around[n.Id]).Distinct().ToList();
             var near = ring.SelectMany(o => o.Nodes.SelectMany(n => around[n.Id])).Distinct().Where(o => punched?.Contains(o.Id) != true)
                 .Select(o => (Shell: o, X: Vector3.Dot(o.LocalAxes().Item4 - center, ex), Y: Vector3.Dot(o.LocalAxes().Item4 - center, ey))).ToList();
+            var fit = Gradient(near.Select(o => (o.X, o.Y)).ToList());
+            var fits = points?.GetValueOrDefault(sh.Id)?.Select(v => Gradient([.. near.Select(o => (o.X - Vector3.Dot(v, ex), o.Y - Vector3.Dot(v, ey)))])).ToList();
             foreach (var st in states)
             {
                 var own = all[(st, sh.Id)];
-                result[(st, sh.Id)] = Gradient(near.Select(o => (o.X, o.Y, all[(st, o.Shell.Id)])).ToList()) is { } g
-                    ? (g.Mx.X + g.Mxy.Y, g.Mxy.X + g.My.Y) : (own.Qx, own.Qy);
-                if (points?.GetValueOrDefault(sh.Id) is { Count: > 0 } steps)
-                    atPoints![(st, sh.Id)] = [.. steps.Select(v => Gradient(near.Select(o => (o.X - Vector3.Dot(v, ex), o.Y - Vector3.Dot(v, ey), all[(st, o.Shell.Id)])).ToList()) is { } p
-                        ? (p.Mx.X + p.Mxy.Y, p.Mxy.X + p.My.Y) : (own.Qx, own.Qy))];
+                // Derivadas pelos pesos; a cortante do próprio elemento se faltar vizinho.
+                (double Qx, double Qy) Shear((double Dx, double Dy)[]? weights)
+                {
+                    if (weights is null)
+                        return (own.Qx, own.Qy);
+                    var (qx, qy) = (0.0, 0.0);
+                    for (var i = 0; i < near.Count; i++)
+                    {
+                        var (f, (dx, dy)) = (all[(st, near[i].Shell.Id)], weights[i]);
+                        (qx, qy) = (qx + dx * f.Mx + dy * f.Mxy, qy + dx * f.Mxy + dy * f.My);
+                    }
+
+                    return (qx, qy);
+                }
+
+                result[(st, sh.Id)] = Shear(fit);
+                if (fits is { Count: > 0 })
+                    atPoints![(st, sh.Id)] = [.. fits.Select(Shear)];
             }
         }
 
         return result;
     }
 
-    // Derivadas de Mx, My e Mxy no centro da casca (x = y = 0): superfície a + b·x + c·y + d·x² + e·x·y + f·y² por mínimos
-    // quadrados, ou plano quando os centros não bastam; nulo com centros alinhados.
-    private static ((double X, double Y) Mx, (double X, double Y) My, (double X, double Y) Mxy)? Gradient(
-        List<(double X, double Y, Reacao.Solver.ShellForces F)> points)
+    // Peso do valor em cada ponto nas derivadas em x e em y no centro da casca (x = y = 0): superfície a + b·x + c·y + d·x² + e·x·y + f·y²
+    // por mínimos quadrados, ou plano quando os centros não bastam; nulo com centros alinhados. Só depende da malha: serve a todas as combinações.
+    private static (double Dx, double Dy)[]? Gradient(List<(double X, double Y)> points)
     {
         foreach (var terms in new[] { 6, 3 })
         {
             if (points.Count < terms + (terms == 6 ? 2 : 0))
                 continue;
             double[] Basis(double x, double y) => terms == 6 ? [1, x, y, x * x, x * y, y * y] : [1, x, y];
+            var rows = points.Select(p => Basis(p.X, p.Y)).ToList();
             var a = new double[terms, terms + 3];
-            foreach (var p in points)
-            {
-                var row = Basis(p.X, p.Y);
-                double[] values = [p.F.Mx, p.F.My, p.F.Mxy];
+            foreach (var row in rows)
                 for (var i = 0; i < terms; i++)
-                {
                     for (var j = 0; j < terms; j++)
                         a[i, j] += row[i] * row[j];
-                    for (var k = 0; k < 3; k++)
-                        a[i, terms + k] += row[i] * values[k];
-                }
-            }
-
+            (a[1, terms], a[2, terms + 1]) = (1, 1); // linhas de b e de c na inversa
             if (Solve(a, terms) is { } x)
-                return ((x[1, 0], x[2, 0]), (x[1, 1], x[2, 1]), (x[1, 2], x[2, 2]));
+                return [.. rows.Select(row => (Enumerable.Range(0, terms).Sum(i => x[i, 0] * row[i]), Enumerable.Range(0, terms).Sum(i => x[i, 1] * row[i])))];
         }
 
         return null;
