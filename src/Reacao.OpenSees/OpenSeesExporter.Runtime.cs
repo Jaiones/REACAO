@@ -150,6 +150,8 @@ def _coleta(indice, fator=None):
             # Barra frouxa (esforço nulo): como no Reação, a carga dela foi aos nós e a barra fica sem esforço.
             if engaste is not None and (fator is not None or axial != 0.0):
                 barras[str(b)] = [a + c for a, c in zip(barras[str(b)], engaste)]
+            elif engaste is not None:
+                barras[str(b)] = [0.0] * 12  # na 2ª ordem sobra 1e-10 na transversal
         else:
             # Barra em cadeia (seção variável ou base elástica): início do primeiro elemento e fim do último. Na base
             # elástica, a mola concentrada no nó da ponta é parte da barra (a base do Reação está no esforço da ponta).
@@ -613,9 +615,13 @@ proc coleta {indice {fator ""}} {
                 set v [concat [lrange [ponta [lrange $g 0 2] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0} [lrange [ponta [lrange $g 6 8] {0.0 0.0 0.0} $eixos {0.0 0.0 0.0}] 0 2] {0.0 0.0 0.0}]
                 set axial [lindex $v 6]
             }
-            if {($fator ne "" || $axial != 0.0) && [dict exists $ENGASTAMENTO $indice $b]} {
-                set e [engaste $indice $b $fator]
-                set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
+            if {[dict exists $ENGASTAMENTO $indice $b]} {
+                if {$fator ne "" || $axial != 0.0} {
+                    set e [engaste $indice $b $fator]
+                    set v [concat [soma6 [lrange $v 0 5] [lrange $e 0 5]] [soma6 [lrange $v 6 11] [lrange $e 6 11]]]
+                } else {
+                    set v [lrepeat 12 0.0]
+                }
             }
         } else {
             # Barra em cadeia (seção variável ou base elástica): ver o script Python.

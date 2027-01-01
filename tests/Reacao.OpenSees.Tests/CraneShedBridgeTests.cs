@@ -80,9 +80,7 @@ public class CraneShedBridgeTests(ITestOutputHelper output) : BridgeTestBase(out
 
         Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.NotCompared or BridgeDiagnostics.AnalysisFailed);
 
-        // Tirante em 2ª ordem: no OpenSees são treliças articuladas no meio, sem momento ali; o Reação mostra o do peso próprio da barra.
-        var ties = model.Members.Where(m => m.Behavior == MemberBehavior.Truss).Select(m => m.Id).ToHashSet();
-        var wrong = report.Items.Where(i => !i.WithinTolerance && !(secondOrder && i.Quantity == ComparedQuantity.DiagramMoment && ties.Contains(i.Entity!.Value.Number))).ToList();
+        var wrong = report.Items.Where(i => !i.WithinTolerance).ToList();
         Assert.True(!report.IsEmpty && wrong.Count == 0, string.Join(" | ", wrong.Take(5).Select(i => $"{i.Analysis}: {i.Location} {i.Reference:G9} × {i.Other:G9}")));
     }
 
