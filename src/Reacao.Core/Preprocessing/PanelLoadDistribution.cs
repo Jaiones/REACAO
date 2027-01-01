@@ -76,10 +76,15 @@ public static class PanelLoadDistribution
             }
         }
 
-        var shares = SharesOf(panel, polygon, bars, u, v, size, resolution);
+        // Faixas (vento por zona, formato 65): a pressão de cada célula é a da faixa dela; sem faixas, peso 1.
+        Band? band = load.Bands is { } bands
+            ? new Band(bands, Vector3.Dot(origin, bands.Axis), Vector3.Dot(u, bands.Axis), Vector3.Dot(v, bands.Axis))
+            : null;
+        var shares = SharesOf(panel, polygon, bars, u, v, size, resolution, band);
 
         // A parte de cada barra vale q·(área exata / total repartido): a força total é a do pano.
-        var cellForce = shares.Total == 0 ? 0 : load.Value * PlaneGeometry.Area(outline) / shares.Total;
+        var scale = load.Bands is { } lb ? load.Value / lb.Reference : load.Value;
+        var cellForce = shares.Total == 0 ? 0 : scale * PlaneGeometry.Area(outline) / shares.Total;
         // Normal do pano: a mesma distribuição, decomposta nas três direções globais.
         var parts = load.Direction == LoadDirection.LocalZ
             ? new[] { (LoadDirection.GlobalX, normal.X), (LoadDirection.GlobalY, normal.Y), (LoadDirection.GlobalZ, normal.Z) }.Where(c => Math.Abs(c.Item2) > 1e-12).ToArray()
@@ -277,10 +282,32 @@ public static class PanelLoadDistribution
     // quando muda uma barra do plano. O pano é imutável; mudou o pano, mudou a chave.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LoadPanel, Shares> Cache = new();
 
-    private static Shares SharesOf(LoadPanel panel, (double X, double Y)[] polygon,
-        List<(Member Member, (double X, double Y) A, (double X, double Y) B)> bars, Vector3 u, Vector3 v, double size, int resolution)
+    /// <summary>Faixas no plano do pano: t(X, Y) = T0 + X·Du + Y·Dv é a coordenada ao longo do eixo delas.</summary>
+    private sealed record Band(PanelLoadBands Bands, double T0, double Du, double Dv)
     {
-        if (Cache.TryGetValue(panel, out var shares) && shares.Resolution == resolution && shares.Bars.Length == bars.Count
+        public double At((double X, double Y) p) => Bands.At(T0 + p.X * Du + p.Y * Dv);
+
+        /// <summary>Integral da pressão no segmento a–b (pressão × comprimento), cortado onde muda de faixa.</summary>
+        public double Along((double X, double Y) a, (double X, double Y) b)
+        {
+            var length = Distance(a, b);
+            if (length <= 0) return 0;
+            var (ta, tb) = (T0 + a.X * Du + a.Y * Dv, T0 + b.X * Du + b.Y * Dv);
+            if (Math.Abs(tb - ta) < 1e-12) return Bands.At(ta) * length;
+            var (lo, hi) = (Math.Min(ta, tb), Math.Max(ta, tb));
+            var cuts = Bands.Steps.Select(s => s.From).Where(f => f > lo && f < hi).Prepend(lo).Append(hi).ToList();
+            var sum = 0.0;
+            for (var i = 0; i + 1 < cuts.Count; i++)
+                sum += Bands.At((cuts[i] + cuts[i + 1]) / 2) * (cuts[i + 1] - cuts[i]);
+            return sum / (hi - lo) * length;
+        }
+    }
+
+    // Com faixas, a repartição depende da carga: não vai para o cache da geometria.
+    private static Shares SharesOf(LoadPanel panel, (double X, double Y)[] polygon,
+        List<(Member Member, (double X, double Y) A, (double X, double Y) B)> bars, Vector3 u, Vector3 v, double size, int resolution, Band? band = null)
+    {
+        if (band is null && Cache.TryGetValue(panel, out var shares) && shares.Resolution == resolution && shares.Bars.Length == bars.Count
             && shares.Bars.Zip(bars).All(x => x.First == (x.Second.Member.Id, x.Second.A, x.Second.B)))
         {
             return shares;
@@ -299,9 +326,9 @@ public static class PanelLoadDistribution
             var d = panel.SpanDirection ?? throw new ArgumentException($"Pano {panel.Id}: falta a direção do vão.", nameof(panel));
             var s = (Vector3.Dot(d, u), Vector3.Dot(d, v));
             var len = Math.Sqrt(s.Item1 * s.Item1 + s.Item2 * s.Item2);
-            var strips = Strips(polygon, bars, (s.Item1 / len, s.Item2 / len), h, size);
+            var strips = Strips(polygon, bars, (s.Item1 / len, s.Item2 / len), h, size, band);
             shares = new Shares(resolution, bars.Select(b => (b.Member.Id, b.A, b.B)).ToArray(), strips.Bins, strips.Unassigned, strips.Total);
-            Cache.AddOrUpdate(panel, shares);
+            if (band is null) Cache.AddOrUpdate(panel, shares);
             return shares;
         }
 
@@ -325,7 +352,7 @@ public static class PanelLoadDistribution
                 var targets = Nearest(bars, p, tie);
                 if (targets.Count == 0)
                 {
-                    unassigned += 1;
+                    unassigned += band?.At(p) ?? 1;
                     continue;
                 }
 
@@ -334,13 +361,13 @@ public static class PanelLoadDistribution
                     var bar = bars[index];
                     var count = Math.Max(1, (int)Math.Ceiling(Distance(bar.A, bar.B) / Math.Min(hx, hy) - 1e-9));
                     var forces = bins[index] ??= new double[count];
-                    forces[Math.Min(count - 1, (int)(t * count))] += 1.0 / targets.Count;
+                    forces[Math.Min(count - 1, (int)(t * count))] += (band?.At(p) ?? 1) / targets.Count;
                 }
             }
         }
 
         shares = new Shares(resolution, bars.Select(b => (b.Member.Id, b.A, b.B)).ToArray(), bins, unassigned, cellCount);
-        Cache.AddOrUpdate(panel, shares);
+        if (band is null) Cache.AddOrUpdate(panel, shares);
         return shares;
     }
 
@@ -381,9 +408,12 @@ public static class PanelLoadDistribution
     /// linearmente, e o valor do meio é o exato.
     /// </summary>
     private static (double[]?[] Bins, double Unassigned, double Total) Strips((double X, double Y)[] polygon,
-        List<(Member Member, (double X, double Y) A, (double X, double Y) B)> bars, (double X, double Y) s, double h, double size)
+        List<(Member Member, (double X, double Y) A, (double X, double Y) B)> bars, (double X, double Y) s, double h, double size, Band? band = null)
     {
         (double S, double P) Turn((double X, double Y) q) => (q.X * s.X + q.Y * s.Y, q.Y * s.X - q.X * s.Y);
+        (double X, double Y) Back(double S, double P) => (S * s.X - P * s.Y, S * s.Y + P * s.X);
+        // Pressão × comprimento no trecho da tira (sem faixas, o comprimento).
+        double Weight(double from, double to, double p) => band is null ? to - from : band.Along(Back(from, p), Back(to, p));
         var tol = 1e-6 * Math.Max(1, size);
         var outline = polygon.Select(Turn).ToArray();
         // Barra paralela à direção do vão não recebe nada.
@@ -423,14 +453,14 @@ public static class PanelLoadDistribution
                 {
                     total += (edges[e + 1] - edges[e]) * width;
                     if (groups.Count == 0)
-                        unassigned += (edges[e + 1] - edges[e]) * width;
+                        unassigned += Weight(edges[e], edges[e + 1], middle) * width;
                     for (var g = 0; g < groups.Count; g++)
                     {
                         var start = g == 0 ? edges[e] : Math.Max(edges[e], (groups[g - 1].S + groups[g].S) / 2);
                         var end = g == groups.Count - 1 ? edges[e + 1] : Math.Min(edges[e + 1], (groups[g].S + groups[g + 1].S) / 2);
                         if (end <= start)
                             continue;
-                        var area = (end - start) * width / groups[g].Count;
+                        var area = Weight(start, end, middle) * width / groups[g].Count;
                         foreach (var bar in crossings.Skip(groups[g].First).Take(groups[g].Count))
                             Spread(bar.Index, (from - bar.A.P) / (bar.B.P - bar.A.P), (from + width - bar.A.P) / (bar.B.P - bar.A.P), area);
                     }
