@@ -3,6 +3,7 @@ using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
+using Reacao.Core.Preprocessing;
 
 namespace Reacao.Editor.Session;
 
@@ -280,6 +281,7 @@ public static class SafetyFixes
         new(1714, 67, m => m.Foundations.Where(f => f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "sapatas de divisa e associadas: verifique de novo e refaça as barras (com o pilar de divisa tracionado, o peso da sapata era comparado só com a tração, sem o braço da viga alavanca: 45 no lugar de 54 kN num exemplo; a sapata invertida, a viga com tração embaixo e a associada com os pilares tracionados ficavam sem verificação; e a fundação do pilar interno não contava o alívio que a viga alavanca traz)"),
         new(1730, 67, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Beam).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas de concreto: verifique de novo e refaça as barras (a tração normal não entrava no ponto de corte das barras nem na ancoragem do apoio de extremidade, que pede (aℓ/d)·Vd + Nd, NBR 6118:2023, 18.3.2.4; e a barra que descia para a segunda camada podia deixar a armadura abaixo da pedida sem aviso)"),
         new(1730, 67, DeepBeams, "vigas-parede com torção: verifique de novo (as bielas não somavam a compressão da torção, NBR 6118:2023, 17.7.2.2, e a viga saía como atendida)"),
+        new(1792, 67, m => JoistEdgeShare.Of(m).Select(s => s.Member).Distinct().Select(id => new EntityRef(EntityKind.Member, id)), "vigas em volta de lajes com vigotas biapoiadas: verifique de novo as vigas, os pilares e as fundações, refaça as barras e tire a faixa de laje que tiver somado à mão (o cálculo passa a levar às vigas paralelas às vigotas a parte da carga que a capa dá a elas, e tira o mesmo total das vigas de apoio; antes isso era só uma nota)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
