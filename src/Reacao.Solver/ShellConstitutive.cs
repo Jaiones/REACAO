@@ -101,10 +101,25 @@ internal sealed class ShellConstitutive
     /// <summary>Rigidez de flexão: Q·t³/12·<paramref name="bending"/>, com os fatores de torção e de nervurada de <paramref name="modifiers"/>.</summary>
     public double[,] Bending(double bending, ShellModifiers modifiers) => Scale(BendingQ(modifiers), bending);
 
+    // A última matriz com fatores, pedida a cada ponto de Gauss em cada combinação (nervurada girada: cópia e dois giros).
+    // Registro (não tupla): trocar a referência é atômico entre as combinações que rodam em paralelo.
+    private sealed record Kept(ShellModifiers Modifiers, double[,] Q);
+
+    private Kept? _bending;
+
     private double[,] BendingQ(ShellModifiers modifiers)
     {
         if (modifiers.Twist == 1 && !modifiers.Ribbed)
             return Q;
+        if (_bending is { } kept && ReferenceEquals(kept.Modifiers, modifiers))
+            return kept.Q;
+        var q = WithModifiers(modifiers);
+        _bending = new Kept(modifiers, q);
+        return q;
+    }
+
+    private double[,] WithModifiers(ShellModifiers modifiers)
+    {
         // Os fatores valem nos eixos das nervuras (ou das barras), e não nos do elemento: gira, aplica e volta.
         var d = _ribAngle == 0 ? (double[,])Q.Clone() : Rotated(Q, -_ribAngle);
         if (modifiers.Ribbed)

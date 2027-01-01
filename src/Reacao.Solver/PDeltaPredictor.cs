@@ -217,7 +217,7 @@ internal sealed class PDeltaPredictor
     /// </summary>
     public AnalysisResult? Recover(Prediction p, LoadCase loadCase, CaseData data, FactorCache shared, IReadOnlyList<(AnalysisResult Result, double Factor)> terms)
     {
-        if (!p.Converged || !_recovery.Applies(terms) || !Stability.Covers(loadCase, data, shared, p.Factor, Lowest(p)))
+        if (!p.Converged || !_recovery.Applies(terms) || !Stability.Covers(loadCase, data, shared, p.Factor, Lowest(p.AxialForce, p.MembraneForce)))
         {
             return null;
         }
@@ -275,13 +275,13 @@ internal sealed class PDeltaPredictor
     }
 
     /// <summary>Normal de cada barra (na ordem do modelo) e, por casca, a menor membrana principal nos nós (quadrilátero) ou no centro.</summary>
-    private double[] Lowest(Prediction p)
+    private double[] Lowest(double[] axial, double[] membrane)
     {
         var values = new double[_members.Length + _rows.Length];
-        p.AxialForce.CopyTo(values, 0);
+        axial.CopyTo(values, 0);
         for (var s = 0; s < _rows.Length; s++)
         {
-            var v = p.MembraneForce.AsSpan(_at[s].._at[s + 1]);
+            var v = membrane.AsSpan(_at[s].._at[s + 1]);
             var least = double.PositiveInfinity;
             for (var i = v.Length == 15 ? 0 : v.Length - 3; i < (v.Length == 15 ? 12 : v.Length); i += 3)
             {
@@ -292,6 +292,32 @@ internal sealed class PDeltaPredictor
         }
 
         return values;
+    }
+
+    /// <summary>Passa à conferência de estabilidade a 1ª ordem das combinações que vão ser calculadas.</summary>
+    public void Expect(IEnumerable<IReadOnlyList<(AnalysisResult Result, double Factor)>> combinations)
+    {
+        var (axial, membrane) = (new double[_members.Length], new double[_at[^1]]);
+        foreach (var terms in combinations)
+        {
+            Array.Clear(axial);
+            Array.Clear(membrane);
+            foreach (var (result, factor) in terms)
+            {
+                var part = _cases.GetValue(result, Read);
+                for (var i = 0; i < axial.Length; i++)
+                {
+                    axial[i] += factor * part.Axial[i];
+                }
+
+                for (var i = 0; i < membrane.Length; i++)
+                {
+                    membrane[i] += factor * part.Membrane[i];
+                }
+            }
+
+            Stability.Expect(Lowest(axial, membrane));
+        }
     }
 
     /// <summary>Soma dos casos em 1ª ordem.</summary>
