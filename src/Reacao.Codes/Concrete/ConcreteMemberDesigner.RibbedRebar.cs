@@ -88,7 +88,8 @@ public sealed partial class ConcreteMemberDesigner
     /// <paramref name="solidTopPerMeter"/>, do contorno da região.</item>
     /// </list>
     /// Nulo se a placa não é nervurada de concreto com entre-eixo, nervura, altura total e capa.
-    /// shortcut: nervuras pelo retângulo envolvente e sem corte nas aberturas nem nas regiões maciças; trocar quando a grelha
+    /// Fora os negativos, as barras param nas aberturas.
+    /// shortcut: nervuras pelo retângulo envolvente, sem corte nas regiões maciças nem reforço nas aberturas; trocar quando a grelha
     /// das nervuras da forma estiver no modelo.
     /// </summary>
     /// <param name="asPerRib">Armadura de baixo por nervura (RibbedSlabRow.AsPositive), m².</param>
@@ -208,7 +209,47 @@ public sealed partial class ConcreteMemberDesigner
             return bar with { Points = [.. atStart ? [bar.Points[0] - leg] : Array.Empty<Vector3>(), bar.Points[0], bar.Points[1], .. atEnd ? [bar.Points[1] - leg] : Array.Empty<Vector3>()] };
         }
 
-        return new MemberRebars(plateId, cover, Distinct(list));
+        var openings = (plate.Openings ?? []).Select(o => Rect(frame, o)).ToList();
+        return new MemberRebars(plateId, cover, Distinct([.. list.SelectMany(b => openings.Count == 0 || IsNegative(b) ? [b] : CutAtOpenings(b, frame, openings, cover))]));
+    }
+
+    /// <summary>
+    /// O conjunto <paramref name="bar"/> sem os trechos dentro das aberturas: cada barra para a um cobrimento delas e as seguidas com os
+    /// mesmos trechos ficam num conjunto. O gancho fica na ponta que o tinha.
+    /// </summary>
+    private static IEnumerable<RebarPlacement> CutAtOpenings(RebarPlacement bar, (Vector3 Origin, Vector3 Ex, Vector3 Ey, Vector3 Ez) frame,
+        IReadOnlyList<(double X0, double X1, double Y0, double Y1)> openings, double cover)
+    {
+        // O trecho reto é o mais comprido; os outros são os ganchos.
+        var i = Enumerable.Range(0, bar.Points.Count - 1).MaxBy(k => (bar.Points[k + 1] - bar.Points[k]).Length);
+        var (a, length, axis) = (bar.Points[i], (bar.Points[i + 1] - bar.Points[i]).Length, (bar.Points[i + 1] - bar.Points[i]).Normalized());
+        List<(double From, double To)> Pieces(int k)
+        {
+            var (p, q) = (Local(frame, a + bar.Direction * (k * bar.Spacing)), Local(frame, a + bar.Direction * (k * bar.Spacing) + axis * length));
+            var alongX = Math.Abs(q.X - p.X) > Math.Abs(q.Y - p.Y);
+            var (at, start, sign) = alongX ? (p.Y, p.X, Math.Sign(q.X - p.X)) : (p.X, p.Y, Math.Sign(q.Y - p.Y));
+            List<(double From, double To)> pieces = [(0, length)];
+            foreach (var (c0, c1, f, t) in openings.Select(o => alongX ? (o.Y0, o.Y1, o.X0, o.X1) : (o.X0, o.X1, o.Y0, o.Y1)))
+                if (at > c0 - cover && at < c1 + cover)
+                {
+                    var (lo, hi) = (Math.Round(Math.Min((f - start) * sign, (t - start) * sign) - cover, 9), Math.Round(Math.Max((f - start) * sign, (t - start) * sign) + cover, 9));
+                    pieces = [.. pieces.SelectMany(x => new[] { (x.From, Math.Min(x.To, lo)), (Math.Max(x.From, hi), x.To) }).Where(x => x.Item2 - x.Item1 > 2 * cover)];
+                }
+
+            return pieces;
+        }
+
+        for (var (first, count) = (0, Math.Max(bar.Count, 1)); first < count;)
+        {
+            var (pieces, n) = (Pieces(first), 1);
+            while (first + n < count && Pieces(first + n).SequenceEqual(pieces))
+                n++;
+            var shift = bar.Direction * (first * bar.Spacing);
+            foreach (var (from, to) in pieces)
+                yield return bar with { Count = n, Points = [.. from == 0 ? bar.Points.Take(i).Select(p => p + shift) : [], a + shift + axis * from, a + shift + axis * to,
+                    .. to == length ? bar.Points.Skip(i + 2).Select(p => p + shift) : []] };
+            first += n;
+        }
     }
 
     /// <summary>

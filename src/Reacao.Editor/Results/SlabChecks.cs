@@ -495,15 +495,20 @@ public static partial class SlabChecks
             return ([], null, null, null);
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        // A grelha do modelo calculado (sem ela, refeita do documento: mesma malha e mesmos números).
-        var (ribs, ribModel) = AnalysisRunner.RibsOf(set.Plumb) is { } known ? (known, set.Plumb)
-            : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
+        var (ribs, ribModel) = GridOf(document, set.Plumb);
         return ([.. plates.Select(p =>
         {
-            var topping = ribs.GetValueOrDefault(p.Id) is [var first, ..] && !p.System!.PinnedRibs ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1;
+            var topping = ToppingOf(p, ribs.GetValueOrDefault(p.Id), ribModel);
             return (p, RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id), topping), topping);
         })], ribs, ribModel, forces);
     }
+
+    // A grelha do modelo calculado (sem ela, refeita do documento: mesma malha e mesmos números).
+    private static (IReadOnlyDictionary<int, IReadOnlyList<int>> Ribs, StructuralModel Model) GridOf(StructuralModel document, StructuralModel plumb) =>
+        AnalysisRunner.RibsOf(plumb) is { } known ? (known, plumb) : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
+
+    private static double ToppingOf(Plate plate, IReadOnlyList<int>? ribs, StructuralModel model) =>
+        ribs is [var first, ..] && !plate.System!.PinnedRibs ? WithTopping(model.GetMember(first), plate.System!.RibSpacing ?? 0, plate.System.Topping ?? 0) : 1;
 
     /// <summary>Texto da pendência da vigota engastada no contorno.</summary>
     internal const string FixedJoistText = "A vigota foi calculada engastada nas vigas (nervura contínua com a capa): o momento positivo sai menor que o da vigota "
@@ -938,7 +943,7 @@ public static partial class SlabChecks
 
     /// <summary>
     /// Mx e My mínimos, com sinal (envoltória das combinações últimas), no centro de cada casca das lajes maciças e das nervuradas em
-    /// duas direções, para o comprimento dos negativos (<see cref="ConcreteMemberDesigner.SlabRebars"/>). Vazio sem resultados.
+    /// duas direções e nas seções das nervuras contínuas da grelha (por metro, só na direção delas), para o comprimento dos negativos (<see cref="ConcreteMemberDesigner.SlabRebars"/>). Vazio sem resultados.
     /// shortcut: só a flexão. Com |Mxy| e a tração no plano, a casca do canto esticava as barras da borda inteira e dobrava o aço de cima
     /// num prédio de nervuradas; separar a faixa do canto quando o detalhamento tiver barras de canto.
     /// </summary>
@@ -972,6 +977,36 @@ public static partial class SlabChecks
                 var c = new Vector3(sh.Nodes.Average(n => n.X), sh.Nodes.Average(n => n.Y), sh.Nodes.Average(n => n.Z));
                 if (mx < double.PositiveInfinity)
                     list.Add(new SlabMoment(c, mx + mesh, my + mesh));
+            }
+        }
+
+        var grids = document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false, RibSpacing: > 0 }
+            && ConcreteMemberDesigner.IsConcrete(p.Material)).ToList();
+        if (grids.Count == 0)
+            return list;
+        var (ribs, ribModel) = GridOf(document, set.Plumb);
+        foreach (var plate in grids)
+        {
+            var lines = ribs.GetValueOrDefault(plate.Id) ?? [];
+            var perMeter = ToppingOf(plate, lines, ribModel) / plate.System!.RibSpacing!.Value;
+            var mesh = ConcreteMemberDesigner.FlangeMeshMoment(document, plate);
+            var (ex, ey, _) = plate.DesignAxes();
+            foreach (var rib in lines.Select(ribModel.GetMember))
+            {
+                var axis = (rib.EndPoint - rib.StartPoint).Normalized();
+                // Nervura enviesada em relação às barras de cima: fica a regra prática.
+                var (alongX, alongY) = (Math.Abs(Vector3.Dot(axis, ex)) > 0.99, Math.Abs(Vector3.Dot(axis, ey)) > 0.99);
+                if (!alongX && !alongY)
+                    continue;
+                try
+                {
+                    list.AddRange(states.SelectMany(st => forces.Stations(rib.Id, st.Name)).GroupBy(f => Math.Round(f.X, 3))
+                        .Select(g => (At: rib.StartPoint + axis * g.Key, M: g.Min(f => f.My) * perMeter + mesh))
+                        .Select(x => new SlabMoment(x.At, alongX ? x.M : 0, alongY ? x.M : 0)));
+                }
+                catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+                {
+                }
             }
         }
 

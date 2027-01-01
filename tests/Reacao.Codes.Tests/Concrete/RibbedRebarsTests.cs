@@ -53,6 +53,25 @@ public class RibbedRebarsTests
         Assert.All(n7.Points, p => Assert.InRange(p.X, 0, 1.2));
     }
 
+    [Fact]
+    public void Bars_stop_at_the_opening()
+    {
+        // Abertura de 1,2 × 1,2 m: corta as nervuras de x em y = 2,10 e 2,70 e as de y em x = 2,70 e 3,30, duas barras em cada.
+        var m = Model();
+        m.SetPlate(m.Plates.Single() with { Openings = [[new(2.4, 1.8, 3), new(3.6, 1.8, 3), new(3.6, 3.0, 3), new(2.4, 3.0, 3)]] });
+        double Total(MemberRebars r, string mark) => r.Bars.Where(b => b.Mark.Split('-')[0] == mark).Sum(b => b.Count * b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum());
+        var (whole, cut) = (ConcreteMemberDesigner.RibbedRebars(Model(), 1, 1.4e-4, 1.0e-4, 10e-4)!, ConcreteMemberDesigner.RibbedRebars(m, 1, 1.4e-4, 1.0e-4, 10e-4)!);
+        foreach (var mark in new[] { "N1", "N2" })
+            Assert.Equal(Total(whole, mark) - 2 * 2 * (1.2 + 2 * cut.Cover), Total(cut, mark), 6);
+        foreach (var b in cut.Bars.Where(b => b.Mark[..2] is "N1" or "N2" or "N5" or "N6"))
+            for (var k = 0; k < b.Count; k++)
+                for (var t = 0.0; t <= 1; t += 0.02)
+                {
+                    var p = b.Points[0] + (b.Points[^1] - b.Points[0]) * t + b.Direction * (k * b.Spacing);
+                    Assert.False(p.X is > 2.4 and < 3.6 && p.Y is > 1.8 and < 3.0, $"{b.Mark} em {p}");
+                }
+    }
+
     [Theory]
     [InlineData(1.2e-4, 0.4e-4)]
     [InlineData(0.4e-4, 1.2e-4)]

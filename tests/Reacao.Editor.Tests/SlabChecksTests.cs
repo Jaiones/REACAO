@@ -1411,6 +1411,17 @@ public sealed class SlabChecksTests
         {
             Assert.InRange(mPos, 0.9 * 12.66, 1.1 * 12.66);
             Assert.InRange(-mNeg, 0.85 * 22.5, 1.05 * 22.5);
+
+            // O momento anula a L/4 = 1,5 m do apoio do meio; dali a barra segue 1,5·d e a ancoragem mínima (18.3.2.3.1 e 9.4.2.5). Pela
+            // regra prática (0,25 do menor lado, de 2 m) ela parava a 0,5 m.
+            var moments = SlabChecks.Moments(m, set);
+            Assert.InRange(moments.Min(x => x.Mx), 1.05 * -45, 0.85 * -45); // por metro, nervura a cada 0,5 m
+            var ribbed = SlabChecks.RibbedSteel(m, set);
+            var top = m.Plates.SelectMany(p => ConcreteMemberDesigner.PlateRebars(m, p.Id, ConcreteMemberDesigner.WithJoists(m, null, ribbed), moments, ribbed)!.Bars)
+                .Where(b => b.Mark.StartsWith("N3", StringComparison.Ordinal)).ToList();
+            Assert.NotEmpty(top);
+            Assert.All(top, b => Assert.InRange(b.Points.Max(p => p.X) - L, 1.9, 2.4));
+            Assert.All(top, b => Assert.InRange(L - b.Points.Min(p => p.X), 1.9, 2.4));
         }
     }
 

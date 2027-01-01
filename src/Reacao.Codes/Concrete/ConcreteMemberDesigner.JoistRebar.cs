@@ -42,7 +42,7 @@ public sealed partial class ConcreteMemberDesigner
     public static MemberRebars? PlateRebars(StructuralModel model, int plateId, IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? steel,
         IReadOnlyList<SlabMoment>? moments, IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)>? ribbed) =>
         ribbed?.TryGetValue(plateId, out var rib) == true
-            ? RibbedRebars(model, plateId, rib.AsPerRib, rib.AsTopPerRib, rib.SolidTop, moments, steel, rib.SolidBottom, rib.Cross) ?? JoistRebars(model, plateId, rib.AsPerRib, rib.AsTopPerRib, steel)
+            ? RibbedRebars(model, plateId, rib.AsPerRib, rib.AsTopPerRib, rib.SolidTop, moments, steel, rib.SolidBottom, rib.Cross) ?? JoistRebars(model, plateId, rib.AsPerRib, rib.AsTopPerRib, steel, moments)
             : SlabRebars(model, plateId, steel?.TryGetValue(plateId, out var need) == true ? need : null, moments, steel);
 
     /// <summary>
@@ -87,7 +87,7 @@ public sealed partial class ConcreteMemberDesigner
     /// shortcut: vigotas pelo retângulo envolvente, sem reforço nas aberturas; trocar quando a paginação das vigotas estiver no modelo.
     /// </summary>
     public static MemberRebars? JoistRebars(StructuralModel model, int plateId, double asPerRib, double asTopPerRib,
-        IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? neighbours = null)
+        IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? neighbours = null, IReadOnlyList<SlabMoment>? moments = null)
     {
         if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { Kind: PlateKind.Slab } plate || !IsConcrete(plate.Material)
             || plate.System is not { Type: SlabType.Lattice or SlabType.PrecastJoist, RibSpacing: > 0 and var s, Topping: > 0 and var hf } system)
@@ -162,7 +162,7 @@ public sealed partial class ConcreteMemberDesigner
         {
             var alongPlateX = AlongPlateX(plate, system);
             var need = asTopPerRib / s;
-            if (SlabRebars(model, plateId, crack ?? (0, 0, alongPlateX || system.TwoWay ? need : 0, !alongPlateX || system.TwoWay ? need : 0), null, neighbours) is { } top)
+            if (SlabRebars(model, plateId, crack ?? (0, 0, alongPlateX || system.TwoWay ? need : 0, !alongPlateX || system.TwoWay ? need : 0), crack is null ? moments : null, neighbours) is { } top)
                 list.AddRange(top.Bars.Where(b => IsNegative(b) && (system.TwoWay || Run(b) is var (a, c) && Math.Abs(Vector3.Dot((c - a).Normalized(), ex)) > 0.707)));
         }
 
