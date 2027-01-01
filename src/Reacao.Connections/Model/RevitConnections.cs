@@ -154,7 +154,7 @@ public static partial class RevitConnections
                 (values["anchor.pitch"], values["anchor.gauge"]) = (2 * plate.AnchorArm, plate.A2);
                 (values["anchor.edge"], values["anchor.end"]) = (plate.A1, plate.Lx / 2 - plate.AnchorArm);
                 texts["anchor.grade"] = b.AnchorSteel;
-                values["weld.leg"] = ColumnBaseDesign.ColumnWeldLeg;
+                values["weld.leg"] = b.WeldLeg;
                 if (b.ShearLug is { } lug)
                     (values["lug.depth"], values["lug.width"], values["lug.thickness"], values["lug.weld"]) = (lug.Depth, lug.Width, lug.Thickness, ColumnBaseDesign.LugWeldLeg(lug, plate.PlateThickness));
                 break;

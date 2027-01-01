@@ -8,7 +8,14 @@ using SectionForces = Reacao.Codes.Design.SectionForces;
 namespace Reacao.Connections.Model;
 
 /// <summary>Força e momento (globais, kN e kN·m) que a barra <paramref name="Member"/> aplica na ligação, no nó.</summary>
-public sealed record MemberLoad(int Member, Vector3 Force, Vector3 Moment);
+public sealed record MemberLoad(int Member, Vector3 Force, Vector3 Moment)
+{
+    /// <summary>
+    /// Parte de <see cref="Force"/> que outras barras (a diagonal no pé do pilar) aplicam na barra, com a distância do nó
+    /// (m): o trecho acima delas não a leva. Vazia, tudo entra pela ponta de longe do trecho.
+    /// </summary>
+    public IReadOnlyList<(double Height, Vector3 Force)> Feet { get; init; } = [];
+}
 
 /// <summary>Maior tensão de von Mises de uma peça e o aproveitamento σ_vM/f_y.</summary>
 /// <param name="Part">Mesmo número das <see cref="PartSolid"/>: id da chapa ou −id da barra.</param>
@@ -166,7 +173,7 @@ public static partial class ConnectionFem
             (f, mo) = (f * -1, mo * -1);
         }
 
-        return new MemberLoad(m.Id, f, mo);
+        return new MemberLoad(m.Id, f, mo) { Feet = e.Feet };
     }
 
     /// <summary>Monta e resolve; <paramref name="meshSize"/> é o lado máximo dos elementos (m) e <paramref name="depths"/> o comprimento do trecho de cada barra, em alturas do perfil (mínimo 0,3 m).</summary>
@@ -223,7 +230,8 @@ public static partial class ConnectionFem
                 {
                     if (!predicted)
                     {
-                        (prediction, predicted) = (ContactPrediction.Of(mesh, load, [.. bars.Values], factors), true);
+                        // Com milhares de contatos a flexibilidade entre todos custa mais que as poucas fatorações que ela poupa.
+                        (prediction, predicted) = (bars.Count > 600 ? null : ContactPrediction.Of(mesh, load, [.. bars.Values], factors), true);
                     }
 
                     open = prediction?.Open(result)?.ToList() ?? open;
@@ -431,6 +439,8 @@ public static partial class ConnectionFem
         private readonly Dictionary<int, List<Node>> _partNodes = new();
         private readonly Dictionary<int, List<ShellElement>> _partShells = new();
         private readonly Dictionary<int, (Node Master, Vector3 Node)> _ends = new();
+        private readonly Dictionary<int, List<(double At, List<Node> Ring)>> _sections = new();
+        private bool _lug;
 
         /// <summary>Corte da barra (face do apoio) e os eixos locais de momento liberados no nó (ponta rotulada no cálculo).</summary>
         private readonly Dictionary<int, (Vector3 Face, Vector3[] Released)> _pins = new();
@@ -552,7 +562,21 @@ public static partial class ConnectionFem
 
                 // Leva a carga do nó para a ponta do trecho sem mudar a resultante em relação ao nó.
                 var arm = new Vector3(master.X, master.Y, master.Z) - node;
-                var m = l.Moment - Vector3.Cross(arm, l.Force);
+                var (force, m) = (l.Force, l.Moment - Vector3.Cross(arm, l.Force));
+                // A diagonal do pé empurra o pilar na altura dela, não na ponta do trecho: a cortante dela vezes a altura do
+                // trecho virava momento que o pilar não tem. Repartida por igual na seção, que é simétrica.
+                foreach (var (height, foot) in l.Feet)
+                {
+                    var (at, ring) = _sections[id].MinBy(s => Math.Abs(s.At - height));
+                    foreach (var n in ring)
+                    {
+                        load.Add(new NodalLoad(n, foot.X / ring.Count, foot.Y / ring.Count, foot.Z / ring.Count, 0, 0, 0));
+                    }
+
+                    force -= foot;
+                    m += Vector3.Cross(arm - arm.Normalized() * at, foot);
+                }
+
                 // Ponta rotulada no cálculo: a rótula do modelo de barras fica no eixo do apoio, mas a da ligação é na face
                 // dele. Com a resultante no nó, a cortante vezes meia altura do pilar (e mais) virava momento na ligação
                 // articulada (varredura de 26/12: tê, cantoneira de assento e chapa de cisalhamento reprovavam com
@@ -567,7 +591,7 @@ public static partial class ConnectionFem
 
                     m = atFace - Vector3.Cross(new Vector3(master.X, master.Y, master.Z) - pin.Face, l.Force);
                 }
-                load.Add(new NodalLoad(master, l.Force.X, l.Force.Y, l.Force.Z, m.X, m.Y, m.Z));
+                load.Add(new NodalLoad(master, force.X, force.Y, force.Z, m.X, m.Y, m.Z));
             }
 
             _mesh.AddLoadCase(load);
@@ -735,6 +759,7 @@ public static partial class ConnectionFem
 
             var master = Add(int.MinValue, center);
             _mesh.AddRigidBody($"ponta {id}", ring.Prepend(master).ToArray());
+            _sections[id] = [.. nodes.Where(x => x.Key.Item1 < last).GroupBy(x => x.Key.Item1).Select(g => (along[g.Key], g.Select(x => x.Value).ToList()))];
             var node = model.Nodes.First(n => n.Id == c.Node);
             _ends[id] = (master, new Vector3(node.X, node.Y, node.Z));
             var member = model.Members.First(x => x.Id == id);
@@ -947,7 +972,7 @@ public static partial class ConnectionFem
             {
                 if (masters[i].Part == 0 || masters[i + 1].Part == 0)
                 {
-                    Link(masters[i].Node, masters[i + 1].Node, Math.PI * diameter * diameter / 4);
+                    Link(masters[i].Node, masters[i + 1].Node, Math.PI * diameter * diameter / 4, truss: _lug);
                 }
                 else
                 {
@@ -1105,6 +1130,30 @@ public static partial class ConnectionFem
                 Link(n, ground, stiffness * a / total * length / SteelE, truss: true);
                 Contacts.Add(_member);
                 ConcreteAreas[_member] = a;
+            }
+
+            // Dente de cisalhamento: o concreto do bloco segura de lado a parte abaixo da argamassa (6.7.2.4), com a mesma
+            // rigidez do meio elástico, na face e na borda; os chumbadores ficam só com a tração. Sem isto a cortante que o
+            // dente leva na conta fechada caía toda nos chumbadores.
+            var under = Vector3.Dot(_partShells[plate.Id][0].LocalAxes().Center - origin, axis) - plate.Thickness / 2;
+            foreach (var lug in c.Operations.OfType<PlateOperation>().Where(p => _partShells.ContainsKey(p.Id)
+                && Math.Abs(Vector3.Dot(_partShells[p.Id][0].LocalAxes().Z, axis)) < 0.01 && _partNodes[p.Id].All(n => Vector3.Dot(P(n) - origin, axis) <= under + 1e-6)))
+            {
+                _lug = true;
+                var held = _partNodes[lug.Id].Where(n => Vector3.Dot(P(n) - origin, axis) < under - ColumnBaseDesign.Grout + 1e-6).ToList();
+                var face = _partShells[lug.Id][0].LocalAxes().Z;
+                var edge = Vector3.Cross(face, axis).Normalized();
+                var depth = held.Max(n => -Vector3.Dot(P(n) - origin, axis)) + under - ColumnBaseDesign.Grout;
+                var width = held.Max(n => Vector3.Dot(P(n), edge)) - held.Min(n => Vector3.Dot(P(n), edge));
+                foreach (var (direction, area) in new[] { (face, depth * width), (edge, depth * lug.Thickness) })
+                {
+                    foreach (var n in held)
+                    {
+                        var ground = Add(int.MinValue, P(n) + direction * length);
+                        _mesh.AddSupport(new Support(ground, new[] { true, true, true, true, true, true }));
+                        Link(n, ground, ec * Math.Sqrt(area) / 1.275 / held.Count * length / SteelE, truss: true);
+                    }
+                }
             }
 
             static Vector3 P(Node n) => new(n.X, n.Y, n.Z);

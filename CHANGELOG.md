@@ -192,7 +192,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 178. #1736: Lajes de concreto nervuradas em duas direções: verifique de novo e refaça as barras (a tração no plano da laje não entrava na armadura nem baixava a cortante resistente: num prédio com nervuradas, a barra de cima da nervura sobe até um terço; nas maciças medidas, no máximo 2 %).
 179. #1717: Vento gerado: gere de novo e verifique terças, longarinas e pilares do vão da ponta (o pano levava a média das zonas, e a faixa de borda, EG na cobertura e A1/B1 nas paredes, saía diluída: no galpão IBLab da v1.0, terças da ponta com 10 % a mais de sucção na envoltória, e até 1,8 vez num caso só).
 180. #1716: Bases de aço com chumbadores: verifique de novo e, nas de 6 ou 8 chumbadores, dimensione de novo (o espaçamento e a borda mínimos do ACI 318-19, 17.9.2, não eram verificados, e em placa estreita o dimensionamento automático podia pôr chumbadores de 19 mm a 24 mm um do outro).
-181. #1712: Sapatas de divisa com viga alavanca: verifique de novo os pilares, as vigas e as fundações (o momento da viga alavanca nos pilares ficava fora da armadura).
+181. #1759: Bases de pilar com mesa e placa de mais de 19 mm: verifique de novo (o filete do pilar na placa tem 6 mm e a perna mínima da NBR 8800:2024, Tabela 11, é 8 mm; a conta conferia a resistência e não a perna).
+182. #1712: Sapatas de divisa com viga alavanca: verifique de novo os pilares, as vigas e as fundações (o momento da viga alavanca nos pilares ficava fora da armadura).
 
 ### Aço e estabilidade (v0.4)
 
@@ -295,6 +296,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Verificar as ligações rígidas pelos elementos finitos ficou mais rápido (prédio de aço com 382 ligações: de 129 s para 99 s), com os mesmos resultados.
 - Calcular com P-Delta ficou mais de duas vezes mais rápido em casas e prédios com lajes e muitas combinações (casa de dois pavimentos com 446 combinações: de 42 para 17 s), com os mesmos resultados. Pelo Visual Studio em Debug, de 129 para 17 s.
 - Gerar e verificar as ligações do galpão ficou um terço mais rápido (8,5 para 5,6 s e 16,2 para 10,4 s), com o mesmo relatório: o contato entre as chapas é achado com uma fatoração em vez de cinco.
+- Bases de pilar geradas passam também na verificação por elementos finitos: o gerador dimensiona a solda do pilar na placa (campo novo na base, de 6 a 16 mm, formato 66), o chumbador ou a placa, conforme a peça que reprova. No prédio de aço, 10 das 15 bases reprovavam e agora nenhuma; nos galpões de 20 m, de uma água e de duas naves e no mezanino também não. Na malha, a força da diagonal entra no pilar na altura em que ela chega, e o dente de cisalhamento leva a cortante.
+- Gerar as ligações do galpão de uma água e do mezanino não trava mais: 11 e 18 s, contra mais de 8 minutos.
+- Chumbador de 25 mm deixa de dar erro na verificação por elementos finitos da base.
 - Gerar as ligações do prédio de aço em 9 s, com o mesmo resultado: a conferência da solda do pilar na placa de base tinha levado de 13 para 29 s, porque procurava o perfil em todos os catálogos a cada combinação; e as bases são dimensionadas em paralelo.
 - Verificar as barras de aço de um galpão com ponte rolante (12 mil combinações) caiu de 76 para 44 s, e calcular, de 56 para 49 s, com os mesmos aproveitamentos: os pavimentos e pórticos são achados uma vez para todas as combinações, a trilha de cálculo é montada só para a pior seção e o engastamento das cargas é somado do de cada caso.
 - Verificar as ligações do galpão gerado (20 × 30 m, 366 barras) caiu de 18 para 11 s, e o PDF do memorial dele, com 743 páginas, de 8,5 para 6,5 s, com o mesmo conteúdo.
