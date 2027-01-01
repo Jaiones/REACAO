@@ -82,7 +82,7 @@ Identificador: `flambagem` (passo da trilha: `opensees.diferenca.flambagem`). *L
 | **Desvio esperado** | Barras contínuas sem cortante: 10⁻⁸. Com cortante, uma barra por lado: até 5·10⁻³ nos modos superiores. Parede em balanço comprimida com 8 cascas na largura: 3·10⁻⁴ no 1º fator e 3·10⁻³ no 2º. Galpão com mezanino: 2,4·10⁻³. |
 | **Aparece em** | fatores de flambagem |
 
-Na barra contínua sem cortante as duas Kg são a mesma, fletida ou não antes da flambagem: os fatores coincidem. Com cortante, a Kg do OpenSees tem a distorção nas funções de forma e a do Reação não: 5·10⁻³ no 4º modo de um prédio com uma barra por lado, 3·10⁻⁴ com quatro. Divida as barras para comparar. Nas cascas, os fatores se aproximam com a malha. Executável sem printA -ret: Kg só da corda. A extração é densa e vale até 3000 equações.
+Na barra contínua sem cortante as duas Kg são a mesma, fletida ou não antes da flambagem: os fatores coincidem. Com cortante, a Kg do OpenSees tem a distorção nas funções de forma e a do Reação não: 5·10⁻³ no 4º modo de um prédio com uma barra por lado, 3·10⁻⁴ com quatro. Divida as barras para comparar. Nas cascas, os fatores se aproximam com a malha. Executável sem printA -ret: Kg só da corda. A extração é densa e vale até 6000 equações.
 
 *Continuous members without shear deformation have the same geometric stiffness, so factors match. With shear, OpenSees includes the distortion in the shape functions: 5e-3 in the 4th mode of a building with one element per member, 3e-4 with four. Subdivide members to compare. Shell factors converge with the mesh.*
 

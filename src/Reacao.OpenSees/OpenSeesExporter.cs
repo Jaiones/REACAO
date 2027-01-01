@@ -1428,7 +1428,6 @@ public static partial class OpenSeesExporter
                     _slaveDofs.Keys.Order().Select(EntityRef.Node).ToArray());
             }
 
-            var oneSided = _members.Where(m => m.AxialLimit != AxialLimit.None).Select(m => EntityRef.Member(m.Id)).ToArray();
             var solids = _model.Solids.Select(s => EntityRef.Solid(s.Id)).ToArray();
             var continuum = _model.Shells.Select(s => EntityRef.Shell(s.Id)).Concat(_model.Solids.Select(s => EntityRef.Solid(s.Id))).ToArray();
             foreach (var b in _analyses.OfType<BucklingRequest>())
@@ -1454,11 +1453,6 @@ public static partial class OpenSeesExporter
             if (HasSecondOrder && solids.Length > 0)
             {
                 Block("2ª ordem (P-Delta) com sólidos", "Os elementos de sólido do OpenSees exportados não têm rigidez geométrica.", solids);
-            }
-
-            if (oneSided.Length > 0 && _analyses.Any(a => a is BucklingRequest))
-            {
-                Block("barra de um só sentido em análise de flambagem", "O estado das barras frouxas é de uma análise não linear, que a extração das matrizes de flambagem não acompanha.", oneSided);
             }
 
             // O cabo troca o elemento da barra no modelo inteiro, que é um só para todas as análises do script.
