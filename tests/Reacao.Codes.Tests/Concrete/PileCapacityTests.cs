@@ -97,6 +97,42 @@ public class PileCapacityTests
         Assert.NotEmpty((Cap(pile) with { Kind = FoundationKind.Footing, SoilPressure = 200 }).Validate());
     }
 
+    /// <summary>
+    /// Rocscience (RSPile), "Reese and Matlock pile response to lateral loading in elastic soil": estaca de 0,6 m e 7,5 m, E = 31 529 MPa,
+    /// nh = 30 MN/m³, topo sem giro e 200 kN: 271,1 kN·m no topo.
+    /// </summary>
+    [Fact]
+    public void LateralPileMatchesReeseAndMatlock()
+    {
+        var ei = 31_529e3 * Math.PI * Math.Pow(0.6, 4) / 64;
+        var (t, moment, moved) = PileLateral.Fixed(200, 7.5, ei, 30_000);
+        Assert.Equal(1, moment / 271.1, 0.005);
+        Assert.Equal(0.93 * 200 * t * t * t / ei, moved!.Value, 9);
+        // Curta: estaca rígida presa no bloco, H·2L/3.
+        var rigid = PileLateral.Fixed(200, 4, ei, 30_000);
+        Assert.Equal(200 * 2 * 4.0 / 3, rigid.Moment, 6);
+        Assert.Null(rigid.Displacement);
+    }
+
+    [Fact]
+    public void HorizontalForceBendsThePiles()
+    {
+        var pile = Pile(PileType.Bored, 15, Log);
+        FoundationLoad[] loads = [new("ELS", false, 700, Ha: 50), new("ELU", true, 980, Ha: 70)];
+        var r = Check(Cap(pile), loads);
+        // Argila com N > 2: nh = 0,8 MN/m³, C25, duas estacas.
+        var t = Math.Pow(Reacao.Catalogs.Materials.Concrete.FromFck(25).SecantModulus * Math.PI * Math.Pow(0.4, 4) / 64 / 800, 0.2);
+        Assert.Equal(0.93 * 35 * t, Value(r, "FLEXAO_ESTACA", "Md"), 6);
+        Assert.InRange(Value(r, "FLEXAO_ESTACA", "As"), Value(r, "FUSTE_ESTACA", "As,c") + 0.1, Value(r, "FLEXAO_ESTACA", "As,máx"));
+        Assert.DoesNotContain(r.Notes, n => n.Id == "DESLIZAMENTO");
+        Assert.Contains("já está somado", r.Notes.Single(n => n.Id == "ARMADURA_FUSTE").Message);
+
+        // Força que nem a taxa máxima leva reprova; a pré-moldada recebe o momento para a curva do fabricante; sem sondagem fica a nota antiga.
+        Assert.True(Check(Cap(pile), loads[0], loads[1] with { Ha = 2000 }).Checks.Single(c => c.Id == "FLEXAO_ESTACA").Utilization > 1);
+        Assert.Contains("curva do fabricante", Check(Cap(pile with { Type = PileType.Precast }), loads).Notes.Single(n => n.Id == "ESTACA_HORIZONTAL").Message);
+        Assert.Contains(Check(Cap(null!), loads).Notes, n => n.Id == "DESLIZAMENTO");
+    }
+
     [Fact]
     public void FileKeepsTheBoring()
     {
