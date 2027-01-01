@@ -493,6 +493,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 Spacing = Num(Math.Sqrt(Math.Pow(piles[1].X - piles[0].X, 2) + Math.Pow(piles[1].Y - piles[0].Y, 2)));
             PileDiameter = Num(f.PileDiameter ?? 0);
             PileCapacity = Num(f.PileCapacity ?? 0);
+            ShowPile(f.Pile);
         }
 
         Bars.Clear();
@@ -647,7 +648,13 @@ public sealed partial class FoundationsViewModel : ObservableObject
                 return null;
             }
 
-            return f with { Piles = Ring(count, p[0]), PileDiameter = p[1], PileCapacity = p[2] };
+            if (ReadPile(out var pile) is { } wrong)
+            {
+                Error = wrong;
+                return null;
+            }
+
+            return f with { Piles = Ring(count, p[0]), PileDiameter = p[1], PileCapacity = p[2], Pile = pile };
         }
 
         f = f with { SoilPressure = v[7] };
@@ -875,6 +882,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             Notes.Add(_l.Format("foundations.cover.fix", (int)cc.Exposure + 1, Num(need)));
         }
         SelectedCheck = Checks.FirstOrDefault(c => !c.Ok) ?? Checks.FirstOrDefault();
+        ShowPileCapacity(record);
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
         Summary = errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails);

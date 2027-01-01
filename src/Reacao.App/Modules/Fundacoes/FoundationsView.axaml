@@ -168,6 +168,20 @@
           <TextBlock Grid.Row="25" Text="{l:Tr foundations.offsetY}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" ToolTip.Tip="{l:Tr foundations.offset.hint}" />
           <TextBox Grid.Row="25" Grid.Column="1" Text="{Binding OffsetY}" IsVisible="{Binding IsFooting}" Watermark="0" />
           </Grid>
+          <StackPanel Spacing="6" Margin="0,8,0,0" MaxWidth="402" HorizontalAlignment="Left" IsVisible="{Binding IsPileCap}">
+            <TextBlock Text="{l:Tr foundations.pile.title}" FontWeight="SemiBold" />
+            <TextBlock Text="{l:Tr foundations.pile.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="6">
+              <TextBlock Text="{l:Tr foundations.pile.type}" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding PileTypes}" SelectedItem="{Binding PileType}" HorizontalAlignment="Stretch" />
+              <TextBlock Grid.Row="1" Text="{l:Tr foundations.pile.length}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding PileLength}" Watermark="{l:Tr foundations.optional}" />
+            </Grid>
+            <TextBlock Text="{l:Tr foundations.pile.spt}" />
+            <TextBox Text="{Binding PileSpt}" AcceptsReturn="True" MinHeight="90" MaxHeight="260" Watermark="{l:Tr foundations.pile.spt.sample}" />
+            <TextBlock Text="{Binding PileSoilText}" FontSize="12.5" TextWrapping="Wrap" />
+            <Button Content="{l:Tr foundations.pile.use}" Command="{Binding UseSoilCapacityCommand}" />
+          </StackPanel>
           </StackPanel>
         </ScrollViewer>
       </TabItem>
