@@ -96,6 +96,21 @@ public class ExchangeRobustnessTests
         Assert.Equal(model.LoadPanels.Select(p => (p.Id, p.Distribution, p.SpanDirection)), back.LoadPanels.Select(p => (p.Id, p.Distribution, p.SpanDirection)));
     }
 
+    /// <summary>Fator de torção (formato 55), laje apoiada sem continuidade (56) e alinhamento (52) mudam o cálculo ou o desenho: voltam pelo CSV.</summary>
+    [Fact]
+    public void Csv_brings_back_twist_hinged_and_alignment_of_plates()
+    {
+        var model = new StructuralModel();
+        var concrete = new Material("C30", 2.6e7, 25, 1.1e7);
+        Vector3[] outline = [new(0, 0, 3), new(5, 0, 3), new(5, 4, 3), new(0, 4, 3)];
+        model.SetPlate(new Plate(1, outline, 0.12, concrete, 0.5) { TwistFactor = 0.6, Hinged = true, Alignment = PlateAlignment.Top });
+        model.SetPlate(new Plate(2, [.. outline.Select(v => v with { Z = 6 })], 0.12, concrete, 0.5));
+
+        var back = ModelCsv.Read(ModelCsv.Write(model)).Model!;
+        Assert.Equal((0.6, true, PlateAlignment.Top), (back.FindPlate(1)!.TwistFactor, back.FindPlate(1)!.Hinged, back.FindPlate(1)!.Alignment));
+        Assert.Equal((1.0, false, PlateAlignment.Middle), (back.FindPlate(2)!.TwistFactor, back.FindPlate(2)!.Hinged, back.FindPlate(2)!.Alignment));
+    }
+
     private static void SameCombinations(StructuralModel a, StructuralModel b) =>
         Assert.Equal(
             a.Combinations.Select(c => (c.Name, c.Kind, c.Description, string.Join("|", c.Terms.Select(t => $"{t.Case.Name}*{t.Factor:R}")))),
