@@ -54,6 +54,45 @@ public static class LooseToppingNodes
         return filled;
     }
 
+    /// <summary>
+    /// Para a análise modal: prende a translação vertical de cada nó solto à do nó de barra mais próximo pela malha da capa. Sem
+    /// isso a massa desses nós, segura só pelo 1/1000 da flexão, dá modos locais sem sentido físico (a partir de 6 Hz numa casa);
+    /// com ela, a massa da capa anda com as vigotas, como na laje real. Devolve quantos nós foram presos.
+    /// </summary>
+    internal static int TieToRibs(StructuralModel model)
+    {
+        var loose = Of(model);
+        if (loose.Count == 0)
+            return 0;
+        // Um nó escravo não pode ser mestre de outra restrição: esses ficam fora, dos dois lados.
+        var bound = model.RigidBodies.SelectMany(b => b.Nodes.Skip(1)).Concat(model.EqualConstraints.SelectMany(c => c.Nodes)).Select(n => n.Id).ToHashSet();
+        var edges = Shells(model).SelectMany(s => s.Nodes.Zip(s.Nodes.Skip(1).Append(s.Nodes[0])))
+            .SelectMany(e => new[] { (e.First, e.Second), (e.Second, e.First) }).ToLookup(e => e.Item1.Id, e => e.Item2);
+        var master = new Dictionary<int, Node>();
+        var ring = Shells(model).SelectMany(s => s.Nodes).Where(n => !loose.Contains(n.Id) && !bound.Contains(n.Id)).DistinctBy(n => n.Id).ToList();
+        foreach (var n in ring)
+            master[n.Id] = n;
+        while (ring.Count > 0)
+        {
+            var next = new List<Node>();
+            foreach (var n in ring)
+                foreach (var m in edges[n.Id])
+                    if (loose.Contains(m.Id) && !bound.Contains(m.Id) && master.TryAdd(m.Id, master[n.Id]))
+                        next.Add(m);
+            ring = next;
+        }
+
+        var dofs = new[] { false, false, true, false, false, false };
+        var tied = 0;
+        foreach (var g in loose.Where(master.ContainsKey).Select(id => (Node: model.GetNode(id), Master: master[id])).GroupBy(x => x.Master.Id))
+        {
+            model.AddEqualConstraint($"capa solta {g.Key}", dofs, [g.First().Master, .. g.Select(x => x.Node)]);
+            tied += g.Count();
+        }
+
+        return tied;
+    }
+
     private static IEnumerable<ShellElement> Shells(StructuralModel? model) => model?.Shells.Where(s => s.Modifiers is { Topping: true }) ?? [];
 
     private static double Length(Node a, Node b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) + (a.Z - b.Z) * (a.Z - b.Z));
