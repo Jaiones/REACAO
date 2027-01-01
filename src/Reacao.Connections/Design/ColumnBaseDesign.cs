@@ -140,6 +140,13 @@ public static class ColumnBaseDesign
         return (checks, checks.Count == 0 ? $"Ligação {c.Id}: sem combinação última com esforços no pilar {c.Column}." : null);
     }
 
+    /// <summary>Posição de todos os chumbadores da base, sem força.</summary>
+    internal static TensionGroup Anchors(ColumnBase b)
+    {
+        var line = (0.5 * b.Anchors - 1) * b.A2;
+        return new(2 * b.AnchorArm, line, Math.Sqrt(b.AnchorArm * b.AnchorArm + line * line / 4), 0, 0, b.Anchors / 2);
+    }
+
     /// <summary>
     /// Chumbadores tracionados na combinação, para o cone: com tração líquida e e = M/|N| dentro do braço, todos
     /// (duas linhas a ±a); senão, a linha do lado tracionado, com F_t,Sd em cada um.

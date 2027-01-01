@@ -15,6 +15,9 @@
   "slabPlan.rib.chord": "{0}: {4} φ{1} embaixo na vigota, {2} cm². Faltam {3} cm², que são a barra adicional N1.",
   "slabPlan.rib.chordEnough": "{0}: {4} φ{1} embaixo na vigota, {2} cm². Já cobrem a positiva, sem barra adicional.",
   "slabPlan.rib.pinned": "Vigota biapoiada: o cálculo não pede negativa. As negativas curtas sobre as vigas são construtivas, contra fissura: N3 entre duas lajes, na lista de uma das duas, e N4 na borda. A malha da capa (N5 e N6) cobre a laje toda e está na aba dela.",
+  "slabPlan.rib.noShores": "Concretagem: a vigota vence o vão sem escoras.",
+  "slabPlan.rib.shore": "Concretagem: uma linha de escoras no meio do vão, a {1} m das vigas, com {2} kN/m.",
+  "slabPlan.rib.shores": "Concretagem: {0} linhas de escoras, a cada {1} m, com até {2} kN/m em cada uma. Confira também o limite do fabricante da treliça.",
   "slabPlan.rib.failed": "A vigota ou nervura não passou na flexão ou não foi calculada: sem barras para desenhar. Veja o motivo em Resultados, Concreto NBR 6118, aba Lajes.",
   "slabPlan.noBars": "sem armadura calculada"
 }

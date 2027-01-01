@@ -191,6 +191,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 177. #1736: Lajes de concreto nervuradas em duas direções, ou com fator de torção, com as nervuras (ou as barras) giradas em relação ao contorno: calcule e verifique de novo e refaça as barras (a laje era calculada como se as nervuras seguissem a malha: num painel de 8 × 8 m com elas a 45°, flecha de 17,9 no lugar de 9,8 mm e os momentos de cada direção de outro modelo).
 178. #1736: Lajes de concreto nervuradas em duas direções: verifique de novo e refaça as barras (a tração no plano da laje não entrava na armadura nem baixava a cortante resistente: num prédio com nervuradas, a barra de cima da nervura sobe até um terço; nas maciças medidas, no máximo 2 %).
 179. #1717: Vento gerado: gere de novo e verifique terças, longarinas e pilares do vão da ponta (o pano levava a média das zonas, e a faixa de borda, EG na cobertura e A1/B1 nas paredes, saía diluída: no galpão IBLab da v1.0, terças da ponta com 10 % a mais de sucção na envoltória, e até 1,8 vez num caso só).
+180. #1716: Bases de aço com chumbadores: verifique de novo e, nas de 6 ou 8 chumbadores, dimensione de novo (o espaçamento e a borda mínimos do ACI 318-19, 17.9.2, não eram verificados, e em placa estreita o dimensionamento automático podia pôr chumbadores de 19 mm a 24 mm um do outro).
 
 ### Aço e estabilidade (v0.4)
 
@@ -361,6 +362,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Fundações com o peso próprio e o do aterro (formato 38), arrancamento, deslizamento pelo atrito base–solo (formato 42) e ajuste automático da sapata isolada que não atende (antes e depois, sem gravar; ainda sem botão na janela). Sapata piramidal (altura na borda e folga do topo, formato 43) gravada no arquivo e no IFC físico; a verificação e a janela ainda tratam a altura como constante.
 - Acréscimo da tensão admissível do solo e da carga admissível das estacas com o vento como ação variável principal (NBR 6122:2019, 6.3.2): campo no critério de concreto, em porcentagem até 30, desligado por padrão; vale só nessas combinações de serviço, cada combinação contra o seu limite, também no ajuste automático e no memorial, com a nota do fator de segurança global de 1,6 e, acima de 15 %, das obras listadas no item.
 - Radier estaqueado com efeito de grupo (formato 44): cada estaca carregada afunda as vizinhas, e as de canto recebem mais carga. Sem o grupo, o programa agora avisa que as molas são independentes, porque a estaca mais carregada pode sair menor do que é. Conferido com um memorial externo de 16 estacas: a mais carregada a 0,6%, as demais a até 2,5% e o mesmo recalque máximo. Ainda sem campos na tela.
+- Espaçamento (4 diâmetros) e borda (cobrimento) mínimos dos chumbadores, pelo ACI 318-19, 17.9.2, em todas as bases com a fundação no modelo. (#1716)
 - Estaca do bloco pela sondagem (formato 64, ADR 0288): com tipo, comprimento e SPT na janela de Fundações, a carga admissível digitada é comparada com Aoki-Velloso e Décourt-Quaresma, um botão usa a menor delas, e o fuste é verificado pela NBR 6122:2019 (8.6.3 e Tabela 4), com a armadura em nota.
 - Blocos de 3 e de 5 ou mais estacas: os ganchos dos tirantes de um lado sobem entre as barras do lado vizinho; onde não cabem, sai a nota GANCHOS_NO_VIZINHO.
 
@@ -455,6 +457,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Situação de incêndio do pilar: a resistência usa as barras gravadas ou as do detalhamento, no lugar delas. Antes usava sempre 8 barras com a área que o cálculo pedia.
 - Estribos de 4 ramos ou mais nas vigas de concreto largas, com os estribos de dentro no desenho, na lista de ferros e no Revit, e a largura até a qual bastam 2 ramos em Configurações do concreto > Vigas.
 - As barras sugeridas na folha da barra, na verificação de concreto e nas fundações seguem o agregado do critério; as duas primeiras, também o estribo, as bitolas e as camadas. Antes usavam os valores padrão.
+- Laje treliçada: linhas de escoras na concretagem, distância entre elas e carga por metro, na janela de lajes e no memorial. (#1716)
+- Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1716)
 
 ### Assistente de IA
 
