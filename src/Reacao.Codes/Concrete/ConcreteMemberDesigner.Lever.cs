@@ -104,7 +104,7 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Barras gravadas da viga alavanca (<see cref="LeverPositions"/>): as de cima da divisa ao pilar interno, com gancho nas duas pontas, e as curtas até o comprimento gravado;
-    /// as de baixo e as de pele no mesmo comprimento; estribos fechados com um passo na sapata e outro no vão. A viga fica com o fundo no da
+    /// as de baixo, com gancho só na divisa e por dentro da perna das de cima, e as de pele no mesmo comprimento; estribos fechados com um passo na sapata e outro no vão. A viga fica com o fundo no da
     /// sapata quando é mais alta que ela, com as barras por cima da malha (<paramref name="mesh"/>, da base ao topo da malha), e com o topo no da sapata quando é mais baixa.
     /// </summary>
     private static IEnumerable<RebarPlacement> LeverRebars(StructuralModel model, Foundation f, double baseZ, double mesh, double aggregate)
@@ -143,7 +143,7 @@ public sealed partial class ConcreteMemberDesigner
         foreach (var (bar, name, upper) in new[] { (Of(LeverPositions.TopShort) is null ? Of(LeverPositions.Top) : null, "AS", true), (Of(LeverPositions.Bottom), "AI", false) })
         {
             if (bar is not null)
-                foreach (var placed in Layers($"F{f.Id}.{name}", bar, At, c, axis.Far - c, s.Width, c, stirrup, top, low, upper, upper, 12, aggregate, across, up))
+                foreach (var placed in Layers($"F{f.Id}.{name}", bar, At, c + (upper ? 0 : Of(LeverPositions.Top)?.Diameter ?? 0), axis.Far - c, s.Width, c, stirrup, top, low, upper, upper, 12, aggregate, across, up))
                     yield return placed;
         }
 
@@ -171,9 +171,9 @@ public sealed partial class ConcreteMemberDesigner
         }
     }
 
-    // Barras retas em camadas a partir da face, de x = from a x = to, com perna de 90° nas pontas (de tail·φ, ou o que couber).
+    // Barras em camadas a partir da face, de x = from a x = to, com perna de 90° para dentro da viga (de tail·φ, ou o que couber) em from e, com farHook, em to.
     private static IEnumerable<RebarPlacement> Layers(string mark, FoundationBars bar, Func<double, double, double, Vector3> at, double from, double to, double width,
-        double c, double stirrup, double top, double low, bool upper, bool hooked, double tail, double aggregate, Vector3 across, Vector3 up)
+        double c, double stirrup, double top, double low, bool upper, bool farHook, double tail, double aggregate, Vector3 across, Vector3 up)
     {
         var phi = bar.Diameter;
         var perLayer = BeamDetailing.PerLayer(phi, width, c, stirrup, aggregate);
@@ -182,10 +182,47 @@ public sealed partial class ConcreteMemberDesigner
         {
             var n = Math.Min(left, perLayer);
             var z = upper ? top - stirrup - phi / 2 - layer * BeamDetailing.LayerPitch(phi, aggregate) : low + stirrup + phi / 2 + layer * BeamDetailing.LayerPitch(phi, aggregate);
-            var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + tail * phi, z - low - stirrup);
+            var leg = Math.Min(BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + tail * phi, upper ? z - low - stirrup : top - stirrup - z) * (upper ? 1 : -1);
             var (a, b) = (at(from + phi / 2, n > 1 ? -free / 2 : 0, z), at(to - phi / 2, n > 1 ? -free / 2 : 0, z));
-            yield return new RebarPlacement(mark, RebarKind.Longitudinal, phi, hooked ? [a - up * leg, a, b, b - up * leg] : [a, b],
+            yield return new RebarPlacement(mark, RebarKind.Longitudinal, phi, farHook ? [a - up * leg, a, b, b - up * leg] : [a - up * leg, a, b],
                 0, 0, BeamDetailing.MandrelDiameter(phi), n, n > 1 ? free / (n - 1) : 0, across) { Layer = layer + 1 };
+        }
+    }
+
+    // Malha de cima da sapata piramidal: cada barra segue a face de cima no plano dela, pela rampa até a mesa (ou até a altura da rampa transversal) e de volta,
+    // com o cobrimento medido normal à rampa. below é o que fica entre ela e a face (a camada em a).
+    private static IEnumerable<RebarPlacement> SlopedTop(string mark, Foundation f, Vector3 center, Vector3 dir, Vector3 across, Vector3 up, bool alongA, FoundationBars bar, double below)
+    {
+        var (phi, c, h0) = (bar.Diameter, f.Cover, f.EdgeHeight!.Value);
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        // O pilar nos eixos da sapata; sem folga gravada, a padrão da ADR 0267.
+        var (ca, cb, margin) = (-f.OffsetX * cos - f.OffsetY * sin, f.OffsetX * sin - f.OffsetY * cos, f.TopMargin ?? 0.025);
+        var (halfA, halfB) = (f.Columns[0].Ap / 2 + margin, f.Columns[0].Bp / 2 + margin);
+        var (length, at, table, width, atT, tableT) = alongA ? (f.A, ca, halfA, f.B, cb, halfB) : (f.B, cb, halfB, f.A, ca, halfA);
+        var (left, right) = (Math.Max(length / 2 + at - table, 0), Math.Max(length / 2 - at - table, 0));
+        double Rise(double run, double from) => run <= 1e-9 ? f.H : h0 + (f.H - h0) * Math.Clamp(from / run, 0, 1);
+        double Steepest(double run) => run <= 1e-9 ? 1 : Math.Sqrt(1 + Math.Pow((f.H - h0) / run, 2));
+        var end = length / 2 - c - phi / 2;
+        var free = width - 2 * c - phi;
+        for (var k = 0; k < bar.Count; k++)
+        {
+            var t = bar.Count > 1 ? -free / 2 + free * k / (bar.Count - 1) : 0;
+            var (sideRun, sideFrom) = t < atT ? (width / 2 + atT - tableT, width / 2 + t) : (width / 2 - atT - tableT, width / 2 - t);
+            var ceiling = Rise(Math.Max(sideRun, 0), sideFrom);
+            var depth = (c + below + phi / 2) * new[] { Steepest(left), Steepest(right), Steepest(Math.Max(sideRun, 0)) }.Max();
+            Vector3 P(double x, double z) => center + dir * x + across * t + up * (z - depth);
+            // Onde a rampa da direção da barra encontra a altura dela.
+            double Knee(double run) => run * (ceiling - h0) / (f.H - h0);
+            var points = new List<Vector3> { P(-end, Math.Min(Rise(left, length / 2 - end), ceiling)) };
+            if (-length / 2 + Knee(left) is var x1 && x1 > -end + phi)
+                points.Add(P(x1, ceiling));
+            if (length / 2 - Knee(right) is var x2 && x2 < end - phi && x2 > x1 + 1e-6)
+                points.Add(P(x2, ceiling));
+            points.Add(P(end, Math.Min(Rise(right, length / 2 - end), ceiling)));
+            double Room(Vector3 p) => Math.Max(p.Z - center.Z - c, 0);
+            yield return new RebarPlacement(mark, RebarKind.Longitudinal, phi,
+                [.. HookPoints(points[0], dir, across, up * -1, phi, Room(points[0])).Reverse(), .. points, .. HookPoints(points[^1], dir * -1, across, up * -1, phi, Room(points[^1]))],
+                0, 0, BeamDetailing.MandrelDiameter(phi), 1, 0, across);
         }
     }
 
