@@ -98,6 +98,11 @@ public static partial class GeneratorEdits
             var round = Catalog.ProfileFamilies.Of(brace)?.Current.Shape == Reacao.Catalogs.Profiles.ProfileShape.RoundBar;
             var braceKind = round ? MemberKind.Bracing : MemberKind.Truss;
             var xPairs = new List<(int, int)>();
+            // Pé do tirante que atravessa a alma do pilar (fachadas em Y) num nó acima da placa de base, onde cabem a arruela e a
+            // porca (como no galpão). Nas fachadas em X ele chega na mesa e vai soldado numa cartela, no nível da base.
+            var foot = round ? BraceFoot : 0;
+            var braced = bracedY.SelectMany(i => new[] { (xs[0], ys[i]), (xs[0], ys[i + 1]), (xs[^1], ys[i]), (xs[^1], ys[i + 1]) }).ToHashSet();
+            var footed = new List<int[]>();
             var secondaryX = new List<double>();
             for (var i = 0; i < spansX.Count; i++)
                 for (var k = 1; k <= secondaries; k++)
@@ -107,7 +112,14 @@ public static partial class GeneratorEdits
                 var z = zs[j + 1];
                 foreach (var y in ys)
                     foreach (var x in xs)
-                        Add(P(x, y, zs[j]), P(x, y, z), column, MemberKind.Frame, MemberRole.Column, "Prédio · pilares");
+                    {
+                        int Lift(double a, double b) => Add(P(x, y, a), P(x, y, b), column, MemberKind.Frame, MemberRole.Column, "Prédio · pilares");
+                        if (j == 0 && round && braced.Contains((x, y)))
+                            footed.Add([Lift(0, foot), Lift(foot, z)]);
+                        else
+                            Lift(zs[j], z);
+                    }
+
                 // Principais em X, divididas nas secundárias: uma peça por vão, rotulada nos pilares.
                 foreach (var y in ys)
                     for (var i = 0; i < spansX.Count; i++)
@@ -124,6 +136,7 @@ public static partial class GeneratorEdits
                 foreach (var x in secondaryX)
                     for (var i = 0; i < spansY.Count; i++)
                         pieces.Add([Add(P(x, ys[i], z), P(x, ys[i + 1], z), secondary, MemberKind.Frame, MemberRole.Beam, "Prédio · vigas secundárias")]);
+                var low = j == 0 ? foot : zs[j];
                 foreach (var i in bracedX.Distinct())
                     foreach (var y in new[] { ys[0], ys[^1] })
                     {
@@ -134,8 +147,8 @@ public static partial class GeneratorEdits
                 foreach (var i in bracedY.Distinct())
                     foreach (var x in new[] { xs[0], xs[^1] })
                     {
-                        xPairs.Add((Add(P(x, ys[i], zs[j]), P(x, ys[i + 1], z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento"),
-                            Add(P(x, ys[i + 1], zs[j]), P(x, ys[i], z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento")));
+                        xPairs.Add((Add(P(x, ys[i], low), P(x, ys[i + 1], z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento"),
+                            Add(P(x, ys[i + 1], low), P(x, ys[i], z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento")));
                     }
             }
 
@@ -225,7 +238,7 @@ public static partial class GeneratorEdits
             else // cantoneira ou perfil que comprime: diagonais ligadas no cruzamento (flambagem pela regra do X no dimensionamento)
                 foreach (var (a, b) in xPairs)
                     d = BracingEdits.JoinCrossing(a, b).Apply(d);
-            foreach (var p in pieces.Where(p => p.Count > 1))
+            foreach (var p in pieces.Where(p => p.Count > 1).Concat<IReadOnlyList<int>>(footed))
                 d = PieceEdits.Create(PieceEdits.NextName(d), p).Apply(d);
 
             // Laje: diafragma rígido por piso e um pano de carga por vão, numa direção ao longo de X.

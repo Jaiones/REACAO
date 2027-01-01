@@ -1996,8 +1996,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // Furos das ligações das pontas (9.6.2): com as duas no modelo vale a pior; com uma só, o critério dá a outra.
         var (netRatio, netCt) = (Ratio(TensionKeys.NetRatio), Ratio(TensionKeys.Ct));
         string? netSource = null;
-        var ends = net is null || TwinChannels(m.Section) ? []
-            : new[] { net.At(m.Id, true), net.At(m.Id, false) }.OfType<NetSectionData>()
+        NetSectionData?[] data = net is null || TwinChannels(m.Section) ? [null, null] : [net.At(m.Id, true), net.At(m.Id, false)];
+        var ends = data.OfType<NetSectionData>()
                 .Select(d => d.ColdFormed(profile.Properties.Area, shape.T, shape.Name == "cantoneira dobrada")).ToList();
         if (ends.Count == 2 || ends.Count == 1 && (netRatio ?? netCt) is not null)
         {
@@ -2026,7 +2026,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 netRatio,
                 netCt,
                 netSource,
-                UpsideDown(m));
+                UpsideDown(m),
+                // Ponta sem furo nem solda (a barra segue reta pelo nó); a desconhecida conta como ligada.
+                (data[0] is not { Plain: true }, data[1] is not { Plain: true }));
         }
         catch (ArgumentOutOfRangeException e)
         {

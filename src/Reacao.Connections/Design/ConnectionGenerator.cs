@@ -385,7 +385,7 @@ public static class ConnectionGenerator
             SpliceConnection s when !(Rigid(model.Members.First(m => m.Id == s.MemberA), s.Node, preference.Rigid) && Rigid(model.Members.First(m => m.Id == s.MemberB), s.Node, preference.Rigid)) && Math.Abs(Direction(model.Members.First(m => m.Id == s.MemberA), s.Node).Z) <= Math.Sin(25 * Math.PI / 180) =>
                 ClassicTemplates.ShearSplice(model, s.Id, s.Node, s.MemberA, s.MemberB),
             SpliceConnection s when forces is not null => SpliceBaseSizing.Size(model, forces, s),
-            ColumnBaseConnection b when forces is not null => (SteelConnection)SpliceBaseSizing.Size(model, forces, b),
+            ColumnBaseConnection b when forces is not null => (SteelConnection)SpliceBaseSizing.Size(model, new Reserve(forces), b),
             _ => c,
         };
         try

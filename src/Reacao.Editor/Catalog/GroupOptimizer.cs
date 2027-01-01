@@ -567,7 +567,8 @@ public static class GroupOptimizer
                 var trial = chosen.ToArray();
                 trial[i] = p;
                 var left = Failing(ApplyAll(document, work, trial));
-                if (left.Any(j => nodes.Contains(j.Node)) && p != work[i].Before)
+                // Nem os nós do grupo, nem outro que atendia: a diagonal mais larga acertava a ponta e tirava os nós K do domínio.
+                if (left.Any(j => nodes.Contains(j.Node) || !failing.Any(f => f.Node == j.Node)) && p != work[i].Before)
                     continue;
                 (chosen[i], utilization[i]) = (p, results.Max(r => r.Utilization));
                 raised.Add(i);
