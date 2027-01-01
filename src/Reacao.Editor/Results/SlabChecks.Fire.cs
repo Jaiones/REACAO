@@ -62,7 +62,7 @@ public static partial class SlabChecks
             // c1 do eixo do cabo no ponto mais baixo, com 15 mm a mais que o da armadura passiva (8.2.1).
             var down = PlaneGeometry.Normal(plate.Outline).Z < 0 ? 1 : -1;
             var drop = tendons.SelectMany(t => t.Eccentricities).DefaultIfEmpty(0).Max(e => down * e);
-            if (system is { Type: not SlabType.Solid })
+            if (system is { IsSolid: false })
                 return Fail("Incêndio não verificado: laje nervurada com cabos de protensão.");
             var strands = Table(h / 2 - drop, LongNegatives(null), "cabos, ", FireDesign.StrandC1);
             // A armadura passiva gravada também precisa do c1 dela.

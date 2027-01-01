@@ -46,7 +46,8 @@ public static partial class AssistantReports
             s.Error ?? (!s.ThicknessOk ? $"Não atende: espessura mínima de {s.MinimumThickness * 100:0.#} cm (13.2.4.1)."
                 : s.NeedsCompressionSteel ? "Não atende: pede armadura de compressão (14.6.4.3); aumente a espessura."
                 : s.NoBars ? "Não atende: nenhuma bitola até h/8 (20.1) cobre a armadura; aumente a espessura."
-                : s.ShearUtilization > 1 + 1e-9 ? $"Não atende: cortante sem estribos VSd/VRd1 = {s.ShearUtilization:0.00} (19.4.1); aumente a espessura." : null))
+                : s.ShearUtilization > 1 + 1e-9 ? $"Não atende: cortante sem estribos VSd/VRd1 = {s.ShearUtilization:0.00} (19.4.1); aumente a espessura."
+                : s.InterfaceUtilization > 1 + 1e-9 ? $"Não atende: contato da pré-laje com a capa τSd/τRd = {s.InterfaceUtilization:0.00} (NBR 9062:2017, 6.3.3); aumente a espessura." : null))
         {
             Adotadas = s.Error is null ? Adopted(model, s) : [],
             Observacao = s.GammaN > 1 ? $"Laje em balanço: esforços com γn = {s.GammaN:0.00} (NBR 6118:2023, Tabela 13.2)."

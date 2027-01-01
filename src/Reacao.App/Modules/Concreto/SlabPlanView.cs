@@ -350,6 +350,7 @@ public sealed class SlabPlanView : Control
         string Cm(double v) => (v * 100).ToString("0.#", c);
         return s is { RibSpacing: { } step, TotalHeight: { } h, Topping: { } top }
             ? string.Join(' ', new[] { name, s.Type == SlabType.Lattice ? s.Product : null, $"c/{Cm(step)}", $"h={Cm(h - top)}+{Cm(top)}" }.Where(t => !string.IsNullOrEmpty(t)))
+            : s is { Type: SlabType.PrecastPlank, Topping: { } capa } ? $"{name} {s.Product} h={Cm(slab.Plate.PlankThickness)}+{Cm(capa)}"
             : $"{name} h={Cm(slab.Plate.Thickness)}";
     }
 

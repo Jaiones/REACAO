@@ -46,6 +46,13 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// <summary>Sistema da laje (formato 19, ADR 0243); nulo = maciça. Só na laje.</summary>
     public SlabSystem? System { get; init; }
 
+    /// <summary>Na pré-laje, as placas correm ao longo de x das armaduras (<see cref="DesignAxes"/>)? Senão, de y; nulo nas outras lajes.</summary>
+    public bool? PlanksAlongX => System is { Type: SlabType.PrecastPlank, Direction: { } d } && DesignAxes() is var (x, y, _)
+        ? Math.Abs(Vector3.Dot(d, x)) >= Math.Abs(Vector3.Dot(d, y)) : null;
+
+    /// <summary>Espessura da placa pré-moldada, embaixo da capa (m); zero fora da pré-laje.</summary>
+    public double PlankThickness => System is { Type: SlabType.PrecastPlank, Topping: { } capa } ? Thickness - capa : 0;
+
     /// <summary>Regiões dentro da laje: maciça, capitel ou ábaco e rebaixo (formato 19). Só na laje.</summary>
     public IReadOnlyList<SlabRegion>? Regions { get; init; }
 
@@ -167,6 +174,16 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
                 yield return e;
             if (system.Direction is { } d && d.Length > 0 && Math.Abs(Vector3.Dot(d.Normalized(), normal)) > 1e-3)
                 yield return $"Laje {Id}: a direção principal precisa estar no plano da laje.";
+            if (system.Type == SlabType.PrecastPlank)
+            {
+                if (system.Topping >= Thickness)
+                    yield return $"Laje {Id}: na pré-laje a capa precisa ser mais fina que a laje (a placa é a diferença).";
+                if (Tendons is { Count: > 0 })
+                    yield return $"Laje {Id}: cabo de protensão não vale na pré-laje.";
+                if (system.Direction is { Length: > 0 } p && DesignAxes() is var (x, y, _)
+                    && Math.Max(Math.Abs(Vector3.Dot(p.Normalized(), x)), Math.Abs(Vector3.Dot(p.Normalized(), y))) < 0.999)
+                    yield return $"Laje {Id}: as placas da pré-laje correm ao longo de um dos eixos das armaduras; gire o eixo local da laje.";
+            }
         }
 
         // Ponto dentro do contorno (borda inclusive), no plano projetado tirando o eixo mais perto da normal.
