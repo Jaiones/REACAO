@@ -248,6 +248,7 @@ public class ColumnRebarsTests
         Assert.Equal(Math.Max(0.4519 * Math.Min(1, detail.RequiredArea / detail.Bars.Area), 0.3 * 0.4519), check.Required, 3);
         Assert.Equal(height - 0.0725, check.Provided, 9);
         Assert.Equal(ok, check.Ok);
+        Assert.Equal(!ok, check.Title.Contains($"ancora com {100 * ConcreteMemberDesigner.HeightToAnchor(model.Foundations[0], check.Required + 0.0225):0} cm", StringComparison.Ordinal));
         // O ajuste automático parte da altura que ancora: a menor de 5 em 5 cm a partir da gravada.
         model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012) }];
         var starters = ConcreteMemberDesigner.StarterHeight(model, model.Foundations[0], new Forces());
