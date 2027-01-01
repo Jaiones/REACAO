@@ -23,9 +23,9 @@ public static class FoundationChecks
         if (model.Foundations.Count == 0)
             return [];
         var forces = new ResultDesignForces(set);
-        var overlaps = Overlaps(model);
+        var (overlaps, steps) = (Overlaps(model), Steps(model));
         return model.Foundations.OrderBy(f => f.Id)
-            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, Check(model, f, Loads(model, f, set, forces), overlaps)))
+            .Select(f => new FoundationCheck(f, f.Columns.Count > 0 ? f.Columns[0].Node : 0, Check(model, f, Loads(model, f, set, forces), overlaps, steps)))
             .ToList();
     }
 
@@ -34,9 +34,9 @@ public static class FoundationChecks
     /// <see cref="Run"/>, para a janela de Fundações e o memorial não divergirem.
     /// </summary>
     public static MemberCheckResult Check(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads,
-        IReadOnlyList<(int A, int B, double Depth)>? overlaps = null) =>
-        WithHooks(model, f, WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
-            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model)));
+        IReadOnlyList<(int A, int B, double Depth)>? overlaps = null, IReadOnlyList<(int Lower, int Upper, double Drop, double Gap)>? steps = null) =>
+        WithHooks(model, f, WithSteps(f.Id, steps ?? Steps(model), WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
+            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model))));
 
     /// <summary>
     /// Com a fundação baixa para ancorar as barras do pilar de concreto, a nota ANCORAGEM_ESPERAS com a altura que resolve. Quem reprova é o
@@ -74,16 +74,7 @@ public static class FoundationChecks
     public static IReadOnlyList<(int A, int B, double Depth)> Overlaps(StructuralModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var boxes = model.Foundations.Where(f => f.Columns.Count > 0 && f.A > 0 && f.B > 0 && model.FindNode(f.Columns[0].Node) is not null)
-            .Select(f =>
-            {
-                var n = model.GetNode(f.Columns[0].Node);
-                var (ux, uy) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
-                var (cx, cy) = (n.X + f.OffsetX, n.Y + f.OffsetY);
-                (double X, double Y)[] corners = [.. new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }
-                    .Select(k => (cx + k.Item1 * f.A / 2 * ux - k.Item2 * f.B / 2 * uy, cy + k.Item1 * f.A / 2 * uy + k.Item2 * f.B / 2 * ux))];
-                return (f.Id, Corners: corners, Axes: new[] { (ux, uy), (-uy, ux) });
-            }).OrderBy(b => b.Id).ToList();
+        var boxes = Boxes(model);
         var list = new List<(int, int, double)>();
         for (var i = 0; i < boxes.Count; i++)
         {
@@ -103,6 +94,61 @@ public static class FoundationChecks
 
         return list;
     }
+
+    // Os retângulos em planta, com a cota da base (sem o lastro).
+    private static List<(int Id, (double X, double Y)[] Corners, (double, double)[] Axes, double Base, bool Shallow)> Boxes(StructuralModel model) =>
+        [.. model.Foundations.Where(f => f.Columns.Count > 0 && f.A > 0 && f.B > 0 && model.FindNode(f.Columns[0].Node) is not null)
+            .Select(f =>
+            {
+                var n = model.GetNode(f.Columns[0].Node);
+                var (ux, uy) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+                var (cx, cy) = (n.X + f.OffsetX, n.Y + f.OffsetY);
+                (double X, double Y)[] corners = [.. new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }
+                    .Select(k => (cx + k.Item1 * f.A / 2 * ux - k.Item2 * f.B / 2 * uy, cy + k.Item1 * f.A / 2 * uy + k.Item2 * f.B / 2 * ux))];
+                return (f.Id, corners, new[] { (ux, uy), (-uy, ux) }, n.Z - f.Pedestal(model).Height - f.H, f.Kind != FoundationKind.PileCap);
+            }).OrderBy(b => b.Id)];
+
+    /// <summary>
+    /// Pares de fundações rasas em cotas diferentes perto demais para solo pouco resistente (ABNT NBR 6122:2019, 7.7.4): a reta entre os bordos das
+    /// bases faz menos de 60° com a vertical. Devolve a de baixo, a de cima, o desnível das bases e a distância livre em planta (m). As que se invadem ficam em <see cref="Overlaps"/>.
+    /// </summary>
+    public static IReadOnlyList<(int Lower, int Upper, double Drop, double Gap)> Steps(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var invaded = Overlaps(model).Select(o => (o.A, o.B)).ToHashSet();
+        var boxes = Boxes(model).Where(b => b.Shallow).ToList();
+        var list = new List<(int, int, double, double)>();
+        foreach (var (p, i) in boxes.Select((p, i) => (p, i)))
+        {
+            foreach (var q in boxes.Skip(i + 1).Where(q => Math.Abs(q.Base - p.Base) > 0.01 && !invaded.Contains((p.Id, q.Id))))
+            {
+                var (drop, gap) = (Math.Abs(q.Base - p.Base), Math.Min(Near(p.Corners, q.Corners), Near(q.Corners, p.Corners)));
+                if (gap < drop * Math.Sqrt(3) - 1e-6)
+                    list.Add(p.Base < q.Base ? (p.Id, q.Id, drop, gap) : (q.Id, p.Id, drop, gap));
+            }
+        }
+
+        return list;
+
+        // A menor distância dos vértices de um retângulo aos lados do outro.
+        static double Near((double X, double Y)[] corners, (double X, double Y)[] sides) => corners.Min(v => Enumerable.Range(0, 4).Min(k =>
+        {
+            var (a, b) = (sides[k], sides[(k + 1) % 4]);
+            var (dx, dy) = (b.X - a.X, b.Y - a.Y);
+            var t = Math.Clamp(((v.X - a.X) * dx + (v.Y - a.Y) * dy) / (dx * dx + dy * dy), 0, 1);
+            return Math.Sqrt(Math.Pow(v.X - a.X - t * dx, 2) + Math.Pow(v.Y - a.Y - t * dy, 2));
+        }));
+    }
+
+    // O tipo do solo não está no modelo: a nota diz em qual o ângulo serve, e quem projeta decide.
+    private static MemberCheckResult WithSteps(int id, IReadOnlyList<(int Lower, int Upper, double Drop, double Gap)> steps, MemberCheckResult result) =>
+        steps.Where(s => s.Lower == id || s.Upper == id).Select(s =>
+        {
+            var angle = Math.Atan2(s.Gap, s.Drop) * 180 / Math.PI;
+            return new CriteriaIssue(CriteriaIssueKind.Note, "FUNDACOES_COTAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"A base da fundação {s.Lower} fica {100 * s.Drop:0} cm abaixo da {s.Upper}, a {100 * s.Gap:0} cm dela em planta: {Math.Floor(angle):0}° com a vertical, {(angle >= 45 ? "só para solo resistente ou rocha" : angle >= 30 ? "só para rocha" : "menos que o pedido até em rocha")}. Em solo pouco resistente, afaste para {100 * s.Drop * Math.Sqrt(3):0} cm ou iguale as cotas. Execute primeiro a mais baixa."),
+                new NormReference("ABNT NBR 6122", "2019", "7.7.4"));
+        }).ToList() is { Count: > 0 } notes ? result with { Notes = [.. result.Notes, .. notes] } : result;
 
     /// <summary>Divisa ou associada dimensionada (<see cref="FoundationDesigner.ResizePair"/>) com os esforços dados, nos eixos dela, e os critérios do modelo.</summary>
     public static FootingResize ResizePair(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads, double starters)

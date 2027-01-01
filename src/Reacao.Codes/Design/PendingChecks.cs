@@ -54,6 +54,7 @@ public static class PendingChecks
         "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, sem as posições de cima gravadas
         "TIRANTE_DE_CIMA", // sapata com pilar tracionado, sem as barras de cima gravadas
         "VIGA_ALAVANCA_TRACAO", // viga alavanca com tração embaixo e sem a seção gravada: não verificada
+        "FUNDACOES_COTAS", // sapatas vizinhas em cotas diferentes a menos de 60° (NBR 6122, 7.7.4): depende do solo
         "ANCORAGEM_ESPERAS", // fundação baixa para ancorar as barras do pilar: o pilar reprova, e a nota traz a altura que resolve
         "BLOCO_UMA_ESTACA", // estribos horizontais contra o fendilhamento, sem a posição gravada
         "ESPACAMENTO_LIVRE", // detalhamento automático com barras abaixo da folga de 18.3.2.2 (inclusive nas emendas)

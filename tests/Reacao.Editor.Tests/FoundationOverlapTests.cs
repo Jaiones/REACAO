@@ -38,6 +38,31 @@ public sealed class FoundationOverlapTests
         Assert.Equal(depth, o.Depth, 9);
     }
 
+    // ABNT NBR 6122:2019, 7.7.4: tg α = distância livre entre os bordos sobre o desnível das bases; 60° em solo pouco resistente.
+    [Theory]
+    [InlineData(2.80, 0, 0.80)]             // 2,80 − 2,0; α = atan(0,8/0,5) = 58°
+    [InlineData(2.90, 0, null)]             // 0,90 > 0,5·√3 = 0,866
+    [InlineData(2.50, Math.PI / 2, 0.75)]   // a segunda girada: 2,5 − 1,0 − 0,75
+    public void Neighbouring_footings_at_different_levels_are_reported(double distance, double rotation, double? gap)
+    {
+        var m = Two(distance, rotation);
+        Assert.Empty(FoundationChecks.Steps(m)); // mesma cota
+        m.Foundations = [m.Foundations[0], m.Foundations[1] with { H = 1.0 }];
+        var steps = FoundationChecks.Steps(m);
+        if (gap is not { } free)
+        {
+            Assert.Empty(steps);
+            return;
+        }
+
+        var s = Assert.Single(steps);
+        Assert.Equal((2, 1), (s.Lower, s.Upper));
+        Assert.Equal((0.5, free), (Math.Round(s.Drop, 9), Math.Round(s.Gap, 9)));
+        var note = Assert.Single(FoundationChecks.Check(m, m.Foundations[0], _ => []).Notes, n => n.Id == "FUNDACOES_COTAS");
+        Assert.Contains("só para solo resistente ou rocha", note.Message);
+        Assert.Contains("87 cm", note.Message);
+    }
+
     [Fact]
     public void Inner_footing_is_also_checked_with_what_the_strap_beam_takes_or_adds()
     {

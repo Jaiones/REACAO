@@ -60,6 +60,7 @@ public static class PendingReasons
         ["SAPATA_FACE_SUPERIOR"] = U("Sugira ou digite as posições de cima no Detalhamento da sapata e grave (ou aumente a base até ela não descolar no ELU)."),
         ["VIGA_ALAVANCA_TRACAO"] = U("Informe a largura e a altura da viga alavanca, sugira as barras e grave."),
         ["TIRANTE_DE_CIMA"] = U("Arme a face de cima da sapata com a As indicada, junto ao pilar tracionado."),
+        ["FUNDACOES_COTAS"] = U("Confira o tipo de solo: afaste as sapatas ou iguale as cotas das bases."),
         ["ANCORAGEM_ESPERAS"] = U("Aumente a altura da fundação para a indicada, ou use no pilar barras mais finas ou em maior número."),
         ["BLOCO_UMA_ESTACA"] = U("Sugira ou digite a posição \"estribo horizontal\" no Detalhamento da fundação e grave."),
         ["PILAR_LANCE_MAIOR"] = D("Aumente o lance de baixo até cobrir o de cima, ou confira à mão a passagem da carga e a ancoragem das barras no nó."),
