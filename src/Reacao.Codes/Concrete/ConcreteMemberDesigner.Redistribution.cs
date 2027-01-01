@@ -19,14 +19,14 @@ public sealed partial class ConcreteMemberDesigner
     /// muda de largura não redistribuem.
     /// shortcut: a normal dos pilares e a carga nas fundações ficam as da análise elástica; a reação muda de ΔM/ℓ.
     /// </summary>
-    private static (List<(string Combination, IReadOnlyList<SectionForces> Stations)> Lists, double Delta) UltimateStations(
+    private static (List<(string Combination, IReadOnlyList<SectionForces> Stations)> Lists, double Delta, bool Floor) UltimateStations(
         StructuralModel model, Member m, IDesignForces forces, IEnumerable<string> combinations, ConcreteCriteria criteria)
     {
         var (lists, delta) = Redistributed(model, m, forces, combinations, criteria);
         // O piso entra como outra lista da mesma combinação: o negativo da análise continua valendo na mesma seção.
-        if (SimpleSpan(model, m) is { } span)
-            lists = [.. lists, .. lists.Select(l => (l.Combination, Stations: PositiveFloor(m, span, forces, l))).Where(l => l.Stations.Count > 0)];
-        return (lists, delta);
+        List<(string, IReadOnlyList<SectionForces>)> floor = SimpleSpan(model, m) is { } span
+            ? [.. lists.Select(l => (l.Combination, Stations: PositiveFloor(m, span, forces, l))).Where(l => l.Stations.Count > 0)] : [];
+        return ([.. lists, .. floor, .. UnshoredStations(model, m, forces, lists, criteria)], delta, floor.Count > 0);
     }
 
     // Trechos do vão com a posição do começo e o sentido, quando os dois apoios são simples (sem pilar), e quais são internos.
@@ -36,33 +36,13 @@ public sealed partial class ConcreteMemberDesigner
     {
         if (SpanOf(model, m) is not { FreeEnd: false } span || !Simple(span.From) || !Simple(span.To))
             return null;
-        var (pieces, node, at) = (new List<(Member, double, bool)>(), span.From, 0.0);
-        // Do apoio From, a barra que segue para dentro do vão: anda de m até ele e volta.
-        var current = m;
-        for (var n = m.Start; !ReferenceEquals(n, span.From);)
-        {
-            current = model.GetMember(ContinuesAt(model, current, n)!.Value);
-            n = current.Start == n ? current.End : current.Start;
-        }
-
-        var (first, last) = (current, current);
-        while (true)
-        {
-            var along = current.Start == node;
-            pieces.Add((current, at, along));
-            at += current.Length;
-            (node, last) = (along ? current.End : current.Start, current);
-            if (ReferenceEquals(node, span.To))
-                break;
-            current = model.GetMember(ContinuesAt(model, current, node)!.Value);
-        }
-
+        var pieces = PiecesOf(model, m, span);
         // Rótula no meio do vão ou viga sobre solo: a reta de Mohr não vale.
         if (pieces.Any(p => p.Item1.Foundation is { IsActive: true }
                 || new[] { p.Item1.Start, p.Item1.End }.Any(n => !ReferenceEquals(n, span.From) && !ReferenceEquals(n, span.To) && !Rigid(p.Item1, n))))
             return null;
-        var (from, to) = (Interior(first, span.From), Interior(last, span.To));
-        return from || to ? new(pieces, at, from, to) : null;
+        var (from, to) = (Interior(pieces[0].Member, span.From), Interior(pieces[^1].Member, span.To));
+        return from || to ? new(pieces, span.Length, from, to) : null;
 
         // shortcut: apoio elástico (viga sobre solo ou sobre mola) fica fora do piso; o recalque muda o momento de engastamento.
         bool Simple(Node n) => model.GetSupport(n.Id) is { } s && s.Fixes[2]

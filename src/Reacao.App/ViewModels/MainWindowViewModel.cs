@@ -130,9 +130,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IShellAction
         Dock.Project.RenameView = RenameSavedView;
         Dock.Project.CopyView = CopySavedView;
         Dock.Project.DeleteView = DeleteSavedView;
-        // Seção composta atual: a janela reabre na disposição gravada (formato 11).
-        Dock.Properties.PickSection = current => Dialogs.PickSectionAsync(current,
-            Session.Document.Members.Values.Select(m => m.Section).FirstOrDefault(s => s.Name == current)?.Profile);
+        // Seção composta atual: a janela reabre na disposição gravada (formato 11); o perfil deitado, com Deitado marcado.
+        Dock.Properties.PickSection = current => Session.Document.Members.Values.Select(m => m.Section).FirstOrDefault(s => s.Name == current) is { } now
+            ? Dialogs.PickSectionAsync(current, now.Profile, now.AxisOnLocalY == Reacao.Core.Model.SectionAxis.Y)
+            : Dialogs.PickSectionAsync(current);
         Session.Replacing += (_, _) =>
         {
             CancelAnalysis(); // o cálculo em andamento é do projeto que sai

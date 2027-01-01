@@ -63,7 +63,7 @@ public static partial class SlabChecks
     public static IReadOnlyList<SlabServiceRow> Serviceability(StructuralModel document, ResultSet set)
     {
         var ultimate = Flexure(document, set).ToDictionary(r => r.Plate);
-        var beams = BeamCorrections(document, set, null);
+        var beams = BeamCorrections(document, set);
         return Reinforced(document).Select(p => ServiceOf(document, set, p, ultimate.GetValueOrDefault(p.Id), beams)).ToList();
     }
 
@@ -94,13 +94,14 @@ public static partial class SlabChecks
         var h = plate.Thickness;
         var concrete = new ConcreteDesignParameters(fck);
         var ecs = plate.Material.ElasticModulus;
-        // Direção x por fora (d maior), y por dentro, nas duas faces.
+        // Direção x por fora (d maior), y por dentro, nas duas faces; a pré-laje tem as dela.
+        var depths = ConcreteMemberDesigner.SlabDepths(plate, cover, bx.Diameter, by.Diameter, tx.Diameter, ty.Diameter);
         (Reacao.Codes.Concrete.Detailing.SlabLayer Layer, double D) Face(double moment, bool x) => (moment >= 0, x) switch
         {
-            (true, true) => (bx, h - cover - bx.Diameter / 2),
-            (true, false) => (by, h - cover - bx.Diameter - by.Diameter / 2),
-            (false, true) => (tx, h - cover - tx.Diameter / 2),
-            _ => (ty, h - cover - tx.Diameter - ty.Diameter / 2),
+            (true, true) => (bx, depths.BottomX),
+            (true, false) => (by, depths.BottomY),
+            (false, true) => (tx, depths.TopX),
+            _ => (ty, depths.TopY),
         };
         Func<double, bool, double> Stiffness(double fraction) => (moment, x) =>
         {
@@ -138,7 +139,9 @@ public static partial class SlabChecks
                 if (moment <= 0)
                     continue;
                 var (layer, d) = Face(sign, x);
-                var acr = Math.Min(h - d + 7.5 * layer.Diameter, h / 2);
+                // Atravessando as juntas da pré-laje, só a capa envolve a barra.
+                var depth = plate.PlanksAlongX is { } planks && planks != x ? h - plate.PlankThickness : h;
+                var acr = Math.Min(depth - d + 7.5 * layer.Diameter, depth / 2);
                 var wk = BeamCracking.Width(layer.Diameter, BeamCracking.SteelStress(1, d, layer.AreaPerMeter, moment), layer.AreaPerMeter / acr, concrete).Wk;
                 if (wk > crack.Wk)
                     crack = (wk, moment, layer.Diameter);
@@ -597,29 +600,30 @@ public static partial class SlabChecks
     /// δ/δel da verificação de flecha da viga de concreto (17.3.2.1: Branson ponderado e fluência dela), por barra, calculada
     /// uma vez; nulo quando a viga não tem essa verificação. Com <paramref name="immediate"/>, sem a fluência (só a fissuração).
     /// </summary>
-    internal static Func<int, double?> BeamCorrections(StructuralModel document, ResultSet set, ResultDesignForces? forces, bool immediate = false)
+    internal static Func<int, double?> BeamCorrections(StructuralModel document, ResultSet set, bool immediate = false)
     {
         // No primeiro pedido, todas as barras de concreto em paralelo: uma viga por vez, com milhares de combinações, um núcleo só
-        // trabalhava. São as mesmas da verificação das barras, que aproveita os pilares e o detalhamento guardados aqui.
-        var beams = new Lazy<Dictionary<int, double?>>(() =>
+        // trabalhava. São as mesmas da verificação das barras, que aproveita os pilares e o detalhamento guardados aqui; as maciças, as
+        // nervuradas e a vibração leem a mesma conta.
+        var beams = new Lazy<Dictionary<int, (double Long, double Immediate)?>>(() => Keep(document, set, "vigas", () =>
         {
-            forces ??= new ResultDesignForces(set);
+            var forces = new ResultDesignForces(set);
             var ids = document.Members.Where(m => ConcreteMemberDesigner.IsConcrete(m.Material)).Select(m => m.Id).ToList();
-            try { return Ratios(ids); }
+            try { return Ratios(forces, ids); }
             // Uma barra que a verificação não aceita não tira a correção das outras.
-            catch (Exception e) when (Refused(e)) { return ids.SelectMany(id => { try { return Ratios([id]); } catch (Exception x) when (Refused(x)) { return []; } }).ToDictionary(); }
-        });
-        return id => beams.Value.GetValueOrDefault(id);
+            catch (Exception e) when (Refused(e)) { return ids.SelectMany(id => { try { return Ratios(forces, [id]); } catch (Exception x) when (Refused(x)) { return []; } }).ToDictionary(); }
+        }));
+        return id => beams.Value.GetValueOrDefault(id) is { } own ? immediate ? own.Immediate : own.Long : null;
 
         static bool Refused(Exception e) => e is ArgumentException or KeyNotFoundException or InvalidOperationException
             || e is AggregateException all && all.InnerExceptions.All(Refused);
 
-        Dictionary<int, double?> Ratios(IReadOnlyList<int> ids) => new ConcreteMemberDesigner().Check(document, forces!, ids).ToDictionary(r => r.MemberId, r =>
+        Dictionary<int, (double Long, double Immediate)?> Ratios(ResultDesignForces forces, IReadOnlyList<int> ids) => new ConcreteMemberDesigner().Check(document, forces, ids).ToDictionary(r => r.MemberId, r =>
         {
             var trail = r.Checks.FirstOrDefault(c => c.Id == "FLECHA")?.Trail;
             var symbols = trail is null ? [] : Flatten(trail).SelectMany(t => t.Symbols).ToList();
             return symbols.FirstOrDefault(x => x.Name == "δel")?.Value is > 0 and var el && symbols.FirstOrDefault(x => x.Name == "δ")?.Value is { } total
-                ? total / el / (immediate ? 1 + (symbols.FirstOrDefault(x => x.Name == "αf")?.Value ?? 0) : 1) : (double?)null;
+                ? (total / el, total / el / (1 + (symbols.FirstOrDefault(x => x.Name == "αf")?.Value ?? 0))) : ((double, double)?)null;
         });
 
         static IEnumerable<Reacao.Codes.Trail.CalcStep> Flatten(Reacao.Codes.Trail.CalcStep step) => step.Steps.SelectMany(Flatten).Prepend(step);

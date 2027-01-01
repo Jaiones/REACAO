@@ -7,31 +7,34 @@ using Xunit;
 namespace Reacao.Editor.Tests;
 
 /// <summary>
-/// Viga embutida sobre portas e janelas, com o pré-dimensionamento da frente Concreto: h = 11,5 % do vão arredondado a
-/// 5 cm para viga central (Pelizaro e Cunha, Horizonte Científico (UFU), 2017, Tabela 15).
+/// Viga embutida sobre portas e janelas, com o pré-dimensionamento da frente Concreto: h = 11,5 % a 13,5 % do vão arredondado a
+/// 5 cm (Pelizaro e Cunha, Horizonte Científico (UFU), 2017, Tabela 15).
 /// </summary>
 public sealed class IfcStructureEmbeddedBeamTests
 {
     [Fact]
     public void Vao_da_viga_embutida_cabe_na_folga_sobre_a_porta()
     {
-        // 4,30 m → 0,4945 → 50 cm cabe em 0,50 m de folga; 4,35 m → 0,500 25 → 55 cm não cabe.
-        Assert.Equal(4.30, IfcStructureProposal.SpanFor(0.50), 6);
+        // viga central que apoia outra, 13,5 %: 3,70 m → 0,4995 → 50 cm cabe em 0,50 m de folga; 3,75 m → 0,506 → 55 cm não cabe.
+        Assert.Equal(3.70, IfcStructureProposal.SpanFor(0.50), 6);
         Assert.True(double.IsPositiveInfinity(IfcStructureProposal.SpanFor(double.PositiveInfinity)));
         Assert.True(double.IsPositiveInfinity(IfcStructureProposal.SpanFor(0.10))); // abaixo da viga mínima: não dá para embutir
     }
 
-    [Fact]
-    public void Viga_que_desce_sobre_a_porta_vira_aviso()
+    [Theory]
+    // viga de borda de 7 m com pilar nas pontas: h = 10,5 %·7 = 0,735 → 75 cm (Tabela 15, periférica). Com 42 cm de folga
+    // ela desce a 40 cm (múltiplo de 5 cm abaixo da folga), com aviso; com 20 cm não cabe a viga mínima de 25 cm: só aviso.
+    [InlineData(0.42, "Ret 19x40", "ficou com 40 cm, e não os 75 cm")]
+    [InlineData(0.20, "Ret 19x75", "Viga de 75 cm do Térreo")]
+    public void Viga_mais_alta_que_a_folga_sobre_a_porta_desce_ate_ela(double clearance, string section, string warning)
     {
-        // viga de borda de 7 m com pilar nas pontas: h = 10,5 %·7 = 0,735 → 75 cm (Tabela 15, periférica), folga de 40 cm
-        var beam = new IfcProposedBeam("Térreo", 0, 0, 7, 0, 3, 0.19) { Clearance = 0.40 };
+        var beam = new IfcProposedBeam("Térreo", 0, 0, 7, 0, 3, 0.19) { Clearance = clearance };
         IfcProposedColumn C(double x) => new("Térreo", x, 0, 0, 3);
         var layout = new IfcStructureLayout([C(0), C(7)], [beam], [], []);
         var warnings = new List<string>();
         var ops = IfcStructureProposal.Build(new ModelDocument(), layout, IfcStructureChoice.Concrete, preSize: true, warnings: warnings).Operations;
-        Assert.Equal("Ret 19x75", ops.OfType<AddMemberOp>().Single(m => m.Funcao == "viga").Secao);
-        Assert.Contains("Viga de 75 cm do Térreo", Assert.Single(warnings), StringComparison.Ordinal);
+        Assert.Equal(section, ops.OfType<AddMemberOp>().Single(m => m.Funcao == "viga").Secao);
+        Assert.Contains(warning, Assert.Single(warnings), StringComparison.Ordinal);
     }
 
     /// <summary>

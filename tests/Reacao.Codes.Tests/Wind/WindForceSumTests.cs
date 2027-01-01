@@ -98,7 +98,9 @@ public class WindForceSumTests
         var q = Q(8.6, BuildingClass.B);
         // Em planta: barlavento 8 + 2 m, sotavento 8 + 2 m, por 40 m.
         var fz = (1.1476 + 0.4) * q * 10 * 40;   // sucção levanta: Fz = −Σ Ce·q·A em planta
-        Assert.Equal(0, r.X, 6);
+        // Os dois oitões são cortados nas faixas da Tabela 6 com os vértices em ordem inversa: os pontos de integração de q(z)
+        // não coincidem, e sobra uma diferença numérica (1e-4 kN em ~300 kN).
+        Assert.Equal(0, r.X, 1e-6 * Math.Abs(fz));
         Assert.Equal(fz, r.Z, 0.002 * Math.Abs(fz));
     }
 

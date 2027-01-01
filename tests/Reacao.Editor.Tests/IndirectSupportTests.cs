@@ -72,6 +72,13 @@ public sealed class IndirectSupportTests
         Assert.Contains("viga 11", onBeam.Message);
         Assert.Contains("até φ16", onBeam.Message);
         Assert.DoesNotContain(checks.Where(r => r.MemberId != 13).SelectMany(r => r.Notes), n => n.Id == "PILAR_SOBRE_VIGA");
+        // A viga só segue em X: em Y nada trava o pé. Com uma laje nele, o aviso some.
+        static IEnumerable<string> Loose(StructuralModel on, ResultSet set) => new ConcreteMemberDesigner().Check(on, new ResultDesignForces(set), cancellationToken: TestContext.Current.CancellationToken)
+            .SelectMany(r => r.Notes.Where(n => n.Id == "PE_SEM_TRAVAMENTO").Select(n => $"{r.MemberId}"));
+        Assert.Equal(["13"], Loose(model, set));
+        var covered = ModelBridge.ToModel(doc);
+        covered.SetPlate(new Plate(1, [new(12, -1, 3), new(14, -1, 3), new(14, 1, 3), new(12, 1, 3)], 0.10, c30, 0.5));
+        Assert.Empty(Loose(covered, set));
     }
 
     private static List<(int Member, MemberCheck Check)> Hangers(IEnumerable<MemberCheckResult> checks) =>

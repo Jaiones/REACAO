@@ -586,6 +586,11 @@ public static class WindCaseGenerator
             // Os panos são independentes: integra em paralelo e mantém a ordem.
             var found = new (LoadPanel Panel, Vector3 Normal, Vector3 Centroid, double Facing, Vector3 Outward, double S0, double S1, double S2, double Drag)?[info.Count];
             var zonesOf = new SortedSet<string>?[info.Count];
+            // Faixas do pano ao longo do vento (zonas das Tabelas 6 e 7 e início do atrito): a média do pano inteiro diluía a
+            // faixa de borda (EG, A1/B1) nas terças e longarinas do vão da ponta. Cortes em s = p·w − start.
+            var bandsOf = new List<(double From, double S0, double S2)>?[info.Count];
+            var dragBandsOf = new List<(double From, double Drag)>?[info.Count];
+            double[] cuts = [x, a / 2, Math.Min(2 * eave, b / 2), roofX, ra / 2, rb / 2];
             try
             {
                 Parallel.For(0, info.Count, k =>
@@ -627,7 +632,7 @@ public static class WindCaseGenerator
 
                     // Ce − Cpi positivo empurra para dentro (contra a normal externa).
                     var shifted = eccentric && isWall && Math.Abs(facing) > 0.5;
-                    var (avg0, avg1, avg2) = AreaAverage(panel.Outline, p =>
+                    (double, double, double) Pressure(Vector3 p)
                     {
                         var ce = CeAt(p) * Fv(isWall, outward, w, p);
                         var ecc = shifted ? ce * 12 * e * Vector3.Dot(p - center, across) / (width * width) : 0;
@@ -636,10 +641,27 @@ public static class WindCaseGenerator
                         if (Overhang(p) is not { } u) return (qTop * ce, 0, qTop);
                         zones.Add("beiral");
                         return (qTop * (ce - WallCe(u.Point, Vector3.Dot(u.Outward, w))), 0, 0);
-                    });
-                    var drag = friction > 0 && frictionStart < l2 && (isWall ? Math.Abs(facing) < 0.5 : roofFriction && Math.Abs(facing) < 0.9)
-                        ? AreaAverage(panel.Outline, p => (Vector3.Dot(p, w) - start > frictionStart ? friction * (isWall ? Q(p.Z) : qTop) : 0, 0, 0)).S0
-                        : 0;
+                    }
+                    var (avg0, avg1, avg2) = AreaAverage(panel.Outline, Pressure);
+                    // Com faixas, a média do pano é a soma das faixas (cada uma integrada só na sua parte, sem diluir a borda).
+                    if (!shifted && Bands(panel.Outline, w, start, cuts, Pressure) is { } bands)
+                    {
+                        (avg0, avg1, avg2) = (bands.Sum(x => x.Avg.S0 * x.Area), bands.Sum(x => x.Avg.S1 * x.Area), bands.Sum(x => x.Avg.S2 * x.Area));
+                        var area = bands.Sum(x => x.Area);
+                        (avg0, avg1, avg2) = (avg0 / area, avg1 / area, avg2 / area);
+                        bandsOf[k] = Merge(bands.Select(x => (x.From, x.Avg.S0, x.Avg.S2)).ToList());
+                    }
+                    var drag = 0.0;
+                    if (friction > 0 && frictionStart < l2 && (isWall ? Math.Abs(facing) < 0.5 : roofFriction && Math.Abs(facing) < 0.9))
+                    {
+                        (double, double, double) Rub(Vector3 p) => (Vector3.Dot(p, w) - start > frictionStart ? friction * (isWall ? Q(p.Z) : qTop) : 0, 0, 0);
+                        drag = AreaAverage(panel.Outline, Rub).S0;
+                        if (Bands(panel.Outline, w, start, [frictionStart], Rub) is { } rubs)
+                        {
+                            drag = rubs.Sum(x => x.Avg.S0 * x.Area) / rubs.Sum(x => x.Area);
+                            dragBandsOf[k] = Merge(rubs.Select(x => (x.From, x.Avg.S0, 0.0)).ToList())?.Select(x => (x.From, x.S0)).ToList();
+                        }
+                    }
                     found[k] = (panel, normal, centroid, isWall ? facing : 0, outward, avg0, avg1, avg2, drag);
                 });
             }
@@ -758,8 +780,17 @@ public static class WindCaseGenerator
                 {
                     // Arrasto global: o Ca já é a força líquida da edificação, as paredes não levam Cpi.
                     var cpiTerm = globalDrag is not null && wallSet.Contains(t.Panel) ? 0 : c * t.S2;
-                    var inward = (corner && flip.TryGetValue(t.Panel, out var flipped) ? flipped * t.S2 : t.S0) + side * t.S1 - cpiTerm;
-                    load.Add(new PanelLoad(t.Panel.Id, -inward * Math.Sign(Vector3.Dot(t.Normal, t.Outward)), LoadDirection.LocalZ));
+                    var flips = corner && flip.ContainsKey(t.Panel);
+                    var inward = (flips ? flip[t.Panel] * t.S2 : t.S0) + side * t.S1 - cpiTerm;
+                    var sign = Math.Sign(Vector3.Dot(t.Normal, t.Outward));
+                    var value = -inward * sign;
+                    var k2 = Array.FindIndex(found, f => f?.Panel == t.Panel);
+                    load.Add(new PanelLoad(t.Panel.Id, value, LoadDirection.LocalZ)
+                    {
+                        Bands = flips || value == 0 || bandsOf[k2] is not { } zb ? null
+                            : new PanelLoadBands(w, zb.Select(z => new PanelLoadBand(start + z.From,
+                                -(z.S0 - (globalDrag is not null && wallSet.Contains(t.Panel) ? 0 : c * z.S2)) * sign)).ToList(), value),
+                    });
                     if (side > 0 && Math.Abs(t.Facing) > 0.5)
                     {
                         var push = -inward * PlaneGeometry.Area(t.Panel.Outline) * t.Facing;
@@ -767,7 +798,12 @@ public static class WindCaseGenerator
                     }
 
                     if (t.Drag > 0)
-                        load.Add(new PanelLoad(t.Panel.Id, t.Drag * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY));
+                        load.Add(new PanelLoad(t.Panel.Id, t.Drag * (w.X + w.Y), Math.Abs(w.X) > 0.5 ? LoadDirection.GlobalX : LoadDirection.GlobalY)
+                        {
+                            Bands = dragBandsOf[Array.FindIndex(found, f => f?.Panel == t.Panel)] is { } db
+                                ? new PanelLoadBands(w, db.Select(z => new PanelLoadBand(start + z.From, z.Drag * (w.X + w.Y))).ToList(), t.Drag * (w.X + w.Y))
+                                : null,
+                        });
                 }
 
                 foreach (var (panel, value) in parapetLoads) load.Add(new PanelLoad(panel.Id, value, LoadDirection.LocalZ));
@@ -1060,7 +1096,6 @@ public static class WindCaseGenerator
     /// Média de <paramref name="f"/> na área do pano: leque de triângulos a partir do 1º vértice, cada um dividido em
     /// <see cref="Subdivisions"/>² triângulos menores avaliados no centro.
     /// </summary>
-    // shortcut: o leque supõe pano convexo (os panos do gerador são retângulos e trapézios); triangular de verdade se vierem panos côncavos.
     private static double AreaAverage(IReadOnlyList<Vector3> outline, Func<Vector3, double> f) => AreaAverage(outline, p => (f(p), 0, 0)).S0;
 
     /// <summary>Médias na área de três grandezas de uma vez (triângulos em leque, 12 × 12 subtriângulos cada).</summary>
@@ -1068,12 +1103,14 @@ public static class WindCaseGenerator
     {
         double s0 = 0, s1 = 0, s2 = 0, area = 0;
         void Add(double weight, (double A, double B, double C) v) => (s0, s1, s2) = (s0 + weight * v.A, s1 + weight * v.B, s2 + weight * v.C);
+        // Áreas com sinal pela normal do pano: o leque vale também para pano côncavo (oitão com lanternim) e para a parte
+        // cortada em faixas, onde os triângulos de fora se cancelam.
+        var normal = PlaneGeometry.Normal(outline);
         for (var t = 1; t + 1 < outline.Count; t++)
         {
             var (p0, e1, e2) = (outline[0], outline[t] - outline[0], outline[t + 1] - outline[0]);
-            var cross = Vector3.Cross(e1, e2);
-            var at = Math.Sqrt(Vector3.Dot(cross, cross)) / 2;
-            if (at <= 0) continue;
+            var at = Vector3.Dot(Vector3.Cross(e1, e2), normal) / 2;
+            if (at == 0) continue;
             const int n = Subdivisions;
             for (var i = 0; i < n; i++)
                 for (var j = 0; i + j < n; j++)
@@ -1083,12 +1120,58 @@ public static class WindCaseGenerator
                 }
             area += at;
         }
-        if (area > 0) return (s0 / area, s1 / area, s2 / area);
+        if (Math.Abs(area) > 1e-12) return (s0 / area, s1 / area, s2 / area);
         var (a, b, c) = f(Centroid(outline));
         return (a, b, c);
     }
 
     private const int Subdivisions = 12;
+
+    /// <summary>
+    /// O pano cortado em faixas perpendiculares a <paramref name="w"/> nos cortes que caem dentro dele (s = p·w − start),
+    /// com a média de <paramref name="f"/> e a área de cada parte; nulo sem corte dentro do pano.
+    /// </summary>
+    private static List<(double From, (double S0, double S1, double S2) Avg, double Area)>? Bands(IReadOnlyList<Vector3> outline, Vector3 w, double start,
+        IEnumerable<double> cuts, Func<Vector3, (double, double, double)> f)
+    {
+        var s = outline.Select(p => Vector3.Dot(p, w) - start).ToList();
+        var (lo, hi) = (s.Min(), s.Max());
+        var inside = cuts.Where(c => double.IsFinite(c) && c > lo + 1e-6 && c < hi - 1e-6).Distinct().Order().ToList();
+        if (inside.Count == 0) return null;
+        var edges = inside.Prepend(lo).Append(hi).ToList();
+        var parts = new List<(double, (double, double, double), double)>();
+        for (var i = 0; i + 1 < edges.Count; i++)
+        {
+            var part = Clip(Clip(outline, w, start + edges[i], 1), w, start + edges[i + 1], -1);
+            var area = part.Count >= 3 ? PlaneGeometry.Area(part) : 0;
+            if (area > 1e-9) parts.Add((edges[i], AreaAverage(part, f), area));
+        }
+        return parts.Count >= 2 ? parts : null;
+    }
+
+    /// <summary>Parte do polígono com lado·(p·w − c) ≥ 0 (Sutherland–Hodgman, um plano).</summary>
+    private static List<Vector3> Clip(IReadOnlyList<Vector3> polygon, Vector3 w, double c, int side)
+    {
+        var result = new List<Vector3>();
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var (p, q) = (polygon[i], polygon[(i + 1) % polygon.Count]);
+            var (dp, dq) = (side * (Vector3.Dot(p, w) - c), side * (Vector3.Dot(q, w) - c));
+            if (dp >= 0) result.Add(p);
+            if (dp >= 0 != dq >= 0) result.Add(p + (q - p) * (dp / (dp - dq)));
+        }
+        return result;
+    }
+
+    /// <summary>Junta faixas vizinhas de mesmo valor; nulo quando sobra uma só.</summary>
+    private static List<(double From, double S0, double S2)>? Merge(List<(double From, double S0, double S2)> bands)
+    {
+        var merged = new List<(double From, double S0, double S2)>();
+        foreach (var band in bands)
+            if (merged.Count == 0 || Math.Abs(band.S0 - merged[^1].S0) > 1e-9 * Math.Max(1, Math.Abs(band.S0)) || Math.Abs(band.S2 - merged[^1].S2) > 1e-9 * Math.Max(1, Math.Abs(band.S2)))
+                merged.Add(band);
+        return merged.Count >= 2 ? merged : null;
+    }
 
     /// <summary>Vértices e pontos internos (os mesmos da média na área) do contorno.</summary>
     private static IEnumerable<Vector3> SamplePoints(IReadOnlyList<Vector3> outline)

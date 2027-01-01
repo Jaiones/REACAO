@@ -298,7 +298,9 @@ public sealed class UnderlayLibrary
     private DwgDrawing Ifc(string path)
     {
         var key = Path.GetFullPath(path);
-        var plan = IfcPlanCut.Read(File.ReadAllText(path));
+        // IFC em coordenadas geográficas: o mesmo deslocamento do que já foi lido (revisão ou outra disciplina da obra), para alinhar.
+        var known = _plans.TryGetValue(key, out var last) && last.Offset != default ? last.Offset : _plans.Values.Select(p => p.Offset).FirstOrDefault(o => o != default);
+        var plan = IfcPlanCut.Read(File.ReadAllText(path), known == default ? null : (-known.X, -known.Y));
         if (_plans.TryGetValue(key, out var before))
             (_revisions[key], _previous[key]) = (IfcPlanRevision.Compare(before, plan), before);
         // As faces ficam só no desenho: num IFC de 111 MB (900 mil faces) a segunda cópia ocupava mais de 200 MB.
@@ -636,8 +638,10 @@ public sealed partial class UnderlaysViewModel : Document
         var preSize = !FixedSections && !SteelStructure;
         // pré-dimensionado: a viga fica embutida sobre portas e janelas (pilar a mais no meio da parede, fora dos vãos)
         FillWallTypes(path, plan, shown);
-        IfcStructureLayout Lay(IfcPlan p) => IfcStructureLayout.Propose(p, maxSpan: MaxSpan, storeys: shown.Count > 0 ? shown : null,
-            spanFor: preSize ? Reacao.Editor.Assistant.IfcStructureProposal.SpanFor : null, structural: StructuralRule(p));
+        // pré-dimensionado: o pilar sai de porta e janela pela meia largura dele, da primeira proposta
+        IfcStructureLayout Lay(IfcPlan p) => Reacao.Editor.Assistant.IfcStructureProposal.Layout(half => IfcStructureLayout.Propose(p, maxSpan: MaxSpan,
+            storeys: shown.Count > 0 ? shown : null, spanFor: preSize ? Reacao.Editor.Assistant.IfcStructureProposal.SpanFor : null,
+            structural: StructuralRule(p), jambHalf: half), preSize, StructureMaterial);
         var layout = Lay(plan);
         var choice = new Reacao.Editor.Assistant.IfcStructureChoice(ColumnSection, BeamSection, StructureMaterial,
             Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabThickness, Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabMaterial);

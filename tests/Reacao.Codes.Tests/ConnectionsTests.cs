@@ -90,6 +90,9 @@ public class ConnectionsTests
         Assert.Equal(13 / 16.0 * 0.0254, Nbr8800Connections.Hole(0.75 * 0.0254, HoleKind.Standard).Width, 12);
         Assert.Equal(0.044, Nbr8800Connections.Hole(0.036, HoleKind.Oversized).Width, 12);
         Assert.Throws<ArgumentException>(() => Nbr8800Connections.Hole(0.012, HoleKind.Standard));
+        // Nominal em milímetros da bitola em polegadas: 25 mm é 1 pol (chumbador da base).
+        Assert.Equal(1.125 * 0.0254, Nbr8800Connections.Hole(0.025, HoleKind.Standard).Width, 12);
+        Assert.Equal(0.032, Nbr8800Connections.MinEdgeDistance(0.025), 12);
         Assert.Equal(0.026, Nbr8800Connections.MinEdgeDistance(0.020), 12);
         Assert.Equal(0.028, Nbr8800Connections.MinEdgeDistance(0.020, HoleKind.Oversized), 12);
         Assert.Equal(0.039, Nbr8800Connections.MinEdgeDistance(0.027, HoleKind.ShortSlot), 12);

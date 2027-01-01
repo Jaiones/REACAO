@@ -17,15 +17,14 @@ namespace Reacao.OpenSees.Tests;
 public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase(output)
 {
     /// <summary>
-    /// Modelo de análise do exemplo, como o programa o calcula (placas e panos resolvidos), sem os pares de
-    /// contraventamento, que o Reação trata com meia rigidez (catálogo, "pares-contraventamento").
+    /// Modelo de análise do exemplo, como o programa o calcula (placas e panos resolvidos).
     /// </summary>
-    private static StructuralModel Example(string name, bool plainTies = false, int divisions = 1)
+    internal static StructuralModel Example(string name, bool plainTies = false, int divisions = 1)
     {
-        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Modelos", name + ".reacao")).Replace("\"bracingPairs\"", "\"semPares\"");
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Modelos", name + ".reacao"));
         if (plainTies)
         {
-            text = text.Replace("\"TensionOnly\"", "\"None\"");
+            text = text.Replace("\"bracingPairs\"", "\"semPares\"").Replace("\"TensionOnly\"", "\"None\"");
         }
 
         var document = ModelBridge.FromModel(ModelFile.FromJson(text));
@@ -34,7 +33,7 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
         return model;
     }
 
-    private static LoadCase[] Ultimate(StructuralModel model) =>
+    internal static LoadCase[] Ultimate(StructuralModel model) =>
         model.Combinations.Where(c => c.Name.StartsWith("ELU", StringComparison.Ordinal)).Select(c => LoadCase.FromCombination(c)).ToArray();
 
     private static readonly EngineAnalysis Modal = new ModalRequest(6, new ModalOptions { Mass = MassFormulation.Lumped });
@@ -53,9 +52,23 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
     }
 
     /// <summary>
+    /// Flambagem com os tirantes do exemplo (só de tração, em pares): o script acha o estado de cada um na 1ª ordem, e o par com os
+    /// dois frouxos fica com metade da rigidez em cada um, como no Reação.
+    /// </summary>
+    [Theory]
+    [InlineData("galpao-20x18")]
+    [InlineData("galpao-mezanino")]
+    public async Task Flambagem_com_tirantes(string name)
+    {
+        var shed = Example(name);
+        var analyses = Ultimate(shed).Take(3).Select(c => (EngineAnalysis)new BucklingRequest(c, 3)).ToArray();
+        await AssertAgreesAsync(shed, analyses, tolerance: 1e-3);
+    }
+
+    /// <summary>
     /// Flambagem com as barras divididas em 4, como o programa calcula. A sucção do vento (ELU 02), que com uma barra por
-    /// lado dava 2,6·10⁶, mostra a flambagem dentro da barra (41,7). A diferença de até 0,8% vem dos trechos com rótula,
-    /// que na ponte só têm a rigidez geométrica da corda.
+    /// lado dava 2,6·10⁶, mostra a flambagem dentro da barra (41,66 com a deformação por cortante dos
+    /// perfis de catálogo; 41,69 sem ela). Os trechos com rótula só têm, na ponte, a rigidez geométrica da corda.
     /// </summary>
     [Fact]
     public async Task Flambagem_do_galpao_20x18_com_barras_divididas()
@@ -71,7 +84,7 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
             Assert.All(own.Factors.Zip(other.Factors), f => Assert.Equal(1, f.Second / f.First, 0.01));
         }
 
-        Assert.Equal(41.69, reacao.Bucklings.Single(b => b.Analysis.StartsWith("ELU 02", StringComparison.Ordinal)).Factors[0], 0.01);
+        Assert.Equal(41.66, reacao.Bucklings.Single(b => b.Analysis.StartsWith("ELU 02", StringComparison.Ordinal)).Factors[0], 0.01);
     }
 
     [Fact]
@@ -79,7 +92,7 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
     {
         var shed = Example("galpao-mezanino");
         var cases = Ultimate(shed).Take(12).ToArray();
-        var statics = cases.Select(c => (EngineAnalysis)new StaticAnalysis(c)).Concat(cases.Select(c => new StaticAnalysis(c, SecondOrder: true)));
+        var statics = cases.SelectMany(c => new EngineAnalysis[] { new StaticAnalysis(c), new StaticAnalysis(c, SecondOrder: true) });
         var (report, _, _) = await CompareAsync(shed, statics.ToArray(), tolerance: 1e-2);
         Assert.DoesNotContain(report.Diagnostics, d => d.Code is BridgeDiagnostics.NotCompared or BridgeDiagnostics.AnalysisFailed);
         // Momento de reação no engaste da laje: a divisão entre os nós depende do elemento; cai a 2·10⁻⁵ com malha de 0,125 m.
@@ -87,7 +100,7 @@ public class ExampleModelsBridgeTests(ITestOutputHelper output) : BridgeTestBase
 
         await AssertAgreesAsync(shed, new[] { Modal }, tolerance: 1e-5);
 
-        // Na flambagem a barra de um só sentido bloqueia: diagonais como treliça comum.
+        // Diagonais como treliça comum: com todas frouxas e sem os pares, o topo gira livre em torno do eixo vertical.
         var plain = Example("galpao-mezanino", plainTies: true);
         await AssertAgreesAsync(plain, Ultimate(plain).Take(2).Select(c => (EngineAnalysis)new BucklingRequest(c, 3)).ToArray(), tolerance: 5e-3);
     }

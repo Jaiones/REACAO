@@ -130,6 +130,12 @@ public sealed record IfcPlan(IReadOnlyList<IfcPlanStorey> Storeys, IReadOnlyList
     /// <summary>Faces 3D dos elementos (sem recortar as aberturas), para a vista 3D.</summary>
     public IReadOnlyList<IfcPlanFace> Faces { get; init; } = [];
 
+    /// <summary>
+    /// Deslocamento (m) já somado a todas as coordenadas, para trazer um IFC em coordenadas geográficas para perto da
+    /// origem; zero quando o desenho já estava perto. Ponto do arquivo = ponto da planta − deslocamento.
+    /// </summary>
+    public (double X, double Y) Offset { get; init; }
+
     /// <summary>Camada de uma linha do pavimento: "pavimento · classe".</summary>
     public static string Layer(string storey, string ifcClass) => storey + " · " + ifcClass;
 }
@@ -147,7 +153,14 @@ public static class IfcPlanCut
 
     private const string NoStorey = "Sem pavimento";
 
-    public static IfcPlan Read(string text)
+    /// <summary>Distância da origem (m) acima da qual o desenho é trazido para perto dela.</summary>
+    public const double FarAway = 10_000;
+
+    /// <param name="offset">
+    /// Deslocamento a usar num IFC longe da origem (o de outro IFC da mesma obra, para os dois ficarem alinhados); sem ele,
+    /// vale o ponto do terreno (IfcSite), o mesmo em todos os arquivos da obra, ou o canto do desenho arredondado ao quilômetro.
+    /// </param>
+    public static IfcPlan Read(string text, (double X, double Y)? offset = null)
     {
         DatabaseIfc db;
         using (var reader = new StringReader(IfcImporter.Normalized(text)))
@@ -158,6 +171,19 @@ public static class IfcPlanCut
         // Pavimento de cada elemento: o que o contém, ou o do elemento de que ele é parte (parede-cortina, escada).
         var storeys = db.OfType<IfcBuildingStorey>().Select(s => (Storey: s, Elevation: Elevation(s) * length))
             .OrderBy(s => s.Elevation).ToList();
+        // Cota do pavimento no arquivo (Elevation) contra a da geometria (posicionamento): no Esplanades o terreno sobe 14,3 m
+        // e as peças ficam 14,3 m acima das cotas dos pavimentos, e nenhuma parede chegava ao piso do corte. A geometria desce.
+        var dz = storeys.Where(s => s.Storey.ObjectPlacement is not null)
+            .Select(s => IfcImporter.Placement(s.Storey.ObjectPlacement)([0, 0, 0])[2] * length - s.Elevation).OrderBy(v => v).ToList() is { Count: > 0 } diffs
+            ? diffs[diffs.Count / 2] : 0;
+        if (Math.Abs(dz) < 1e-6)
+            dz = 0;
+        double[] Down(double[] p)
+        {
+            p[2] -= dz;
+            return p;
+        }
+
         string Name(IfcBuildingStorey s) => string.IsNullOrWhiteSpace(s.Name) ? $"Pavimento {storeys.FindIndex(x => x.Storey == s) + 1}" : s.Name.Trim();
         IfcBuildingStorey? StoreyOf(IfcObjectDefinition o)
         {
@@ -190,7 +216,7 @@ public static class IfcPlanCut
             var place = IfcImporter.Placement(element.ObjectPlacement);
             foreach (var rep in element.Representation.Representations.Where(r => r.RepresentationIdentifier is "Body" or "Facetation" or null or ""))
                 foreach (var item in rep.Items)
-                    Collect(item, p => Scale(place(p), length), faces, skipped);
+                    Collect(item, p => Down(Scale(place(p), length)), faces, skipped);
             if (faces.Count == 0)
                 continue;
 
@@ -218,7 +244,7 @@ public static class IfcPlanCut
                 var at = IfcImporter.Placement(opening.ObjectPlacement);
                 foreach (var rep in opening.Representation.Representations)
                     foreach (var item in rep.Items)
-                        Collect(item, p => Scale(at(p), length), holeFaces, skipped);
+                        Collect(item, p => Down(Scale(at(p), length)), holeFaces, skipped);
                 holes3D.Add(holeFaces.SelectMany(f => f).SelectMany(l => l).ToList());
                 var hole = holeFaces.SelectMany(f => Cut(f, cut)).ToList();
                 if (hole.Count > 0)
@@ -268,11 +294,39 @@ public static class IfcPlanCut
                 });
         }
 
+        if (dz != 0)
+            warnings.Add($"As peças do IFC estavam {dz:0.###} m acima das cotas dos pavimentos (terreno ou edifício posicionado acima do zero): desceram para casar com os pavimentos.");
         foreach (var (kind, count) in skipped)
             warnings.Add($"{count} forma(s) {kind} não desenhada(s) na planta de referência.");
+
+        // Coordenadas geográficas (UTM a milhares de km): o desenho longe do modelo e com pouca precisão no 3D. Tudo anda junto
+        // (linhas, paredes, faces), para a proposta de estrutura e a interferência continuarem casando com o desenho.
+        var shift = (X: 0.0, Y: 0.0);
+        if (lines.Count > 0)
+        {
+            var (cx, cy) = ((lines.Min(l => Math.Min(l.X1, l.X2)) + lines.Max(l => Math.Max(l.X1, l.X2))) / 2,
+                (lines.Min(l => Math.Min(l.Y1, l.Y2)) + lines.Max(l => Math.Max(l.Y1, l.Y2))) / 2);
+            if (double.Hypot(cx, cy) > FarAway)
+            {
+                var site = db.OfType<IfcSite>().Select(x => IfcImporter.Placement(x.ObjectPlacement)([0, 0, 0])).Select(q => (X: q[0] * length, Y: q[1] * length))
+                    .FirstOrDefault(q => double.Hypot(cx - q.X, cy - q.Y) < FarAway);
+                var (ox, oy) = offset ?? (site != default ? site : (Math.Floor(lines.Min(l => Math.Min(l.X1, l.X2)) / 1000) * 1000,
+                    Math.Floor(lines.Min(l => Math.Min(l.Y1, l.Y2)) / 1000) * 1000));
+                shift = (-ox, -oy);
+                for (var i = 0; i < lines.Count; i++)
+                    lines[i] = lines[i] with { X1 = lines[i].X1 - ox, Y1 = lines[i].Y1 - oy, X2 = lines[i].X2 - ox, Y2 = lines[i].Y2 - oy };
+                for (var i = 0; i < walls.Count; i++)
+                    walls[i] = walls[i] with { X1 = walls[i].X1 - ox, Y1 = walls[i].Y1 - oy, X2 = walls[i].X2 - ox, Y2 = walls[i].Y2 - oy };
+                foreach (var point in solids.SelectMany(f => f.Points).Distinct(ReferenceEqualityComparer.Instance).Cast<double[]>())
+                    (point[0], point[1]) = (point[0] - ox, point[1] - oy);
+                warnings.Insert(0, $"IFC em coordenadas geográficas: o desenho foi trazido para perto da origem, deslocado de "
+                    + $"{-ox:0.###} m em x e {-oy:0.###} m em y ({(offset is not null ? "o mesmo do outro IFC da obra" : site != default ? "o ponto do terreno, IfcSite" : "canto do desenho arredondado ao quilômetro")}).");
+            }
+        }
+
         if (lines.Count == 0)
             warnings.Add("O arquivo não tem elementos com forma que o Reação saiba cortar (extrusão, malha de faces ou B-rep facetado).");
-        return new IfcPlan(storeys.Select(s => new IfcPlanStorey(Name(s.Storey), s.Elevation)).ToList(), lines, warnings) { Walls = walls, Faces = solids };
+        return new IfcPlan(storeys.Select(s => new IfcPlanStorey(Name(s.Storey), s.Elevation)).ToList(), lines, warnings) { Walls = walls, Faces = solids, Offset = shift };
     }
 
     /// <summary>Propriedade booleana do Pset_WallCommon na própria parede (vale primeiro) ou no tipo dela.</summary>
