@@ -88,6 +88,7 @@
   "assistant.op.FoundationOp": "Foundations",
   "assistant.op.ReinforcementOp": "Member reinforcement",
   "assistant.op.TimberCriterionOp": "Timber criteria",
+  "assistant.op.ConcreteCriteriaOp": "Concrete settings",
   "assistant.op.AddLoadCaseOp": "New load cases",
   "assistant.op.AddMemberLoadOp": "Member loads",
   "assistant.op.GenerateCombinationsOp": "Combinations (NBR 8681)",
