@@ -374,7 +374,9 @@ public static class GroupOptimizer
                     .FirstOrDefault(t => t.R.All(Passes));
                 if (up.p is null)
                 {
-                    ok[i] = false;
+                    // Fica como estava, também no modelo em que os outros grupos são conferidos; a volta muda a rigidez, então
+                    // a análise é refeita (antes o perfil reprovado seguia no modelo conferido, e a troca entregava outro).
+                    (chosen[i], ok[i], raised) = (work[i].Before, false, true);
                     continue;
                 }
 
