@@ -59,15 +59,21 @@ public static class PreDesign
     public static (double B, double H) Column(double influenceArea, int floorsAbove, double fck, ColumnPosition position,
         double floorLoad = 12, double roofLoad = 1.5, double? width = null)
     {
+        var area = Math.Max(ColumnArea(influenceArea, floorsAbove, fck, position, floorLoad, roofLoad), 0.036);
+        var b = Math.Max(width ?? Up(Math.Sqrt(area), 0.05), 0.19);
+        return (b, Math.Max(b, Up(area / b, 0.05)));
+    }
+
+    /// <summary>Área de concreto do pilar pela carga (m²), γ·Nd/σid, antes do mínimo de 360 cm² e do arredondamento de <see cref="Column"/>.</summary>
+    public static double ColumnArea(double influenceArea, int floorsAbove, double fck, ColumnPosition position, double floorLoad = 12, double roofLoad = 1.5)
+    {
         if (!(influenceArea > 0) || floorsAbove < 0 || !(fck > 0))
             throw new ArgumentException("Exige área de influência e fck maiores que zero e pavimentos acima não negativos.");
         var nd = 1.4 * influenceArea * (floorLoad * (floorsAbove + 0.7) + roofLoad);
         var fcd = 0.85 * fck * 1000 / 1.4;
         var sigma = fcd + 0.02 * (420_000 - fcd);
         var gamma = position switch { ColumnPosition.Corner => 3.4, ColumnPosition.Edge => 2.2, _ => 1.4 };
-        var area = Math.Max(gamma * nd / sigma, 0.036);
-        var b = Math.Max(width ?? Up(Math.Sqrt(area), 0.05), 0.19);
-        return (b, Math.Max(b, Up(area / b, 0.05)));
+        return gamma * nd / sigma;
     }
 
     /// <summary>
