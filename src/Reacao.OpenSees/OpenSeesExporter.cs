@@ -1189,9 +1189,9 @@ public static partial class OpenSeesExporter
                     Block("casca de placa fina (Kirchhoff)", "Os elementos de placa fina do OpenSees (ShellDKGQ, ShellDKGT) têm outra membrana; a ponte exporta só a casca de Mindlin.", me);
                 }
 
-                if (s.IsTriangle && (HasGeometricStiffness || _analyses.Any(a => a is LargeDisplacementRequest) || s.FoundationModulus > 0))
+                if (s.IsTriangle && (_analyses.Any(a => a is BucklingRequest) || s.FoundationModulus > 0))
                 {
-                    Block("casca triangular em 2ª ordem, flambagem, grandes deslocamentos ou sobre base elástica", "O triângulo (ASDShellT3) passa pela ponte na estática de 1ª ordem e na modal.", me);
+                    Block("casca triangular na flambagem ou sobre base elástica", "A rigidez geométrica e a base que a ponte monta são do quadrilátero; o triângulo (ASDShellT3) passa nas outras análises.", me);
                 }
 
                 if (BlockCount != before)
