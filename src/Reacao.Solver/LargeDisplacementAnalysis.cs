@@ -1246,7 +1246,9 @@ public static class LargeDisplacementAnalysis
             Roundoff = model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area)
                 .Concat(_shells.Select(sh => sh.MembraneRigidity))
                 .Concat(model.Solids.Select(so => so.Material.ElasticModulus * Math.Pow(so.Volume, 2.0 / 3)))
-                .Max() * 1e-3;
+                .Max() * (model.Members.Any(m => m.OffsetAtStart != Vector3.Zero || m.OffsetAtEnd != Vector3.Zero) ? 1e-2 : 1e-3);
+            // O braço do trecho rígido soma cancelamento na força interna: o piso do resíduo sobe 10 vezes (ponte OpenSees,
+            // pórticos espaciais sorteados paravam em 1e-8 kN com forças de alguns kN).
             _holdStiffness = model.Members.Select(m => m.Material.ElasticModulus * m.Section.Area / m.Length)
                 .Concat(model.Shells.Select(sh => sh.Material.ElasticModulus * sh.Thickness))
                 .Concat(model.Solids.Select(so => so.Material.ElasticModulus * Math.Pow(so.Volume, 1.0 / 3)))
