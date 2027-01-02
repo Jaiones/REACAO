@@ -488,6 +488,31 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             return Nbr8800Torsion.StressRatio(sigma, shear, steel);
         }
 
+        // Viga mista: as tensões do perfil sozinho com o momento inteiro não valem (a laje leva a compressão). Interação pelos
+        // aproveitamentos, como no tubo (5.5.2.2): (flexão da seção mista + σ_w/(f_y/γ_a1)) + (cortante + τ_T/τ_Rd)².
+        if (result.Checks.Any(c => c.Id == "nbr8800.mista"))
+        {
+            var atPeak = peak;
+            var (tauT, sigmaW) = (Math.Abs(atPeak.F.T) * tm / j, warping(atPeak.Combination));
+            var (ut, uw) = (tauT / (0.6 * steel.Fy / Nbr8800.GammaA1), sigmaW / (steel.Fy / Nbr8800.GammaA1));
+            var um = U(c => c.Id is "nbr8800.mista" || c.Id.StartsWith("nbr8800.flexao", StringComparison.Ordinal));
+            var uv = U(c => c.Id.StartsWith("nbr8800.cortante", StringComparison.Ordinal));
+            var value = um + uw + Math.Pow(uv + ut, 2);
+            var step = new CalcStep
+            {
+                Id = "nbr8800.torcao.interacao",
+                Title = "Interação com a torção (viga mista)",
+                Formula = "(M_Sd/M_Rd + σ_w/(f_y/γ_a1)) + (V_Sd/V_Rd + τ_T/(0,6·f_y/γ_a1))² ≤ 1,0",
+                Symbols = [new("M_Sd/M_Rd", um, "", "maior da barra, seção mista"), new("σ_w", sigmaW, "kN/m²", "empenamento, limite superior T_máx·W_n/(λ·C_w)"),
+                    new("V_Sd/V_Rd", uv, "", "maior da barra"), new("τ_T", tauT, "kN/m²", "Saint-Venant, T·t_máx/J")],
+                Value = value,
+                Norm = Nbr8800.Ref("5.5.2.2"),
+                Comment = "Aproveitamentos nos piores pontos de cada esforço, a favor da segurança; a flexão é a da viga mista, não a do perfil sozinho.",
+                Verdict = new TrailVerdict(value <= 1, value),
+            };
+            return With("nbr8800.torcao", "Torção (viga mista)", (atPeak.Combination, atPeak.F), step);
+        }
+
         (string C, SectionForces F) worstAt = all.MaxBy(Ratio);
         var governing = StressesAt(worstAt);
         var worst = (At: worstAt, Step: Nbr8800Torsion.Stresses(governing.Sigma, governing.Tau, steel), governing.Tau);

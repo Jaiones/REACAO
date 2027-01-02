@@ -13,7 +13,7 @@ public sealed record SteelDeckData(double AlturaForma, double EspessuraCapa, dou
 /// Gerador de prédio de aço de andares (roteiro 5.2d), o mesmo da tela (<see cref="GeneratorEdits.SteelBuilding"/>):
 /// pilares contínuos, vigas principais em X divididas pelas secundárias, vigas em Y, vigas rotuladas, X de
 /// contraventamento, diafragma e um pano de carga por vão em cada piso. Com <see cref="Laje"/>, as vigas recebem o critério
-/// de viga mista. Só geometria, seções, apoios e critérios.
+/// de viga mista e cada vão ganha a laje de steel deck no lugar do pano de piso. Só geometria, seções, apoios e critérios.
 /// </summary>
 public sealed record SteelBuildingOp(IReadOnlyList<double> VaosX, IReadOnlyList<double> VaosY, IReadOnlyList<double> Alturas, string SecaoPilar,
     string SecaoViga, string SecaoSecundaria, string SecaoContraventamento, string Material, string Apoio = "rotula", int Secundarias = 2,
@@ -28,8 +28,9 @@ public sealed record SteelBuildingOp(IReadOnlyList<double> VaosX, IReadOnlyList<
             .GroupBy(m => m.Criterion?.Name ?? "—")
             .Select(g => new ProposalChange($"{g.Key}: {g.Count()} barras novas", "—", $"{g.First().Section.Name}, {Label(g.First().Material)}"))
             .ToList();
-        changes.Add(new ProposalChange("pisos", "—", $"{after.Diaphragms.Count - d.Diaphragms.Count} diafragmas rígidos, " +
-            $"{after.LoadPanels.Count - d.LoadPanels.Count} panos de carga numa direção (ao longo de X, apoiados nas secundárias)"));
+        changes.Add(new ProposalChange("pisos", "—", $"{after.Diaphragms.Count - d.Diaphragms.Count} diafragmas rígidos, " + (after.Plates.Count > d.Plates.Count
+            ? $"{after.Plates.Count - d.Plates.Count} lajes de steel deck (nervuras ao longo de X, faixas apoiadas nas secundárias; o peso entra no peso próprio, a carga de uso vai por carga_laje)"
+            : $"{after.LoadPanels.Count - d.LoadPanels.Count - 2 * Alturas.Count * (VaosX.Count + VaosY.Count)} panos de carga numa direção (ao longo de X, apoiados nas secundárias)")));
         if (Laje is { } l)
             changes.Add(new ProposalChange("vigas", "—", $"viga mista: fôrma {F(l.AlturaForma)} m, capa {F(l.EspessuraCapa)} m, f_ck {F(l.Fck)} MPa, " +
                 $"pinos ø{F(l.DiametroPino * 1000)} mm a cada {F(l.EspacamentoPinos)} m, não escorada"));
