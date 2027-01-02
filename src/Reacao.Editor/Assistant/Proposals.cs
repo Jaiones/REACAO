@@ -228,7 +228,7 @@ public abstract record ProposalOperation
 
     /// <summary>Material pelo nome: um já usado no modelo ou um aço do catálogo.</summary>
     /// <summary>Nome do material como o usuário vê na diferença: o pré-moldado leva o sufixo, porque o nome é o da classe.</summary>
-    private protected static string Label(Material m) => m.Kind == MaterialKind.PrecastConcrete ? $"{m.Name} pré-moldado" : m.Name;
+    private protected static string Label(Material m) => m.Kind == MaterialKind.PrecastConcrete && !m.Name.Contains("pré-moldado", StringComparison.OrdinalIgnoreCase) ? $"{m.Name} pré-moldado" : m.Name;
 
     private protected static Material ResolveMaterial(ModelDocument d, string? name)
     {

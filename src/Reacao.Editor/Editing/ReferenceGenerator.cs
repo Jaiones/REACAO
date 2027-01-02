@@ -122,8 +122,32 @@ public static partial class ReferenceGenerator
                 throw new InvalidOperationException($"Eixo repetido: {a}.");
             if (Duplicate(levels.Select(l => l.Name)) is { } l)
                 throw new InvalidOperationException($"Nível repetido: {l}.");
-            return d with { GridAxes = [.. axes], Levels = [.. levels.OrderBy(x => x.Elevation)] };
+            var next = d with { GridAxes = [.. axes], Levels = [.. levels.OrderBy(x => x.Elevation)] };
+            var shift = LevelShifts(d, levels);
+            if (shift.Count == 0)
+                return next;
+            var nodes = next.Nodes.SetItems(shift.Select(p => KeyValuePair.Create(p.Key, new Node(p.Key, d.Nodes[p.Key].X, d.Nodes[p.Key].Y, d.Nodes[p.Key].Z + p.Value))));
+            return DrawEdits.SurfacesFollowNodes(next, next with { Nodes = nodes });
         });
+
+    /// <summary>
+    /// Nós que andam quando um nível muda de cota (mesmo nome, cota nova): os que estão na cota antiga vão junto, como no
+    /// pé-direito do Eberick e do Revit. Sem isso, trocar 2,80 por 3,00 nos níveis mudava só a linha de referência, e a
+    /// estrutura ficava na cota antiga sem aviso (passeio de revisão da casa, 02/01). Nó → quanto sobe (m).
+    /// </summary>
+    public static IReadOnlyDictionary<int, double> LevelShifts(ModelDocument d, IReadOnlyList<Level> levels)
+    {
+        var changed = d.Levels.Select(old => (old.Elevation, New: levels.FirstOrDefault(l => l.Name == old.Name)))
+            .Where(x => x.New is not null && Math.Abs(x.New.Elevation - x.Elevation) > Classification.Tolerance)
+            .Select(x => (From: x.Elevation, By: x.New!.Elevation - x.Elevation)).ToList();
+        var result = new Dictionary<int, double>();
+        if (changed.Count == 0)
+            return result;
+        foreach (var n in d.Nodes.Values)
+            if (changed.FirstOrDefault(c => Math.Abs(n.Z - c.From) <= Classification.Tolerance) is { By: not 0 } c)
+                result[n.Id] = c.By;
+        return result;
+    }
 
     /// <summary>Nome do nível na cota, se houver (tolerância de 1 mm).</summary>
     public static string? LevelAt(ModelDocument d, double z) =>

@@ -73,7 +73,7 @@ public static class LinearStaticAnalysis
         if (limited.Count == 0 && !oneSided)
         {
             // Outra carga ou outro conjunto de contatos na mesma malha: a ordem de eliminação da anterior serve.
-            var once = new SolveOptions { Factors = factors, Ordering = factors?.Latest, Case = Data(factors) };
+            var once = new SolveOptions { Factors = factors, Ordering = factors?.Latest, Case = Data(factors), OnlyResult = true };
             var single = RunOnce(model, loadCase, once, out _);
             nearby = once.Nearby;
             single.Factor = nearby is null ? null : new WeakReference<Cholesky>(nearby);
@@ -94,12 +94,22 @@ public static class LinearStaticAnalysis
         factors ??= new FactorCache();
         var data = Data(factors);
         var turns = new OneSidedTurns();
+        // Tentativa que não fica: bastam os alongamentos, e os esforços das barras e das cascas não são calculados.
+        HashSet<int> wanted = [];
+        bool Discard(IReadOnlyDictionary<int, double> elongation)
+        {
+            wanted = Forbidden(limited, elongation);
+            wanted.ExceptWith(turns.Neutral);
+            return !wanted.SetEquals(inactive);
+        }
+
         for (var iteration = 0; iteration < MaxAxialLimitIterations + 2 * limited.Count; iteration++)
         {
             solves++;
             SolveOptions Options(bool slack) =>
-                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack, Factors = factors, Case = data, Ordering = ordering };
-            AnalysisResult result;
+                new() { Inactive = inactive, HalvePairs = true, FoundationContact = contact, LiftedShells = liftedShells, SlackStiffness = slack, Factors = factors, Case = data, Ordering = ordering,
+                    OnlyResult = true, Discard = oneSided ? null : Discard };
+            AnalysisResult? result;
             Snapshot snapshot;
             MechanismException? mechanism = null;
             SolveOptions used;
@@ -118,7 +128,13 @@ public static class LinearStaticAnalysis
             }
 
             ordering ??= used.Nearby;
-            var next = Forbidden(limited, snapshot);
+            if (result is null)
+            {
+                inactive = turns.Next(inactive, wanted);
+                continue;
+            }
+
+            var next = Forbidden(limited, snapshot.Elongation);
             next.ExceptWith(turns.Neutral);
             var nextContact = snapshot.FoundationContact;
             var sameContact = contact is null
@@ -203,12 +219,12 @@ public static class LinearStaticAnalysis
     /// Barras de um só sentido que ficariam com o esforço proibido, pelo alongamento entre as extremidades menos o
     /// alongamento imposto (esticador, retração, temperatura).
     /// </summary>
-    internal static HashSet<int> Forbidden(IEnumerable<Member> limited, Snapshot snapshot)
+    internal static HashSet<int> Forbidden(IEnumerable<Member> limited, IReadOnlyDictionary<int, double> elongation)
     {
         var result = new HashSet<int>();
         foreach (var m in limited)
         {
-            var stretch = snapshot.Elongation[m.Id];
+            var stretch = elongation[m.Id];
             var tolerance = 1e-12 * m.Length;
             if (m.AxialLimit == AxialLimit.TensionOnly ? stretch < -tolerance : stretch > tolerance)
             {
@@ -404,10 +420,53 @@ public static class LinearStaticAnalysis
                 _stored += stored;
                 while (_entries.Count > 1 && (_entries.Count > Capacity || _stored > MaxStored))
                 {
-                    _stored -= _entries.Last!.Value.Stored;
+                    var gone = _entries.Last!.Value;
+                    _stored -= gone.Stored;
                     _entries.RemoveLast();
+                    foreach (var key in _assembled.Where(a => ReferenceEquals(a.Value.Factor, gone.Factor)).Select(a => a.Key).ToList())
+                        _assembled.Remove(key);
                 }
 
+            }
+        }
+
+        // Fatorações pelo conjunto de barras desligadas, que já diz a matriz: a repetida não é montada nem conferida de novo.
+        // Saem junto com a fatoração.
+        private readonly Dictionary<string, Assembled> _assembled = [];
+
+        /// <summary>O sistema já montado e fatorado com este conjunto de barras desligadas; nulo sem ele ou se o modelo mudou.</summary>
+        internal Assembled? Ready(StructuralModel model, string key)
+        {
+            lock (_entries)
+            {
+                if (!_assembled.TryGetValue(key, out var ready) || !ready.Of(model))
+                {
+                    return null;
+                }
+
+                for (var e = _entries.First; e is not null; e = e.Next)
+                {
+                    if (ReferenceEquals(e.Value.Factor, ready.Factor))
+                    {
+                        _entries.Remove(e);
+                        _entries.AddFirst(e);
+                        Hits++;
+                        return ready;
+                    }
+                }
+
+                return null;
+            }
+        }
+
+        internal void Remember(string key, Assembled assembled)
+        {
+            lock (_entries)
+            {
+                if (_entries.Any(e => ReferenceEquals(e.Factor, assembled.Factor)))
+                {
+                    _assembled[key] = assembled;
+                }
             }
         }
 
@@ -542,6 +601,7 @@ public static class LinearStaticAnalysis
             lock (_entries)
             {
                 _entries.Clear();
+                _assembled.Clear();
                 _stored = 0;
                 _caseEnds.Clear();
             }
@@ -563,6 +623,33 @@ public static class LinearStaticAnalysis
                 _expected = null;
             }
         }
+    }
+
+    /// <summary>
+    /// O que a solução de outra carga com a mesma rigidez aproveita: a fatoração, as rotações travadas e as linhas da rigidez nos
+    /// apoios, para as reações. As partes do modelo são conferidas: a malha de uma ligação tira e põe barras no mesmo modelo.
+    /// </summary>
+    internal sealed class Assembled(StructuralModel model, Cholesky factor, List<(int[] Dofs, double[] Direction, double Stiffness)> locks, Dictionary<int, SparseRow> supportRows)
+    {
+        private readonly object[] _parts = Parts(model).ToArray();
+
+        public Cholesky Factor => factor;
+
+        public List<(int[] Dofs, double[] Direction, double Stiffness)> Locks => locks;
+
+        public Dictionary<int, SparseRow> SupportRows => supportRows;
+
+        public bool Of(StructuralModel other) => Parts(other).SequenceEqual(_parts, ReferenceEqualityComparer.Instance);
+
+        private static IEnumerable<object> Parts(StructuralModel m) => m.Nodes.Concat<object>(m.Members).Concat(m.Shells).Concat(m.Supports).Concat(m.BracingPairs);
+
+        /// <summary>
+        /// Se o conjunto de barras desligadas basta para dizer a rigidez: sem base elástica (o contato a muda), sólidos, grupos de
+        /// estacas, restrições entre nós nem apoio inclinado.
+        /// </summary>
+        public static bool Applies(StructuralModel m) => m.Solids.Count == 0 && m.PileGroups.Count == 0 && m.Diaphragms.Count == 0 && m.RigidBodies.Count == 0
+            && m.EqualConstraints.Count == 0 && m.Supports.All(s => s.Axes is null) && m.Members.All(x => x.Foundation is not { IsActive: true })
+            && m.Shells.All(x => x.FoundationModulus <= 0);
     }
 
     /// <summary>
@@ -754,6 +841,15 @@ public static class LinearStaticAnalysis
         /// resolução volta aqui.
         /// </summary>
         public double[]? Start { get; set; }
+
+        /// <summary>Quem chama só usa o resultado: a rigidez repetida não é montada, e a da <see cref="Snapshot"/> pode vir vazia.</summary>
+        public bool OnlyResult { get; init; }
+
+        /// <summary>
+        /// Recebe os alongamentos das barras de um só sentido assim que o sistema é resolvido; verdadeiro descarta a tentativa, e a
+        /// resolução devolve nulo sem calcular o resto.
+        /// </summary>
+        public Func<IReadOnlyDictionary<int, double>, bool>? Discard { get; init; }
 
         /// <summary>Fatoração de matriz parecida que só empresta a ordem de eliminação (o sistema é sempre fatorado).</summary>
         public Cholesky? Ordering { get; init; }
@@ -1086,7 +1182,11 @@ public static class LinearStaticAnalysis
         var plainShells = shared is not null && options.ShellScale is null && model.Shells.All(x => x.FoundationModulus <= 0);
         var assembled = plainShells && options.AxialForces is not null && options.Connections is null && options.Inactive.Count == 0;
         var keepShells = assembled || (plainShells && model.Shells.Count > 0);
-        var k = assembled ? shared!.ElasticStiffness(model, index, nDof).Clone()
+        // A rigidez deste conjunto de barras desligadas já montada e fatorada: só as cargas mudam.
+        var readyKey = options.OnlyResult && options.Factors is not null && Assembled.Applies(model)
+            ? $"{plane}|{options.SlackStiffness}|{string.Join(",", options.Inactive.Order())}" : null;
+        var ready = readyKey is null || loadCase.SupportDisplacements.Count > 0 ? null : options.Factors!.Ready(model, readyKey);
+        var k = ready is not null ? new SparseMatrix(0) : assembled ? shared!.ElasticStiffness(model, index, nDof).Clone()
             : keepShells ? shared!.ShellStiffness(model, index, nDof).Clone() : new SparseMatrix(nDof);
         var f = new double[nDof];
         var wantsExtra = options.Mass is not null
@@ -1320,7 +1420,7 @@ public static class LinearStaticAnalysis
             for (var i = 0; i < MemberMatrices.Size; i++)
             {
                 f[map[i]] -= feg[i];
-                for (var j = 0; j < MemberMatrices.Size && !(present && ReferenceEquals(kg, cache.Global) && unitGeometric is null); j++)
+                for (var j = 0; j < MemberMatrices.Size && ready is null && !(present && ReferenceEquals(kg, cache.Global) && unitGeometric is null); j++)
                 {
                     var value = (present ? kg[i, j] - cache.Global[i, j] : kg[i, j]) + (unitGeometric is null ? 0 : geometricAxial * unitGeometric[i, j]);
                     if (value != 0)
@@ -1684,7 +1784,7 @@ public static class LinearStaticAnalysis
             for (var i = 0; i < size; i++)
             {
                 f[map[i]] += fe[i];
-                for (var j = 0; j < size && !keepShells; j++)
+                for (var j = 0; j < size && !keepShells && ready is null; j++)
                 {
                     k.Add(map[i], map[j], ke[i, j]);
                 }
@@ -2049,7 +2149,7 @@ public static class LinearStaticAnalysis
             }
         }
 
-        var locks = FindNullRotations(nodes, index, k, springs, skipLock);
+        var locks = ready?.Locks ?? FindNullRotations(nodes, index, k, springs, skipLock);
         var ignoredMoment = new double[3];
         // Resto de arredondamento da montagem (10⁻⁴⁹ kN·m, por exemplo) sai do sistema sem aviso.
         var roundoff = 1e-9 * f.Select(Math.Abs).DefaultIfEmpty(0).Max();
@@ -2100,7 +2200,7 @@ public static class LinearStaticAnalysis
         }
 
         var nf = free.Length;
-        var kff = new SparseMatrix(nf);
+        var kff = new SparseMatrix(ready is null ? nf : 0);
         var ff = new double[nf];
         for (var i = 0; i < nf; i++)
         {
@@ -2117,6 +2217,11 @@ public static class LinearStaticAnalysis
             }
 
             ff[i] = fi;
+            if (ready is not null)
+            {
+                continue;
+            }
+
             var row = k.Row(free[i]);
             kff.Row(i).Reserve(row.Count);
             foreach (var (column, value) in row)
@@ -2134,7 +2239,7 @@ public static class LinearStaticAnalysis
             }
         }
 
-        foreach (var (dofs, v, stiffness) in locks)
+        foreach (var (dofs, v, stiffness) in ready is null ? locks : [])
         {
             for (var i = 0; i < dofs.Length; i++)
             {
@@ -2185,7 +2290,7 @@ public static class LinearStaticAnalysis
                 }
                 else
                 {
-                    var chol = options.Factors?.Find(kq);
+                    var chol = ready?.Factor ?? options.Factors?.Find(kq);
                     var refined = chol is null && options.Nearby is { } nearby && nearby.Size == kq.Size
                         ? Refine(kq, nearby, fq, options.Start?.Length == kq.Size ? options.Start : null)
                         : null;
@@ -2209,6 +2314,11 @@ public static class LinearStaticAnalysis
 
                         options.Nearby = chol;
                         uq = chol.Solve(fq);
+                        if (readyKey is not null && ready is null)
+                        {
+                            options.Factors!.Remember(readyKey, new Assembled(model, chol, locks,
+                                Enumerable.Range(0, nDof).Where(d => supported[d]).ToDictionary(d => d, d => k.Row(d).Clone())));
+                        }
                     }
 
                     options.Start = uq;
@@ -2268,7 +2378,7 @@ public static class LinearStaticAnalysis
                 if (supported[d])
                 {
                     var sum = -f[d] + passed.GetValueOrDefault(d);
-                    foreach (var (j, value) in k.Row(d))
+                    foreach (var (j, value) in ready is null ? k.Row(d) : ready.SupportRows[d])
                     {
                         sum += value * u[j];
                     }
@@ -2302,6 +2412,15 @@ public static class LinearStaticAnalysis
             Array.Copy(ToGlobalAxes(s.Axes!, local), 0, u, a, DofPerNode);
         }
 
+        double Stretch(Member m, double[] ul) => ul[6] - ul[0] - (memberLoads.TryGetValue(m.Id, out var imposed) ? imposed.Elongation : 0);
+
+        if (options.Discard is { } discard && discard(model.Members.Where(m => m.AxialLimit != AxialLimit.None).ToDictionary(m => m.Id,
+                m => Stretch(m, MemberMatrices.Multiply(memberData[m.Id].B, memberData[m.Id].Map.Select(d => u[d]).ToArray())))))
+        {
+            snapshot = null!;
+            return null!;
+        }
+
         // Esforços de extremidade e reação da base elástica
         var elongation = new Dictionary<int, double>();
         var endForces = new Dictionary<int, MemberEndForces>();
@@ -2321,7 +2440,7 @@ public static class LinearStaticAnalysis
             var ug = data.Map.Select(d => u[d]).ToArray();
             var ul = MemberMatrices.Multiply(data.B, ug);
             // Alongamento que dá esforço: o cinemático menos o imposto (esticador, retração, temperatura).
-            elongation[m.Id] = ul[6] - ul[0] - (memberLoads.TryGetValue(m.Id, out var imposed) ? imposed.Elongation : 0);
+            elongation[m.Id] = Stretch(m, ul);
             // Barra desligada: esforço nulo (nem a rigidez residual nem a carga que a barra frouxa leva aos nós são
             // resultado dela).
             var fl = off.Contains(m.Id) ? new double[MemberMatrices.Size] : MemberMatrices.Multiply(data.KLocal, ul);

@@ -112,6 +112,5 @@
   "design.section.norm": "Code",
   "design.norm.default": "default",
   "design.norm.note": "Fields of the material's code that apply only to the chosen members, over the type's criterion. Empty returns to the criterion value.",
-  "design.norm.unlinked": "Link the members to a criterion (Type tab) to change these fields.",
   "edit.memberOptions": "code fields on the member"
 }

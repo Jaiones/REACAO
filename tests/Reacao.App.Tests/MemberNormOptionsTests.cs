@@ -36,7 +36,6 @@ public sealed class MemberNormOptionsTests : IDisposable
         _s.Vm.Session.History.Execute(CriterionEdits.LinkByRole(ids, [MaterialKind.CastInPlaceConcrete]));
         _s.Vm.OpenMemberDesign();
         Assert.True(w.HasNormOptions);
-        Assert.True(w.OptionsLinked);
         var exposure = w.NormOptions.OfType<DesignText>().First(t => t.Label.StartsWith("Classe de agressividade", StringComparison.Ordinal));
         Assert.DoesNotContain(w.NormOptions.OfType<DesignText>(), t => t.Label.StartsWith("Comprimento equivalente", StringComparison.Ordinal)); // é do MemberDesign
 
