@@ -43,7 +43,7 @@ selecionar no desenho onde ela está. A coluna Situação aponta:
 - **Sem item da biblioteca**: foi digitada. Escolha um item na Biblioteca e use **Identificar como…** para dar nome a
   ela, sem mudar o valor.
 
-Peso próprio, vento, sismo e imperfeições ficam de fora.
+Peso próprio e imperfeições ficam de fora. O vento e o sismo aparecem um caso por vez, no fim da lista do filtro: no vento, cada pano é pintado pela pressão normal a ele (positiva no sentido do eixo z local, com a média e, havendo zonas, a menor e a maior) e a linha dá a força normal; no sismo, as forças aparecem nos nós.
 
 ![Conferência das cargas](imagens/conferir-cargas.png)
 
