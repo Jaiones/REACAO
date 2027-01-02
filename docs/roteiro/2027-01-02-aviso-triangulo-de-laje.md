@@ -1,0 +1,1 @@
+- Motor: aviso ao abrir nas lajes malhadas com triângulos e nas cascas triangulares calculadas antes do #1814 (triângulo com cortante estabilizado; Lyly, Stenberg e Vihinen, 1993).
