@@ -198,6 +198,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 184. #1730: Vigas de concreto: verifique de novo e refaça as barras (a tração normal não entrava no ponto de corte das barras nem na ancoragem do apoio de extremidade, que pede (aℓ/d)·Vd + Nd, NBR 6118:2023, 18.3.2.4; e a barra que descia para a segunda camada podia deixar a armadura abaixo da pedida sem aviso).
 185. #1730: Vigas-parede com torção: verifique de novo (as bielas não somavam a compressão da torção, NBR 6118:2023, 17.7.2.2, e a viga saía como atendida).
 186. #1796: Vigas de rolamento: verifique de novo (a força transversal da ponte age no topo do trilho e o modelo não tem essa torção; o momento em y ia para a seção inteira, e agora só a mesa superior o leva: a viga da galeria passou de 96 % a 103 % e foi trocada).
+187. #1796: Barras de madeira com f_c0,k no material abaixo do da classe: verifique de novo (a cortante, a flambagem e a flecha usavam f_v0,k, E_0 e G da classe; agora caem com o f_c0,k, NBR 7190-1:2022).
 
 ### Aço e estabilidade (v0.4)
 
