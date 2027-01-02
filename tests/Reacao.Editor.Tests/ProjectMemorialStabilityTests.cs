@@ -16,7 +16,7 @@ namespace Reacao.Editor.Tests;
 // massa dos perfis sobre a área em planta.
 public sealed class ProjectMemorialStabilityTests
 {
-    private static (StructuralModel Model, LoadCase G, LoadCase W) Frame(double gravity = 150)
+    internal static (StructuralModel Model, LoadCase G, LoadCase W) Frame(double gravity = 150)
     {
         var m = new StructuralModel();
         var steel = new Material("A572", 2.0e8, 78.5, 7.7e7, 1.2e-5, 7.85) { Kind = MaterialKind.Steel };
