@@ -452,7 +452,8 @@ public static class ConnectionChoices
             && !why.StartsWith("não cabe entre as mesas do pilar", StringComparison.Ordinal)).ToList();
         if (tested.Count > 0 && tested.All(r => r.Reason == continuous))
         {
-            var face = j.Face switch { SupportFace.ColumnWeb => "na alma do pilar", SupportFace.GirderWeb => "na alma da viga de apoio", _ => "na mesa do pilar" };
+            // Só o pilar tubular tem um tipo único (a chapa de cisalhamento).
+            var face = j.Face switch { SupportFace.ColumnWeb => "na alma do pilar", SupportFace.GirderWeb => "na alma da viga de apoio", _ => ranked.Count == 1 ? "no pilar tubular" : "na mesa do pilar" };
             return $"a ponta da viga é contínua no cálculo e não há modelo pronto rígido {face}; solte a ponta (articulada) ou use a ligação genérica";
         }
 

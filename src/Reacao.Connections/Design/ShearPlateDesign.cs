@@ -121,8 +121,9 @@ public static class ShearPlateDesign
     /// <param name="supportSteel">Aço do apoio.</param>
     /// <param name="axial">|N_Sd| da viga na ligação (kN): soma ao parafuso, à solda e confere a chapa e a alma à tração
     /// (SCI P358, amarração da chapa de cisalhamento).</param>
+    /// <param name="tube">O apoio é a parede de um pilar tubular, que leva as contas da alma (SCI P358, Check 10).</param>
     public static CalcStep Check(ShearPlateConnection c, double beamWeb, ConnectionSteel beamSteel, double shear, double beamDepth = 0,
-        double supportThickness = 0, ConnectionSteel? supportSteel = null, double axial = 0)
+        double supportThickness = 0, ConnectionSteel? supportSteel = null, double axial = 0, bool tube = false)
     {
         ArgumentNullException.ThrowIfNull(c);
         if (!(beamWeb > 0) || !(shear >= 0))
@@ -226,19 +227,19 @@ public static class ShearPlateDesign
             Verdict = new TrailVerdict(0.7 * w.Leg >= ratio * p.Thickness - 1e-9, ratio * p.Thickness / (0.7 * w.Leg)),
         });
 
-        if (supportThickness > 0 && c.Face != SupportFace.ColumnFlange)
+        if (supportThickness > 0 && (tube || c.Face != SupportFace.ColumnFlange))
         {
             // Alma do apoio: cisalhamento local nos dois lados da chapa e punção (SCI P358, Check 10, uma viga apoiada).
             var support = ConnectionMaterials.Steel(supportSteel ?? beamSteel);
             var area = p.Height * supportThickness;
-            root.Add(Nbr8800Connections.ElementShear(area, area, support, shear / 2).Trail.Titled("Cisalhamento local da alma do apoio"));
+            root.Add(Nbr8800Connections.ElementShear(area, area, support, shear / 2).Trail.Titled($"Cisalhamento local da {(tube ? "parede do tubo" : "alma do apoio")}"));
             var punching = supportThickness * support.Fu / (plate.Fy * Nbr8800.GammaA2);
             root.Add(new CalcStep
             {
                 Id = Prefix + ".puncao",
-                Title = "Punção da alma do apoio pela chapa",
+                Title = $"Punção da {(tube ? "parede do tubo" : "alma do apoio")} pela chapa",
                 Formula = "t_p ≤ t_2·f_u2/(f_yp·γ_a2)",
-                Symbols = new[] { new TrailSymbol("t_2", supportThickness, "m", "alma do apoio"), new TrailSymbol("t_p", p.Thickness, "m", "chapa") },
+                Symbols = new[] { new TrailSymbol("t_2", supportThickness, "m", tube ? "parede do tubo" : "alma do apoio"), new TrailSymbol("t_p", p.Thickness, "m", "chapa") },
                 Value = p.Thickness,
                 Unit = "m",
                 Books = new[] { new BookReference("sci-p358", "chapa de cisalhamento, Check 10") },

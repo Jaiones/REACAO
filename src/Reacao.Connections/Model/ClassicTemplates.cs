@@ -492,6 +492,11 @@ public static class ClassicTemplates
     {
         ArgumentNullException.ThrowIfNull(model);
         var options = new List<ClassicOption>();
+        if (model.Members.FirstOrDefault(m => m.Id == supportingMember) is { } column && ConnectionChecks.TubeColumn(column) is not null)
+        {
+            return options;
+        }
+
         void Add(ClassicKind kind, bool rigid, bool welded, Func<GenericConnection> make)
         {
             try
