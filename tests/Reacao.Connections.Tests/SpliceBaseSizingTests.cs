@@ -22,6 +22,41 @@ public class SpliceBaseSizingTests
             new[] { new SectionForces(0, n, 0, 30, 0, m, 0), new SectionForces(3, n, 0, 30, 0, m, 0) };
     }
 
+    /// <summary>Trezentas combinações que variam o momento e o sinal da normal; conta as leituras.</summary>
+    private sealed class Many : IDesignForces
+    {
+        public int Reads;
+
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [.. Enumerable.Range(0, 300).Select(i => new DesignCombination($"C{i}", true))];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            Interlocked.Increment(ref Reads);
+            var i = int.Parse(combination[1..], System.Globalization.CultureInfo.InvariantCulture);
+            return [new(0, i % 2 == 0 ? -200 - i : 20 + i / 10.0, 0, 20 + i % 7, 0, 30 + i % 90, 0), new(4, 0, 0, 0, 0, 0, 0)];
+        }
+    }
+
+    // No galpão com ponte rolante (12 mil combinações) cada degrau da base relia e verificava todas: 50 s dos 154 s da proposta.
+    [Fact]
+    public void Base_com_muitas_combinacoes_passa_em_todas_lendo_os_esforcos_poucas_vezes()
+    {
+        var model = new StructuralModel();
+        var foot = model.AddNode(1, 0, 0, 0);
+        Add(model, 1, foot, model.AddNode(2, 0, 0, 4), "VS 450 x 51");
+        var forces = new Many();
+        var start = ConnectionDefaults.ColumnBase(model, 1, 1, 1);
+        Assert.Contains(ColumnBaseDesign.Each(model, forces, start).Checks, k => !k.Result.Ok);
+
+        forces.Reads = 0;
+        var sized = SpliceBaseSizing.Size(model, forces, start);
+        Assert.InRange(forces.Reads, 300, 300 * 12);
+
+        var checks = ColumnBaseDesign.Each(model, forces, sized).Checks;
+        Assert.Equal(300, checks.Count);
+        Assert.All(checks, k => Assert.True(k.Result.Ok, k.Combination));
+    }
+
     private static Member Add(StructuralModel model, int id, Node a, Node b, string profile) =>
         model.AddMember(new Member(id, a, b, new Section(profile, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, profile) },
             SteelGrades.MR250.ToCoreMaterial()));

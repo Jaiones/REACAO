@@ -9,7 +9,7 @@ namespace Reacao.Connections.Design;
 /// </summary>
 internal sealed class Reserve(IDesignForces inner) : IDesignForces
 {
-    private const double Factor = 1.03;
+    internal const double Factor = 1.03;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), IReadOnlyList<SectionForces>> _stations = new();
 
     public IReadOnlyList<DesignCombination> Combinations => inner.Combinations;
