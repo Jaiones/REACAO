@@ -377,7 +377,7 @@
         <TextBlock Text="{Binding CorbelResult}" TextWrapping="Wrap" FontSize="12.5" />
         <TextBlock Text="{l:Tr concreteModule.socket}" FontWeight="SemiBold" Margin="0,10,0,0" />
         <TextBlock Text="{l:Tr concreteModule.socket.help}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
-        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+        <Grid ColumnDefinitions="*,80" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
           <TextBlock Grid.Row="0" Text="{l:Tr concreteModule.socket.n}" TextWrapping="Wrap" VerticalAlignment="Center" />
           <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding SocketNd}" Margin="2" />
           <TextBlock Grid.Row="1" Text="{l:Tr concreteModule.socket.m}" TextWrapping="Wrap" VerticalAlignment="Center" />
@@ -398,6 +398,14 @@
           <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding SocketGap}" Margin="2" />
           <TextBlock Grid.Row="9" Text="{l:Tr concreteModule.socket.gammaN}" TextWrapping="Wrap" VerticalAlignment="Center" />
           <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding SocketGammaN}" Margin="2" />
+          <TextBlock Grid.Row="10" Text="{l:Tr concreteModule.socket.cover}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding SocketCover}" Margin="2" />
+          <TextBlock Grid.Row="11" Text="{l:Tr concreteModule.socket.footingA}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding SocketFootingA}" Margin="2" />
+          <TextBlock Grid.Row="12" Text="{l:Tr concreteModule.socket.footingB}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <TextBox Grid.Row="12" Grid.Column="1" Text="{Binding SocketFootingB}" Margin="2" />
+          <TextBlock Grid.Row="13" Text="{l:Tr concreteModule.socket.bottom}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <TextBox Grid.Row="13" Grid.Column="1" Text="{Binding SocketBottom}" Margin="2" />
         </Grid>
         <TextBlock Text="{l:Tr concreteModule.socket.interface}" />
         <ComboBox SelectedIndex="{Binding SocketInterfaceIndex}" HorizontalAlignment="Stretch">

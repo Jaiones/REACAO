@@ -117,7 +117,7 @@ public sealed partial class ConcreteMemberDesigner
         // Fundações iguais: tipo, dimensões, pilar e estacas; barras pela maior área em cada posição.
         var foundations = new List<Foundation>();
         foreach (var g in model.Foundations.GroupBy(f => (f.Kind, Cm(f.A), Cm(f.B), Cm(f.H), Cm(f.Cover), f.Fck,
-                     string.Join(";", f.Columns.Select(c => $"{Cm(c.Ap)}x{Cm(c.Bp)}")), string.Join(";", (f.Piles ?? []).Select(p => $"{Cm(p.X)},{Cm(p.Y)}"))))
+                     string.Join(";", f.Columns.Select(c => $"{Cm(c.Ap)}x{Cm(c.Bp)}")), string.Join(";", (f.Piles ?? []).Select(p => $"{Cm(p.X)},{Cm(p.Y)}")) + f.Socket))
                      .SelectMany(g => Split(g, f => (f.Bars ?? []).Sum(b => b.Count * b.Diameter * b.Diameter))))
         {
             var list = g.OrderBy(f => f.Id).ToList();
