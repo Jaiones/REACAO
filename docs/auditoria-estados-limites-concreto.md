@@ -38,7 +38,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Furo na alma | 13.2.5 e 21.3 | verificado (`FURO.nbr6118`); sem a dispensa, os banzos da abertura também (`FURO_BANZOS.nbr6118`), com as barras no detalhamento, ou a armar à mão onde não cabem (`FURO_ARMADURA`); a flecha não conta a abertura (`FURO_FLECHA`). Perto do apoio ou de outro furo, banzo fino ou esbelto, torção ou flexão lateral: pendência `FURO_SECAO_REMANESCENTE` |
 | Viga-parede biapoiada | 22.4 | verificado (`VIGA_PAREDE`) por bielas e tirantes, com o tirante e a malha no detalhamento; distribuição em 0,15·h, laços e apoio sem pilar pendentes |
 | Viga-parede contínua, dividida em barras ou com mesa | 22.4.4.1 | verificado (`VIGA_PAREDE`) **(corrigido)**: a contínua ficava sem verificação, e a biapoiada T ou L passava pela conta de viga esbelta sem aviso. As barras da contínua saem automáticas, em faixas da altura; as da dividida ficam por fazer (`VIGA_PAREDE_DETALHAMENTO`); vão que muda de seção ou atravessado por viga da mesma altura, erro `VIGA_PAREDE` |
-| Ancoragem com gancho nos apoios extremos e no topo do pilar | 9.4.2.5 e 18.3.2.4 | verificado (`ANCORAGEM_APOIO`, `ANCORAGEM_TOPO_PILAR`); α = 0,7 só com 3φ de cobrimento ao lado do gancho |
+| Ancoragem com gancho nos apoios extremos e no topo do pilar | 9.4.2.5 e 18.3.2.4 | verificado (`ANCORAGEM_APOIO`, `ANCORAGEM_TOPO_PILAR`, também no pilar em L, T e U); α = 0,7 só com 3φ de cobrimento ao lado do gancho |
 | Espaçamento livre das barras | 18.3.2.2 | nota com o local (`SpacingIssues`, #1362) |
 | Malha grossa da laje apoiada | — | pendência `MALHA_LAJE_GROSSA` |
 | Vibração | 23.3 | verificado na laje com as vigas, com a frequência crítica no critério (`LAJE_VIBRACAO`) |
@@ -51,7 +51,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Flexo-compressão oblíqua | 17.2.5, 15.8.3, 17.3.5.3 | verificado (`FLEXO_COMPRESSAO`) com As adotada |
 | Efeitos locais de 2ª ordem | 15.8 | verificado (pilar-padrão e método geral acima de λ = 90); λ > 200 dá erro `PILAR_ESBELTO` e carga acima da crítica, `PILAR_INSTAVEL` (15.8.4) |
 | Dimensão mínima | 13.2.3 | γn aplicado (nota `GAMA_N`); abaixo de 14 cm, erro `PILAR_FINO`; área abaixo de 360 cm² reprova (`AREA_MINIMA_PILAR`); o pilar que não passa diz a menor seção que atende (`PILAR_SECAO_MINIMA`) |
-| Pilar-parede | 15.9 | verificado (`PILAR_PAREDE`, faixa mais comprimida; em L, T e U, `PILAR_COMPOSTO` e `LAMINA_PILAR_PAREDE`) |
+| Pilar-parede | 15.9 e 11.3.3.4.3 | verificado (`PILAR_PAREDE`, faixa mais comprimida, com o momento mínimo também no plano; em L, T e U, `PILAR_COMPOSTO` e `LAMINA_PILAR_PAREDE`) |
 | Torção com cortante | 17.5.1, 17.7 | verificado no retangular (`TORCAO`), com o estribo e as barras e, em trecho de até 2h, `TORCAO_TRECHO_CURTO`; no circular também, pela parede equivalente em anel |
 | Força cortante | 17.4 | verificado no retangular, com os estribos no detalhamento **(corrigido)**; no circular, pela resultante, com bw = D e d = 0,8·D |
 | Armadura mínima e máxima | 17.3.5.3 | verificado (máxima 4 % Ac com emenda) |

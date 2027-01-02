@@ -219,13 +219,14 @@ public static class ConnectionSizing
     /// (<see cref="EndPlateMomentDesign.Governing"/>); zero no modelo pronto que não se mede por ele.
     /// </summary>
     public static double NormUtilization(StructuralModel model, Codes.Design.IDesignForces forces, GenericConnection g) =>
-        EndPlateMomentDesign.Governing(model, forces, g) is { } step
+        WebContinuityDesign.Need(model, forces, g) is { } need ? (need.Reserved + need.Own) / need.Thickness
+        : EndPlateMomentDesign.Governing(model, forces, g) is { } step
             ? step.All().Select(s => s.Verdict).OfType<Codes.Trail.TrailVerdict>().Select(v => v.Ok ? Math.Min(v.Utilization, 1) : Math.Max(v.Utilization, 1 + 1e-9)).DefaultIfEmpty(0).Max()
             : 0;
 
     /// <summary>
     /// As cargas da combinação última de maior momento na ponta da barra apoiada (<see cref="ConnectionForces.At"/>,
-    /// <see cref="ConnectionFem.LoadsFrom"/>); nulo sem combinação.
+    /// <see cref="ConnectionFem.LoadsFrom"/>), com a força mínima (<see cref="MinimumForce.Raise"/>); nulo sem combinação.
     /// </summary>
     /// <param name="byShear">Pela maior cortante (articuladas), no lugar do maior momento.</param>
     public static IReadOnlyList<MemberLoad>? GoverningLoads(StructuralModel model, Codes.Design.IDesignForces forces, SteelConnection c, bool byShear = false)
@@ -237,7 +238,7 @@ public static class ConnectionSizing
         var governing = ends.Where(e => e.Member == c.SupportedMember)
             .MaxBy(e => byShear ? Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz)
                 : Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz));
-        return governing is null ? null : ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == governing.Combination));
+        return governing is null ? null : MinimumForce.Raise(model, forces, c, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == governing.Combination)));
     }
 
     /// <summary>
@@ -263,7 +264,7 @@ public static class ConnectionSizing
             mine.MaxBy(e => Math.Abs(e.Forces.N))!,
         };
         return [.. picks.Select(p => p.Combination).Distinct()
-            .Select(name => (name, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == name))))];
+            .Select(name => (name, MinimumForce.Raise(model, forces, c, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == name)))))];
     }
 
     /// <summary>Chave de agrupamento: tipo, espessura e diâmetro (ligações iguais depois do dimensionamento).</summary>

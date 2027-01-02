@@ -135,7 +135,7 @@ O teste `HonestVerdictTests` usa a treliça espacial da galeria. As correções 
 | Cargas, vento (panos e NBR 6123) e combinações | por proposta | por proposta |
 | Primeira verificação | 3 vigas reprovam | 1 pilar reprova; as demais barras atendem com pendência |
 | Como passar | `reacao_como_passar` no concreto retangular: mesma largura, altura de 5 em 5 cm com o cálculo refeito | `reacao_como_passar` refaz o cálculo e dá o perfil; flecha L/350, laje travando a mesa de cima a cada 50 cm (`criterio_aco` com `mesa`) e P-Delta (`segunda_ordem`) ditos pelo usuário |
-| Ligações | não há | `gerar_ligacoes`: o cartão já avisa as 23 articuladas em ponta contínua (vigas na alma do pilar), e cada reprovada traz o motivo e as saídas. O usuário articula as vigas e o refazer deixa 53 atendendo. As 2 bases que reprovam dizem que é o momento no eixo fraco do pilar estreito; o usuário troca os pilares por HP 250 x 62, o refazer refaz as bases e as 55 ligações atendem |
+| Ligações | não há | `gerar_ligacoes`: a viga contínua na alma do pilar recebe a ligação rígida das chapas de continuidade (desde 02/01/2027), e 56 das 57 ligações atendem. A que reprova é uma base, que diz que é o momento no eixo fraco do pilar estreito; o usuário articula as vigas, o refazer refaz a base e as 57 atendem |
 | Fundações | `dimensionar_sapatas` com solo, fck e aterro do usuário: as 9 atendem (pendências de deslizamento e cobrimento do pilar enterrado) | o mesmo |
 | Memorial em PDF | gravado | gravado |
 

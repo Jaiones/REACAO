@@ -168,6 +168,83 @@ public class OpenFoamWindCasesTests
         Assert.Equal(-0.15, OpenFoamWindTunnel.WithoutNeighbors(with, bare, [0.2, -0.3], [2]).Panels[1].Cp);
     }
 
+    /// <summary>
+    /// Pano criado depois da rodada (sem Cp guardado) levava KeyNotFound ou ficaria sem vento: com Ce na tabela, leva o
+    /// Ce em todos os Cpi, com aviso, mesmo sem a tabela como piso; sem Ce, a geração para e pede rodar de novo.
+    /// </summary>
+    [Fact]
+    public void Panel_missing_from_the_run_takes_the_table_or_stops()
+    {
+        var m = Model();
+        var ce = Nbr6123BenchmarkTests.NormCe(m, 0);
+        var full = Run(m, 0, p => ce[p]);
+        var d = full with { Run = full.Run with { Coefficients = full.Run.Coefficients.Where(c => c.Panel != 2).ToList() } };
+        var g = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [d], [0.2, -0.3]);
+        var reference = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [full], [0.2, -0.3]);
+        foreach (var (mine, theirs) in g.Cases.Zip(reference.Cases))
+        {
+            Assert.Equal(theirs.Case.PanelLoads.Single(l => l.Panel == 2).Value, mine.Case.PanelLoads.Single(l => l.Panel == 2).Value, 9);
+            Assert.EndsWith(" no lugar do túnel nos panos: 2.", mine.Case.Description, StringComparison.Ordinal);
+        }
+
+        Assert.Single(g.Warnings, w => w.StartsWith("PANO_SEM_CP: vento 0°, pano 2 ", StringComparison.Ordinal));
+        Assert.DoesNotContain(g.Warnings, w => w.StartsWith("CE_DA_TABELA", StringComparison.Ordinal));
+        var e = Assert.Throws<InvalidOperationException>(() =>
+            OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [d], [0.2], _ => new Dictionary<int, double>()));
+        Assert.Contains("pano 2", e.Message);
+    }
+
+    /// <summary>
+    /// O Ce da tabela (aviso de carga menor e piso) leva o fv da vizinhança (6.4.4): vizinho paralelo ao vento a 0°, a
+    /// 6 m da parede y = 20, aumenta a sucção das paredes laterais e não mexe no oitão de barlavento (pano 7).
+    /// </summary>
+    [Fact]
+    public void Table_Ce_includes_the_neighbour_factor()
+    {
+        var m = Model();
+        var panels = Enumerable.Range(1, 16).ToList();
+        var alone = OpenFoamWindCases.TableCe(m, Nbr6123.Edition2023, 0, panels)!;
+        m.NeighborBuildings = [new NeighborBuilding([new(0, 26, 0), new(40, 26, 0), new(40, 36, 0), new(0, 36, 0)], 6)];
+        var near = OpenFoamWindCases.TableCe(m, Nbr6123.Edition2023, 0, panels)!;
+        Assert.Equal(alone[7], near[7], 9);
+        Assert.True(near[2] < alone[2] - 0.01, $"{near[2]} contra {alone[2]}");
+    }
+
+    /// <summary>
+    /// Direção que foi ao túnel: os Cpi vêm da tabela da direção (abertura dominante no oitão de barlavento troca o
+    /// +0,2 informado por +0,5), os casos de pressão da tabela saem, e o atrito da tabela entra nos casos do túnel.
+    /// </summary>
+    [Fact]
+    public void Tunnel_direction_keeps_the_table_Cpi_and_friction()
+    {
+        var m = Model();
+        m.Wind = m.Wind! with { Directions = [0, 90], DominantOpening = new WindDominantOpening(7, 2) };
+        var table = WindCaseGenerator.Generate(m);
+        var cpi = OpenFoamWindCases.CpiAt(table, 0)!;
+        Assert.Contains(cpi, c => c > 0.2);
+        var ce = Nbr6123BenchmarkTests.NormCe(m, 0);
+        var tunnel = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, p => ce[p])], cpi);
+        var g = OpenFoamWindCases.KeepFromTable(tunnel, table, [0.0]);
+        Assert.Equal(["Vento 0° Cpi +0.5 (OpenFOAM)", "Vento 0° Cpi -0.3 (OpenFOAM)"], g.Cases.Where(c => c.Direction == 0).Select(c => c.Case.Name));
+        Assert.Equal(table.Cases.Where(c => c.Direction == 90).Select(c => c.Case.Name), g.Cases.Where(c => c.Direction == 90).Select(c => c.Case.Name));
+
+        // Galpão de 70 × 15 m (ℓ2/ℓ1 > 4): a 0° o caso de pressão da tabela tem o atrito da 6.1.5 em X global, que o túnel
+        // não dá; cada caso do túnel recebe as mesmas cargas.
+        var longShed = RidgeShortSideTests.Gable(70, 15);
+        longShed.Wind = new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.2, -0.3], Directions = [0] };
+        var longTable = WindCaseGenerator.Generate(longShed);
+        var drag = longTable.Cases[0].Case.PanelLoads.Where(l => l.Direction == LoadDirection.GlobalX).Select(l => (l.Panel, l.Value)).ToList();
+        Assert.NotEmpty(drag);
+        var longTunnel = OpenFoamWindCases.Generate(longShed, Nbr6123.Edition2023, Installation, [Run(longShed, 0, _ => -0.5)], [0.2, -0.3]);
+        var kept = OpenFoamWindCases.KeepFromTable(longTunnel, longTable, [0.0]);
+        Assert.Equal(2, kept.Cases.Count);
+        Assert.All(kept.Cases, c =>
+        {
+            Assert.Equal(drag, c.Case.PanelLoads.Where(l => l.Direction == LoadDirection.GlobalX).Select(l => (l.Panel, l.Value)));
+            Assert.Contains("atrito (6.1.5)", c.Case.Description);
+        });
+    }
+
     [Fact]
     public void Refuses_unstable_results()
     {

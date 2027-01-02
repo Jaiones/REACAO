@@ -1827,7 +1827,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             checks.Add(ProjectSteelRatio(calculated, ac, ratio, worst.Combination, worst.X, worst.Forces));
         if (!circle && Math.Max(b, h) >= 5 * Math.Min(b, h) - 1e-9)
         {
-            if (WallStrip(m, b, h, leY, leZ, edge, gammaN, concrete, ordered.Select(c => (c.Name, c.S)).ToList()) is not { } wall)
+            if (WallStrip(b, h, (leY, freeY), (leZ, freeZ), edge, gammaN, concrete, ordered.Select(c => (c.Name, c.S)).ToList()) is not { } wall)
                 return Refuse(m, "PILAR_PAREDE_ESBELTO", "Lâmina de pilar-parede com λ ≥ 90: o processo aproximado de 15.9.3 não vale; aumente a espessura ou trave a lâmina.");
             checks.Add(wall);
         }
@@ -1903,14 +1903,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// Pilar-parede (maior lado ≥ 5 vezes o menor, 15.9.1): efeito localizado de 2ª ordem pelo processo aproximado de
     /// 15.9.3. A lâmina se divide em faixas de até 3t ≤ 1 m (<see cref="WallColumn.Strips"/>); a faixa mais comprimida,
     /// com Ni de Nd e do momento no plano e o momento fora do plano por metro vezes a largura, vira pilar isolado de
-    /// espessura t com o ℓe fora do plano. null quando λ da lâmina passa de 90 (limite do processo).
+    /// espessura t com o ℓe fora do plano. O momento no plano é o da análise ou o mínimo de 11.3.3.4.3, que vale também para
+    /// pilares-parede, com a 2ª ordem. null quando λ da lâmina passa de 90 (limite do processo).
     /// </summary>
-    private static MemberCheck? WallStrip(Member m, double b, double h, double leY, double leZ, double edge, double gammaN,
+    private static MemberCheck? WallStrip(double b, double h, (double Le, bool Free) aboutY, (double Le, bool Free) aboutZ, double edge, double gammaN,
         ConcreteDesignParameters concrete, IReadOnlyList<(string Name, IReadOnlyList<SectionForces> S)> combinations)
     {
         // b no eixo y e h no z: com b comprido a lâmina fica no plano y, o momento fora do plano é My (usa h) e ℓe é o de y.
         var alongY = b >= h;
-        var (length, t, le) = alongY ? (b, h, leY) : (h, b, leZ);
+        var (length, t, (le, free), (leIn, freeIn)) = alongY ? (b, h, aboutY, aboutZ) : (h, b, aboutZ, aboutY);
         if (le * Math.Sqrt(12) / t >= 90)
             return null;
         MemberCheck? worst = null;
@@ -1922,13 +1923,23 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (!(nd > 0))
                 continue;
             Func<SectionForces, double> outOf = alongY ? f => f.My : f => f.Mz, inPlane = alongY ? f => f.Mz : f => f.My;
-            var strips = WallColumn.Strips(length, t, nd, s.Max(f => Math.Abs(inPlane(f))), 0);
+            // αb = 1 com o topo livre (15.8.2 c) ou o maior momento no meio do lance (15.8.2 b), com ele nas duas pontas.
+            double Total(Func<SectionForces, double> of, double side, double other, double length, bool top, double n, double share, out ColumnMoment moment)
+            {
+                var (start, end, most) = (of(s[0]) * share, of(s[^1]) * share, s.Max(f => Math.Abs(of(f))) * share);
+                var one = top || most > Math.Max(Math.Abs(start), Math.Abs(end)) + 1e-9;
+                moment = ColumnSecondOrder.Design(other, side, length, n, one ? most : end, one ? most : start, concrete, alphaBIsOne: one);
+                return Math.Max(moment.MdTotal, most);
+            }
+
+            var along = leIn * Math.Sqrt(12) / length <= 90 ? Total(inPlane, length, t, leIn, freeIn, nd, 1, out _)
+                : Math.Max(s.Max(f => Math.Abs(inPlane(f))), nd * (0.015 + 0.03 * length));
+            var strips = WallColumn.Strips(length, t, nd, along, 0);
             var strip = strips.MaxBy(x => x.Nd)!;
             if (!(strip.Nd > 0))
                 continue;
             var share = strip.Width / length;
-            var moment = ColumnSecondOrder.Design(strip.Width, t, le, strip.Nd, outOf(s[^1]) * share, outOf(s[0]) * share, concrete);
-            var total = Math.Max(moment.MdTotal, s.Max(f => Math.Abs(outOf(f))) * share);
+            var total = Total(outOf, t, strip.Width, le, free, strip.Nd, share, out var moment);
             var steel = RequiredSteel(strip.Width, t, edge, strip.Nd, (_, _) => [(total, 0)], concrete, out var reached);
             var asMin = ColumnDetailing.MinimumSteel(strip.Nd, strip.Width * t);
             var asReq = Math.Max(steel, asMin);
@@ -1943,7 +1954,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("faixas", strips.Count, "", "número de faixas de largura até 3t ≤ 1 m"),
                     Sym("a", strip.Width, "m", "largura da faixa"), Sym("t", t, "m", "espessura da lâmina"),
                     Sym("ℓe", le, "m", "comprimento de flambagem fora do plano"), Sym("λ", moment.Lambda, "", "esbeltez da faixa"),
-                    Sym("Nd,i", strip.Nd, "kN", "compressão da faixa (Nd e momento no plano)"),
+                    Sym("Nd,i", strip.Nd, "kN", "compressão da faixa (Nd e momento no plano)"), Sym("Md,plano", along, "kN·m", "momento no plano da lâmina (da análise ou o mínimo, 11.3.3.4.3)"),
                     Sym("M1d,i", moment.M1dA, "kN·m", "momento de 1ª ordem fora do plano na faixa (com o mínimo)"),
                     Sym("Md,tot,i", total, "kN·m", "momento total fora do plano na faixa"),
                     Sym("As,faixa", reached ? asReq * 1e4 : double.NaN, "cm²", reached ? "armadura da faixa" : "não passa nem com 8 % da faixa"),
