@@ -118,6 +118,9 @@ public class OpenFoamWindCasesTests
         Assert.Equal([0.8, 0.1, -0.6], d.Panels.Select(p => p.Cp));
         Assert.Equal(0.02, d.Panels[2].StandardDeviation);
         Assert.Equal(["x", "Rodada também sem os vizinhos: sem eles a carga foi maior nos panos 3, que ficam com o Cp dessa rodada (o abrigo do vizinho pode sumir).", "Sem os vizinhos: y"], d.Messages);
+
+        // Pano solto (líquido, sem Cpi): vale o maior |Cp|, e o pano 2 troca +0,1 por −0,15.
+        Assert.Equal(-0.15, OpenFoamWindTunnel.WithoutNeighbors(with, bare, [0.2, -0.3], [2]).Panels[1].Cp);
     }
 
     [Fact]

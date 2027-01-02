@@ -44,17 +44,18 @@ public static class OpenFoamWindTunnel
     /// dele quando aumenta a carga (6.4.4). Os campos do escoamento ficam os da rodada com os vizinhos.
     /// shortcut: envoltória pano a pano, não um caso alternativo; caso "sem vizinho" à parte pede formato novo no arquivo.
     /// </summary>
-    public static WindTunnelDirection WithoutNeighbors(WindTunnelDirection with, OpenFoamRun bare, IReadOnlyList<double> cpi)
+    /// <param name="free">Panos soltos: o Cp já é o líquido, sem Cpi, e vale o maior |Cp|.</param>
+    public static WindTunnelDirection WithoutNeighbors(WindTunnelDirection with, OpenFoamRun bare, IReadOnlyList<double> cpi, IReadOnlyCollection<int>? free = null)
     {
         ArgumentNullException.ThrowIfNull(with);
         ArgumentNullException.ThrowIfNull(bare);
         IReadOnlyList<double> cs = cpi is { Count: > 0 } ? cpi : [0.0];
-        double Load(double cp) => cs.Max(c => Math.Abs(cp - c));
+        double Load(int panel, double cp) => free?.Contains(panel) == true ? Math.Abs(cp) : cs.Max(c => Math.Abs(cp - c));
         var other = bare.Coefficients.ToDictionary(k => k.Panel);
         var taken = new List<int>();
         var panels = with.Panels.Select(p =>
         {
-            if (!other.TryGetValue(p.Panel, out var b) || Load(b.Cp) <= Load(p.Cp)) return p;
+            if (!other.TryGetValue(p.Panel, out var b) || Load(p.Panel, b.Cp) <= Load(p.Panel, p.Cp)) return p;
             taken.Add(p.Panel);
             return new WindTunnelPanel(p.Panel, b.Cp, b.StandardDeviation);
         }).ToList();

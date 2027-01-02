@@ -316,7 +316,7 @@ public sealed partial class OpenFoamViewModel : Document
                 {
                     // Rodada sem os vizinhos: junta à da mesma direção, já gravada, e regrava.
                     var with = _document.WindTunnel.Single(t => t.Direction == c.Direction);
-                    var merged = OpenFoamWindTunnel.WithoutNeighbors(with, run, _document.Wind?.Cpi ?? []);
+                    var merged = OpenFoamWindTunnel.WithoutNeighbors(with, run, _document.Wind?.Cpi ?? [], c.FreePanels);
                     notes.AddRange((merged.Messages ?? []).Skip(with.Messages?.Count ?? 0).Select(m => $"{Angle(c.Direction)}: {m}"));
                     _edit(WindEdits.SetTunnel([merged]));
                     continue;
