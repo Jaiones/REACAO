@@ -694,7 +694,7 @@ public sealed partial class ConcreteMemberDesigner
         // Fundações: volume (tronco de pirâmide na piramidal), fôrma das faces laterais até h0 e as mesmas barras que vão para o Revit (sem as esperas,
         // que são do pilar).
         var foundations = model.Foundations.OrderBy(f => f.Id).Select(f => new ConcreteElementQuantity(f.Id, FoundationVolume(model, f),
-            2 * (f.A + f.B) * (f.IsSloped ? f.EdgeHeight!.Value : f.H) + LeverExcess(model, f).Formwork, FoundationRebars(model, f.Id) is { } r ? ScheduleOf(r) : [])).ToList();
+            2 * (f.A + f.B) * (f.IsSloped ? f.EdgeHeight!.Value : f.H) + LeverExcess(model, f).Formwork, FoundationRebars(model, f.Id, forces, starters: false) is { } r ? ScheduleOf(r) : [])).ToList();
 
         // Paredes: fôrma nas duas faces.
         var walls = model.Plates.Where(p => p.Kind == PlateKind.Wall && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>

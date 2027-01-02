@@ -94,6 +94,11 @@ public interface IDesignForces
     object Analysis => this;
 
     /// <summary>
+    /// Esforços do pilar 1 na fundação, nos eixos a e b dela, como na verificação dela; nulo quando a fonte não tem reações de apoio.
+    /// </summary>
+    IReadOnlyList<Concrete.Foundations.FoundationLoad>? FoundationLoads(Reacao.Core.Model.StructuralModel model, Reacao.Core.Model.Foundation foundation) => null;
+
+    /// <summary>
     /// Barras do vão em que <see cref="Deflection"/> é medida, em ordem de uma ponta à outra, com o comprimento de cada uma e se
     /// ela anda no sentido do vão; nulo quando a fonte não diz (vale a barra sozinha).
     /// </summary>

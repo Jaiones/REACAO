@@ -48,6 +48,9 @@ public sealed class ResultDesignForces : IDesignForces
     /// <inheritdoc/>
     public object Analysis => Set;
 
+    public IReadOnlyList<Codes.Concrete.Foundations.FoundationLoad> FoundationLoads(StructuralModel model, Foundation foundation) =>
+        FoundationChecks.Loads(model, foundation, Set, this)(foundation.Columns[0].Node);
+
     /// <inheritdoc/>
     public bool? SecondOrder => Set.SecondOrder;
 
