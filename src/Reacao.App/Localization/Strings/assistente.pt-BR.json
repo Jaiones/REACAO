@@ -111,6 +111,7 @@
   "assistant.op.PartitionLoadOp": "Divisórias sem posição",
   "assistant.op.BarrierLoadOp": "Guarda-corpo",
   "assistant.op.ReservoirLoadOp": "Reservatório",
+  "assistant.op.RoofPointLoadOp": "Concentrada na cobertura",
   "assistant.op.VehicleImpactOp": "Choque de veículo em pilar",
   "assistant.op.LoadReductionOp": "Usos dos pisos (redução da NBR 6120)",
   "assistant.op.ProjectConnectionsOp": "Ligações do projeto pelo cálculo",
