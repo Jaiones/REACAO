@@ -1,0 +1,2 @@
+- [x] Pilar: cinco lances de uma casa refeitos por fora do programa, dos esforços à emenda, aos estribos e à ancoragem. Bateram, menos num ponto: onde o aço tracionado manda, a seção de menor normal do lance (o topo, sem o peso dele) pede mais aço que a do pé, e passa a entrar com os momentos dela. Na casa, até 1 ponto no aproveitamento de sete lances, sem trocar barra.
+- [x] Sapata ou bloco sob pilar em L, T ou U: pendência `PILAR_COMPOSTO_NA_FUNDACAO`, porque a biela junto ao pilar e a punção usam o retângulo que o envolve, maior que o pilar.

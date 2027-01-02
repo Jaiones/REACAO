@@ -48,7 +48,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 
 | Estado-limite | Item | Situação |
 |---|---|---|
-| Flexo-compressão oblíqua | 17.2.5, 15.8.3, 17.3.5.3 | verificado (`FLEXO_COMPRESSAO`) com As adotada |
+| Flexo-compressão oblíqua | 17.2.5, 15.8.3, 17.3.5.3 | verificado (`FLEXO_COMPRESSAO`) com As adotada, também na seção de menor normal do lance com os momentos dela **(corrigido)**: só entrava a maior compressão |
 | Efeitos locais de 2ª ordem | 15.8 | verificado (pilar-padrão e método geral acima de λ = 90); λ > 200 dá erro `PILAR_ESBELTO` e carga acima da crítica, `PILAR_INSTAVEL` (15.8.4) |
 | Dimensão mínima | 13.2.3 | γn aplicado (nota `GAMA_N`); abaixo de 14 cm, erro `PILAR_FINO`; área abaixo de 360 cm² reprova (`AREA_MINIMA_PILAR`); o pilar que não passa diz a menor seção que atende (`PILAR_SECAO_MINIMA`) |
 | Pilar-parede | 15.9 e 11.3.3.4.3 | verificado (`PILAR_PAREDE`, faixa mais comprimida, com o momento mínimo também no plano; em L, T e U, `PILAR_COMPOSTO` e `LAMINA_PILAR_PAREDE`) |

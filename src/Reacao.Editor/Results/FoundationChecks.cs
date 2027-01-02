@@ -44,8 +44,8 @@ public static class FoundationChecks
     /// </summary>
     public static MemberCheckResult Check(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads,
         IReadOnlyList<(int A, int B, double Depth)>? overlaps = null, IReadOnlyList<(int Lower, int Upper, double Drop, double Gap)>? steps = null) =>
-        WithHooks(model, f, WithSteps(f.Id, steps ?? Steps(model), WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
-            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model))));
+        WithComposite(model, f, WithHooks(model, f, WithSteps(f.Id, steps ?? Steps(model), WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
+            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model)))));
 
     /// <summary>
     /// Com a fundação baixa para ancorar as barras do pilar de concreto, a nota ANCORAGEM_ESPERAS com a altura que resolve. Quem reprova é o
@@ -61,6 +61,13 @@ public static class FoundationChecks
             $"As barras do pilar não ancoram na altura da fundação: h = {100 * f.H:0} cm, com o cobrimento e as malhas. Use h = {100 * ConcreteMemberDesigner.HeightToAnchor(f, starters):0} cm; as barras automáticas do pilar se ajustam a ela, e as gravadas ficam."),
             new NormReference("ABNT NBR 6118", "2023", f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5"))] };
     }
+
+    // O pilar em L, T ou U entra nas contas pelo retângulo ap × bp em volta dele, com mais área e perímetro do que o concreto que apoia.
+    private static MemberCheckResult WithComposite(StructuralModel model, Foundation f, MemberCheckResult result) =>
+        result.Checks.Count > 0 && model.Members.FirstOrDefault(m => f.Columns.Any(c => c.Node == m.Start.Id || c.Node == m.End.Id) && ConcreteMemberDesigner.IsComposite(m)) is { } column
+            ? result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "PILAR_COMPOSTO_NA_FUNDACAO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"O pilar {column.Id} ({column.Section.Name}) entra na fundação pelo retângulo que o envolve, e só apoia {100 * column.Section.Area / (column.Section.Bounds is { } b ? (b.YMax - b.YMin) * (b.ZMax - b.ZMin) : column.Section.Area):0} % dele: a biela junto ao pilar e a punção saem menores que as reais. Confira as duas à mão com o contorno do pilar."),
+                new NormReference("ABNT NBR 6118", "2023", f.Kind == FoundationKind.PileCap ? "22.7.4" : "22.6.2"))] } : result;
 
     // Tirantes nos lados do bloco: os ganchos que não acharam lugar entre as barras do lado vizinho.
     private static MemberCheckResult WithHooks(StructuralModel model, Foundation f, MemberCheckResult result) =>

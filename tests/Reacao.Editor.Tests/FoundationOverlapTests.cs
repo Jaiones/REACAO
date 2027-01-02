@@ -1,3 +1,5 @@
+using Reacao.Catalogs;
+using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Results;
 using Xunit;
@@ -61,6 +63,25 @@ public sealed class FoundationOverlapTests
         var note = Assert.Single(FoundationChecks.Check(m, m.Foundations[0], _ => []).Notes, n => n.Id == "FUNDACOES_COTAS");
         Assert.Contains("só para solo resistente ou rocha", note.Message);
         Assert.Contains("87 cm", note.Message);
+    }
+
+    [Fact]
+    public void A_footing_under_an_L_column_stays_pending_because_it_is_checked_by_the_rectangle_around_it()
+    {
+        // L de 60 × 60 com lâminas de 20: 0,20·0,60 + 0,40·0,20 = 0,20 m², 56 % do quadrado de 0,36 m² que entra na biela.
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("L 20x60 mesa 60x20", out var profile));
+        MemberCheckResult Of(Section section)
+        {
+            var m = Two(5);
+            m.AddNode(3, 0, 0, 3);
+            m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), section, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()));
+            return FoundationChecks.Check(m, m.Foundations[0] with { Columns = [new(1, 0.6, 0.6)], SoilPressure = 300 }, _ => [new("1", true, 500), new("s", false, 350)]);
+        }
+
+        var note = Assert.Single(Of(profile!.ToCoreSection()).Notes, n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
+        Assert.Contains("só apoia 56 % dele", note.Message);
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("Ret 60x60", out var square));
+        Assert.DoesNotContain(Of(square!.ToCoreSection()).Notes, n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
     }
 
     [Fact]
