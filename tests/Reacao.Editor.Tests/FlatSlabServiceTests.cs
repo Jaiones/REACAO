@@ -290,7 +290,7 @@ public sealed class FlatSlabServiceTests
     {
         // Laje de 17 cm com um canto cortado (malha de triângulos, com anéis até 12,5 cm em volta do pilar), vigas de 12 × 35 e
         // pilares de 50 × 50. As cascas de dentro do pilar leem o pico do nó, que cresce com a malha e reprovava a laje.
-        SlabFlexureRow Row(double mesh)
+        (SlabFlexureRow, SlabServiceRow) Row(double mesh)
         {
             var m = new StructuralModel();
             Vector3[] outline = [new(0, 0, 0), new(5, 0, 0), new(6, 1, 0), new(6, 6, 0), new(0, 6, 0)];
@@ -300,14 +300,18 @@ public sealed class FlatSlabServiceTests
             for (var i = 1; i <= outline.Length; i++)
                 m.AddMember(new Member(10 + i, m.GetNode(i), m.GetNode(i % outline.Length + 1), beam, C40) { Design = new MemberDesign { Role = MemberRole.Beam } });
             m.SetPlate(new Plate(1, outline, 0.17, C40, mesh) { LocalAxisX = new Vector3(1, 0, 0) });
-            return Assert.Single(SlabChecks.Flexure(m, Solve(m, 5)));
+            var set = Solve(m, 5);
+            return (Assert.Single(SlabChecks.Flexure(m, set)), Assert.Single(SlabChecks.Serviceability(m, set)));
         }
 
-// Antes: 81 kN·m/m e cortante de 1,02 com malha de 0,5 m, e 1,08 com 0,25 m. Com 0,125 m, o momento converge em 44.
-        foreach (var r in new[] { 1, 0.5, 0.25 }.Select(Row))
+        // Antes: 81 kN·m/m e cortante de 1,02 com malha de 0,5 m, e 1,08 com 0,25 m. Com 0,125 m, o momento converge em 44.
+        foreach (var (r, service) in new[] { 1, 0.5, 0.25 }.Select(Row))
         {
             Assert.InRange(-r.MdTopX, 40, 53);
             Assert.InRange(r.ShearUtilization, 0.5, 0.9);
+            // A fissura lê o momento no mesmo lugar: a frequente (4,25 + 0,6·5) sobre a última (1,4·9,25).
+            var ultimate = new[] { r.MdBottomX, r.MdBottomY, -r.MdTopX, -r.MdTopY }.Max();
+            Assert.InRange(service.MaFrequent / ultimate, 0.01, 7.25 / 12.95 * 1.02);
         }
     }
 

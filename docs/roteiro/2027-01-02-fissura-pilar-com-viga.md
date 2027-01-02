@@ -1,0 +1,1 @@
+- [x] Lajes de concreto: a fissura lê o momento na face do pilar com viga, como a flexão (reprovava com o pico do nó em malha fina), e a faixa em balanço não responde pela descida da viga que a apoia (NBR 6118:2023, 17.3.3.2 e Tabela 13.3).

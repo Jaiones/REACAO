@@ -136,7 +136,7 @@ public static partial class SlabChecks
         // é menor); Acr até 7,5φ do eixo, sem passar da metade da altura (Figura 17.4). Governa a maior abertura.
         var toFace = ToSupportFace(document, set.Plumb, plate, shells);
         var columns = ColumnsOn(document, plate);
-        var rows = RowsAt(plate, shells, columns);
+        var rows = FaceRows(plate, shells, columns, ColumnsOn(document, plate, framed: true), depths.BottomX);
         var corners = CornerStrips(plate, shells, columns, toFace);
         var byId = shells.ToDictionary(s => s.Id);
         var crack = (Wk: 0.0, Moment: 0.0, bx.Diameter);
@@ -146,7 +146,7 @@ public static partial class SlabChecks
                 var (layer, d) = Face(sign, x);
                 var arm = PullArm(d, h, layer.AreaPerMeter);
                 double Value(Reacao.Solver.ShellForces f) => sign * (x ? f.Mx : f.My) + (skew ? Math.Abs(f.Mxy) : 0) + Pull(x ? f.Nx : f.Ny, f.Nxy) * arm;
-                // Junto ao pilar da laje lisa, a média da faixa dele, como na flexão; o pico no nó cresce com a malha.
+                // Junto ao pilar, com ou sem viga, a média da faixa dele, como na flexão; o pico no nó cresce com a malha.
                 var moment = frequent.SelectMany(f => shells.SelectMany(s => rows.TryGetValue(s.Id, out var near)
                     ? [RowAverage(x ? near.X : near.Y, id => Value(Along(f.State.Shell(id), byId[id], axisX)), Value(Along(f.State.Shell(s.Id), s, axisX)))]
                     // No canto reentrante sem apoio, o negativo médio da faixa de projeto, como na flexão.
@@ -198,7 +198,11 @@ public static partial class SlabChecks
     {
         var criteria = Criteria(document, plate);
         var creep = criteria.Creep;
-        var cantilever = CantileverLength(document, plate);
+        var root = CantileverRoot(document, plate);
+        var cantilever = root?.Length;
+        // No balanço, cada nó contra o da viga de apoio mais perto dele: a descida do balanço, com o giro da viga e sem a descida dela.
+        var feet = new Lazy<List<(Node At, Node Foot)>>(() => root is not var (rp, rq, _) || nodes.Where(n => OffLine(rp, rq, new(n.X, n.Y, n.Z)) < 0.025).ToList() is not { Count: > 0 } held ? []
+            : [.. nodes.Select(n => (n, held.MinBy(f => Math.Pow(f.X - n.X, 2) + Math.Pow(f.Y - n.Y, 2))!))]);
         var most = cantilever is { } overhang ? 2 * overhang : span;
         var chords = cantilever is null ? BeamChords(document, plate, nodes, most, along) : null;
         // Uma placa pode ter muitos vãos: o limite é o do vão onde está cada nó, e não o do lado da placa inteira.
@@ -232,6 +236,11 @@ public static partial class SlabChecks
             if (slab is null && total > lx / criteria.SlabDeflection && parts.Slab * factor * (1 + creep) <= lx / criteria.SlabDeflection && parts.BeamId is { } id
                 && forces.Value.DeflectionSpanFactor(id) > 1 && 2 * (forces.Value.DeflectionSpan(id)?.Sum(r => r.Length) ?? document.GetMember(id).Length) is var twice && twice > lx)
                 setSpan = twice;
+            // Balanço numa viga entre apoios: se ele atende sozinho, a descida da viga tem o vão dela, como na laje entre vigas.
+            if (cantilever is not null && setSpan == lx && total > lx / criteria.SlabDeflection && parts.BeamId is { } under && feet.Value.Count > 0
+                && forces.Value.DeflectionSpanFactor(under) <= 1 && forces.Value.DeflectionSpan(under) is { } between
+                && feet.Value.Max(f => Math.Abs(w(f.At) - w(f.Foot))) * Math.Max(slabFactor * factor * (1 + creep), (beams(under) ?? 0) * BendingFactor(document.GetMember(under))) <= lx / criteria.SlabDeflection)
+                setSpan = Math.Sqrt(lx * lx + Math.Pow(between.Sum(r => r.Length), 2));
             var limit = setSpan / criteria.SlabDeflection;
             early = (Math.Max(early.Total, Total(parts, earlyFactor, creep, beams)), Math.Max(early.Slab, slab / factor * earlyFactor ?? 0));
             (double Late, double Limit)? wall = null;
@@ -618,9 +627,11 @@ public static partial class SlabChecks
         var (edge, beam) = nodes.Select(n => (W: w(n), Beam: BeamOf(n))).Where(x => x.Beam is not null).DefaultIfEmpty((W: 0.0, Beam: (Member?)null)).MaxBy(x => x.W);
         edge = Math.Min(edge, peak);
         var slabFactor = Math.Min(plate.StiffnessFactor, 1);
-        var beamFactor = beam?.Modifiers?.BendingY is > 0 and < 1 ? beam.Modifiers.BendingY : 1;
-        return ((peak - edge) * slabFactor, edge * beamFactor, beam?.Id);
+        return ((peak - edge) * slabFactor, edge * (beam is null ? 1 : BendingFactor(beam)), beam?.Id);
     }
+
+    // Fator de 15.7.3 da viga, que a flecha desfaz antes de Branson.
+    private static double BendingFactor(Member beam) => beam.Modifiers?.BendingY is > 0 and < 1 ? beam.Modifiers.BendingY : 1;
 
     /// <summary>
     /// Flecha total (17.3.2.1): a parcela da laje com a fissuração (Branson) e a fluência da laje; a das vigas com a correção
@@ -701,22 +712,24 @@ public static partial class SlabChecks
 
     // Balanço: só uma linha do contorno tem viga (barra horizontal sobre ela) sem ponta livre (viga em balanço não apoia), ou as outras
     // bordas com viga saem dela e a faixa é estreita: com ela até metade da distância entre as pontas, a laje trabalha para a borda longa.
-    // Devolve a maior distância do contorno a essa linha; nulo nos outros casos.
-    private static double? CantileverLength(StructuralModel document, Plate plate)
+    // Devolve a linha e a maior distância do contorno a ela; nulo nos outros casos.
+    private static (Vector3 P, Vector3 Q, double Length)? CantileverRoot(StructuralModel document, Plate plate)
     {
         var edges = SupportedEdges(document, plate);
         if (edges is [var (a, e)])
-            return plate.Outline.Max(v => OffLine(a, e, v));
+            return (a, e, plate.Outline.Max(v => OffLine(a, e, v)));
         foreach (var (p, q) in edges.OrderByDescending(x => Distance2(x.P, x.Q)))
         {
             bool On(Vector3 v) => OffLine(p, q, v) < 0.01;
             var overhang = plate.Outline.Max(v => OffLine(p, q, v));
             if (edges.All(x => On(x.P) || On(x.Q)) && 2 * overhang <= edges.Where(x => On(x.P) && On(x.Q)).Sum(x => Distance2(x.P, x.Q)))
-                return overhang;
+                return (p, q, overhang);
         }
 
         return null;
     }
+
+    private static double? CantileverLength(StructuralModel document, Plate plate) => CantileverRoot(document, plate)?.Length;
 
     // Bordas do contorno com viga em cima, sem ponta livre.
     private static List<(Vector3 P, Vector3 Q)> SupportedEdges(StructuralModel document, Plate plate)

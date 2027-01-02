@@ -46,6 +46,22 @@ public static partial class SlabChecks
             })];
     }
 
+    // As filas da flexão e da fissura: as dos pilares da laje lisa e as dos pilares com viga. Nestes, com a malha fina, as cascas de dentro da seção
+    // e as encostadas nela leem o pico do nó: vale a média na faixa do pilar, na face dele; com casca maior que 2d, a de fora segue com o valor dela.
+    private static Dictionary<int, ColumnRows> FaceRows(Plate plate, IReadOnlyList<ShellElement> shells, IReadOnlyList<SlabColumn> columns,
+        IReadOnlyList<SlabColumn> framed, double d)
+    {
+        var rows = RowsAt(plate, shells, columns);
+        if (framed.Count == 0)
+            return rows;
+        var within = Inside(shells, framed).Select(x => x.Id).ToHashSet();
+        var size = shells.ToDictionary(x => x.Id, x => Math.Sqrt(x.Area));
+        foreach (var (id, face) in RowsAt(plate, shells, framed))
+            if (within.Contains(id) || size[id] < 2 * d)
+                rows.TryAdd(id, face);
+        return rows;
+    }
+
     // shortcut: casca na faixa de dois pilares fica com a do primeiro; pilares a menos de 3·h um do outro pedem a pior das duas.
     private static Dictionary<int, ColumnRows> RowsAt(Plate plate, IReadOnlyList<ShellElement> shells, IReadOnlyList<SlabColumn> columns)
     {
