@@ -87,10 +87,11 @@ public sealed class TubeGeometrySweepTests : IDisposable
 
     // Filas 6 e 7: no caso do sorteio em que as diagonais padrão da passarela reprovam (22 m, 8 painéis), a troca pelo mais leve que atende (tela "Mais leve
     // por grupo") fecha o modelo: barras atendem, os nós soldados que atendiam continuam soldados e atendendo, e as ligações
-    // geradas depois atendem, salvo o nó em vários planos fora das tabelas da EN 1993-1-8 (pendência). A passarela de 12
-    // painéis e a tesoura de 28 m ainda não fecham (limitacoes.md, "Sorteio da tesoura e da passarela").
+    // geradas depois atendem, salvo o nó em vários planos fora das tabelas da EN 1993-1-8 (pendência). O caso 4 é
+    // a passarela de 12 painéis. A tesoura de 28 m ainda não fecha (limitacoes.md, "Sorteio da tesoura e da passarela").
     [Theory]
     [InlineData("walkway", 2)]
+    [InlineData("walkway", 4)]
     public async Task Failing_sweep_case_closes_with_the_lightest_profiles(string kind, int seed)
     {
         var vm = _s.Vm;

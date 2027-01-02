@@ -1439,6 +1439,15 @@ public static class BracingDesign
         IReadOnlyList<(Member Brace, double WeldLeg)> braces, BraceSection? chordAs)
     {
         var cs = chordAs ?? Section(chord)!;
+        // Viga ou pilar de tubo soldado de topo: também a cortante e o momento da ponta.
+        CalcStep Bent(CalcStep trail)
+        {
+            var steps = braces.SelectMany(b => TubeBeamDesign.Check(model, forces, chord, cs, b.Brace, c.Node, b.WeldLeg,
+                ChordCompression(model, forces, chord, c.Node, cs, BracingTemplates.Kink) / cs.Area / ConnectionMaterials.Steel(chord.Material).Fy)).ToList();
+            steps.ForEach(x => trail.Add(x));
+            return steps.Count > 0 ? Parts.Close(trail) : trail;
+        }
+
         // Emenda de topo do banzo no nó: a ponta emendada pela resistência da seção bruta.
         CalcStep Spliced(CalcStep trail)
         {
@@ -1475,15 +1484,16 @@ public static class BracingDesign
         if (cs.Shape == BraceShape.RectangularTube)
         {
             var rhs = webs.Select(x => Section(x.Brace.Brace)! is var ws
-                ? new RhsBrace(x.Brace.Brace.Id, ws.Width, BracingTemplates.Breadth(ws), ws.Thickness, ws.Shape == BraceShape.CircularTube,
+                && BracingTemplates.FootSize(x.Brace.Brace, ws, chord, c.Node) is var foot ? new RhsBrace(x.Brace.Brace.Id, foot.H, foot.B, ws.Thickness, ws.Shape == BraceShape.CircularTube,
                     Foot(x.Brace.Brace).Angle, Foot(x.Brace.Brace).Lean,
                     x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
                 : null).ToList();
             var planes = webs.Select(x => Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace, rectangular: true)).ToList();
-            return (name.Length > 0 ? name : null, Spliced(Eccentric(WithMultiplanar(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material, chordCompression,
+            var (h0, b0) = BracingTemplates.ChordSize(chord, cs, braces[0].Brace, c.Node);
+            return (name.Length > 0 ? name : null, Bent(Spliced(Eccentric(WithMultiplanar(RhsJointDesign.Check(h0, b0, cs.Thickness, cs.Area, chord.Material, chordCompression,
                 rhs!, braces[0].Brace.Material, c.Id, ChordGap(model, forces, chord, c.Node, group),
                 braces.Count == 1 && Crossed(model, c.Node, chord, braces[0].Brace)), planes.Min(p => p.Mu), planes.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: true,
-                planes.Select(p => p.Calibrated).FirstOrDefault(o => o is not null)))));
+                planes.Select(p => p.Calibrated).FirstOrDefault(o => o is not null))))));
         }
 
         var circular = webs.Select(x => Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace)).ToList();
@@ -1495,9 +1505,9 @@ public static class BracingDesign
                 Crossed = braces.Count == 1 && Crossed(model, c.Node, chord, x.Brace.Brace),
                 Multiplanar = Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace).Mu,
             }).ToList();
-        return (name.Length > 0 ? name : null, Spliced(Eccentric(WithMultiplanar(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
+        return (name.Length > 0 ? name : null, Bent(Spliced(Eccentric(WithMultiplanar(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
             braces[0].Brace.Material, c.Id), 1, circular.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: false,
-            circular.Select(p => p.Calibrated).FirstOrDefault(o => o is not null)))));
+            circular.Select(p => p.Calibrated).FirstOrDefault(o => o is not null))))));
     }
 
     /// <summary>
@@ -2079,7 +2089,7 @@ public static class BracingDesign
     }
 
     /// <summary>Cortante e momento fletor da ponta como vetores globais (eixos locais y e z da barra).</summary>
-    private static (Vector3 Shear, Vector3 Moment) Vectors(Member m, SectionForces f)
+    internal static (Vector3 Shear, Vector3 Moment) Vectors(Member m, SectionForces f)
     {
         var r = m.LocalAxes();
         var (y, z) = (new Vector3(r[1, 0], r[1, 1], r[1, 2]), new Vector3(r[2, 0], r[2, 1], r[2, 2]));
