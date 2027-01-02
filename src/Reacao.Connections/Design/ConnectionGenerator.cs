@@ -109,6 +109,7 @@ public static class ConnectionGenerator
         // Ligações do mesmo tipo entre os mesmos perfis e na mesma face saem iguais: a escada roda só na de maior esforço
         // do grupo, e as outras pegam o mesmo degrau.
         var sizing = new Dictionary<int, (string Group, double Weight, Func<int, GenericConnection> Rung, int Rungs, IReadOnlyList<MemberLoad> Loads, IReadOnlyList<IReadOnlyList<MemberLoad>> Also, IReadOnlyList<string> Combinations)>();
+        IReadOnlyDictionary<int, int> chosen = new Dictionary<int, int>();
         GenericConnection Later(int id, string group, GenericConnection first, IReadOnlyList<MemberLoad> loads, bool byShear, IReadOnlyList<Func<GenericConnection>> ladder)
         {
             var weight = loads.Sum(l => byShear ? l.Force.Length : l.Moment.Length + 1e-3 * l.Force.Length);
@@ -237,6 +238,7 @@ public static class ConnectionGenerator
                 throw;
             }
 
+            chosen = rungs;
             return [.. created.Select(c => !sizing.TryGetValue(c.Id, out var s) ? c : records.TryGetValue(c.Id, out var r) ? r[rungs[c.Id]] : s.Rung(rungs[c.Id]))];
         }).Finished(model, preference, forces);
         if (forces is not null)
@@ -255,7 +257,8 @@ public static class ConnectionGenerator
         braces = braces with { Groups = [.. braces.Groups.Select(g => (IReadOnlyList<int>)[.. g.Where(id => braces.Connections.Any(c => c.Id == id))]).Where(g => g.Count > 0)] };
         if (forces is not null)
         {
-            made = Carrying(model, forces, made, braces.Connections);
+            made = Carrying(model, forces, made, braces.Connections, id => sizing.TryGetValue(id, out var s) && !records.ContainsKey(id) && chosen.TryGetValue(id, out var at)
+                ? Enumerable.Range(at + 1, Math.Max(0, s.Rungs - at - 1)).Select(s.Rung) : []);
         }
 
         // Chapa de apoio de terça que cruza a chapa de topo do pilar no beiral: sobe para cima dela.
@@ -282,20 +285,26 @@ public static class ConnectionGenerator
     /// A viga com a diagonal presa nela junto ao pilar passa a força das duas pela ligação dela: a que não atende com as duas
     /// juntas é dimensionada de novo, e as iguais ficam com um detalhe só, separadas das vigas sem diagonal.
     /// </summary>
-    /// <remarks>shortcut: só chapa de cisalhamento, cantoneiras e chapa de extremidade; a rígida ou soldada sai pela verificação se não atender.</remarks>
-    private static GeneratedConnections Carrying(StructuralModel model, IDesignForces forces, GeneratedConnections made, IReadOnlyList<SteelConnection> braces)
+    /// <param name="heavier">Degraus acima do escolhido, da rígida, soldada ou de assento; se nenhum atende, fica a escolhida e a verificação reprova.</param>
+    private static GeneratedConnections Carrying(StructuralModel model, IDesignForces forces, GeneratedConnections made, IReadOnlyList<SteelConnection> braces,
+        Func<int, IEnumerable<GenericConnection>> heavier)
     {
         var full = model.WithConnections([.. model.Connections, .. made.Connections, .. braces]);
-        var resized = made.Connections.Where(c => c is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection && ConnectionForces.Carried(full, c).Count > 0)
+        var resized = made.Connections.Where(c => (c is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection || c is GenericConnection && heavier(c.Id).Any()) && ConnectionForces.Carried(full, c).Count > 0)
             .AsParallel().Where(c => ConnectionChecks.Alone(full, c, forces) is not { Problem: null, Trail.Verdict.Ok: true })
             .Select(c =>
             {
+                if (c is GenericConnection)
+                {
+                    return heavier(c.Id).FirstOrDefault(h => ConnectionChecks.Alone(full, h, forces, closedFormFirst: true) is { Problem: null, Trail.Verdict.Ok: true }) ?? c;
+                }
+
                 var beam = model.Members.First(m => m.Id == c.SupportedMember);
                 var (v, n, _) = ConnectionChecks.ShearAndAxial(full, forces, c is DoubleAngleConnection ? ConnectionDefaults.ShearPlate(model, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face) : c, beam);
                 // As cantoneiras não leem N: com a diagonal, a chapa de cisalhamento.
                 var kind = c is EndPlateConnection ? ConnectionKind.EndPlate : ConnectionKind.ShearPlate;
                 return ConnectionSizing.Size(full, [ConnectionSizing.Start(model, kind, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face)], v, n);
-            }).ToDictionary(c => c.Id);
+            }).Where(c => !made.Connections.Contains(c)).ToDictionary(c => c.Id);
         if (resized.Count == 0)
         {
             return made;
