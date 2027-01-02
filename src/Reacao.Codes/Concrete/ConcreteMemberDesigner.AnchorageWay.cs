@@ -80,6 +80,9 @@ public sealed partial class ConcreteMemberDesigner
                     if (height is { } to)
                         foreach (var o in beams)
                             trial = trial.WithMember(o.WithSection(o.Section with { Bounds = o.Section.Bounds! with { ZMin = o.Section.Bounds.ZMin - Math.Max(0, to - Height(o)) } }));
+                // A fundação e as vigas do pé não mudam o lance de cima, que no modelo novo seria detalhado de novo a cada altura, com os que vêm acima.
+                if (above is null && Above(model, m) is { } up)
+                    ColumnFrames.Of(forces, trial).TryAdd(new(trial, trial.Reinforcements, up.Id), new(() => ColumnFrame(model, up.Id, forces)));
                 return trial;
             }
 
