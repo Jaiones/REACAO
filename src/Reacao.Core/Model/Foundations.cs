@@ -49,7 +49,7 @@ public enum SocketInterface
 }
 
 /// <summary>
-/// Cálice com colarinho de um pilar pré-moldado (formato 71, ADR 0294), em m: embutimento, que é também a altura do colarinho, espessura da
+/// Cálice com colarinho de um pilar pré-moldado (formato 70, ADR 0294), em m: embutimento, que é também a altura do colarinho, espessura da
 /// parede e folga entre o pilar e ela.
 /// </summary>
 public sealed record FoundationSocket(double Embedment, double Wall, double Gap, SocketInterface Interface);

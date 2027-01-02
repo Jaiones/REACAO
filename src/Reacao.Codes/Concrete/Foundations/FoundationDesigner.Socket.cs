@@ -21,7 +21,7 @@ public static partial class FoundationDesigner
     }
 
     /// <summary>
-    /// Verificação do cálice gravado (formato 71, ADR 0294) por <see cref="SocketFoundation"/>, nos dois planos de cada combinação do ELU, com os
+    /// Verificação do cálice gravado (formato 70, ADR 0294) por <see cref="SocketFoundation"/>, nos dois planos de cada combinação do ELU, com os
     /// esforços do topo do colarinho: embutimento, compressão da parede, biela, barras do colarinho e a ancoragem delas na fundação e, na sapata, a
     /// punção sob o pilar. Na flexão oblíqua as armaduras dos dois planos se somam (El Debs, Concreto pré-moldado, 2000, p. 177).
     /// </summary>

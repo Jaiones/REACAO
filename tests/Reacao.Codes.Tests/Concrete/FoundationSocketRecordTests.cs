@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Reacao.Codes.Tests.Concrete;
 
-/// <summary>Cálice gravado na fundação (formato 71, ADR 0294) contra <see cref="SocketFoundation"/>, já comparada com caso publicado (NBR 9062:2017, 7.7).</summary>
+/// <summary>Cálice gravado na fundação (formato 70, ADR 0294) contra <see cref="SocketFoundation"/>, já comparada com caso publicado (NBR 9062:2017, 7.7).</summary>
 public sealed class FoundationSocketRecordTests
 {
     private static readonly Foundation Footing = new(1, FoundationKind.Footing, [new(1, 0.4, 0.4)], 1.8, 1.8, 0.4, 0.05, 30_000)

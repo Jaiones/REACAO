@@ -3,7 +3,7 @@ using Reacao.Core.Model;
 
 namespace Reacao.App.Modules.Fundacoes;
 
-/// <summary>Cálice do pilar pré-moldado nos campos da janela (formato 71, ADR 0294); embutimento vazio = sem cálice.</summary>
+/// <summary>Cálice do pilar pré-moldado nos campos da janela (formato 70, ADR 0294); embutimento vazio = sem cálice.</summary>
 public sealed partial class FoundationsViewModel
 {
     [ObservableProperty] private string _socketEmbedment = "";
