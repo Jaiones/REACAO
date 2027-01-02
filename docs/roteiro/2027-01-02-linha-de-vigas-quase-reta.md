@@ -1,0 +1,1 @@
+- [x] Linha de vigas com desvio pequeno num nó sem pilar: a pendência da ancoragem (NBR 6118:2023, 18.3.2.4.1) diz qual viga segue e manda usar Alinhar vigas, em vez de tomar a transversal por apoio.
