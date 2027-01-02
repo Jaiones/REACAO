@@ -294,6 +294,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         notes.AddRange(CoarseSlabMesh(model, m));
         notes.AddRange(BesidePinnedRibs(model, m));
         notes.AddRange(BeamProportions(model, m, b, h, flange));
+        notes.AddRange(LoosePieceStability(model, m, criteria, b, h, flange));
         if (DeepBeam(model, m, h, d).Issue is { } deep)
             notes.Add(deep);
         checks.AddRange(WebHoles(m, b, h, concrete, criteria, stations, forces, notes, () => SavedBeamDetail(model, m.Id, forces)?.Openings ?? []));

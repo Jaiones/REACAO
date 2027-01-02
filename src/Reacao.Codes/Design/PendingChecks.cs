@@ -49,6 +49,7 @@ public static class PendingChecks
         "VIGA_PAREDE_APOIO", // viga-parede sem pilar no apoio: tensão no apoio com a espessura como largura
         "VIGA_PAREDE_APOIO_INDIRETO", // trecho curto entre vigas transversais: viga-parede se elas a apoiam
         "VIGA_ESTREITA", // viga com menos de 12 cm de largura (13.2.2)
+        "PECA_SOLTA_ESTABILIDADE", // viga pré-moldada esbelta demais para o saque e a montagem sem travamento
         "INSTABILIDADE_LATERAL", // viga sem laje no modelo e larga de menos para o critério aproximado da 15.10
         "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, sem as posições de cima gravadas

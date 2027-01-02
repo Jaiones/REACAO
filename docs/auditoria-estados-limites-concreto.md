@@ -33,7 +33,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Flecha | 17.3.2.1, Tabela 13.3 | verificado (`FLECHA`), Branson e fluência; depois da parede (`FLECHA_PAREDE`, e a rotação em `ROTACAO_PAREDE`) quando o critério traz o limite; sem combinação quase permanente, erro `SEM_QUASE_PERMANENTE` |
 | Abertura de fissuras | 17.3.3.2, Tabela 13.4 | verificado (`FISSURACAO`) com as barras adotadas; acima do limite as barras sobem (#1376) |
 | Largura mínima | 13.2.2 | pendência `VIGA_ESTREITA` abaixo de 12 cm **(corrigido)**: só o pré-dimensionamento olhava |
-| Instabilidade lateral | 15.10 | pendência `INSTABILIDADE_LATERAL` quando nenhuma laje do modelo trava a viga e b < ℓ/50 ou b < 0,4·h **(corrigido)**: não era olhada. T e L do catálogo ficam de fora (mesa comprimida) |
+| Instabilidade lateral | 15.10 | pendência `INSTABILIDADE_LATERAL` quando nenhuma laje do modelo trava a viga e b < ℓ/50 ou b < 0,4·h **(corrigido)**: não era olhada. T e L do catálogo ficam de fora (mesa comprimida). A viga pré-moldada ainda solta segue a NBR 9062:2017, 6.1.6 (`PECA_SOLTA_ESTABILIDADE`) |
 | Altura útil mínima | — | erro `SECAO_BAIXA` (d' ≥ d) |
 | Furo na alma | 13.2.5 e 21.3 | verificado (`FURO.nbr6118`); sem a dispensa, os banzos da abertura também (`FURO_BANZOS.nbr6118`), com as barras no detalhamento, ou a armar à mão onde não cabem (`FURO_ARMADURA`); a flecha não conta a abertura (`FURO_FLECHA`). Perto do apoio ou de outro furo, banzo fino ou esbelto, torção ou flexão lateral: pendência `FURO_SECAO_REMANESCENTE` |
 | Viga-parede biapoiada | 22.4 | verificado (`VIGA_PAREDE`) por bielas e tirantes, com o tirante e a malha no detalhamento; distribuição em 0,15·h, laços e apoio sem pilar pendentes |
