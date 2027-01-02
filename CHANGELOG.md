@@ -197,6 +197,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 183. #1714: Sapatas de divisa e associadas: verifique de novo e refaça as barras (com o pilar de divisa tracionado, o peso da sapata era comparado só com a tração, sem o braço da viga alavanca: 45 no lugar de 54 kN num exemplo; a sapata invertida, a viga com tração embaixo e a associada com os pilares tracionados ficavam sem verificação; e a fundação do pilar interno não contava o alívio que a viga alavanca traz; com essa tração, as barras de baixo da viga alavanca eram desenhadas retas na divisa, sem ancorar).
 184. #1730: Vigas de concreto: verifique de novo e refaça as barras (a tração normal não entrava no ponto de corte das barras nem na ancoragem do apoio de extremidade, que pede (aℓ/d)·Vd + Nd, NBR 6118:2023, 18.3.2.4; e a barra que descia para a segunda camada podia deixar a armadura abaixo da pedida sem aviso).
 185. #1730: Vigas-parede com torção: verifique de novo (as bielas não somavam a compressão da torção, NBR 6118:2023, 17.7.2.2, e a viga saía como atendida).
+186. #1785: Apoios em nó ligado a corpo rígido, diafragma ou igualdade de graus: calcule e verifique de novo as fundações (a força que os nós dependentes passam ao nó apoiado ficava fora da reação).
 
 ### Aço e estabilidade (v0.4)
 
