@@ -24,7 +24,7 @@ public class RealRunTests
         {
             var steps = new Steps();
             var run = await OpenFoamRunner.RunAsync(installation, foamCase, dir, TimeSpan.FromMinutes(20), TestContext.Current.CancellationToken, steps);
-            Assert.Equal(["blockMesh", "snappyHexMesh", "checkMesh", "decomposePar", foamCase.Solver], steps.All.Select(p => p.Step).Distinct());
+            Assert.Equal(["blockMesh", "decomposePar", "snappyHexMesh", "checkMesh", foamCase.Solver], steps.All.Select(p => p.Step).Distinct());
             Assert.Contains(steps.All, p => p.Text.StartsWith(foamCase.Solver + ", iteração ", StringComparison.Ordinal));
             var residuals = steps.All.SelectMany(p => p.Residuals).ToList();
             Assert.NotEmpty(residuals);

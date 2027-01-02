@@ -171,9 +171,9 @@ public class Nbr6123BenchmarkTests
     [Theory]
     [InlineData("prisma", 0.0, new[] { 7, 9 })]
     [InlineData("prisma", 90.0, new[] { 1, 3, 5 })]
-    [InlineData("L", 0.0, new[] { 6 })]
-    [InlineData("L", 90.0, new[] { 1 })]
-    public async Task Prism_against_NBR_6123_tables_6_and_7(string shape, double direction, int[] windward)
+    [InlineData("L", 0.0, new[] { 6 }, new[] { 3, 4, 7 })]
+    [InlineData("L", 90.0, new[] { 1 }, new[] { 3 })]
+    public async Task Prism_against_NBR_6123_tables_6_and_7(string shape, double direction, int[] windward, int[]? conservative = null)
     {
         var bashrc = Environment.GetEnvironmentVariable("REACAO_OPENFOAM");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(bashrc) || Environment.GetEnvironmentVariable("REACAO_OPENFOAM_VALIDACAO") != "1",
@@ -191,6 +191,10 @@ public class Nbr6123BenchmarkTests
                 var norm = ce[k.Panel];
                 Assert.True(Math.Sign(k.Cp) == Math.Sign(norm), $"Pano {k.Panel}: sinal do Cp {k.Cp:0.00} diferente do Ce {norm:0.00}.");
                 if (windward.Contains(k.Panel)) Assert.True(k.Cp >= norm - 0.05, $"Pano {k.Panel} a barlavento: Cp {k.Cp:0.00} < Ce {norm:0.00}.");
+                // Canto reentrante do L (ADR 0120 dec. 11): o gerador dá às paredes do canto a maior sucção das paredes (−0,80
+                // a −0,90) e à cobertura inteira a maior sucção da tabela (−0,80), de propósito acima do túnel (paredes −0,14
+                // a −0,46, cobertura −0,43 a 0°); nesses panos só se exige que o túnel não passe do gerador.
+                else if (conservative?.Contains(k.Panel) == true) Assert.True(k.Cp >= norm - 0.05, $"Pano {k.Panel}: Cp {k.Cp:0.00} passa do Ce {norm:0.00}.");
                 else Assert.True(Math.Abs(k.Cp - norm) <= 0.35, $"Pano {k.Panel}: Cp {k.Cp:0.00} contra Ce {norm:0.00}.");
             }
         }

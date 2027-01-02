@@ -97,6 +97,10 @@ public sealed class OpenFoamFlowScreenTests : IDisposable
         Assert.Equal(2, f.Flow.Building.Cp.Count);
         Assert.False(f.IsSection);
         Assert.StartsWith("Velocidade de 0 a 10,", f.FlowLegend);
+        // A legenda dá a faixa de Cp dos pontos nas faces, para a cor dos pontos ter valor.
+        var cp = f.Flow.Building.Cp;
+        Assert.Contains($"vermelho até {cp.Max().ToString("+0.00;-0.00;0.00", new System.Globalization.CultureInfo("pt-BR"))}", f.FlowLegend);
+        Assert.Contains($"azul até {cp.Min().ToString("+0.00;-0.00;0.00", new System.Globalization.CultureInfo("pt-BR"))}", f.FlowLegend);
 
         f.FlowView = f.FlowViews[1];
         Assert.True(f.IsSection);
