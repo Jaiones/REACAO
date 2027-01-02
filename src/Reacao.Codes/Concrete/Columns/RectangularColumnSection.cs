@@ -253,14 +253,8 @@ public sealed class RectangularColumnSection
             foreach (var r in _bars)
                 Add(Math.Min(Es, _fyd / Math.Max(Math.Abs(e0 + kx * r.Y + ky * r.X), 1e-12)) * r.Area, r.X, r.Y);
 
-            // [a ay ax; ay ayy axy; ax axy axx]·(e0, kx, ky) = (n, mx, my)
-            var (c1, c2, c3) = (ayy * axx - axy * axy, axy * ax - ay * axx, ay * axy - ayy * ax);
-            var det = a * c1 + ay * c2 + ax * c3;
-            if (!(Math.Abs(det) > 0))
+            if (Plane(a, ax, ay, axx, ayy, axy, n, mx, my) is not { } next)
                 return 1;
-            var next = (E: (c1 * n + c2 * mx + c3 * my) / det,
-                X: (c2 * n + (a * axx - ax * ax) * mx + (ay * ax - a * axy) * my) / det,
-                Y: (c3 * n + (ay * ax - a * axy) * mx + (a * ayy - ay * ay) * my) / det);
             var change = Math.Abs(next.E - e0) + Math.Abs(next.X - kx) * _h + Math.Abs(next.Y - ky) * _b;
             (e0, kx, ky) = next;
             var strainMax = -_bars.Min(r => e0 + kx * r.Y + ky * r.X);
@@ -272,6 +266,82 @@ public sealed class RectangularColumnSection
 
         return 1;
     }
+
+    // [a ay ax; ay ayy axy; ax axy axx]·(e0, kx, ky) = (n, mx, my): a deformação plana que equilibra os esforços com essas rigidezes.
+    private static (double E, double X, double Y)? Plane(double a, double ax, double ay, double axx, double ayy, double axy, double n, double mx, double my)
+    {
+        var (c1, c2, c3) = (ayy * axx - axy * axy, axy * ax - ay * axx, ay * axy - ayy * ax);
+        var det = a * c1 + ay * c2 + ax * c3;
+        return !(Math.Abs(det) > 0) ? null : ((c1 * n + c2 * mx + c3 * my) / det,
+            (c2 * n + (a * axx - ax * ax) * mx + (ay * ax - a * axy) * my) / det,
+            (c3 * n + (ay * ax - a * axy) * mx + (a * ayy - ay * ay) * my) / det);
+    }
+
+    /// <summary>
+    /// Barra mais tracionada em serviço e a tensão dela no estádio II (17.3.3.2): concreto elástico só na compressão e αe = 15.
+    /// kN/m²; zero com todas comprimidas.
+    /// </summary>
+    public (ReinforcingBar Bar, double Stress) CrackedStress(double n, double mx, double my)
+    {
+        (double E, double X, double Y) plane = default;
+        double Strain(double x, double y) => plane.E + plane.X * y + plane.Y * x;
+        // O contorno é recortado na linha neutra e integrado pelos vértices: são milhares de chamadas num prédio. A primeira volta é o estádio I.
+        for (var step = 0; step < 100; step++)
+        {
+            double a = 0, ax = 0, ay = 0, axx = 0, ayy = 0, axy = 0;
+            foreach (var outline in _outlines ??= Outlines())
+            {
+                (double X, double Y)? last = null, start = null;
+                void Edge(double x1, double y1)
+                {
+                    if (last is { } p)
+                    {
+                        // Green: cada lado soma o triângulo dele com a origem.
+                        var w = Es / 15 * (p.X * y1 - x1 * p.Y) / 24;
+                        (a, ax, ay) = (a + 12 * w, ax + 4 * w * (p.X + x1), ay + 4 * w * (p.Y + y1));
+                        (axx, ayy, axy) = (axx + 2 * w * (p.X * p.X + p.X * x1 + x1 * x1), ayy + 2 * w * (p.Y * p.Y + p.Y * y1 + y1 * y1),
+                            axy + w * (p.X * y1 + 2 * p.X * p.Y + 2 * x1 * y1 + x1 * p.Y));
+                    }
+
+                    (last, start) = ((x1, y1), start ?? (x1, y1));
+                }
+
+                for (var i = 0; i < outline.Length; i++)
+                {
+                    var (p, q) = (outline[i], outline[(i + 1) % outline.Length]);
+                    var (from, to) = step == 0 ? (1, 1) : (Strain(p.X, p.Y), Strain(q.X, q.Y));
+                    if (from > 0)
+                        Edge(p.X, p.Y);
+                    if (from > 0 != to > 0 && from / (from - to) is var t)
+                        Edge(p.X + t * (q.X - p.X), p.Y + t * (q.Y - p.Y));
+                }
+
+                if (start is { } first)
+                    Edge(first.X, first.Y);
+            }
+
+            foreach (var r in _bars)
+                if (Es * r.Area is var k)
+                    (a, ax, ay, axx, ayy, axy) = (a + k, ax + k * r.X, ay + k * r.Y, axx + k * r.X * r.X, ayy + k * r.Y * r.Y, axy + k * r.X * r.Y);
+            if (Plane(a, ax, ay, axx, ayy, axy, n, mx, my) is not { } next)
+                break;
+            var change = Math.Abs(next.E - plane.E) + Math.Abs(next.X - plane.X) * _h + Math.Abs(next.Y - plane.Y) * _b;
+            plane = next;
+            if (change < 1e-9)
+                break;
+        }
+
+        var bar = _bars.MinBy(r => Strain(r.X, r.Y))!;
+        return (bar, Math.Max(0, -Es * Strain(bar.X, bar.Y)));
+    }
+
+    private (double X, double Y)[][]? _outlines;
+
+    // Contornos no sentido anti-horário; o círculo é o polígono de 72 lados de mesma área.
+    private (double X, double Y)[][] Outlines() => _corners is not null ? [.. _corners.Chunk(4)]
+        : _circle ? [[.. Enumerable.Range(0, 72).Select(i => i * Math.PI / 36).Select(t => (Math.Cos(t), Math.Sin(t)))
+            .Select(u => _b / 2 * Math.Sqrt(Math.PI / 36 / Math.Sin(Math.PI / 36)) is var r ? (r * u.Item1, r * u.Item2) : u)]]
+        : [[(-_b / 2, -_h / 2), (_b / 2, -_h / 2), (_b / 2, _h / 2), (-_b / 2, _h / 2)]];
 
     /// <summary>A maior <see cref="SteelTension(double, double, double)"/> dos esforços dados; para na primeira barra que escoa.</summary>
     public double SteelTension(IEnumerable<(double N, double Mx, double My)> forces)

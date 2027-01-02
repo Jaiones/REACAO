@@ -295,7 +295,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(DefaultClassMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(LooseSlabEdge.Check(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -461,6 +461,26 @@ public static class AnalysisRunner
             $"Fachada(s) sem vento: {what}. O vento que bate nelas não tem onde agir, e a força dessas direções sai só com as outras faces. Contra a segurança: lance os panos dessas fachadas, inclua-os nos panos do vento e gere o vento de novo; fachada aberta entra como pano com abertura dominante.", [])];
     }
 
+    /// <summary>
+    /// Casos sem classe própria de γ (permanente) ou de ψ (uso), que nas combinações da NBR 8681 levam a classe de maior
+    /// coeficiente (CLASSE_PADRAO). Pela verificação da própria norma (PADRAO_GAMMA, PADRAO_PSI); vazio se todos têm classe.
+    /// </summary>
+    public static IReadOnlyList<string> CasesWithDefaultClass(StructuralModel model)
+    {
+        var rules = Reacao.Codes.Nbr.Nbr8681.Edition2025;
+        return rules.Check(model, model.Criteria ?? rules.NewCriteria())
+            .Where(i => i.Id is "PADRAO_GAMMA" or "PADRAO_PSI")
+            .Select(i => model.LoadCases.FirstOrDefault(c => i.Message.StartsWith($"Caso \"{c.Name}\":", StringComparison.Ordinal))?.Name)
+            .OfType<string>().Distinct().ToList();
+    }
+
+    private static IEnumerable<ResultMessage> DefaultClassMessages(StructuralModel model)
+    {
+        var names = CasesWithDefaultClass(model);
+        return names.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "CLASSE_PADRAO",
+            $"Caso(s) sem classe própria: {string.Join(", ", names)}. Nas combinações o permanente leva γg 1,5 (elementos construtivos em geral, o maior da NBR 8681) e o variável leva ψ0/ψ1/ψ2 de 0,8/0,7/0,6 (bibliotecas, depósitos, garagens). Contra a segurança quando o caso tem água de caixa d'água ou silo (reservatório: 1,0/1,0/1,0, nota da Tabela 6) ou ponte rolante (viga de rolamento: ψ0 1,0); nos outros, a favor, mas sem casar com a obra. Escolha a classe em Tabelas > Casos (colunas Classe γ e Classe ψ), ou a classe de ψ das cargas de uso em Critérios, e gere as combinações de novo.", [])];
+    }
+
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
     {
         var bare = UnloadedWindPanels(model);
@@ -506,18 +526,19 @@ public static class AnalysisRunner
     /// <summary>
     /// Perfis de catálogo com a deformação por cortante (viga de Timoshenko, decisão do João em 26/12): a seção que aponta
     /// para um perfil simples e não tem área de cisalhamento ganha a do catálogo (<see cref="Reacao.Catalogs.Sections.ShearAreas"/>,
-    /// pela energia do fluxo de cisalhamento). Perfil composto, seção variável e seção sem catálogo (concreto) ficam como estão.
+    /// pela energia do fluxo de cisalhamento), e o produto de inércia da cantoneira e do Z, que não vai ao arquivo. Perfil
+    /// composto, seção variável e seção sem catálogo (concreto) ficam como estão.
     /// </summary>
     private static StructuralModel WithShearAreas(StructuralModel model)
     {
         var known = new Dictionary<Section, Section>(ReferenceEqualityComparer.Instance);
         foreach (var m in model.Members.ToList())
         {
-            if (!m.IsPrismatic || m.Section is not { ShearAreaY: 0, ShearAreaZ: 0 } s)
+            if (!m.IsPrismatic || m.Section is not { } s || s is not { ShearAreaY: 0, ShearAreaZ: 0 } && s.ProductOfInertia != 0)
                 continue;
             if (!known.TryGetValue(s, out var full))
                 known[s] = full = Sheared(s);
-            if (!ReferenceEquals(full, s))
+            if (!ReferenceEquals(full, s) && !full.Equals(s))
                 model.ReplaceMember(m.With(section: full));
         }
 
@@ -533,7 +554,10 @@ public static class AnalysisRunner
                 return s;
             var axis = s.AxisOnLocalY ?? (s.InertiaY >= s.InertiaZ ? SectionAxis.X : SectionAxis.Y);
             var full = profile.ToCoreSection(axis == SectionAxis.Y ? BendingAxis.Y : BendingAxis.X, shearDeformation: true);
-            return s with { ShearAreaY = full.ShearAreaY, ShearAreaZ = full.ShearAreaZ };
+            // O produto de inércia (cantoneira, Z) não vai ao arquivo: volta do catálogo.
+            return s is { ShearAreaY: 0, ShearAreaZ: 0 }
+                ? s with { ShearAreaY = full.ShearAreaY, ShearAreaZ = full.ShearAreaZ, ProductOfInertia = full.ProductOfInertia }
+                : s with { ProductOfInertia = full.ProductOfInertia };
         }
     }
 
@@ -569,7 +593,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(DefaultClassMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(LooseSlabEdge.Check(model)).Concat(HiddenCollectors.Check(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
@@ -1350,6 +1374,10 @@ public static class AnalysisRunner
             if (HasCurvedShell(model))
                 messages.Add(new ResultMessage(MessageSeverity.Warning, "FLAMBAGEM_CASCA_CURVA",
                     "Flambagem de casca curva: o fator vale para a casca de forma perfeita. Com as imperfeições da obra a carga real pode ser bem menor, sobretudo em cilindro comprimido e em cúpula sob pressão. Reduza o fator pela norma do tipo de estrutura ou refaça a conta com a forma imperfeita.", []));
+            if (AsymmetricFrames(ModelBridge.ToModel(document)) is { Count: > 0 } odd)
+                messages.Add(new ResultMessage(MessageSeverity.Warning, "FLAMBAGEM_SECAO_ASSIMETRICA",
+                    $"Flambagem com barras de pórtico de seção sem dois eixos de simetria (cantoneira, Z, U, cartola): o modelo flete nos eixos principais, mas não acopla a torção pelo centro de torção. Se o modo for de uma dessas barras, o fator pode sair alto, até 1,7 vez na cantoneira dobrada, 2,4 no U e 6 na cartola (pilar biapoiado de 3 m, perfis do catálogo). A verificação da barra pela norma faz essa conta. Barras: {string.Join(", ", odd.Take(10))}{(odd.Count > 10 ? $" e mais {odd.Count - 10}" : "")}.",
+                    [.. odd.Select(id => new EntityRef(EntityKind.Member, id))]));
             var states = r.Modes.Select(m => new ResultState($"Flambagem {m.Number}", ResultKind.Buckling, new ModeShapeState(m.Shape, model))
             {
                 Mode = new ModeInfo(m.Number, m.Factor),
@@ -1361,6 +1389,28 @@ public static class AnalysisRunner
             messages.Add(FromException(e, loadCase.Name));
             return new ResultSet(version, model, [], messages);
         }
+    }
+
+    /// <summary>
+    /// Barras de pórtico (as de treliça não flambam sozinhas no modelo) com perfil de catálogo de eixos não principais
+    /// (produto de inércia) ou centro de torção fora do centroide (mais de 2% da maior cota): números do documento.
+    /// </summary>
+    private static List<int> AsymmetricFrames(StructuralModel model)
+    {
+        var odd = new Dictionary<string, bool>();
+        bool Odd(Section section)
+        {
+            if ((section.Profile?.Designation ?? section.Name) is not { } key)
+                return false;
+            if (odd.TryGetValue(key, out var known))
+                return known;
+            var p = ProfileCatalogs.FindAll(key).FirstOrDefault()?.Section.Properties;
+            var size = p is null ? 0 : Math.Max(p.Width, p.Height);
+            return odd[key] = p is not null && (Math.Abs(p.Ixy) > 1e-3 * (p.Ix + p.Iy)
+                || Math.Abs((p.ShearCenterX ?? p.CentroidX) - p.CentroidX) > 0.02 * size || Math.Abs((p.ShearCenterY ?? p.CentroidY) - p.CentroidY) > 0.02 * size);
+        }
+
+        return [.. model.Members.Where(m => m.Behavior == MemberBehavior.Frame && Odd(m.Section)).Select(m => m.Id).Distinct().Order()];
     }
 
     /// <summary>

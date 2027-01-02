@@ -234,7 +234,9 @@ public sealed partial class ConcreteMemberDesigner
     private static IReadOnlyList<MemberCheckResult> WithDetailing(IReadOnlyList<MemberCheckResult> results, StructuralModel model, IDesignForces forces, IEnumerable<SpacingIssue> issues,
         ILookup<int, BarClash> clashes)
     {
-        return [.. WithSpacing(results, issues).AsParallel().AsOrdered().Select(r =>
+        // Fatias pequenas, pegas conforme cada thread acaba: as poucas peças que reprovam, com números vizinhos, levam segundos cada e
+        // caíam todas na mesma.
+        return [.. System.Collections.Concurrent.Partitioner.Create(WithSpacing(results, issues).ToArray(), loadBalance: true).AsParallel().AsOrdered().Select(r =>
         {
             if (clashes[r.MemberId].MaxBy(c => c.Overlap) is { } worst)
                 r = r with { Notes = [.. r.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_CRUZADAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
@@ -244,6 +246,7 @@ public sealed partial class ConcreteMemberDesigner
             var column = model.EffectiveDesign(m).Role == MemberRole.Column;
             if (r.Checks.Count == 0)
                 return column ? WithLarger(r) : r;
+            r = WithLoosePiece(r, model, m, forces);
             MemberCheckResult WithLarger(MemberCheckResult x) => new[] { LargerColumn(model, m, x, forces), AnchorageWay(model, m, x, forces) }.OfType<CriteriaIssue>().ToList() is { Count: > 0 } ways
                 ? x with { Notes = [.. x.Notes, .. ways] } : x;
             // Pilar: o que o detalhamento não fecha, fora a As, que a flexo-compressão e ARMADURA_ADOTADA já cobram.

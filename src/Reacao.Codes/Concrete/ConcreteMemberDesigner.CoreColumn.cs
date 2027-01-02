@@ -3,6 +3,7 @@ using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Columns;
 using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Concrete.Slabs;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using ColumnDetailing = Reacao.Codes.Concrete.Detailing.ColumnDetailing;
@@ -87,6 +88,55 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>Vértices das lâminas do pilar em L, T ou U no plano da seção (y e z locais), com a origem no centroide; nulo nos outros.</summary>
     public static IReadOnlyList<(double Y, double Z)>? CompositeCorners(Member m) =>
         CoreOf(m)?.Parts.SelectMany(p => new[] { (p.Y0, p.Z0), (p.Y1, p.Z0), (p.Y1, p.Z1), (p.Y0, p.Z1) }).ToList();
+
+    /// <summary>
+    /// Retângulo que dá na fundação o mesmo tirante do pilar em L, T ou U, com a carga uniforme na seção: M(x) = N·[(a/2 − x)²/(2a) − S(x)/A],
+    /// S o momento estático da parte além de x, e ap = a − 8·Mmáx/N; no retângulo dá o próprio lado, e nos outros não passa do lado da caixa nem, na soma, do perímetro do polígono circunscrito (19.5.2.6). EndsA e EndsB: as pontas da seção a partir do centroide. Nulo nas outras seções.
+    /// shortcut: a é a menor base que cobre o pilar, a favor da segurança nas maiores (até 4·x²/a no lado).
+    /// </summary>
+    public static (double Ap, double Bp, double Area, (double From, double To) EndsA, (double From, double To) EndsB)? EqualColumn(Member m, double rotation)
+    {
+        ArgumentNullException.ThrowIfNull(m);
+        if (CoreOf(m) is not { } shape)
+            return null;
+        const int n = 20;
+        var axes = m.LocalAxes();
+        var (cos, sin) = (Math.Cos(rotation), Math.Sin(rotation));
+        var cells = shape.Parts.SelectMany(p => from i in Enumerable.Range(0, n) from j in Enumerable.Range(0, n)
+            select (Y: p.Y0 + (i + 0.5) * (p.Y1 - p.Y0) / n, Z: p.Z0 + (j + 0.5) * (p.Z1 - p.Z0) / n, Area: (p.Y1 - p.Y0) * (p.Z1 - p.Z0) / n / n)).ToList();
+        var corners = CompositeCorners(m)!;
+        (double Side, (double From, double To) Ends) Of(double ux, double uy)
+        {
+            double U(double y, double z) => (axes[1, 0] * ux + axes[1, 1] * uy) * y + (axes[2, 0] * ux + axes[2, 1] * uy) * z;
+            (double From, double To) ends = (corners.Min(c => U(c.Y, c.Z)), corners.Max(c => U(c.Y, c.Z)));
+            var reach = Math.Max(-ends.From, ends.To);
+            var at = cells.Select(c => (U: U(c.Y, c.Z), c.Area)).ToList();
+            var a = 2 * reach;
+            return (Math.Min(ends.To - ends.From, a - 8 * Enumerable.Range(-50, 101).Select(k => k * reach / 50)
+                .Max(x => (a / 2 - x) * (a / 2 - x) / (2 * a) - at.Sum(c => Math.Max(c.U - x, 0) * c.Area) / shape.Area)), ends);
+        }
+
+        var ((ap, ea), (bp, eb)) = (Of(cos, sin), Of(-sin, cos));
+        var hull = Punching.Hull([.. corners.Select(c => (c.Y, c.Z))]);
+        var around = hull.Select((p, i) => hull[(i + 1) % hull.Count] is var q ? Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y)) : 0).Sum();
+        var k = Math.Min(1, around / (2 * (ap + bp)));
+        return (k * ap, k * bp, shape.Area, ea, eb);
+    }
+
+    /// <summary>Vão livre entre as mesas do pilar em U, m; zero nas outras seções.</summary>
+    public static double CompositeGap(Member m) => CoreOf(m) is { } core && core.Walls.Where(w => w.Flange).ToList() is [var one, _]
+        ? (one.AlongY ? core.Height : core.Width) - 2 * one.Thickness : 0;
+
+    /// <summary>Ponto em planta, a (x, y) do eixo do pilar em L, T ou U, dentro da caixa da seção e fora do concreto dela.</summary>
+    public static bool InCompositeNotch(Member m, double x, double y)
+    {
+        if (CoreOf(m) is not { } core)
+            return false;
+        var axes = m.LocalAxes();
+        var (v, w) = (axes[1, 0] * x + axes[1, 1] * y, axes[2, 0] * x + axes[2, 1] * y);
+        return v > core.Parts.Min(p => p.Y0) && v < core.Parts.Max(p => p.Y1) && w > core.Parts.Min(p => p.Z0) && w < core.Parts.Max(p => p.Z1)
+            && !core.Parts.Any(p => v >= p.Y0 && v <= p.Y1 && w >= p.Z0 && w <= p.Z1);
+    }
 
     private static CoreShape? CoreOf(Member m)
     {
@@ -253,9 +303,26 @@ public sealed partial class ConcreteMemberDesigner
             return (section.Utilization(x.Strip.Nd, md, 0), md);
         }
 
+        // Fissuração (17.3.3.2) na combinação frequente: a barra mais tracionada e a Acr dela, até 7,5φ do eixo dentro do contorno.
+        // shortcut: sem a 2ª ordem local em serviço, como em Column; somar se um λ > 60 chegar perto do limite.
+        var frequent = ServiceStations(model, m, forces);
+        (string Combination, SectionForces At, double Stress, double Width)? Crack(CoreCage c)
+        {
+            var (section, reach) = (RectangularColumnSection.Composite(core.Parts, [.. c.Bars.Select(b => new ReinforcingBar(b.Y, b.Z, c.One))], concrete), 7.5 * c.Diameter);
+            return frequent.Select(f =>
+            {
+                var (bar, stress) = section.CrackedStress(-f.F.N, f.F.My, f.F.Mz);
+                double Side(double from, double to, double at) => Math.Max(0, Math.Min(to, at + reach) - Math.Max(from, at - reach));
+                return (f.Combination, f.F, stress, stress > 0 ? BeamCracking.Width(c.Diameter, stress, c.One / core.Parts.Sum(p => Side(p.Y0, p.Y1, bar.X) * Side(p.Z0, p.Z1, bar.Y)), concrete).Wk : 0);
+            }).Cast<(string, SectionForces, double Stress, double Width)?>().MaxBy(x => x!.Value.Width);
+        }
+
         var first = 0;
         bool Resists(CoreCage c, double share = 1)
         {
+            // share < 1 só mede a As pedida no ELU, para a ancoragem.
+            if (share == 1 && Crack(c)?.Width > criteria.CrackWidthLimit)
+                return false;
             if (thin.Any(x => Strip(x, c, share).U > 1))
                 return false;
             var section = Section(c, share: share);
@@ -332,6 +399,8 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         checks.AddRange(shear.Checks);
+        if (Crack(cage) is { Width: > 0 } open)
+            checks.Add(ColumnCracking(open.Combination, open.At, open.Stress, open.Width, cage.Diameter, criteria));
         if (model.Reinforcements.Any(r => r.Member == m.Id))
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_GRAVADAS_SEM_USO",
                 "Este pilar em L, T ou U tem barras ou estribos gravados, que o cálculo não usa: a verificação, a lista de ferros e o desenho seguem com a armadura automática."));

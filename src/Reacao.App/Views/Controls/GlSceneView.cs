@@ -162,7 +162,7 @@ public sealed class GlSceneView : OpenGlControlBase
     private uint[] MeshColors(ViewDocumentViewModel vm, Frame f, SceneMesh mesh)
     {
         var selection = vm.Interaction.Selection;
-        var key = ((object?)mesh, vm.Hover, (object)selection, (ThemeVariant?)ActualThemeVariant, (object)(f.MemberColors, vm.PieceMembers));
+        var key = ((object?)mesh, vm.Hover, (object)selection, (ThemeVariant?)ActualThemeVariant, (object)(f.MemberColors, vm.PieceMembers, vm.Display.PlateColorOverride));
         if (key.Equals(_colorKey) && _colors.Length == mesh.VertexCount)
             return _colors;
         _colorKey = key;
@@ -192,7 +192,8 @@ public sealed class GlSceneView : OpenGlControlBase
                     c = selection.Stairs.Contains(gr.Id) ? Mix(concrete, sel, 0.8) : IsHover(PickKind.Stair, gr.Id) ? Mix(concrete, sel, 0.55) : concrete;
                     break;
                 case FaceKind.Slab:
-                    c = selection.Plates.Contains(gr.Id) ? Mix(concrete, sel, 0.8) : IsHover(PickKind.Plate, gr.Id) ? Mix(concrete, sel, 0.55) : concrete;
+                    var slab = vm.Display.PlateColorOverride?.TryGetValue(gr.Id, out var pc) == true ? Color.FromUInt32(pc) : concrete;
+                    c = selection.Plates.Contains(gr.Id) ? Mix(slab, sel, 0.8) : IsHover(PickKind.Plate, gr.Id) ? Mix(slab, sel, 0.55) : slab;
                     break;
                 default:
                     var kind = gr.Kind == FaceKind.Shell ? PickKind.Shell : PickKind.Solid;
@@ -395,7 +396,8 @@ public sealed class GlSceneView : OpenGlControlBase
                 continue;
             var selected = vm.Interaction.Selection.Plates.Contains(p.Id);
             var hovered = vm.Hover is { Kind: PickKind.Plate } hv && hv.Id == p.Id;
-            var fill = selected ? Color.FromArgb(110, sel.R, sel.G, sel.B) : hovered ? Color.FromArgb(70, sel.R, sel.G, sel.B) : shell;
+            var plain = vm.Display.PlateColorOverride?.TryGetValue(p.Id, out var pc) == true ? Color.FromArgb(150, (byte)(pc >> 16), (byte)(pc >> 8), (byte)pc) : shell;
+            var fill = selected ? Color.FromArgb(110, sel.R, sel.G, sel.B) : hovered ? Color.FromArgb(70, sel.R, sel.G, sel.B) : plain;
             var edge = selected ? Pack(sel) : Pack(Color.FromArgb(220, shell.R, shell.G, shell.B));
             // A camada contínua da laje (a capa, ou a espessura toda) no lugar dela; com mapa, em linha ou na parede, só o plano.
             var slab = f.Map is null && f.Options.ShowProfiles ? p.Drawing : null;

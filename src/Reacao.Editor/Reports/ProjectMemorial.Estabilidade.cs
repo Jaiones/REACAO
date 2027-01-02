@@ -112,7 +112,15 @@ public static partial class ProjectMemorial
             var ofAxis = Enumerable.Range(0, rows.Count).Where(i => worst[i].Axis == axis && double.IsFinite(worst[i].Value)).ToList();
             if (ofAxis.Count > 0)
                 keep.Add(ofAxis.MaxBy(i => worst[i].Value));
+            // O maior γz também fica no quadro: o texto cita "γz (até …)", e no Beachlife o 8,412 (combinação com força
+            // horizontal quase nula) não aparecia em linha nenhuma, porque a pior da direção é escolhida pelo B2.
+            var gzOfAxis = Enumerable.Range(0, rows.Count).Where(i => worst[i].Axis == axis
+                && double.TryParse(rows[i][2], System.Globalization.NumberStyles.Float, PtBr, out _)).ToList();
+            if (gzOfAxis.Count > 0)
+                keep.Add(gzOfAxis.MaxBy(i => double.Parse(rows[i][2], System.Globalization.NumberStyles.Float, PtBr)));
         }
+
+        repeated.RemoveAll(keep.Contains);
 
         var picked = keep.Order().ToList();
         var computed = rows.Count;
@@ -215,7 +223,12 @@ public static partial class ProjectMemorial
     /// do Motor, #1312), com as mensagens dele: a combinação de referência, o aviso da barra mais comprimida que na
     /// referência (PDELTA_RIGIDEZ_UNICA_COMPRESSAO) e a nota de quando a opção não valeu.
     /// </summary>
-    internal static IReadOnlyList<string> SecondOrderMethod(ResultSet set)
+    internal static IReadOnlyList<string> SecondOrderMethod(ResultSet set) =>
+        set.Model?.Analysis.SheetingLateralStiffness is { } k
+            ? [.. Method(set), $"Terças com mola lateral da telha de {N(k, "0.###")} kN/m por metro de terça, informada pelo usuário (eixo y local de cada terça, nos nós do modelo de análise); sem ela, a terça só tem as correntes e os apoios de lado."]
+            : Method(set);
+
+    private static IReadOnlyList<string> Method(ResultSet set)
     {
         var single = set.Messages.Where(m => m.Code.StartsWith("PDELTA_RIGIDEZ_UNICA", StringComparison.Ordinal)).ToList();
         string? Text(string code) => single.FirstOrDefault(m => m.Code == code)?.Text;

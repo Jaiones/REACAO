@@ -1,0 +1,1 @@
+- Motor: o aviso NO_SOBRE_BARRA deixa de sair quando o projeto tem laje, porque a malha divide a barra no nó e os dois se ligam (#1873).

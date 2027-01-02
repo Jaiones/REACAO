@@ -211,6 +211,10 @@ namespace Reacao.Core.IO;
 /// <c>product</c> e <c>ribSpacing</c> = distância entre treliças).
 /// </para>
 /// <para>
+/// Versão 72 (ADR 0295): quem segura as travessas da sapata corrida de divisa, em <c>stripFootings[].tie</c>: <c>innerNodes</c> (pilares) ou
+/// <c>innerStrip</c> (outra sapata corrida), omitidos quando não informados.
+/// </para>
+/// <para>
 /// Versão 69 (ADR 0293): sapatas corridas sob parede (<c>stripFootings</c>, com <c>wall</c> = número da parede de concreto do modelo ou
 /// <c>dead</c> e <c>live</c> em kN/m), omitidas quando não há.
 /// </para>
@@ -234,6 +238,10 @@ namespace Reacao.Core.IO;
 /// <para>
 /// Versão 59 (ADR 0281): seção da viga alavanca da sapata de divisa (<c>foundations[].leverBeam</c>: <c>width</c> e
 /// <c>height</c>, m), omitida quando nula, e as barras dela em <c>foundations[].bars</c>, nas posições que começam com "viga".
+/// </para>
+/// <para>
+/// Versão 73 (ADR 0296): produto de inércia da seção nos eixos locais (<c>sections[].productOfInertia</c>, m⁴), omitido quando
+/// zero. Cantoneira e Z passam a fletir nos eixos principais; arquivo antigo tira o valor do catálogo no cálculo.
 /// </para>
 /// <para>
 /// Versão 71 (ADR 0292): radier, laje sobre o solo: coeficiente de reação (<c>plates[].foundationModulus</c>, kN/m³) e tensão
@@ -272,7 +280,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 71;
+    public const int FormatVersion = 73;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -1282,7 +1290,8 @@ public static class ModelFile
             // As validações do próprio Reação já falam português; as do .NET (chave, índice, nulo) viram um texto genérico.
             throw new InvalidDataException(e is ArgumentException and not ArgumentOutOfRangeException && e.TargetSite?.DeclaringType?.Namespace?.StartsWith("Reacao", StringComparison.Ordinal) == true
                 ? $"O arquivo de modelo está inconsistente: {e.Message}"
-                : "O arquivo está danificado: um registro aponta para um nó, barra, seção, material ou caso que não existe, ou falta um dado obrigatório.", e);
+                : "O arquivo está danificado: um registro aponta para um nó, barra, seção, material ou caso que não existe, ou falta um dado obrigatório."
+                  + (e is KeyNotFoundException && System.Text.RegularExpressions.Regex.Match(e.Message, "'([^']+)'") is { Success: true } key ? $" O número que falta é {key.Groups[1].Value}." : ""), e);
         }
     }
 
@@ -1708,6 +1717,9 @@ public static class ModelFile
         /// <summary>Pilar alongado com faixa efetiva (formato 58); omitido quando é falso.</summary>
         public bool? FlexibleWideColumns { get; set; }
 
+        /// <summary>Mola lateral da telha nas terças, kN/m por metro; omitida sem mola (campo opcional, sem número de formato).</summary>
+        public double? SheetingLateralStiffness { get; set; }
+
         public static AnalysisDto From(StructuralModel model)
         {
             var a = model.Analysis;
@@ -1758,6 +1770,7 @@ public static class ModelFile
                 LoadReduction = a.LoadReduction ? true : null,
                 RigidJoints = a.RigidJoints ? true : null,
                 FlexibleWideColumns = a.FlexibleWideColumns ? true : null,
+                SheetingLateralStiffness = a.SheetingLateralStiffness,
             };
         }
 
@@ -1771,6 +1784,7 @@ public static class ModelFile
                 Engine = engine, MemberDivisions = MemberDivisions ?? 1, Imperfection = Imperfection, ConstructionSequence = ConstructionSequence ?? false,
                 LoadReduction = LoadReduction ?? false,
                 RigidJoints = RigidJoints ?? false, FlexibleWideColumns = FlexibleWideColumns ?? false,
+                SheetingLateralStiffness = SheetingLateralStiffness,
             };
             if (PDelta is { } p)
             {

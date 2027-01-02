@@ -6,8 +6,11 @@ namespace Reacao.Catalogs.Sections;
 /// </summary>
 internal static class ThinWalledPath
 {
-    /// <summary>Centro de cisalhamento (nas coordenadas da linha média) e constante de empenamento Cw.</summary>
-    public static ((double X, double Y) ShearCenter, double Cw) Solve(IReadOnlyList<(double X, double Y)> line, double t)
+    /// <summary>
+    /// Centro de cisalhamento (nas coordenadas da linha média), constante de empenamento Cw e o maior |ω| da área setorial
+    /// normalizada pelo centro de cisalhamento (W_n, m²), que dá a tensão do empenamento σ_w = B·W_n/C_w.
+    /// </summary>
+    public static ((double X, double Y) ShearCenter, double Cw, double Wn) Solve(IReadOnlyList<(double X, double Y)> line, double t)
     {
         var n = line.Count;
         var len = new double[n - 1];
@@ -58,6 +61,6 @@ internal static class ThinWalledPath
         mean /= area;
         for (var i = 0; i < n; i++) ws[i] -= mean;
 
-        return ((cx + xs, cy + ys), Integral(ws, ws));
+        return ((cx + xs, cy + ys), Integral(ws, ws), ws.Max(Math.Abs));
     }
 }

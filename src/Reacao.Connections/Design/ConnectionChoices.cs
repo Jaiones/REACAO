@@ -1,4 +1,5 @@
 using Reacao.Codes.Design;
+using Reacao.Codes.Trail;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
 
@@ -13,7 +14,11 @@ namespace Reacao.Connections.Design;
 public sealed record RankedConnection(string Name, SteelConnection Connection, bool Ok, double? Utilization, string? Reason, double Mass);
 
 /// <summary>Encontro ou apoio que ficou sem ligação na proposta, com o motivo.</summary>
-public sealed record UnresolvedJunction(int Node, int Member, string Reason);
+public sealed record UnresolvedJunction(int Node, int Member, string Reason)
+{
+    /// <summary>A verificação que não passou, para juntar os encontros de mesmo motivo; nula quando o motivo já é geral.</summary>
+    public string? Kind { get; init; }
+}
 
 /// <summary>Ligações propostas para o modelo inteiro (nada gravado) e o que ficou sem tipo que atenda.</summary>
 public sealed record ConnectionProposal(IReadOnlyList<SteelConnection> Connections, IReadOnlyList<UnresolvedJunction> Unresolved);
@@ -92,10 +97,15 @@ public static class ConnectionChoices
     /// <summary>
     /// Proposta para o projeto inteiro, para o usuário aprovar antes de gravar: em cada encontro viga–apoio sem ligação,
     /// o tipo mais leve que atende (<see cref="Rank"/>), e em cada apoio sem ligação a base pré-dimensionada que atende
-    /// (<see cref="ConnectionChecks.PreliminaryBases"/>). Ids a partir do próximo livre.
+    /// (<see cref="ConnectionChecks.PreliminaryBases"/>). O resto (nó de treliça e de tubo, diagonal, terça, cumeeira, escada)
+    /// vem do gerador (<see cref="ConnectionGenerator.GeneratePreferred"/>), e só entra o que atende. Ids a partir do próximo livre.
     /// </summary>
     /// <param name="progress">Fração feita (0 a 1), um passo por encontro e um no fim, com as bases.</param>
-    public static ConnectionProposal Propose(StructuralModel model, IDesignForces forces, IProgress<double>? progress = null, CancellationToken cancel = default)
+    public static ConnectionProposal Propose(StructuralModel model, IDesignForces forces, IProgress<double>? progress = null, CancellationToken cancel = default) =>
+        Choose(model, forces, progress, rest: true, cancel);
+
+    /// <param name="rest">Inclui o que vem do gerador; <see cref="Redo"/> o pede só nos nós dele.</param>
+    private static ConnectionProposal Choose(StructuralModel model, IDesignForces forces, IProgress<double>? progress, bool rest, CancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
@@ -185,6 +195,24 @@ public static class ConnectionChoices
                     b.Problem ?? $"base não atende ({b.Trail?.Verdict?.Utilization:0.00})"));
         }
 
+        cancel.ThrowIfCancellationRequested();
+        if (rest)
+        {
+            var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max();
+            var so = model.WithConnections([.. model.Connections, .. chosen.Select(c => c.WithId(++next))]);
+            var refused = unresolved.Select(u => (u.Node, u.Member)).ToHashSet();
+            var others = ConnectionGenerator.GeneratePreferred(so, new ConnectionPreference(), forces).Connections
+                .Where(c => c is not ColumnBaseConnection && !refused.Contains((c.Node, c.SupportedMember))).ToList();
+            var whole = so.WithConnections([.. so.Connections, .. others]);
+            foreach (var (c, check) in others.AsParallel().AsOrdered().WithCancellation(cancel).Select(c => (c, ConnectionChecks.Alone(whole, c, forces))).ToList())
+            {
+                if (check is { Problem: null, Trail.Verdict.Ok: true })
+                    chosen.Add(c);
+                else
+                    unresolved.Add(check.Problem is { } problem ? new UnresolvedJunction(c.Node, c.SupportedMember, problem) : Failure(c, check.Trail!));
+            }
+        }
+
         // Apoio de pilar de aço sem base proposta (2 U em caixão, tubo, cantoneira): aviso, e não omissão em silêncio.
         var settled = model.Connections.Select(c => c.Node).Concat(chosen.Select(c => c.Node)).Concat(unresolved.Select(u => u.Node)).ToHashSet();
         foreach (var node in ConnectionGenerator.Bearing(model).Where(n => !settled.Contains(n)).Order())
@@ -220,6 +248,14 @@ public static class ConnectionChoices
         return new ConnectionProposal([.. chosen.Select(c => c.WithId(++id))], unresolved);
     }
 
+    /// <summary>O passo que mais reprova, com o comentário dele (domínio de validade, peça que falta); o aproveitamento quando há um.</summary>
+    private static UnresolvedJunction Failure(SteelConnection c, CalcStep trail)
+    {
+        var worst = trail.All().Where(s => s.Verdict is { Ok: false } && !s.Steps.Any(x => x.Verdict is { Ok: false })).MaxBy(s => s.Verdict!.Utilization) ?? trail;
+        var u = worst.Verdict?.Utilization ?? 0;
+        return new(c.Node, c.SupportedMember, $"não atende: {worst.Title}{(u < 50 ? $" ({u:0.00})" : "")}{(string.IsNullOrWhiteSpace(worst.Comment) ? "" : ". " + worst.Comment)}") { Kind = worst.Title };
+    }
+
     /// <summary>A ligação cruza peças das outras do mesmo nó (<see cref="ConnectionInterference"/>).</summary>
     private static bool Crosses(StructuralModel model, IReadOnlyList<SteelConnection> around, SteelConnection c)
     {
@@ -244,7 +280,7 @@ public static class ConnectionChoices
         if (pending.Count == 0)
             return new ConnectionProposal([], []);
         var gone = pending.Select(c => c.Id).ToHashSet();
-        var fresh = Propose(model.WithConnections([.. model.Connections.Where(c => !gone.Contains(c.Id))]), forces, progress, cancel);
+        var fresh = Choose(model.WithConnections([.. model.Connections.Where(c => !gone.Contains(c.Id))]), forces, progress, rest: false, cancel);
         var redone = new List<SteelConnection>();
         foreach (var old in pending)
         {

@@ -32,6 +32,15 @@ public static class OpenFoamWindCases
     /// <summary>Fim da frase de <see cref="TableFloorNote"/>, antes da lista de panos.</summary>
     public const string TableFloorPanels = " no lugar do túnel nos panos: ";
 
+    /// <summary>
+    /// Fim do nome do caso alternativo da tabela como piso: quando o túnel dá carga maior com sinal contrário ao da tabela,
+    /// o caso principal fica com o túnel e este repete o caso com o Ce da tabela nesses panos.
+    /// </summary>
+    public const string OppositeSuffix = " (OpenFOAM, tabela)";
+
+    /// <summary>Frase da descrição do caso alternativo, antes da lista de panos com o Ce da tabela.</summary>
+    public const string OppositePanels = " no caso alternativo, com o sinal da tabela nos panos: ";
+
     /// <summary>Uma direção rodada: o caso gerado, o resultado lido e onde ficou a pasta do caso.</summary>
     public sealed record Direction(OpenFoamCase Case, OpenFoamRun Run, string CaseDirectory);
 
@@ -98,6 +107,7 @@ public static class OpenFoamWindCases
             foreach (var c in cpi)
             {
                 var fromTable = new List<int>();
+                var opposite = new List<(PanelLoad Load, int Panel)>();
                 var load = new LoadCase(string.Create(CultureInfo.InvariantCulture, $"Vento {d.Case.Direction:0}° Cpi {c:+0.0#;-0.0#;0} (OpenFOAM)"))
                 {
                     Nature = LoadNature.Wind,
@@ -122,12 +132,29 @@ public static class OpenFoamWindCases
                     }
 
                     load.Add(new PanelLoad(panel.Id, -q * tunnel * toOutline, LoadDirection.LocalZ));
+                    // Túnel maior e de sinal contrário: a carga da tabela no outro sentido vai para o caso alternativo.
+                    if (adopted.Contains(panel.Id) && !fromTable.Contains(panel.Id) && table![panel.Id] - c is var other
+                        && Math.Abs(other) > TableTolerance && Math.Sign(other) != Math.Sign(tunnel))
+                        opposite.Add((new PanelLoad(panel.Id, -q * other * toOutline, LoadDirection.LocalZ), panel.Id));
                 }
 
                 if (fromTable.Count > 0)
                     load.Description += $" {TableFloorNote}{code.Designation}:{code.Edition}{TableFloorPanels}{string.Join(", ", fromTable)}.";
 
                 cases.Add(new WindCase(load, d.Case.Direction, c));
+                if (opposite.Count > 0)
+                {
+                    var alt = new LoadCase(load.Name.Replace(" (OpenFOAM)", OppositeSuffix, StringComparison.Ordinal))
+                    {
+                        Nature = LoadNature.Wind,
+                        WindOrigin = load.WindOrigin,
+                        Description = load.Description + $" Alternativo ao caso sem \"tabela\": Ce da {code.Designation}:{code.Edition}{OppositePanels}{string.Join(", ", opposite.Select(o => o.Panel))}.",
+                    };
+                    var swap = opposite.ToDictionary(o => o.Panel, o => o.Load);
+                    foreach (var l in load.PanelLoads) alt.Add(swap.GetValueOrDefault(l.Panel, l));
+                    cases.Add(new WindCase(alt, d.Case.Direction, c));
+                    warnings.Add(string.Create(CultureInfo.InvariantCulture, $"CASO_ALTERNATIVO: vento {d.Case.Direction:0}°, Cpi {c:+0.0#;-0.0#;0}: o túnel dá carga maior e de sinal contrário ao da tabela nos panos {string.Join(", ", opposite.Select(o => o.Panel))}; o caso \"{alt.Name}\" leva o Ce da tabela nesses panos."));
+                }
             }
 
             foreach (var (panel, list) in usedCpi.OrderBy(u => u.Key))

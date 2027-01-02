@@ -1,0 +1,1 @@
+- [x] Ligações: "Propor ligações do projeto" cobre a estrutura inteira (nó de treliça e de tubo, contraventamento, terça, corrente, mão-francesa, cumeeira e escada, além de viga, pilar e base), com o motivo de cada encontro que não atende e os de mesmo motivo numa linha só. Antes esses nós pediam um segundo comando.

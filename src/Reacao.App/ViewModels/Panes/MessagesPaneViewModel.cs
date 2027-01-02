@@ -100,6 +100,13 @@ public sealed partial class MessagesPaneViewModel : Tool
         return (cut > 0 ? text[..cut] : text).TrimEnd(' ', '.');
     }
 
+    /// <summary>O texto sem o prefixo do caso ou combinação ("ELU-N 12: ").</summary>
+    internal static string WithoutCase(string text)
+    {
+        var colon = text.IndexOf(": ", StringComparison.Ordinal);
+        return colon is > 0 and < 40 && !text[..colon].Contains('.') ? text[(colon + 2)..] : text;
+    }
+
     private string Elements(IReadOnlyList<EntityRef> entities) => string.Join(", ", entities.Take(6).Select(e => e.Kind switch
     {
         EntityKind.Node or EntityKind.Support => _l.Format("tables.element.node", e.Number),
@@ -125,6 +132,18 @@ public sealed partial class MessagesPaneViewModel : Tool
         foreach (var g in _messages.GroupBy(m => (m.Severity, m.Code)).OrderBy(g => Rank(g.Key.Severity)))
         {
             var list = g.ToList();
+            // Erro ou aviso igual em cada combinação (o mesmo nó em mecanismo nas 98 do galpão): uma linha só, aberta, com a contagem.
+            if (g.Key.Severity is MessageSeverity.Error or MessageSeverity.Warning)
+            {
+                foreach (var same in list.GroupBy(m => (Case: WithoutCase(Text(m)), Who: string.Join(",", m.Entities))))
+                {
+                    var m = same.First();
+                    Rows.Add(new MessageRow(m.Severity, same.Count() >= GroupFrom ? _l.Format("messages.repeated", same.Key.Case, same.Count()) : Text(m), Elements(m.Entities), m.Entities));
+                }
+
+                continue;
+            }
+
             if (list.Count < GroupFrom || g.Key.Severity != MessageSeverity.Note || string.IsNullOrEmpty(g.Key.Code))
             {
                 foreach (var m in list)

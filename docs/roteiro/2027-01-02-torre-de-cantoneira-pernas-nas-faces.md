@@ -1,0 +1,1 @@
+- [x] Torre de cantoneira: na torre quadrada do gerador as abas das pernas saem nas faces, com o vértice para fora. A perna afunilada ficava a 45° das faces, e os nós dela não recebiam chapa de nó nem aviso (24 nós na torre da galeria). As duas chapas do mesmo nó também deixaram de se cruzar quando a perna é inclinada.

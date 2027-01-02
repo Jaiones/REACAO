@@ -242,12 +242,65 @@ public static class PanelMesher
         var inPlane = model.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z) - origin).Where(d => Math.Abs(Vector3.Dot(d, normal)) <= tolerance)
             .Select(d => (U: Vector3.Dot(d, u), V: Vector3.Dot(d, v))).ToList();
 
-        List<double> Stations(Func<(double U, double V), double> pick)
+        // Duas filas de pilares a 1 cm uma da outra punham na laje inteira uma tira de 1 cm, e a viga que chega ao pilar ganhava uma
+        // cortante que não existe (caso de obra: 412 kN viravam 715 com 1 cm e 624 com 5 cm). Até 1/16 do passo a grade tem uma linha só, e cada nó fica no lugar dele.
+        var near = maxSize / 16 + tolerance;
+        var loops = holes.Prepend(boundary).ToList();
+        (double U, double V) Flat(Vector3 p) => (Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v));
+        bool InPlane(Vector3 p) => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance;
+        // O que a linha da malha precisa seguir: eixos das barras e bordas das outras placas no plano.
+        var followed = model.Members.Select(m => (A: m.StartPoint, B: m.EndPoint))
+            .Concat(model.Plates.SelectMany(p => p.Outline.Select((a, i) => (A: a, B: p.Outline[(i + 1) % p.Outline.Count]))))
+            .Where(s => InPlane(s.A) && InPlane(s.B)).Select(s => (A: Flat(s.A), B: Flat(s.B)))
+            .Concat(loops.SelectMany(l => l.Select((a, i) => (A: a, B: l[(i + 1) % l.Count])))).ToList();
+        bool Passes(((double U, double V) A, (double U, double V) B) s, (double U, double V) p)
+        {
+            var (du, dv) = (s.B.U - s.A.U, s.B.V - s.A.V);
+            var t = Math.Clamp(((p.U - s.A.U) * du + (p.V - s.A.V) * dv) / Math.Max(du * du + dv * dv, 1e-12), 0, 1);
+            return Math.Abs(s.A.U + du * t - p.U) + Math.Abs(s.A.V + dv * t - p.V) <= tolerance;
+        }
+
+        // Da linha dispensada à que fica. "at" monta o ponto com a coordenada da linha e a da outra direção.
+        Dictionary<double, double> Merged(Func<(double U, double V), double> pick, Func<(double U, double V), double> other, Func<double, double, (double U, double V)> at)
+        {
+            var fixedLines = loops.SelectMany(l => l).Select(pick).ToList();
+            bool Fixed(double x) => fixedLines.Any(f => Math.Abs(f - x) <= tolerance);
+            var lines = new List<double>();
+            foreach (var x in fixedLines.Concat(extra.Select(pick)).Order())
+            {
+                if (lines.Count == 0 || x - lines[^1] > tolerance)
+                {
+                    lines.Add(x);
+                }
+            }
+
+            var merged = new Dictionary<double, double>();
+            foreach (var x in lines.Where(x => !Fixed(x) && !merged.ContainsValue(x)))
+            {
+                var moved = extra.Where(p => Math.Abs(pick(p) - x) <= tolerance).ToList();
+                // Não junta se uma barra ou borda corre pela linha dispensada, ou passa pelo ponto de onde o nó sai sem passar por ele.
+                bool Free(double to) => !followed.Any(s => Math.Abs(pick(s.A) - x) <= near && Math.Abs(pick(s.B) - x) <= near && Math.Abs(other(s.A) - other(s.B)) > near
+                        && (Math.Abs(pick(s.A) - x) <= tolerance || Math.Abs(pick(s.B) - x) <= tolerance))
+                    && moved.All(p => !followed.Any(s => Passes(s, at(to, other(p))) && !Passes(s, p)) && !extra.Any(q => Math.Abs(pick(q) - x) > tolerance && Math.Abs(pick(q) - to) <= near && Math.Abs(other(q) - other(p)) <= near));
+                foreach (var to in lines.Where(l => l != x && Math.Abs(l - x) <= near && !merged.ContainsKey(l)).OrderBy(l => Math.Abs(l - x)).Where(Free).Take(1))
+                {
+                    merged[x] = to;
+                }
+            }
+
+            return merged;
+        }
+
+        var mergedU = Merged(p => p.U, p => p.V, (x, y) => (x, y));
+        var mergedV = Merged(p => p.V, p => p.U, (x, y) => (y, x));
+        double Line(Dictionary<double, double> merged, double x) => merged.Where(m => Math.Abs(m.Key - x) <= tolerance).Select(m => m.Value).DefaultIfEmpty(x).First();
+
+        List<double> Stations(Func<(double U, double V), double> pick, Dictionary<double, double> merged)
         {
             var lines = inPlane.Select(pick).Order().ToList();
-            double Snapped(double x) => Snap(lines, x, maxSize / 20);
+            double Snapped(double x) => Line(merged, Snap(lines, x, maxSize / 20));
 
-            var breaks = boundary.Concat(holes.SelectMany(h => h)).Concat(extra).Select(pick).OrderBy(x => x).ToList();
+            var breaks = boundary.Concat(holes.SelectMany(h => h)).Concat(extra).Select(pick).Select(x => Line(merged, x)).OrderBy(x => x).ToList();
             var unique = new List<double>();
             foreach (var x in breaks)
             {
@@ -269,11 +322,11 @@ public static class PanelMesher
             }
 
             // Linhas de refino entram depois da divisão, sem mexer na grade regular (faixas, linhas de cabos);
-            // a que cair a menos de 1/20 do passo de uma linha que já existe é dispensada.
+            // a que cair a menos de 1/20 do passo de uma linha que já existe, ou do lugar de um nó que saiu da linha, é dispensada.
             var (first, last) = (stations[0], stations[^1]);
             foreach (var x in (refine ?? Array.Empty<Vector3>()).Select(p => Snapped(pick((Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v))))))
             {
-                if (x > first + tolerance && x < last - tolerance && stations.All(s => Math.Abs(s - x) > maxSize / 20))
+                if (x > first + tolerance && x < last - tolerance && stations.Concat(merged.Keys).All(s => Math.Abs(s - x) > (merged.Count > 0 ? near : maxSize / 20)))
                 {
                     stations.Add(x);
                 }
@@ -283,8 +336,17 @@ public static class PanelMesher
             return stations;
         }
 
-        var us = Stations(p => p.U);
-        var vs = Stations(p => p.V);
+        var us = Stations(p => p.U, mergedU);
+        var vs = Stations(p => p.V, mergedV);
+        var moves = new Dictionary<(int I, int J), (double U, double V)>();
+        foreach (var p in extra.Where(_ => mergedU.Count + mergedV.Count > 0))
+        {
+            var (lu, lv) = (Line(mergedU, p.U), Line(mergedV, p.V));
+            if (lu != p.U || lv != p.V)
+            {
+                moves[(us.FindIndex(x => Math.Abs(x - lu) <= tolerance), vs.FindIndex(x => Math.Abs(x - lv) <= tolerance))] = p;
+            }
+        }
 
         static bool Inside(List<(double U, double V)> polygon, double pu, double pv)
         {
@@ -313,7 +375,7 @@ public static class PanelMesher
             }
         }
 
-        return Build(model, us.Count - 1, vs.Count - 1, (i, j) => origin + u * us[i] + v * vs[j], keep, properties, tolerance);
+        return Build(model, us.Count - 1, vs.Count - 1, (i, j) => moves.TryGetValue((i, j), out var p) ? origin + u * p.U + v * p.V : origin + u * us[i] + v * vs[j], keep, properties, tolerance);
     }
 
     /// <summary>

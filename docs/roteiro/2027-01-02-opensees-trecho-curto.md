@@ -1,0 +1,1 @@
+- [x] Ponte OpenSees em prédio real: trecho rígido de décimos de milímetro não tira mais a precisão da 2ª ordem, e o tempo limite cresce com o modelo. Galpão, casa e dois prédios conferidos nos dois motores, caso a caso e em P-Delta.

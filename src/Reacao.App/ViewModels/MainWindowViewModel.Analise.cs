@@ -86,6 +86,7 @@ public sealed partial class MainWindowViewModel
         catch (OperationCanceledException)
         {
             StatusBar.Analysis = _l["status.analysis.cancelled"];
+            Message = _l["analysis.cancelled"];
         }
         finally
         {
@@ -112,7 +113,7 @@ public sealed partial class MainWindowViewModel
         Ribbon.RefreshState();
         _previousRun = null; // o penúltimo cálculo (1 GB numa casa com 1 484 combinações) sai antes; o último passa a ser o anterior
         _analysisCancel = new CancellationTokenSource();
-        var combined = GenerateMissingCombinations();
+        var (combined, combinationFailure) = GenerateMissingCombinations();
         var doc = Session.Document;
         var version = Session.History.Version;
         // Sem contexto de interface (testes), o aviso de progresso chega numa thread qualquer e podia sobrescrever o resumo
@@ -153,6 +154,8 @@ public sealed partial class MainWindowViewModel
                     Message += " " + _l["scan.planarIn3d"];
                 if (combined > 0 && set.HasResults)
                     Message += " " + _l.Format("analysis.combinationsGenerated", combined);
+                if (combinationFailure is not null)
+                    Message += " " + _l.Format("analysis.combinationsFailed", combinationFailure);
                 return;
             }
 
@@ -186,6 +189,7 @@ public sealed partial class MainWindowViewModel
             lock (gate)
                 finished = true;
             StatusBar.Analysis = _l["status.analysis.cancelled"];
+            Message = _l["analysis.cancelled"];
         }
         finally
         {
@@ -200,19 +204,21 @@ public sealed partial class MainWindowViewModel
     /// Teste de usuário novo (22/12): quem calcula sem nenhuma combinação não consegue verificar as barras ("calcule com
     /// pelo menos uma combinação última"). Sem combinação alguma e com casos de natureza definida, Calcular gera as da
     /// NBR 8681 antes, num passo do desfazer. Também gera de novo quando a sobrecarga, o piso ou o critério mudou depois dos
-    /// casos da sobrecarga alternada, que são cópias parciais dela. Devolve quantas gerou.
+    /// casos da sobrecarga alternada, que são cópias parciais dela. Devolve quantas gerou e, quando a norma recusou (caso com
+    /// classe de ψ que pede o nível avançado, por exemplo), o porquê: antes o cálculo seguia sem combinação e a verificação
+    /// ficava vazia, sem aviso.
     /// </summary>
-    private int GenerateMissingCombinations()
+    private (int Count, string? Failure) GenerateMissingCombinations()
     {
         var d = Session.Document;
         if (!CombinationEdits.ArrangementsAreStale(d)
             && (d.Combinations.Count > 0 || !d.LoadCases.Any(c => c.Nature != Reacao.Core.Model.LoadNature.Unspecified)))
-            return 0;
-        var (edit, count, _, _, _) = CombinationEdits.Generate(d);
+            return (0, null);
+        var (edit, count, _, notes, failed) = CombinationEdits.Generate(d);
         if (edit is null)
-            return 0;
+            return (0, failed ? string.Join(" ", notes) : null);
         Session.History.Execute(edit);
-        return count;
+        return (count, null);
     }
 
     /// <summary>Última comparação dos motores (documento criado na primeira comparação).</summary>

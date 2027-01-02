@@ -83,6 +83,7 @@ public sealed partial class MainWindowViewModel
                 if (e.PropertyName == nameof(MemberChecksViewModel.Colors) && !IsOutdated(checks))
                 {
                     Display.MemberColorOverride = checks.Colors;
+                    Display.PlateColorOverride = checks.Colors is null ? null : checks.PlateColors;
                     Display.MemberHoverNotes = checks.Colors is null ? null : checks.HoverNotes;
                     ResultsView.DesignView = checks.Colors is not null;
                 }

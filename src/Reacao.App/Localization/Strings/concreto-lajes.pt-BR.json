@@ -53,6 +53,8 @@
   "slab.type.PrecastJoist": "vigota",
   "slab.punching.Capital": "capitel",
   "slab.punching.Openings": "aberturas",
+  "slab.punching.Band": "viga-faixa",
+  "slab.punching.BandTied": "viga-faixa, com os estribos dela (τRd3)",
   "concrete.status.other": "Lajes, punção e fundações: {0} a rever (aba Status dos elementos).",
   "slab.status.punching": "Punção: a biela junto ao pilar não resiste",
   "slab.status.punchingSteel": "Punção: pede armadura",
@@ -65,6 +67,8 @@
   "slab.status.solidShear": "Cortante da laje sem estribos (19.4.1)",
   "slab.status.plankContact": "Contato da pré-laje com a capa (NBR 9062, 6.3.3)",
   "slab.status.flange": "A mesa não atende à flexão entre as nervuras (13.2.4.2): aumente a capa ou reduza o entre-eixo.",
+  "slab.status.flangePunching": "A mesa não atende à punção sob a força concentrada, tomada em 5 × 5 cm (19.5): aumente a capa ou ponha uma região maciça ou uma viga ali.",
+  "slab.status.flangeShear": "A mesa não atende à cortante junto à nervura, sob a parede (19.4.1): aumente a capa ou ponha uma viga ou nervura sob ela.",
   "slab.status.shear": "Cortante da nervura não atende.",
   "slab.status.deflection": "Flecha acima do limite.",
   "slab.status.crack": "Abertura de fissura acima do limite."

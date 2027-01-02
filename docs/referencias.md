@@ -54,7 +54,7 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 - BATHE, K. J.; DVORKIN, E. N. A four-node plate bending element based on Mindlin/Reissner plate theory and a mixed interpolation. *IJNME*, 1985. Elemento MITC4.
 - TAYLOR, R. L.; BERESFORD, P. J.; WILSON, E. L. A non-conforming element for stress analysis. *IJNME*, 1976. Modos incompatíveis.
 - HUGHES, T. J. R.; BREZZI, F. On drilling degrees of freedom. *CMAME*, 1989.
-- TIMOSHENKO, S.; WOINOWSKY-KRIEGER, S. *Theory of Plates and Shells*. Coeficientes de placas retangulares.
+- TIMOSHENKO, S.; WOINOWSKY-KRIEGER, S. *Theory of Plates and Shells*. Coeficientes de placas retangulares; força concentrada na mesa da nervurada, arts. 35 (p. 143) e 51 (p. 225) e Tabela 37 (falta conferir a página da tabela no exemplar).
 - ZIENKIEWICZ, O. C.; ZHU, J. Z. The superconvergent patch recovery and a posteriori error estimates. *IJNME*, 1992. Recuperação de esforços nos nós.
 - GEORGE, A.; LIU, J. W. *Computer Solution of Large Sparse Positive Definite Systems*. Prentice-Hall, 1981. Perfil e Cuthill-McKee.
 - AMESTOY, P. R.; DAVIS, T. A.; DUFF, I. S. *An Approximate Minimum Degree Ordering Algorithm*. SIAM J. Matrix Anal. Appl., v. 17, n. 4, 1996. Ordem de eliminação.
@@ -142,6 +142,8 @@ Torção do perfil I laminado: EL DARWISH, I. A.; JOHNSTON, B. G. Torsion of str
 | KIMURA, A. *Informática Aplicada em Estruturas de Concreto Armado*. PINI, 2007. | 2 (combinações), 3 (modelos, nó viga–pilar, efeito construtivo), 6–7 (não linearidade, estabilidade global) | Análise de prédios de concreto |
 | SILVA, R. C.; GIONGO, J. S. *Modelos de Bielas e Tirantes Aplicados a Estruturas de Concreto Armado*. EESC-USP, São Carlos, 2000. | 3 (cortante), 4 (vigas-parede), 5 (nós de pórtico), 6 (consolos, dentes Gerber, aberturas) | Regiões D do concreto |
 | ALONSO, U. R. *Dimensionamento de Fundações Profundas*. Edgard Blücher, 1989. | 1 (fuste), 2 (blocos), 4 (força horizontal), 5–7 (carga admissível, provas) | Concreto (fundações) |
+| PIRES, L. C. C. *Determinação da capacidade de carga do solo: um estudo de caso por meio dos métodos semi-empíricos para fundações por tubulão*. Especialização, UFMG, 2023 (eq. 5 e anexo V, de ALEXANDRE JUNIOR, M. C., AltoQi, 2017). | Tensão admissível pelo SPT e tabela do coeficiente de reação vertical | Concreto (radier) |
+| CINTRA, J. C. A.; AOKI, N.; ALBIERO, J. H. *Fundações Diretas: Projeto Geotécnico*. Oficina de Textos, 2011 (citado de memória). | σadm = N/50 MPa, 5 ≤ N ≤ 20 | Concreto (radier) |
 | CINTRA, J. C. A.; AOKI, N. *Fundações por Estacas: Projeto Geotécnico*. Oficina de Textos, 2010 (tabelas reproduzidas em SOUSA, D. S., UFMG, 2018). | Aoki-Velloso e Décourt-Quaresma | Concreto (fundações) |
 | EL DEBS, M. K. *Concreto Pré-moldado: Fundamentos e Aplicações*. EESC-USP, 2000. | 2–4 (situações transitórias, ligações, seção composta), Anexos | Concreto, Motor |
 | ELLIOTT, K. S. *Precast Concrete Structures*. Butterworth-Heinemann, 2002. | 4–9 (lajes, vigas, pilares, paredes, diafragma, ligações) | Concreto |

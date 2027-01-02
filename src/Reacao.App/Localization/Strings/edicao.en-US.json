@@ -637,6 +637,7 @@
   "delete.done": "{0} item(s) deleted. Ctrl+Z undoes.",
   "delete.doneWith": "{0} item(s) deleted, along with: {1}. Ctrl+Z undoes.",
   "delete.with.connections": "{0} connection(s)",
+  "delete.with.supports": "{0} support(s) left without a member",
   "delete.with.foundations": "{0} foundation(s)",
   "delete.with.loads": "{0} load(s)",
   "delete.with.reinforcements": "{0} reinforcement(s)",

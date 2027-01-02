@@ -541,7 +541,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         if (f.Kind == FoundationKind.EdgeFooting)
             (LeverBw, LeverH) = f.LeverBeam is { } beam ? (Num(beam.Width), Num(beam.Height)) : ("", "");
         if (f.Kind == FoundationKind.EdgeFooting)
-            Gap = Num(Math.Max(0, f.A / 2 - first.Ap / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY)));
+            Gap = Num(Math.Max(0, f.A / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY) - FoundationDesigner.OuterReach(f, Reacao.Editor.Results.FoundationChecks.Shaped(first, _document.Members.Values, f.Rotation))));
         AutoLoads();
         // Com as reações do cálculo na tabela, a fundação aberta já aparece verificada e desenhada.
         if (_loadsFrom is not null)
@@ -756,7 +756,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
         f = f with { Rotation = Math.Atan2(dy, dx) };
         if (IsEdge)
         {
-            var e = v[0] / 2 - gap - v[3] / 2;
+            // O eixo a vai para o pilar interno: a face do lado da divisa é a de trás.
+            var e = v[0] / 2 - gap + Reacao.Editor.Results.FoundationChecks.Shaped(column, _document.Members.Values, f.Rotation).Ends(true).From;
             var (bw, hv) = (Optional(LeverBw, out var b8), Optional(LeverH, out var b9));
             if (b8 || b9 || (bw is null) != (hv is null) || bw is <= 0 || hv <= v[5])
             {
@@ -905,12 +906,12 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var tableResults = _loadsFrom is { } source && source.Results.TryGetTarget(out var loaded) ? loaded : _results();
         // Com a tabela trazida do cálculo, a parcela da viga alavanca já está nos esforços.
         FoundationLoad Levered(FoundationLoad l) => _loadsFrom?.Node == support.ToString(CultureInfo.InvariantCulture) ? l with { LeverFrame = Reacao.Editor.Results.FoundationChecks.LeverFrame(tableResults, record, l.Combination) } : l;
-        var first = Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, support, [.. loads.Select(Centered).Select(ToAxes).Select(Levered)], SecondColumnLoads);
+        var first = Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, support, [.. loads.Select(Centered).Select(ToAxes).Select(Levered)], SecondColumnLoads, tableResults);
         // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de
         // serviço, o que tirava os momentos dele do solo, contra a segurança). Sem resultado do nó 2, fica o N2 digitado, com nota.
         var fromModel = IsCombined ? SecondColumnLoads(record.Columns[1].Node) : [];
         var second = fromModel.Count > 0
-            ? [.. Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, record.Columns[1].Node, [.. fromModel.Select(ToAxes)], SecondColumnLoads)]
+            ? [.. Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, record.Columns[1].Node, [.. fromModel.Select(ToAxes)], SecondColumnLoads, tableResults)]
             : loads.Where(l => !l.Ultimate).Select(l => new FoundationLoad(l.Combination, false, Parse(N2) ?? 0)).ToList();
         if (IsCombined && fromModel.Count == 0)
             Notes.Add(_l["foundations.note.secondOnlyN"]);

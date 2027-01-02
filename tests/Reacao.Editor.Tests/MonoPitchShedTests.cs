@@ -34,6 +34,29 @@ public class MonoPitchShedTests
         // Pilarete no meio do oitão (ímpar vale: não há cumeeira no meio) chega à viga na reta do beiral baixo ao alto.
         var post = lines.Where(l => l.Post && Math.Abs(l.Start.X - 10) < 1e-9).Max(l => l.End.Z);
         Assert.Equal(7.5, post, 9);
+        // Oitão acima do beiral baixo: longarina a 6 m dos pilaretes de 10 e 15 m ao pilar da parede alta (furo oblongo nele);
+        // a 8 m só o pilar alto passa com meio espaço de folga, então não há longarina.
+        var gable = lines.Where(l => l.Girt && l.Start.Y == 0 && l.End.Y == 0 && l.Start.Z > 6 - 1e-9).Select(l => (l.Start.X, l.End.X, l.Start.Z, l.SlottedEnd)).ToList();
+        Assert.Equal([(10.0, 15.0, 6.0, false), (15.0, 20.0, 6.0, true)], gable);
+        // O pilarete se divide na longarina de 6 m (peça única).
+        var split = lines.Where(l => l.Post && Math.Abs(l.Start.X - 15) < 1e-9 && l.Start.Y == 0).ToList();
+        Assert.Contains(split, l => Math.Abs(l.End.Z - 6) < 1e-9);
+        Assert.Single(split.Select(l => l.Piece).Distinct());
+    }
+
+    // Duas águas: 20 m, beiral 6 m, cumeeira 9 m, longarinas a cada 2 m e 4 pilaretes (topos a 7,8; 8,4; 8,4; 7,8 m): a 8 m nenhum passa com meio espaço de folga.
+    [Fact]
+    public void Gable_triangle_gets_girts_between_posts_above_the_eave()
+    {
+        var lines = GeneratorEdits.ShedLines(O, 20, [6, 6, 6], 6, 9, 4, girtSpaces: 3, gableEnds: true, gablePosts: 4);
+        var high = GeneratorEdits.ShedLines(O, 20, [6, 6, 6], 6, 10, 4, girtSpaces: 3, gableEnds: true, gablePosts: 4);
+        // Cumeeira a 10 m: os pilaretes do meio (9,2 m) recebem também a de 8 m.
+        Assert.Contains(high, l => l.Girt && l.Start.Y == 0 && l.Start.Z == 8 && l.Start.X == 8 && l.End.X == 12);
+        var gable = lines.Where(l => l.Girt && l.Start.Y == 0 && l.End.Y == 0 && l.Start.Z > 6 - 1e-9).Select(l => (l.Start.X, l.End.X, l.Start.Z)).ToList();
+        Assert.Equal([(4.0, 8.0, 6.0), (8.0, 12.0, 6.0), (12.0, 16.0, 6.0)], gable);
+        // Cada ponta cai num nó de pilarete (ele se divide na altura da longarina).
+        var postNodes = lines.Where(l => l.Post).SelectMany(l => new[] { l.Start, l.End }).ToHashSet();
+        Assert.All(lines.Where(l => l.Girt && l.Start.Z > 6 - 1e-9), l => { Assert.Contains(l.Start, postNodes); Assert.Contains(l.End, postNodes); });
     }
 
     [Fact]

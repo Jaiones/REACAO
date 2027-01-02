@@ -102,6 +102,23 @@ public sealed class PedestalTests
     }
 
     [Fact]
+    public void A_failing_pedestal_grows_with_the_footing()
+    {
+        var f = Model(0.25, 0.35).Foundations[0];
+        FoundationLoad[] loads = [new("S", false, 50, Ma: 130), new("U", true, 70, Ma: 190)];
+        static bool Fails(Reacao.Codes.Design.MemberCheckResult r) => r.Checks.Any(c => c.Id is "PILARETE" or "FLEXAO_PILARETE" or "CORTANTE_PILARETE" && !c.Ok);
+        Assert.True(Fails(FoundationDesigner.Check(f, _ => loads, _ => (0, 0), pedestal: (0.6, false))));
+        var r = FoundationDesigner.Resize(f, _ => loads, _ => (0, 0), pedestal: (0.6, false));
+        Assert.True(r.Ok);
+        Assert.Same(f, r.Before);
+        // Cresce o mesmo nos dois lados, de 5 em 5 cm, e para na primeira seção que atende.
+        var c = r.After.Columns[0];
+        Assert.Equal(c.Ap - 0.25, c.Bp - 0.35, 9);
+        Assert.InRange(c.Ap, 0.30, 0.55);
+        Assert.True(Fails(FoundationDesigner.Check(r.After with { Columns = [c with { Ap = c.Ap - 0.05, Bp = c.Bp - 0.05 }] }, _ => loads, _ => (0, 0), pedestal: (0.6, false))));
+    }
+
+    [Fact]
     public void Pedestal_section_takes_the_moment_with_the_normal_force()
     {
         // Seção de 40 × 40 em C25 com 4 φ 16 nos cantos (a mínima, 6,4 cm², dá 4 φ 16 ou 6 φ 12,5) e Nd = 1000 kN: conta fechada do retângulo de tensões (NBR 6118:2023, 17.2.2).

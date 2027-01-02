@@ -129,7 +129,7 @@ public class ConnectionSolidAuditTests
         var top = cap.AddNode(1, 0, 0, 4);
         cap.AddMember(new Member(1, cap.AddNode(2, 0, 0, 0), top, P("W 250 x 32,7"), Steel) { Design = new MemberDesign { Role = MemberRole.Column } });
         cap.AddMember(new Member(2, top, cap.AddNode(3, 0, 0, 5), P("Tubo 100 x 100 x 4,75"), Steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
-        var layout = TubeCapDesign.Size(BracingDesign.Footprint(cap.GetMember(1))!, BracingDesign.Section(cap.GetMember(2))!, 20, 5);
+        var layout = TubeCapDesign.Size(BracingDesign.Footprint(cap.GetMember(1))!, BracingDesign.Section(cap.GetMember(2))!, 20, 20, 5);
         yield return ("chapa de topo", cap, [BracingTemplates.TubeCap(cap, 1, 1, 1, 2, layout)]);
 
         var shed = FlyBraceTests.Shed();
