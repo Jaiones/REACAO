@@ -870,7 +870,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             _document.Nodes.TryGetValue(support, out var at) ? (at.X, at.Y) : (0, 0), _loadsFrom is null ? null : _results().Model, l.N, l.Ma, l.Mb) is var (ma, mb) ? l with { Ma = ma, Mb = mb } : l;
         // O pórtico da viga alavanca sai da mesma análise que trouxe a tabela, não da mais recente.
         var tableResults = _loadsFrom is { } source && source.Results.TryGetTarget(out var loaded) ? loaded : _results();
-        // Com a tabela trazida do cálculo, o empuxo da viga alavanca já está nas horizontais.
+        // Com a tabela trazida do cálculo, a parcela da viga alavanca já está nos esforços.
         FoundationLoad Levered(FoundationLoad l) => _loadsFrom?.Node == support.ToString(CultureInfo.InvariantCulture) ? l with { LeverFrame = Reacao.Editor.Results.FoundationChecks.LeverFrame(tableResults, record, l.Combination) } : l;
         var first = Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, support, [.. loads.Select(Centered).Select(ToAxes).Select(Levered)], SecondColumnLoads);
         // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de

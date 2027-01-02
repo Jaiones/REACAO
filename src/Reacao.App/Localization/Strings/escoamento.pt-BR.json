@@ -5,6 +5,7 @@
   "openfoam.flow.view": "Vista",
   "openfoam.flow.plan": "Planta, a meia altura",
   "openfoam.flow.section": "Corte na linha do vento",
+  "openfoam.flow.cpLegend": "Cp nas faces: vermelho até {0} (pressão), azul até {1} (sucção); a cor mais forte é o maior valor",
   "openfoam.flow.legend": "Velocidade de 0 a {0} m/s",
   "openfoam.flow.missing": "Esta rodada não gravou os campos do escoamento. Rode de novo para ver o vento."
 }
