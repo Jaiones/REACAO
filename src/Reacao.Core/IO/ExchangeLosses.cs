@@ -85,6 +85,7 @@ public static class ExchangeLosses
             (withPanels ? m.LoadPanels.Count : 0, "pano(s) de carga (os outros programas recebem a carga repartida nas barras)"),
             (m.LoadGroups.Count, "grupo(s) de casos"),
             (m.Foundations.Count, "fundação(ões)"),
+            (m.StripFootings.Count, "sapata(s) corrida(s)"),
             (m.Stairs.Count, "escada(s)"),
             (m.PileGroups.Count, "grupo(s) de estacas"),
             (m.Connections.Count, "ligação(ões)"),

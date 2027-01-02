@@ -32,7 +32,8 @@ public sealed partial class FoundationsViewModel
     public Task StatusWork { get; private set; } = Task.CompletedTask;
 
     private IReadOnlyDictionary<int, FoundationCheck> _status = new Dictionary<int, FoundationCheck>();
-    private (IReadOnlyList<Foundation> Foundations, WeakReference<ResultSet> Results)? _statusOf;
+    private Dictionary<int, (int Strip, CheckStatus Status)> _strips = []; // apoios na base de parede com sapata corrida
+    private (IReadOnlyList<Foundation> Foundations, IReadOnlyList<StripFooting> Strips, WeakReference<ResultSet> Results)? _statusOf;
     private ModelDocument? _drawn;
     private int _statusRun;
 
@@ -75,26 +76,33 @@ public sealed partial class FoundationsViewModel
         if (Structure is null)
             return;
         var set = _results();
-        if (_statusOf is { } of && ReferenceEquals(of.Foundations, _document.Foundations) && of.Results.TryGetTarget(out var seen) && ReferenceEquals(seen, set))
+        if (_statusOf is { } of && ReferenceEquals(of.Foundations, _document.Foundations) && ReferenceEquals(of.Strips, _document.StripFootings) && of.Results.TryGetTarget(out var seen) && ReferenceEquals(seen, set))
         {
             Paint(); // um apoio novo ou apagado muda os pontos sem mudar as verificações
             return;
         }
 
-        _statusOf = (_document.Foundations, new(set));
+        _statusOf = (_document.Foundations, _document.StripFootings, new(set));
         _status = new Dictionary<int, FoundationCheck>();
+        _strips = [];
         Paint();
         var run = ++_statusRun;
-        if (set.Model is not null && _document.Foundations.Count > 0)
+        if (set.Model is not null && _document.Foundations.Count + _document.StripFootings.Count > 0)
             StatusWork = CheckAllAsync(run, _document, set);
     }
 
     private async Task CheckAllAsync(int run, ModelDocument document, ResultSet set)
     {
         IReadOnlyList<FoundationCheck> checks;
+        Dictionary<int, (int, CheckStatus)> strips;
         try
         {
-            checks = await Task.Run(() => FoundationChecks.Run(ModelBridge.ToModel(document), set));
+            (checks, strips) = await Task.Run(() =>
+            {
+                var model = ModelBridge.ToModel(document);
+                var results = StripFootingChecks.Run(model, set).ToDictionary(c => c.Footing.Id, c => c.Result.Status);
+                return (FoundationChecks.Run(model, set), StripFootingChecks.FoundedNodes(model).ToDictionary(x => x.Key, x => (x.Value, results[x.Value])));
+            });
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
@@ -104,18 +112,21 @@ public sealed partial class FoundationsViewModel
         if (run != _statusRun)
             return;
         _status = checks.ToDictionary(c => c.Foundation.Id);
+        _strips = strips;
         Paint();
     }
 
     private void Paint()
     {
-        var colors = _document.Supports.Keys.ToDictionary(n => n, _ => SemFundacao);
+        var colors = _document.Supports.Keys.ToDictionary(n => n, n => _strips.TryGetValue(n, out var strip) ? Color(strip.Status) : SemFundacao);
         foreach (var f in _document.Foundations)
         {
             foreach (var c in f.Columns)
                 colors[c.Node] = !_status.TryGetValue(f.Id, out var check) ? SemVerificar
-                    : check.Result.Status switch { CheckStatus.Ok => Atende, CheckStatus.Fails => NaoAtende, _ => SemVerificar };
+                    : Color(check.Result.Status);
         }
+
+        static uint Color(CheckStatus status) => status switch { CheckStatus.Ok => Atende, CheckStatus.Fails => NaoAtende, _ => SemVerificar };
 
         Structure!.Display.NodeColorOverride = colors;
     }
@@ -124,7 +135,7 @@ public sealed partial class FoundationsViewModel
     private string Describe(int node)
     {
         if (_document.Foundations.FirstOrDefault(f => f.Columns.Any(c => c.Node == node)) is not { } f)
-            return _l.Format("foundations.hover.none", node);
+            return _strips.TryGetValue(node, out var strip) ? _l.Format("foundations.hover.strip", node, strip.Strip) : _l.Format("foundations.hover.none", node);
         var what = _l.Format("foundations.headline", node, KindName(f.Kind), Size(f));
         return !_status.TryGetValue(f.Id, out var check) || check.Result.Checks.Count == 0 ? what
             : _l.Format("foundations.hover.checked", what, Ratio(check.Result.Utilization));

@@ -103,12 +103,15 @@ public sealed partial class FoundationsViewModel : ObservableObject
         ];
         _kind = Kinds[0];
         PileGroups = new PileGroupsViewModel(l, _results, run);
+        Strips = new StripFootingsViewModel(l, _results, run);
         Cards = MakeCards(l);
         MarkCard();
     }
 
     /// <summary>Aba das estacas em grupo sob um radier (formato 44).</summary>
     public PileGroupsViewModel PileGroups { get; }
+
+    public StripFootingsViewModel Strips { get; }
 
     public IReadOnlyList<Choice<FoundationKind>> Kinds { get; }
 
@@ -351,7 +354,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         // Sapata com o pilar tracionado: só onde o concreto simples não basta ou a posição já está na lista.
-        bool Topped(string position) => !IsCombined && (result.Notes.Any(n => n.Id is "TIRANTE_DE_CIMA" or "SAPATA_FACE_SUPERIOR" && n.Message.Contains($"\"{position}\"", StringComparison.Ordinal)) || Bars.Any(b => b.Position == position));
+        bool Topped(string position) => result.Notes.Any(n => n.Id is "TIRANTE_DE_CIMA" or "SAPATA_FACE_SUPERIOR" && n.Message.Contains($"\"{position}\"", StringComparison.Ordinal)) || Bars.Any(b => b.Position == position);
 
         if (result.Checks.FirstOrDefault(c => c.Id == "VIGA_ALAVANCA_SECAO") is { } lever)
         {
@@ -445,6 +448,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     {
         _document = d;
         PileGroups.Refresh(d, selection);
+        Strips.Refresh(d, selection);
         RefreshStructure();
         var saved = d.Foundations.OrderBy(f => f.Id).ToList();
         if (!saved.SequenceEqual(Saved.Select(s => s.Value)))

@@ -30,6 +30,7 @@ public static class PendingChecks
         "ATERRO_NAO_INFORMADO", // fundação sem a altura do aterro: solo e arrancamento só com o peso do concreto
         "COBRIMENTO_PILAR_SOLO", // pilar enterrado no aterro: 45 mm de cobrimento nesse trecho, não conferido na barra do pilar
         "VIGA_ALAVANCA", // sapata de divisa: a viga alavanca tem os esforços, mas a seção não está na fundação
+        "TRAVESSA_REACAO", // sapata corrida de divisa: a fundação interna que segura as travessas não é verificada
         "PILAR_LANCE_MAIOR", // lance de cima que sai do contorno do de baixo: o nó não é verificado
         "CORTANTE_PILAR_CIRCULAR",
         "TORCAO_PILAR_NAO_VERIFICADA",

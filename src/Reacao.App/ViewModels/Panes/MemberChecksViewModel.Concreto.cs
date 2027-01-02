@@ -51,7 +51,7 @@ public sealed partial class MemberChecksViewModel
     private StructuralModel? _concreteModel;
 
     /// <summary>Fundações verificadas no último cálculo (FoundationChecks), para a lista de status.</summary>
-    private IReadOnlyList<Reacao.Editor.Results.FoundationCheck> _foundations = [];
+    private IReadOnlyList<(string Id, MemberCheckResult Result)> _foundations = [];
     private bool _filling;
 
     private void Refill()
@@ -134,12 +134,11 @@ public sealed partial class MemberChecksViewModel
         }
 
         // Fundações gravadas: notas (peso próprio, pilar tracionando) e verificações que não atendem.
-        foreach (var f in _foundations)
+        foreach (var (id, result) in _foundations)
         {
-            var id = "F" + f.Foundation.Id.ToString(c);
-            foreach (var n in f.Result.Notes)
+            foreach (var n in result.Notes)
                 StatusRows.Add(new ElementStatusRow(id, _l["concrete.status.kind." + n.Kind], n.Id, n.Message, null));
-            foreach (var check in f.Result.Checks.Where(x => !x.Ok))
+            foreach (var check in result.Checks.Where(x => !x.Ok))
                 StatusRows.Add(new ElementStatusRow(id, _l["concrete.status.kind.Fails"], check.Id,
                     _l.Format("concrete.status.fails", check.Title, check.Utilization.ToString("0.00", c), check.Combination), null));
         }
