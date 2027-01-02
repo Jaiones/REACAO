@@ -775,7 +775,8 @@ public static class ConnectionGenerator
     internal static GenericConnection? RunwaySeat(StructuralModel model, int id, int node, int bracket, int beam)
     {
         var here = model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && Framing(m)).OrderBy(m => m.Id).ToList();
-        if (here.Any(m => m.Design?.Role == MemberRole.Column))
+        // Pilar pela direção, como no gerador: o modelo pode vir sem função nas barras.
+        if (here.Any(m => Math.Abs(Direction(m, node).Z) >= Math.Cos(25 * Math.PI / 180)))
         {
             return null;
         }

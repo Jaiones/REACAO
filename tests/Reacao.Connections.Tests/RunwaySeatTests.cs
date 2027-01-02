@@ -80,6 +80,20 @@ public class RunwaySeatTests
     }
 
     [Fact]
+    public void Viga_no_topo_do_pilar_sem_funcao_nao_e_viga_de_rolamento()
+    {
+        // O modelo sem função nas barras lia o pilar como consolo, e a escolha do tipo oferecia só o assento.
+        var model = new StructuralModel();
+        var p = Model(both: false).Members.First(m => m.Id == 4);
+        var (foot, top, end) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 3), model.AddNode(3, 6, 0, 3));
+        model.AddMember(new Member(1, foot, top, p.Section, p.Material));
+        model.AddMember(new Member(2, top, end, p.Section, p.Material) { ConnectionAtStart = EndConnection.Pinned });
+        var ranked = ConnectionChoices.Rank(model, new Forces(60), new Junction(2, 1, 2, SupportFace.ColumnFlange));
+        Assert.DoesNotContain(ranked, r => r.Name == nameof(ClassicTemplates.RunwaySeat));
+        Assert.True(ranked.Count(r => r.Ok) > 1);
+    }
+
+    [Fact]
     public void Canto_do_galpao_tambem_ganha_assento()
     {
         var model = Model(both: false);
