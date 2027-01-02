@@ -1,0 +1,1 @@
+- [x] Viga que chega pela alma no topo do pilar: o gerador cria a ligação de nó intermediário e prolonga o pilar até cobri-la; antes ficava sem ligação quando não havia viga ao menos tão alta na mesa.

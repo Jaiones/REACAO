@@ -564,14 +564,14 @@ public static class ConnectionGenerator
                         continue;
                     if (top && face != SupportFace.ColumnFlange)
                     {
-                        // Na alma só quando uma viga na mesa, ao menos tão alta, prolonga o pilar até acima desta: a
-                        // ligação de alma fica sob a chapa de topo, como num nó intermediário.
-                        var s = support;
-                        var depth = ConnectionChecks.Dimension(beam, "d");
-                        if (depth is null || !beams.Any(b => b != beam && Classic(b) && Face(s, Direction(b, node.Id)) == SupportFace.ColumnFlange
-                            && Fits(b, s, SupportFace.ColumnFlange) && ConnectionChecks.Dimension(b, "d") >= depth - 1e-9))
+                        // Na alma vai a ligação de nó intermediário, e o pilar sobe até cobri-la (ConnectionTemplates.CoverColumnTop). Com
+                        // viga só mais baixa na mesa, a chapa de topo da ligação dela cortaria a peça da alma, que tem até 0,8 da viga.
+                        var (s, depth) = (support, ConnectionChecks.Dimension(beam, "d"));
+                        var onFlange = beams.Where(b => b != beam && Classic(b) && Face(s, Direction(b, node.Id)) == SupportFace.ColumnFlange && Fits(b, s, SupportFace.ColumnFlange))
+                            .Select(b => ConnectionChecks.Dimension(b, "d")).ToList();
+                        if (onFlange.Count > 0 && onFlange.Max() < 0.8 * depth - 1e-9)
                         {
-                            skipped?.Invoke(new(node.Id, beam.Id, "viga na alma do topo do pilar, sem outra ao menos tão alta na mesa: o pilar acaba na altura da ligação; suba o pilar ou modele a ligação"));
+                            skipped?.Invoke(new(node.Id, beam.Id, "viga na alma do topo do pilar bem mais alta que a da mesa: a chapa de topo do pilar cortaria a ligação; iguale as alturas ou modele a ligação"));
                             continue;
                         }
 
