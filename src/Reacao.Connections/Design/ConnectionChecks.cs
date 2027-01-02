@@ -140,9 +140,13 @@ public static class ConnectionChecks
     internal static ConnectionCheckResult Alone(StructuralModel model, SteelConnection c, IDesignForces forces, bool closedFormFirst = false) =>
         RunOnly(With(model, c), forces, closedFormFirst, c.Id).Single();
 
-    /// <summary>O modelo só com <paramref name="c"/> e as ligações que prendem outras barras na viga dela.</summary>
+    /// <summary>
+    /// O modelo só com <paramref name="c"/>, as ligações que prendem outras barras na viga dela e, no nó soldado de tubo, as
+    /// cartelas do nó: a barra presa em cartela não tem o pé na parede do banzo, e sem ela o nó saía "em vários planos".
+    /// </summary>
     internal static StructuralModel With(StructuralModel model, SteelConnection c) =>
-        model.WithConnections([c, .. c.SupportingMember == 0 ? [] : model.Connections.Where(x => x.Id != c.Id && x.Node == c.Node && x.SupportingMember == c.SupportedMember)]);
+        model.WithConnections([c, .. c.SupportingMember == 0 ? [] : model.Connections.Where(x => x.Id != c.Id && x.Node == c.Node && (x.SupportingMember == c.SupportedMember
+            || c is GenericConnection { Template: nameof(BracingTemplates.TubeJoint) } && x is GenericConnection { Template: nameof(BracingTemplates.Gusset) }))]);
 
     private static IReadOnlyList<ConnectionCheckResult> RunOnly(StructuralModel model, IDesignForces forces, bool closedFormFirst, int? only)
     {

@@ -319,7 +319,10 @@ public sealed class EndToEndTests
             // Equilíbrio: 2 kN/m em 25 m de vigas (duas linhas de 8 m em X e três de 3 m em Y) = 50 kN.
             Assert.Equal(50, ReadTools.Results(path, "Q").SomaReacoes![2], 6);
             var checks = Timed("verificações", () => DesignTools.Checks(path, limite: 1000));
-            Assert.Equal(new ChecksSummary(13, 13, 0, 0, 0), checks.Resumo);
+            // As 7 vigas em Ue com carga no vão e sem travamento contra o giro ficam com a pendência da carga fora do centro
+            // de torção (PR 1898); os 6 pilares, sem carga no vão, atendem.
+            Assert.Equal(new ChecksSummary(13, 6, 0, 0, 0, 7), checks.Resumo);
+            Assert.All(checks.Barras.Where(b => b.Situacao == "atende com pendência"), b => Assert.Contains(b.Notas, n => n.Contains("centro de torção")));
             Assert.All(checks.Barras, b => Assert.Equal("NBR 14762", b.Norma));
             Timed("estabilidade", () => StabilityTools.Stability(path));
             var memorial = Timed("memorial", () => ExportTools.Export("memorial", folder, "mezanino", path: path));

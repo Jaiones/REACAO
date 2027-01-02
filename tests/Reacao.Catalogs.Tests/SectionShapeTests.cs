@@ -479,9 +479,11 @@ public class SectionShapeTests
         const double bw = 0.2, bf = 0.075, t = 0.003;
         var (e, cw) = ChannelSection.ThinWall(bw, bf, t, t);
         var line = new (double X, double Y)[] { (bf, t / 2), (t / 2, t / 2), (t / 2, bw - t / 2), (bf, bw - t / 2) };
-        var (sc, cwNumeric) = ThinWalledPath.Solve(line, t);
+        var (sc, cwNumeric, wn) = ThinWalledPath.Solve(line, t);
 
         Near(t / 2 - e, sc.X, relative: 1e-9);
+        // Maior |ω| normalizado: na ponta da mesa, h·(b − e)/2 (Seaburg e Carter, AISC Design Guide 9, 1997, apêndice A).
+        Near((bw - t) / 2 * Math.Max(bf - t / 2 - e, e), wn, relative: 1e-9);
         Near(bw / 2, sc.Y, relative: 1e-9);
         Near(cw, cwNumeric, relative: 1e-9);
 
@@ -490,6 +492,7 @@ public class SectionShapeTests
         Assert.True(p.ShearCenterX < 0);
         Near(bw / 2, p.ShearCenterY!.Value);
         Near(cw, p.Cw!.Value, relative: 1e-9);
+        Near(wn, new ColdFormedChannelSection(bw, bf, t, innerRadius: t).NormalizedWarping, relative: 1e-9);
         Near(0, p.Ixy);
     }
 

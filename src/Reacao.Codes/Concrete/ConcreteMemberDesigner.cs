@@ -1259,7 +1259,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// </summary>
     internal static IEnumerable<CriteriaIssue> CoarseSlabMesh(StructuralModel model, Member m)
     {
-        const double fine = 0.25, triangles = 0.5;
+        // Quadriláteros refinados junto aos pilares: cortante a menos de 5% com até 2 m, mas o momento no apoio fica 7% abaixo
+        // com 2 m e a 3% com 1 m (Reacao.Solver.Tests.SlabBeamShearMeshTests).
+        const double fine = 0.25, triangles = 0.5, quads = 1.0;
         var (a, b) = (m.StartPoint, m.EndPoint);
         var dir = (b - a).Normalized();
         static double ToSegment(Vector3 x, Vector3 p, Vector3 q)
@@ -1269,7 +1271,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             return (x - (p + pq * t)).Length;
         }
 
-        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > triangles + 1e-9 && !Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(p)
+        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > (Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(p) ? quads : triangles) + 1e-9
             // Faixas sem capa (alveolar, steel deck) não viram cascas: a carga vai às vigas pelas faixas.
             && !(p.System is { Type: SlabType.HollowCore or SlabType.SteelDeck } strips && !(strips.Topping > 0))).FirstOrDefault(p =>
             Enumerable.Range(0, p.Outline.Count).Any(e =>
@@ -1280,7 +1282,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (coarse is not null)
         {
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
-                $"A laje {coarse.Id} apoiada nesta viga tem malha de triângulos de {coarse.MeshSize:0.##} m, acima de {triangles:0.##} m: mesmo com os nós a mais junto aos pilares, parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje ou deixe o contorno em esquadro.");
+                Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(coarse)
+                    ? $"A laje {coarse.Id} apoiada nesta viga tem malha de {coarse.MeshSize:0.##} m, acima de {quads:0.##} m: a cortante da viga fecha, mas o momento nos apoios pode ficar uns 7% abaixo do real. Refine a malha da laje para {quads:0.##} m ou menos."
+                    : $"A laje {coarse.Id} apoiada nesta viga tem malha de triângulos de {coarse.MeshSize:0.##} m, acima de {triangles:0.##} m: mesmo com os nós a mais junto aos pilares, parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje ou deixe o contorno em esquadro.");
             yield break;
         }
 

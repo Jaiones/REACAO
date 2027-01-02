@@ -181,6 +181,63 @@ public sealed class IfcPlanCutTests
         Assert.Equal(4.0, plan.Walls.Single(w => w.Storey == "Térreo").Length, 6);
     }
 
+    /// <summary>
+    /// Parede aparada pelo telhado (<c>IfcBooleanClippingResult</c> por semiespaço, como o Revit e o ArchiCAD exportam): o plano
+    /// z = x + 2 m (AgreementFlag falso, o material do semiespaço fica acima) tira a ponta de cima da parede de 4 × 3 m no 3D; o corte
+    /// a 1,20 m, a altura e o eixo continuam os da extrusão. Geometria conferida à mão.
+    /// </summary>
+    [Fact]
+    public void Half_space_clip_trims_the_wall_faces_above_the_roof_plane()
+    {
+        var plan = IfcPlanCut.Read(RoofClip("#951=IFCHALFSPACESOLID(#952,.F.);"));
+        var faces = plan.Faces.Where(f => f.Layer == "Térreo · IfcWall").ToList();
+        Assert.NotEmpty(faces);
+        Assert.All(faces.SelectMany(f => f.Points), p => Assert.True(p[2] <= p[0] + 2 + 1e-6, $"{p[0]};{p[2]}"));
+        Assert.Contains(faces.SelectMany(f => f.Points), p => Math.Abs(p[0]) < 1e-6 && Math.Abs(p[2] - 2) < 1e-6);
+        Assert.Contains(faces.SelectMany(f => f.Points), p => Math.Abs(p[0] - 4) < 1e-6 && Math.Abs(p[2] - 3) < 1e-6);
+        var wall = plan.Walls.Single(w => w.Storey == "Térreo");
+        Assert.Equal((4.0, 3.0), (Math.Round(wall.Length, 6), Math.Round(wall.Height, 6)));
+    }
+
+    /// <summary>
+    /// Semiespaço limitado (<c>IfcPolygonalBoundedHalfSpace</c>, o do Duplex): o mesmo plano, mas só dentro do contorno de x = 0,5 a
+    /// 4 m; a ponta da parede antes de x = 0,5 fica com os 3 m inteiros. Geometria conferida à mão.
+    /// </summary>
+    [Fact]
+    public void Bounded_half_space_clip_trims_only_inside_its_boundary()
+    {
+        var plan = IfcPlanCut.Read(RoofClip("""
+            #951=IFCPOLYGONALBOUNDEDHALFSPACE(#952,.F.,#6,#960);
+            #960=IFCPOLYLINE((#961,#962,#963,#964,#961));
+            #961=IFCCARTESIANPOINT((500.,-1000.));
+            #962=IFCCARTESIANPOINT((4000.,-1000.));
+            #963=IFCCARTESIANPOINT((4000.,1000.));
+            #964=IFCCARTESIANPOINT((500.,1000.));
+            """));
+        var points = plan.Faces.Where(f => f.Layer == "Térreo · IfcWall").SelectMany(f => f.Points).ToList();
+        Assert.All(points.Where(p => p[0] > 0.5 + 1e-6), p => Assert.True(p[2] <= p[0] + 2 + 1e-6, $"{p[0]};{p[2]}"));
+        Assert.Contains(points, p => Math.Abs(p[0]) < 1e-6 && Math.Abs(p[2] - 3) < 1e-6);
+        Assert.Contains(points, p => Math.Abs(p[0] - 0.5) < 1e-6 && Math.Abs(p[2] - 2.5) < 1e-6);
+    }
+
+    /// <summary>Amostra de dois pavimentos com a parede do térreo (4 × 0,2 × 3 m) aparada pelo plano z = x + 2 m e o semiespaço dado.</summary>
+    private static string RoofClip(string space) =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"))
+            .Replace("#34=IFCSHAPEREPRESENTATION(#4,'Body','SweptSolid',(#35));", "#34=IFCSHAPEREPRESENTATION(#4,'Body','Clipping',(#950));", StringComparison.Ordinal)
+            .Replace("ENDSEC;\nEND-ISO", ("""
+            #950=IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,#35,#951);
+            #952=IFCPLANE(#953);
+            #953=IFCAXIS2PLACEMENT3D(#954,#955,#956);
+            #954=IFCCARTESIANPOINT((0.,0.,2000.));
+            #955=IFCDIRECTION((-1.,0.,1.));
+            #956=IFCDIRECTION((1.,0.,1.));
+
+            """ + space + """
+
+            ENDSEC;
+            END-ISO
+            """).Replace("\r", "", StringComparison.Ordinal), StringComparison.Ordinal);
+
     /// <summary>Pset_WallCommon da parede do térreo (LoadBearing e IsExternal) chega ao eixo; a de cima não diz nada.</summary>
     [Fact]
     public void Wall_axis_keeps_load_bearing_and_external_flags()

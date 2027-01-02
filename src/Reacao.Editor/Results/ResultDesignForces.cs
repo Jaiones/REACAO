@@ -264,8 +264,9 @@ public sealed class ResultDesignForces : IDesignForces
         }
     }
 
-    // Barra × combinação guardadas (~1,6 kB cada no galpão com ponte; ~400 MB no teto).
-    internal const int MaxStored = 250_000;
+    // Barra × combinação guardadas (~1,6 kB cada no galpão com ponte): 1/16 da memória do computador, como as matrizes do cálculo
+    // (FactorCache), e ~400 MB no mínimo. Uma casa de 178 barras e 1.484 combinações passava por pouco dos 250 mil e relia esforços.
+    internal static readonly int MaxStored = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 16 / 1600, 250_000, 2_000_000);
     private int _stored;
 
     /// <summary>Teto da lembrança (testes usam um pequeno).</summary>

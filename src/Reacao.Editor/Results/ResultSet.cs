@@ -295,7 +295,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(DefaultClassMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(LooseSlabEdge.Check(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(DefaultClassMessages(model)).Concat(WeakVariableMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(LooseSlabEdge.Check(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -481,6 +481,37 @@ public static class AnalysisRunner
             $"Caso(s) sem classe própria: {string.Join(", ", names)}. Nas combinações o permanente leva γg 1,5 (elementos construtivos em geral, o maior da NBR 8681) e o variável leva ψ0/ψ1/ψ2 de 0,8/0,7/0,6 (bibliotecas, depósitos, garagens). Contra a segurança quando o caso tem água de caixa d'água ou silo (reservatório: 1,0/1,0/1,0, nota da Tabela 6) ou ponte rolante (viga de rolamento: ψ0 1,0); nos outros, a favor, mas sem casar com a obra. Escolha a classe em Tabelas > Casos (colunas Classe γ e Classe ψ), ou a classe de ψ das cargas de uso em Critérios, e gere as combinações de novo.", [])];
     }
 
+    /// <summary>Menor γq das combinações últimas normais da NBR 8681 (Tabela 4: 1,2 em temperatura e cargas de uso leves).</summary>
+    private const double SmallestGammaQ = 1.2;
+
+    /// <summary>
+    /// Com combinações últimas escritas à mão, os casos não permanentes que nunca entram como ação principal (fator ≥ γq em
+    /// nenhuma delas, ou fora de todas): o projeto com só "1,4G + 0,98Q + 1,4V" fica sem a "1,4G + 1,4Q" e a carga de uso
+    /// das vigas e lajes sai 30% menor. Última = gerada pela norma ou, à mão, com nome que não começa com "ELS", a mesma
+    /// regra de <see cref="ResultDesignForces"/>.
+    /// </summary>
+    public static IReadOnlyList<(string Case, double Largest)> VariablesNeverPrincipal(StructuralModel model)
+    {
+        static bool Ultimate(LoadCombination c) => c.Kind == CombinationKind.User
+            ? !c.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase)
+            : c.Kind is CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional;
+        var ultimate = model.Combinations.Where(Ultimate).ToList();
+        if (!ultimate.Any(c => c.Kind == CombinationKind.User))
+            return [];
+        return model.LoadCases
+            .Where(c => c.Nature is LoadNature.Unspecified or LoadNature.Variable or LoadNature.Wind or LoadNature.Temperature
+                && c.Occurrence == LoadOccurrence.Normal && (c.IncludeSelfWeight || c.HasAppliedLoads))
+            .Select(c => (Case: c.Name, Largest: ultimate.SelectMany(u => u.Terms).Where(t => ReferenceEquals(t.Case, c)).Select(t => t.Factor).DefaultIfEmpty(0).Max()))
+            .Where(x => x.Largest < SmallestGammaQ - 1e-6).ToList();
+    }
+
+    private static IEnumerable<ResultMessage> WeakVariableMessages(StructuralModel model)
+    {
+        var weak = VariablesNeverPrincipal(model);
+        return weak.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "VARIAVEL_NUNCA_PRINCIPAL",
+            string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Caso(s) que não entram como ação principal em nenhuma combinação última: {string.Join("; ", weak.Select(w => w.Largest == 0 ? $"{w.Case} (fora de todas)" : $"{w.Case} (no máximo {w.Largest:0.###})"))}. Cada ação variável precisa de uma combinação em que ela é a principal, com γq inteiro (1,4 ou 1,5; nunca abaixo de 1,2), e as outras com γq·ψ0 (NBR 8681, 5.1.3.1 e Tabela 4): sem isso o esforço dela sai menor do que a norma pede, contra a segurança. Gere as combinações da NBR 8681 em Carregamentos > Combinações ou escreva a que falta (por exemplo 1,4G + 1,4Q). Se o caso é permanente, marque a natureza dele em Tabelas > Casos."), [])];
+    }
+
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
     {
         var bare = UnloadedWindPanels(model);
@@ -527,7 +558,7 @@ public static class AnalysisRunner
     /// Perfis de catálogo com a deformação por cortante (viga de Timoshenko, decisão do João em 26/12): a seção que aponta
     /// para um perfil simples e não tem área de cisalhamento ganha a do catálogo (<see cref="Reacao.Catalogs.Sections.ShearAreas"/>,
     /// pela energia do fluxo de cisalhamento), e o produto de inércia da cantoneira e do Z, que não vai ao arquivo. Perfil
-    /// composto, seção variável e seção sem catálogo (concreto) ficam como estão.
+    /// composto, seção variável e seção sem catálogo ficam como estão; o L de concreto só ganha o produto de inércia.
     /// </summary>
     private static StructuralModel WithShearAreas(StructuralModel model)
     {
@@ -549,6 +580,10 @@ public static class AnalysisRunner
         {
             // O CSV renomeia "W 310 x 38,7 (2)" a seção que repete o nome de outra; a área e a inércia ainda conferem no link.
             var bare = s with { Name = System.Text.RegularExpressions.Regex.Replace(s.Name ?? "", @" \(\d+\)$", "") };
+            // O L de concreto é paramétrico, sem ligação com o catálogo: o produto de inércia sai da designação.
+            if (ConcreteSections.TryParse(bare.Name, out var concrete) && concrete is { Shape: ProfileShape.ConcreteL })
+                return Math.Abs(s.Area - concrete.Properties.Area) > 0.02 * s.Area ? s
+                    : s with { ProductOfInertia = concrete.ToCoreSection(s.AxisOnLocalY == SectionAxis.Y ? BendingAxis.Y : BendingAxis.X).ProductOfInertia };
             if ((s.Profile is null ? CatalogLink.Linked(bare)?.Profile : s.Profile) is not { Arrangement: null } r
                 || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == r.Catalog) is not { } catalog || !catalog.TryFind(r.Designation, out var profile))
                 return s;
@@ -593,7 +628,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(DefaultClassMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(LooseSlabEdge.Check(model)).Concat(HiddenCollectors.Check(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(DefaultClassMessages(model)).Concat(WeakVariableMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(LooseSlabEdge.Check(model)).Concat(HiddenCollectors.Check(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
@@ -1359,7 +1394,7 @@ public static class AnalysisRunner
         var (prepared, messages, canRun) = Prepare(document);
         if (divided)
             messages.Add(new ResultMessage(MessageSeverity.Note, "FLAMBAGEM_DIVISOES",
-                $"Flambagem: cada barra de pórtico foi dividida em {BucklingDivisions} trechos só nesta análise, para pegar a flambagem dentro da barra. Entram a flexão, a torção e a flambagem lateral das barras; travamento que não está no modelo (laje, telha, mão-francesa) não conta. Barras de treliça e tirantes não flambam sozinhos no modelo.", []));
+                $"Flambagem: cada barra de pórtico foi dividida em {BucklingDivisions} trechos só nesta análise, para pegar a flambagem dentro da barra. Entram a flexão, a torção e a flambagem lateral das barras; travamento que não está no modelo (laje, telha, mão-francesa) não conta. Barras de treliça e tirantes não flambam sozinhos no modelo. Com 4 trechos o fator da flambagem lateral de uma barra sai até 5% alto (1,5% com 8): para conferir, aumente as divisões por barra em Configuração > Análise.", []));
         if (!canRun)
             return new ResultSet(version, prepared, [], messages);
         var model = prepared!;

@@ -103,14 +103,17 @@ public sealed class LiveLoadArrangementTests
     [InlineData(6, false, 3)]
     [InlineData(3, false, 0)]
     [InlineData(6, true, 1)]
-    public void Continuous_slabs_loaded_all_at_once_are_found(double live, bool single, int expected)
+    [InlineData(6, false, 0, true)]
+    public void Continuous_slabs_loaded_all_at_once_are_found(double live, bool single, int expected, bool deck = false)
     {
         var m = Floor(3, 1, 0);
         var (g, q) = (m.LoadCases.Single(c => c.Name == "G"), m.LoadCases.Single(c => c.Name == "Q"));
         for (var i = 0; i < (single ? 1 : 3); i++)
         {
             var (a, b) = (i * Bay, single ? 3 * Bay : (i + 1) * Bay);
-            m.SetPlate(new Plate(1 + i, [new(a, 0, 3), new(b, 0, 3), new(b, Bay, 3), new(a, Bay, 3)], 0.15, Concrete, 0.5));
+            // Steel deck fica fora da lista (e as regiões nem são montadas).
+            m.SetPlate(new Plate(1 + i, [new(a, 0, 3), new(b, 0, 3), new(b, Bay, 3), new(a, Bay, 3)], 0.15, Concrete, 0.5)
+                { System = deck ? new SlabSystem(SlabType.SteelDeck) { Direction = new Vector3(1, 0, 0), Topping = 0.1, Composite = true, Product = "MF-75 0,80" } : null });
             g.Add(new PlatePressure(1 + i, -5));
             q.Add(new PlatePressure(1 + i, -live));
         }

@@ -1,0 +1,1 @@
+- [x] Esforços guardados na verificação até 1/16 da memória do computador, em vez de um limite fixo que uma casa de 1.484 combinações passava por pouco.

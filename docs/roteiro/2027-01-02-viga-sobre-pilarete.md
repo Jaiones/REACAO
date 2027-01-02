@@ -1,0 +1,1 @@
+- [x] Galpão com pilaretes no oitão: a viga que passa direto sobre o pilarete rotulado não sai mais como encontro sem tipo (eram 16 avisos de nós já ligados) nem é cortada para se ligar nas mesas dele.

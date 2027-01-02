@@ -538,6 +538,14 @@ public class ColumnRebarsTests
         // E entram na lista de ferros.
         Assert.Equal(6, ConcreteMemberDesigner.ScheduleOf(ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!).Where(x => x.Mark == "N5").Sum(x => x.Quantity));
 
+        // Viga mais funda (20 × 70) cruzando no lado de 20 cm: as barras de canto ficam 9 cm fora dela, e ancoram na de 20 × 50, que as recebe.
+        var crossed = Of(0.20, 0.50, new BarSet(6, 0.0125));
+        crossed.AddNode(5, 2, 9, 0);
+        crossed.AddMember(new Member(4, crossed.GetNode(1), crossed.GetNode(5), new RectangleSection(0.20, 0.70).ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+            { Design = new MemberDesign { Role = MemberRole.Beam }, Placement = new() { Point = InsertionPoint.TopCenter } });
+        var across = Check(ConcreteMemberDesigner.DetailColumn(crossed, 1, new Forces(), new(6, 0.0125), new(0.005, 0.15))!);
+        Assert.Equal((Math.Round(room, 9), true), (Math.Round(across.Provided, 9), across.Ok));
+
         // Numa viga de 25 cm φ20 (ℓb,mín = 10φ) não ancora: a gravada reprova, e a automática é a que cabe.
         var shallow = ConcreteMemberDesigner.DetailColumn(Of(0.20, 0.25), 1, new Forces(), new(6, 0.020), new(0.005, 0.15))!;
         Assert.False(Check(shallow).Ok);
@@ -794,5 +802,36 @@ public class ColumnRebarsTests
         // O que não fecha reprova o lance na lista de verificações, não só na tela de detalhamento.
         var results = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, forces, [1]), model, forces, []);
         Assert.Equal(!ok, results.Single().Checks.Any(c => c.Id == "AS_MAXIMA_EMENDA" && c.Utilization > 1));
+    }
+
+    private sealed class Counting(IDesignForces forces) : IDesignForces
+    {
+        public int Reads;
+        public IReadOnlyList<DesignCombination> Combinations => forces.Combinations;
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            Interlocked.Increment(ref Reads);
+            return forces.Stations(memberId, combination);
+        }
+    }
+
+    [Fact]
+    public void Splice_over_the_limit_because_of_the_storey_above_says_so_without_trying_other_sections()
+    {
+        // NBR 6118:2023, 17.3.5.3.2: as barras do lance de cima, sozinhas, já passam do máximo da seção dele; mudar a de baixo não resolve.
+        var section = new RectangleSection(0.25, 0.40).ToCoreSection();
+        var model = Model(section);
+        model.AddNode(3, 2, 5, 6);
+        model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), section, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+            { Design = new MemberDesign { Role = MemberRole.Column } });
+        var forces = new Counting(new TwoStoreys(100, 400));
+        Assert.Contains(ConcreteMemberDesigner.DetailColumn(model, 2, forces)!.Checks, c => c.Id == "AS_MAXIMA" && !c.Ok);
+        var results = new ConcreteMemberDesigner().Check(model, forces, [1]);
+
+        forces.Reads = 0;
+        var r = ConcreteMemberDesigner.WithDetailing(results, model, forces, []).Single();
+        Assert.Contains(r.Checks, c => c.Id == "AS_MAXIMA_EMENDA" && c.Utilization > 1);
+        Assert.Contains("aumente o lance de cima", r.Notes.Single(n => n.Id == "PILAR_SECAO_MINIMA").Message);
+        Assert.True(forces.Reads < 20, $"{forces.Reads} leituras de esforços"); // testar seções lia mais de mil vezes
     }
 }

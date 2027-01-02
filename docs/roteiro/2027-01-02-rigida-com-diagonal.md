@@ -1,0 +1,1 @@
+- [x] Ligação rígida, soldada ou de assento da viga com diagonal presa nela: quando não atende com a força das duas, o gerador sobe a escada e a dimensiona de novo, como já fazia com as articuladas.

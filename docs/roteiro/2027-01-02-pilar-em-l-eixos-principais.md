@@ -1,0 +1,1 @@
+- [x] Pilar e viga em L de concreto de arquivo antigo passam a fletir nos eixos principais, como a cantoneira e o Z desde o formato 73: a seção de concreto não tem ligação com o catálogo, e o produto de inércia ficava em zero sem aviso. Num L 20 × 60 com mesa de 60 × 20 a flecha saía 25 % menor que a exata (Boresi e Schmidt, 7.1).

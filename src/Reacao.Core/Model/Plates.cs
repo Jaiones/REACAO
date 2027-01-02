@@ -445,6 +445,24 @@ public static class PlaneGeometry
         return n.Length == 0 ? n : n.Normalized();
     }
 
+    /// <summary>Ponto no polígono, projetado no plano mais aberto da normal.</summary>
+    public static bool Contains(IReadOnlyList<Vector3> outline, Vector3 p, Vector3 normal)
+    {
+        var (ax, ay, az) = (Math.Abs(normal.X), Math.Abs(normal.Y), Math.Abs(normal.Z));
+        Func<Vector3, (double, double)> uv = az >= ax && az >= ay ? v => (v.X, v.Y) : ax >= ay ? v => (v.Y, v.Z) : v => (v.X, v.Z);
+        var (px, py) = uv(p);
+        var inside = false;
+        for (int i = 0, j = outline.Count - 1; i < outline.Count; j = i++)
+        {
+            var (xi, yi) = uv(outline[i]);
+            var (xj, yj) = uv(outline[j]);
+            if ((yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi)
+                inside = !inside;
+        }
+
+        return inside;
+    }
+
     /// <summary>Área do polígono plano (m²).</summary>
     public static double Area(IReadOnlyList<Vector3> polygon)
     {
