@@ -1076,7 +1076,9 @@ public static partial class OpenSeesExporter
         /// Nó no fim do trecho rígido, preso ao nó do modelo por rigidLink; nulo sem trecho. O rigidLink é linear e não tem
         /// o momento do esforço normal no braço do trecho: na 2ª ordem e na flambagem, a parte do trecho ao longo da barra
         /// (a que tem rigidez geométrica no Reação, <c>MemberMatrices.LinkGeometric</c>) vai por um elemento com a transformação
-        /// PDelta e 10⁶ vezes a rigidez da barra; a parte transversal segue no rigidLink.
+        /// PDelta e 10⁶ vezes a rigidez da barra; a parte transversal segue no rigidLink. Trecho de até 1/50 da altura da seção
+        /// fica todo no rigidLink: o momento que falta é desprezível, e a rigidez transversal do elemento, com 1/ℓ³, tirava a
+        /// precisão do sistema inteiro (com ℓ = 0,14 mm, a 2ª ordem de um prédio divergia).
         /// </summary>
         private int? OffsetNode(Member m, Node node, Vector3 offset, MemberPlan? plan = null)
         {
@@ -1112,7 +1114,9 @@ public static partial class OpenSeesExporter
                 }, text, when);
             }
 
-            var large = plan is not null && _analyses.Any(a => a is LargeDisplacementRequest);
+            var shortest = plan is null ? 0.0 : Math.Sqrt(12 * Math.Max(plan.Iy, plan.Iz) / plan.A) / 50;
+            var reach = Math.Sqrt(offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z);
+            var large = plan is not null && reach > shortest && _analyses.Any(a => a is LargeDisplacementRequest);
             if (large)
             {
                 // Grandes deslocamentos: o rigidLink é linear e a transformação corrotacional do OpenSees 3.8 não leva em
@@ -1120,10 +1124,10 @@ public static partial class OpenSeesExporter
                 var whole = _nextElementTag++;
                 var side = Math.Abs(offset.Z) <= Math.Min(Math.Abs(offset.X), Math.Abs(offset.Y)) ? (0.0, 0.0, 1.0) : Math.Abs(offset.Y) <= Math.Abs(offset.X) ? (0.0, 1.0, 0.0) : (1.0, 0.0, 0.0);
                 _constraints.Add(new Cmd("geomTransf", new[] { S("Corotational"), I(whole), D(side.Item1), D(side.Item2), D(side.Item3) }, When: Corotational));
-                _constraints.Add(Rigid(plan!, _nodeTag[node.Id], whole, Math.Sqrt(offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z), note, Corotational));
+                _constraints.Add(Rigid(plan!, _nodeTag[node.Id], whole, reach, note, Corotational));
             }
 
-            if (plan is not { } p || !HasGeometricStiffness || inward <= 1e-9 * m.Length)
+            if (plan is not { } p || !HasGeometricStiffness || inward <= Math.Max(1e-9 * m.Length, shortest))
             {
                 _constraints.Add(Link(tag, note, large ? NotCorotational : null));
                 return tag;
