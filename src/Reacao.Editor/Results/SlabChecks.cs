@@ -1291,6 +1291,15 @@ public static partial class SlabChecks
         return list;
     }
 
+    // Cascas com força concentrada ou parede dentro delas ou num nó delas, fora das barras.
+    private static HashSet<int> NearForce(StructuralModel analysis, IReadOnlyList<ShellElement> shells)
+    {
+        var joined = analysis.Members.SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
+        var loaded = analysis.LoadCases.SelectMany(c => c.NodalLoads).Where(l => l.Fz != 0 && !joined.Contains(l.Node.Id)).Select(l => l.Node.Id)
+            .Concat(analysis.LoadCases.SelectMany(c => c.ShellPointLoads).SelectMany(l => l.Shell.Nodes.Select(n => n.Id))).ToHashSet();
+        return loaded.Count == 0 ? [] : shells.Where(s => s.Nodes.Any(n => loaded.Contains(n.Id))).Select(s => s.Id).ToHashSet();
+    }
+
     // Maior cortante em módulo nas direções x e y da placa, por casca, para a ancoragem das barras de baixo nos apoios: a do equilíbrio dos
     // momentos, sem as cascas dentro dos pilares com viga e a menos de h deles, onde ela é o pico do nó. Entre a força concentrada e o apoio a
     // superfície do equilíbrio alisa o degrau (28 % a menos com uma casca só entre os dois): ali vale também a do próprio elemento.
@@ -1301,10 +1310,7 @@ public static partial class SlabChecks
             var all = states.SelectMany(st => shells.Select(sh => (Key: (st.Name, sh.Id), Force: st.State!.Shell(sh.Id)))).ToDictionary(x => x.Key, x => x.Force);
             var peaks = Inside(shells, ColumnsOn(document, plate, framed: true), plate.Thickness).Select(x => x.Id).ToHashSet();
             var byId = shells.ToDictionary(x => x.Id);
-            var joined = analysis.Members.SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
-            var loaded = analysis.LoadCases.SelectMany(c => c.NodalLoads).Where(l => l.Fz != 0 && !joined.Contains(l.Node.Id)).Select(l => l.Node.Id)
-                .Concat(analysis.LoadCases.SelectMany(c => c.ShellPointLoads).SelectMany(l => l.Shell.Nodes.Select(n => n.Id))).ToHashSet();
-            var near = shells.Where(s => s.Nodes.Any(n => loaded.Contains(n.Id))).Select(s => s.Id).ToHashSet();
+            var near = NearForce(analysis, shells);
             var (ax, ay, _) = plate.DesignAxes();
             return EquilibriumShear(shells, [.. states.Select(s => s.Name)], all, peaks).GroupBy(x => x.Key.Shell).ToDictionary(g => g.Key, g =>
             {
@@ -1658,6 +1664,10 @@ public static partial class SlabChecks
         var loose = framed.Count == 0 ? [] : Inside(shells.Where(x => !inside.ContainsKey(x.Id) && !punched.Contains(x.Id)), framed, 10 * d).ToList();
         var beside = Inside(loose.Where(Fine), framed, 6 * d).Select(x => x.Id).ToHashSet();
         var spread = beside.Count == 0 ? [] : RibStrips(loose, axes, across, 4 * d, shift: true);
+        // Entre uma força ou parede e o apoio a cortante tem um degrau que a superfície alisa (28 % a menos com uma casca só entre os dois): ali
+        // vale também a do próprio elemento, na média em 4d.
+        var stepped = NearForce(set.Plumb, shells).Where(id => toFace.ContainsKey(id) && !inside.ContainsKey(id) && !punched.Contains(id) && !beside.Contains(id)).ToHashSet();
+        var ownStrips = stepped.Count == 0 ? [] : RibStrips([.. shells.Where(x => toFace.ContainsKey(x.Id) && !inside.ContainsKey(x.Id) && !punched.Contains(x.Id))], axes, across, 4 * d, shift: true);
         foreach (var sh in shells.Where(sh => !inside.ContainsKey(sh.Id) && !punched.Contains(sh.Id)))
         {
             var a = perShell[sh.Id];
@@ -1670,14 +1680,22 @@ public static partial class SlabChecks
                 Reacao.Solver.ShellForces Shear(ShellElement x, (double Qx, double Qy) v) =>
                     Along(all[(st.Name, x.Id)] with { Qx = GammaOf(x.Id) * v.Qx, Qy = GammaOf(x.Id) * v.Qy }, x, axes);
                 double Mean(List<RowPart> row, Func<Reacao.Solver.ShellForces, double> value) => row.Sum(p => p.Width * value(Shear(byId[p.Shell], q[(st.Name, p.Shell)])));
+                double Own(List<RowPart> row, Func<Reacao.Solver.ShellForces, double> value) => row.Sum(p => p.Width * value(Shear(byId[p.Shell], (all[(st.Name, p.Shell)].Qx, all[(st.Name, p.Shell)].Qy))));
+                void Check(Reacao.Solver.ShellForces r)
+                {
+                    if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
+                        (shearU, shearCombination) = (u, st.Name);
+                }
+
+                if (stepped.Contains(sh.Id))
+                    Check(Shear(sh, default) with { Qx = Own(ownStrips[sh.Id].X, f => f.Qx), Qy = Own(ownStrips[sh.Id].Y, f => f.Qy) });
                 foreach (var v in beside.Contains(sh.Id) ? [q[(st.Name, sh.Id)]] : nearFace.GetValueOrDefault((st.Name, sh.Id), []).Prepend(q[(st.Name, sh.Id)]))
                 {
                     // Nas direções da armadura (a de x com d, a de y com d − φ).
                     var r = Shear(sh, v);
                     if (beside.Contains(sh.Id))
                         r = r with { Qx = Mean(spread[sh.Id].X, f => f.Qx), Qy = Mean(spread[sh.Id].Y, f => f.Qy) };
-                    if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
-                        (shearU, shearCombination) = (u, st.Name);
+                    Check(r);
                 }
             }
         }

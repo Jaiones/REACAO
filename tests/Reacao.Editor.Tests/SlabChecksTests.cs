@@ -106,6 +106,11 @@ public sealed class SlabChecksTests
         var moments = SlabChecks.Moments(m, set);
         Assert.InRange(moments.Where(x => x.Point.X < mesh).Average(x => x.Vx), 0.95 * 87.5, 1.35 * 87.5);
 
+        // A cortante sem estribos (19.4.1) lê o mesmo degrau; VRd1 com o aço de M = 70·0,25 + 10·0,25·3,75/2 = 22,2 kN·m/m no centro da casca de 0,50 m.
+        var row = Assert.Single(SlabChecks.Flexure(m, set));
+        var concrete = new ConcreteDesignParameters(30);
+        Assert.InRange(row.ShearUtilization * SlabShear.VRd1(1, row.D, Math.Max(row.AsMinBottom, WoodArmer.SteelPerMeter(22.2, H, row.D, concrete)), concrete), 0.95 * 87.5, 1.5 * 87.5);
+
         // Com 3 cm²/m (a resistência não entra aqui), 1,5·V = 131 kN/m usa quase toda a barra, que passa a dobrar em gancho; a carga uniforme pedia 1/3.
         IReadOnlyList<RebarPlacement> Bars(IReadOnlyList<SlabMoment> with) =>
             [.. ConcreteMemberDesigner.SlabRebars(m, 1, (3e-4, 3e-4, 0, 0), with)!.Bars.Where(b => b.Mark.StartsWith("N1", StringComparison.Ordinal))];
