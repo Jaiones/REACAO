@@ -41,7 +41,7 @@
   "concreteModule.fails": "Some check fails: increase the reinforcement or the stirrups.",
   "concreteModule.error.noResults": "Calculate the model (Analysis › Run, F5) to see the forces and the detailing.",
   "concreteModule.error.beam": "This beam cannot be detailed: rectangular, T or L section in C20 to C90 concrete with forces in the ultimate combinations. Deep beams with the span split into members and short cantilevers cannot either (22.4 and 22.5): see the reason in the code check.",
-  "concreteModule.composite": "L, T or U column: the bars are automatic and cannot be edited here. The check is in Results and in the report, and the bars are in the bar schedule.",
+  "concreteModule.composite": "L, T or U column: one bar at each corner and wall junction and, between them, equal spaces in both curtains.",
   "concreteModule.error.column": "This column has no combined bending and compression check.",
   "concreteModule.error.bars.edit": "Type the count (2 or more) and φ in mm for each position, and the stirrup φ in mm and spacing in cm.",
   "concreteModule.error.number": "Type numbers in the settings fields.",

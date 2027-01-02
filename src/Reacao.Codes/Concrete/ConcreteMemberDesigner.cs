@@ -91,7 +91,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     private static MemberCheckResult Refuse(Member m, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, null, [], [new CriteriaIssue(kind, id, message)]);
 
-    private static MemberCheckResult CheckMember(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations)
+    // joints: falso para quem só quer as barras do lance, porque a emenda pede as dos dois e um chamaria o outro sem fim.
+    private static MemberCheckResult CheckMember(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, bool joints = true)
     {
         var design = model.EffectiveDesign(m);
         if (design.ExcludeFromDesign)
@@ -176,6 +177,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var (corbel, notes) = CorbelCheck(model, m, forces, combinations, seat, b);
             result = result with { Checks = [.. result.Checks, .. corbel], Notes = [.. result.Notes, .. notes] };
         }
+
+        if (core is not null && joints && result.Checks.Count > 0)
+            result = WithCoreJoints(model, m, result, forces, combinations);
 
         return WithAdopted(model, m, result, flexures);
     }

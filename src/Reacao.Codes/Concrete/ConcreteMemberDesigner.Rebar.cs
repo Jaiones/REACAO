@@ -217,7 +217,7 @@ public sealed partial class ConcreteMemberDesigner
         var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
         if (model.Members.Where(o => o.Id != m.Id && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column
                 && (o.Start.Id == foot.Id || o.End.Id == foot.Id)).FirstOrDefault(o => Above(model, o)?.Id == m.Id) is { } below)
-            return ColumnFrame(model, below.Id, forces)?.Detail.Lap ?? 0;
+            return DifferentWalls(m, below) ? SplicesOf(model, below, m, forces)?.Lap ?? 0 : ColumnFrame(model, below.Id, forces)?.Detail.Lap ?? 0;
         // No cálice o pilar desce inteiro, sem emenda com esperas.
         if (model.Foundations.Any(f => f.Socket is not null && f.Columns.Any(c => c.Node == foot.Id)))
             return 0;
@@ -465,12 +465,16 @@ public sealed partial class ConcreteMemberDesigner
             topAnchor = TopAnchor(model, m, b, h, c, stirrups.Diameter, bars, asCalc, new ConcreteDesignParameters(fckTop))?.Top;
         }
 
+        // Lance de cima em L, T ou U: a emenda de JointBars.
+        var joint = JointBars(model, m, forces);
         for (var i = 0; i < feet.Count; i++)
         {
             var (p, foot) = (positions[i], feet[i]);
             IReadOnlyList<Vector3> points;
             var pinTop = BeamDetailing.MandrelDiameter(phi);
-            if (detail.Lap <= 0 && topAnchor is { } ta)
+            if (joint is { } next)
+                points = next.Bar(i, At(bottom, p.Y, p.Z), foot, ex);
+            else if (detail.Lap <= 0 && topAnchor is { } ta)
             {
                 // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
                 pinTop = ta.Bend;
@@ -494,6 +498,8 @@ public sealed partial class ConcreteMemberDesigner
 
             list.Add(new RebarPlacement("N1", RebarKind.Longitudinal, phi, points, 0, 0, pinTop));
         }
+
+        list.AddRange((joint?.Starters ?? []).Select(x => new RebarPlacement("N4", RebarKind.Longitudinal, x.Phi, x.Points, 0, 0, BeamDetailing.MandrelDiameter(x.Phi))));
 
         // Esperas próprias das barras de cima que ficaram sem par ou longe demais.
         if (upper is not null && Fck(m.Material) is { } fckLap)
