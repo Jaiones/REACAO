@@ -298,6 +298,10 @@ public class OpenFoamRunnerTests
             // Disco cheio na cópia para a pasta de trabalho: sem log, o motivo vem da saída de erro do script.
             var full = OpenFoamRunner.Failure("blockMesh", 1, Path.Combine(dir, "nada"), "cp: error writing '/tmp/reacao-openfoam/a/constant/triSurface/predio.stl': No space left on device\n");
             Assert.Contains("No space left on device", full);
+            // Continuar depois de o WSL reiniciar: a pasta de trabalho sumiu, e o log velho na pasta não é o motivo.
+            var gone = OpenFoamRunner.Failure("simpleFoam", 1, solver, "bash: line 1: cd: /tmp/reacao-openfoam/0123456789ab: No such file or directory\n");
+            Assert.Contains("não está mais no Linux", gone);
+            Assert.DoesNotContain("divergiu", gone);
             Assert.Contains("Faltou espaço em disco", full);
         }
         finally
