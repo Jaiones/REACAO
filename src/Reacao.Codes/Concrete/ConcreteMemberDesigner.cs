@@ -1792,7 +1792,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             {
                 if (tested.TryGetValue(x, out var known))
                     return known;
-                return tested[x] = Placed(x) is { } p && !(Crack(p, x.Diameter)?.Width > criteria.CrackWidthLimit) && Enumerable.Range(0, demands.Count).All(i =>
+                return tested[x] = Placed(x) is { } p && Enumerable.Range(0, demands.Count).All(i =>
                 {
                     var at = (first + i) % demands.Count;
                     var ok = demands[at].Moments(p.Area, p.Bars) is { } cases && cases.All(c => p.Section.Senses.All(q => p.Section.Below(demands[at].Nd, q.X * c.Y, q.Y * c.Z, 1)
@@ -1800,7 +1800,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     if (!ok)
                         first = at;
                     return ok;
-                });
+                }) && !(Crack(p, x.Diameter)?.Width > criteria.CrackWidthLimit);
             }
 
             chosen = fixedBars ?? AutoColumnBars(model, m, b, h, circle, needed, criteria, above, inPlace: (least, Resists))
