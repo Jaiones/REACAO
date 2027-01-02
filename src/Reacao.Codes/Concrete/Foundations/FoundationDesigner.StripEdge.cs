@@ -28,6 +28,20 @@ public static partial class FoundationDesigner
     private static double Rise(StripFooting f, StripTie tie, FoundationLoad l) =>
         (l.N * Math.Abs(f.Offset) + Math.Abs(l.AtBase(f.H).Ma)) / (tie.Span - Math.Abs(f.Offset));
 
+    /// <summary>
+    /// O que as travessas de <paramref name="f"/> fazem, somadas, na fundação interna, kN: o maior alívio e a maior carga a mais, com o momento
+    /// da parede nos dois sentidos, como em <see cref="LeverReaction"/>. Zero sem travessas.
+    /// </summary>
+    public static (double Relief, double Push) TieReaction(StripFooting f, FoundationLoad l)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(l);
+        if (f.Tie is not { } tie)
+            return default;
+        var (e, m) = (Math.Abs(f.Offset), Math.Abs(l.AtBase(f.H).Ma));
+        return (Math.Max(Rise(f, tie, l), 0), Math.Max((m - l.N * e) / (tie.Span - e), 0));
+    }
+
     /// <summary>A travessa como viga alavanca de uma sapata de divisa com o comprimento de um espaçamento.</summary>
     private static Foundation TieBeam(StripFooting f) =>
         new(f.Id, FoundationKind.EdgeFooting, [new FoundationColumn(1, f.WallThickness, f.Tie!.Spacing) { LeverSupport = f.WallThickness }], f.B, f.Tie.Spacing, f.H, f.Cover, f.Fck)
@@ -180,8 +194,10 @@ public static partial class FoundationDesigner
         checks.AddRange(own.Select(c => c with { Title = c.Title.Replace("Viga alavanca", "Travessa", StringComparison.Ordinal) }));
         if (pending is not null)
             notes.Add(pending with { Kind = CriteriaIssueKind.Error, Id = "TRAVESSA", Message = "As travessas estão sem barras: use Dimensionar." });
-        notes.Add(new(CriteriaIssueKind.Note, "TRAVESSA_REACAO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-            $"Fundação interna não verificada: cada travessa a puxa para cima com até {levers.Max(l => l.SpanShear):0.#} kN de cálculo, e a carga permanente dela tem que segurar. Confira à mão, com a flecha da travessa.")));
+        var pull = string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"{levers.Max(l => l.SpanShear):0.#} kN");
+        notes.Add(tie.Held
+            ? new(CriteriaIssueKind.Note, "TRAVESSA_APOIO", $"Cada travessa puxa para cima com até {pull} de cálculo {(tie.InnerStrip is { } strip ? $"a sapata corrida {strip}" : $"as fundações dos nós {string.Join(", ", tie.InnerNodes!)}")}, e a verificação dessa fundação já conta esse alívio. Confira à mão a flecha da travessa.")
+            : new(CriteriaIssueKind.Note, "TRAVESSA_REACAO", $"Fundação interna não verificada: cada travessa a puxa para cima com até {pull} de cálculo, e a carga permanente dela tem que segurar. Informe qual é a fundação interna, ou confira à mão, com a flecha da travessa."));
     }
 
     // Estribo fechado no eixo da barra, com os dois ganchos, como em BeamDetailing.

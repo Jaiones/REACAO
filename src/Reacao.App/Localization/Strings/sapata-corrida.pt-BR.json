@@ -48,6 +48,9 @@
   "strips.tie.spacing": "Travessas a cada (m)",
   "strips.tie.span": "Até a fundação interna (m)",
   "strips.tie.span.hint": "Do eixo da parede de divisa ao eixo da fundação que segura a outra ponta da travessa.",
+  "strips.tie.inner": "Fundação interna (nós ou SC)",
+  "strips.tie.inner.hint": "Quem segura a outra ponta das travessas: os nós dos pilares com fundação gravada (5; 8) ou outra sapata corrida (SC2). Informada, essa fundação é verificada com a força das travessas.",
+  "strips.error.inner": "Fundação interna das travessas: digite os nós dos pilares (5; 8) ou outra sapata corrida (SC2).",
   "strips.tie.width": "Largura da travessa (m)",
   "strips.tie.height": "Altura da travessa (m)",
   "strips.tie.bars": "Barras de cada travessa: {0}."
