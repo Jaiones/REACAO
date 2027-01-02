@@ -90,7 +90,7 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     /// <summary>Volume de concreto da fundação com a viga alavanca, m³.</summary>
-    public static double FoundationVolume(StructuralModel model, Foundation f) => FoundationDesigner.Volume(f) + LeverExcess(model, f).Volume;
+    public static double FoundationVolume(StructuralModel model, Foundation f) => FoundationDesigner.Volume(f) + LeverExcess(model, f).Volume + f.SocketVolume;
 
     /// <summary>Concreto (m³) e fôrma lateral (m²) da viga alavanca que passam da sapata, até a face do pilar interno.</summary>
     internal static (double Volume, double Formwork) LeverExcess(StructuralModel model, Foundation f)

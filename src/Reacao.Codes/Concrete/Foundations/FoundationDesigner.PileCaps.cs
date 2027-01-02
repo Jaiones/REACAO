@@ -101,14 +101,12 @@ public static partial class FoundationDesigner
     /// <summary>
     /// Sapata com o pilar tracionado ou com a base descolada: as barras de cima (As,sup,a e As,sup,b) contra as posições "superior a" e "superior b" gravadas; sem elas, a
     /// pendência TIRANTE_DE_CIMA, a não ser quando a tração cabe no concreto simples da face de cima (24.5.2, como em FLEXAO_FACE_SUPERIOR).
-    /// shortcut: na associada a posição não é desenhada, e a pendência fica.
     /// </summary>
     private static MemberCheckResult WithTop(Foundation f, MemberCheckResult result, bool seismic)
     {
         var concrete = new ConcreteDesignParameters(f.Fck / 1000);
-        var drawn = f.Kind != FoundationKind.CombinedFooting;
         // Piramidal: o módulo com as rampas é menor que h²/6, e a armadura vai sempre.
-        var plain = drawn && !f.IsSloped && !seismic && concrete.FckMPa <= 40 ? 0.85 * 0.7 * concrete.Fctm / (1.2 * 1.4) * f.H * f.H / 6 : 0;
+        var plain = !f.IsSloped && !seismic && concrete.FckMPa <= 40 ? 0.85 * 0.7 * concrete.Fctm / (1.2 * 1.4) * f.H * f.H / 6 : 0;
         var covered = true;
         foreach (var (symbol, position, id, width) in new[] { ("As,sup,a", CapBars.TopA, "ARMADURA_SUPERIOR_A", f.B), ("As,sup,b", CapBars.TopB, "ARMADURA_SUPERIOR_B", f.A) })
         {
@@ -118,7 +116,7 @@ public static partial class FoundationDesigner
                 continue;
             var need = Of(source);
             var flap = result.Checks.Any(c => c.Id == "FLEXAO_FACE_SUPERIOR" && Of(c) > 0);
-            var have = drawn ? (f.Bars ?? []).Where(b => CapBars.Is(b, position)).Sum(b => b.Count * Area(b.Diameter)) : 0;
+            var have = (f.Bars ?? []).Where(b => CapBars.Is(b, position)).Sum(b => b.Count * Area(b.Diameter));
             if (have > 0)
             {
                 var u = need / have;
@@ -129,11 +127,10 @@ public static partial class FoundationDesigner
             covered &= have > 0 || !flap;
             if (have <= 0 && result.Checks.Where(c => c.Id != "FLEXAO_FACE_SUPERIOR" && Of(c) > 0).MaxBy(Of) is { } pulled && Of(pulled) * Nbr6118.Fyd(500_000) * (f.H - f.Cover - 0.01) / width > plain)
                 result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "TIRANTE_DE_CIMA", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
-                    "Pilar tracionado em {0}: a face de cima da sapata pede {1:0.00} cm² na direção {2}{3}.", pulled.Combination, Of(pulled) * 1e4, position[^1],
-                    drawn ? $"; sugira ou digite a posição \"{position}\" no Detalhamento e grave" : ", junto ao pilar tracionado, que o desenho automático não traz"), Norm with { Item = "22.6.3" })] };
+                    "Pilar tracionado em {0}: a face de cima da sapata pede {1:0.00} cm² na direção {2}; sugira ou digite a posição \"{3}\" no Detalhamento e grave.", pulled.Combination, Of(pulled) * 1e4, position[^1], position), Norm with { Item = "22.6.3" })] };
         }
 
-        return covered && drawn && result.Checks.Any(c => c.Id.StartsWith("ARMADURA_SUPERIOR", StringComparison.Ordinal))
+        return covered && result.Checks.Any(c => c.Id.StartsWith("ARMADURA_SUPERIOR", StringComparison.Ordinal))
             ? result with { Notes = [.. result.Notes.Where(n => n.Id != "SAPATA_FACE_SUPERIOR")] } : result;
     }
 

@@ -406,10 +406,12 @@ public static partial class ProjectMemorial
         // Uma fundação por vez levava ~10 s no prédio de 8 pavimentos (cada uma verifica todas as combinações); a ordem fica.
         var marks = model.Foundations.OrderBy(f => f.Id).AsParallel().AsOrdered()
             .SelectMany(f => ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars ? []
-                : rebars.Bars.Select(b => (Foundation: f.Id, Mark: new BarMark(b.Mark, b.Diameter, Math.Max(1, b.Count), ConcreteMemberDesigner.BarLength(b)))))
+                : rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, Math.Max(1, b.Count), ConcreteMemberDesigner.BarLength(b))).Concat(rebars.Listed).Select(b => (Foundation: f.Id, Mark: b)))
             // As esperas vêm uma barra por linha (8 linhas iguais "F1.E 1 × 1,28 m"): mesma posição, bitola e comprimento somam.
             .GroupBy(m => (m.Foundation, m.Mark.Mark, m.Mark.Diameter, Length: Math.Round(m.Mark.Length, 3)))
             .Select(g => (g.Key.Foundation, Mark: g.First().Mark with { Quantity = g.Sum(m => m.Mark.Quantity) }))
+            .Select(g => (Foundation: g.Foundation.ToString(PtBr), g.Mark)).AsEnumerable()
+            .Concat(model.StripFootings.OrderBy(f => f.Id).SelectMany(f => FoundationDesigner.StripSchedule(f.On(model)), (f, mark) => (Foundation: $"corrida {f.Id}", Mark: mark)))
             .ToList();
 
         if (marks.Count == 0)
@@ -419,7 +421,7 @@ public static partial class ProjectMemorial
             ["Posições das barras de cada fundação, com a armadura gravada ou, sem ela, a do detalhamento automático; massa pela massa linear nominal do aço (NBR 6118:2023, 8.3.3), sem perda de corte e dobra." + (marks.Any(m => ConcreteMemberDesigner.IsLeverMark(m.Mark.Mark)) ? " Na viga alavanca: AS em cima, AI embaixo, AP de pele, AE1 estribos na sapata e AE2 no vão." : "")],
             [
                 new MemorialTable("Lista de ferros", ["Fundação", "Posição", "φ (mm)", "Quant.", "Compr. unit. (m)", "Massa (kg)"],
-                    marks.Select(m => (IReadOnlyList<string>)[m.Foundation.ToString(PtBr), m.Mark.Mark, N(m.Mark.Diameter * 1000, "0.#"),
+                    marks.Select(m => (IReadOnlyList<string>)[m.Foundation, m.Mark.Mark, N(m.Mark.Diameter * 1000, "0.#"),
                         m.Mark.Quantity.ToString(PtBr), N(m.Mark.Length), N(m.Mark.Mass, "0.0")]).ToList()),
                 new MemorialTable($"Resumo por bitola (total {N(all.Sum(m => m.Mass), "0.0")} kg)", ["φ (mm)", "Comprimento (m)", "Massa (kg)"],
                     BarSchedule.Summary(all).Select(l => (IReadOnlyList<string>)[N(l.Diameter * 1000, "0.#"), N(l.Length, "0.0"), N(l.Mass, "0.0")]).ToList()),
@@ -436,7 +438,7 @@ public static partial class ProjectMemorial
     private static IEnumerable<ApostilaElement> Foundations(StructuralModel model, ResultSet set) =>
         FoundationChecks.Run(model, set).Select(r => ApostilaElement.From(r.Result) with
         {
-            Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m{(r.Foundation.LeverBeam is { } v ? $", viga alavanca {N(v.Width)} × {N(v.Height)} m" : "")})",
+            Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m{(r.Foundation.LeverBeam is { } v ? $", viga alavanca {N(v.Width)} × {N(v.Height)} m" : "")}{(r.Foundation.Socket is { } s ? $", cálice com embutimento de {N(s.Embedment)} m" : "")})",
             Group = FoundationGroup,
             Member = null,
             Node = r.Node,
@@ -450,6 +452,13 @@ public static partial class ProjectMemorial
             Group = FoundationGroup,
             Member = null,
             Node = r.Result.MemberId,
+        })).Concat(StripFootingChecks.Run(model, set).Select(r => ApostilaElement.From(r.Result) with
+        {
+            Name = $"Sapata corrida {r.Footing.Id} ({(r.Footing.Wall is { } wall ? $"parede {wall}" : $"parede de alvenaria, G = {N(r.Footing.Dead)} e Q = {N(r.Footing.Live)} kN/m")}, {N(r.Footing.B)} × {N(r.Footing.H)} m, {N(r.Footing.Length)} m de comprimento{(r.Footing.Edge == StripEdge.None ? "" : ", parede na borda")})",
+            Group = FoundationGroup,
+            Member = null,
+            Node = null,
+            Figure = FoundationFigure.Strip(r.Footing),
         }));
 
     /// <summary>Reação e recalque de cada estaca dos grupos (formato 44, ADR 0268), com os dados da interação.</summary>
@@ -823,7 +832,7 @@ public static partial class ProjectMemorial
         if (service.Count > 0)
         {
             tables.Add(new MemorialTable("Lajes maciças: flecha (17.3.2.1, Tabela 13.3) e abertura de fissuras (17.3.3.2, Tabela 13.4)",
-                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Fissuração", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m/m)", "φ (mm)", "wk / limite (mm)", "Situação"],
+                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Fissuração", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. com a tração no plano (kN·m/m)", "φ (mm)", "wk / limite (mm)", "Situação"],
                 service.Select(r => (IReadOnlyList<string>)(r.Error is { } e
                     ? [Slab(r.Plate, r.Name), "", "", "", "", "", "", "", "", e]
                     : [Slab(r.Plate, r.Name), N(r.Lx), N(r.ElasticDeflection * 1000, "0.0"), N(r.StiffnessFactor),
@@ -831,7 +840,9 @@ public static partial class ProjectMemorial
                         $"{N(r.MaQuasiPermanent)} / {N(r.MaFrequent)}", N(r.Diameter * 1000, "0.#"),
                         $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
             {
-                Failing = service.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+                // Sem combinação de serviço a laje não foi verificada: laranja, como na aba Status (nota), e não "não atende".
+                Failing = service.Select((r, i) => (r, i)).Where(t => t.r.Error is null && !t.r.Ok).Select(t => t.i).ToHashSet(),
+                Pending = service.Select((r, i) => (r, i)).Where(t => t.r.Error is not null).Select(t => t.i).ToHashSet(),
             });
         }
 
@@ -847,7 +858,9 @@ public static partial class ProjectMemorial
                         $"{Cm2(r.HorizontalFront)} / {Cm2(r.HorizontalBack)}", r.BarText, $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}",
                         N(r.ShearUtilization, "0.00"), (r.Issue ?? "atende") + (r.GammaN > 1 ? $"; compressão com γn = {N(r.GammaN, "0.00")} (13.2.3)" : "")])).ToList())
             {
-                Failing = walls.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+                // A mesma regra da aba Status: erro que começa por "Não atende" reprova; outro erro (sem dados) fica pendente.
+                Failing = walls.Select((r, i) => (r, i)).Where(t => !t.r.Ok && (t.r.Error is null || t.r.Error.StartsWith("Não atende", StringComparison.Ordinal))).Select(t => t.i).ToHashSet(),
+                Pending = walls.Select((r, i) => (r, i)).Where(t => t.r.Error is { } e && !e.StartsWith("Não atende", StringComparison.Ordinal)).Select(t => t.i).ToHashSet(),
             });
             var marks = SlabChecks.WallLayers(walls).SelectMany(w => ConcreteMemberDesigner.WallSchedule(model, model.Plates.First(p => p.Id == w.Key), w.Value.Layers, w.Value.Cover, w.Value.Tied).Select(b => (Wall: w.Key, Bar: b))).ToList();
             if (marks.Count > 0)
@@ -912,7 +925,7 @@ public static partial class ProjectMemorial
         if (ribbedService.Count > 0)
         {
             tables.Add(new MemorialTable("Lajes nervuradas, treliçadas e de vigota: flecha (17.3.2.1, Tabela 13.3) e fissuras (17.3.3.2) da nervura como viga T",
-                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Fissuração", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m por nervura; na região maciça, kN·m/m)", "φ (mm)", "wk / limite (mm)", "Situação"],
+                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Fissuração", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. com a tração no plano (kN·m por nervura; na região maciça, kN·m/m)", "φ (mm)", "wk / limite (mm)", "Situação"],
                 ribbedService.Select(r => (IReadOnlyList<string>)(r.Error is { } e
                     ? [Slab(r.Plate, r.Name), "", "", "", "", "", "", "", "", e]
                     : [Slab(r.Plate, r.Name), N(r.Lx), N(r.ElasticDeflection * 1000, "0.0"), N(r.StiffnessFactor),
@@ -957,6 +970,8 @@ public static partial class ProjectMemorial
 
         if (punching.Count > 0)
         {
+            // A laje pelo nome, como na aba Lajes (antes ia o número interno da placa).
+            string PlateName(int id) => Slab(id, model.Plates.FirstOrDefault(p => p.Id == id) is { } p ? SlabChecks.NameOf(model, p) : null);
             static string Position(PunchingRow r) => (r.Position switch
             {
                 PunchingPosition.Edge => "borda",
@@ -970,8 +985,8 @@ public static partial class ProjectMemorial
             });
             tables.Add(new MemorialTable("Punção nos pilares sem viga no nó",
                 ["Pilar", "Laje", "Posição", "Combinação", "FSd (kN)", "τSd / τRd2 em C (MPa)", "τSd / τRd1 em C' (MPa)", "Asw por contorno (cm²)", "Conectores", "Situação"],
-                punching.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [r.Column.ToString(PtBr), r.Plate.ToString(PtBr), "", "", "", "", "", "", "", e] :
-                    [r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),
+                punching.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [r.Column.ToString(PtBr), PlateName(r.Plate), "", "", "", "", "", "", "", e] :
+                    [r.Column.ToString(PtBr), PlateName(r.Plate), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),
                     $"{N(r.Result.TauSdC / 1000, "0.00")} / {N(r.Result.TauRd2 / 1000, "0.00")}",
                     $"{N(r.Result.TauSdC1 / 1000, "0.00")} / {N(r.Result.TauRd1 / 1000, "0.00")}",
                     r.Result.NeedsReinforcement ? Cm2(r.Result.AswRequired) : "—",

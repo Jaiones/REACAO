@@ -17,17 +17,38 @@ public sealed partial class ConcreteMemberDesigner
     /// <param name="area">Área pedida por nervura, m².</param>
     /// <param name="room">Menor largura da nervura menos os dois cobrimentos, m.</param>
     /// <param name="aggregate">Diâmetro máximo do agregado, m.</param>
-    public static (double Phi, int N, bool Fits) RibBars(double area, double room, double aggregate)
+    /// <param name="stirrup">Bitola do estribo da nervura, m: um ramo ao lado de uma barra só, dois por fora de duas.</param>
+    public static (double Phi, int N, bool Fits) RibBars(double area, double room, double aggregate, double stirrup = 0)
     {
         var bars = RibDiameters.Select(d => (Phi: d, N: Math.Max((int)Math.Ceiling(area / (Math.PI * d * d / 4) - 1e-9), 1))).Where(x => x.N <= 2)
-            .Select(x => (x.Phi, x.N, Fits: (x.N == 1 ? x.Phi : x.Phi + BeamDetailing.LayerPitch(x.Phi, aggregate)) <= room + 1e-9)).ToList();
+            .Select(x => (x.Phi, x.N, Fits: (x.N == 1 ? x.Phi : x.Phi + BeamDetailing.LayerPitch(x.Phi, aggregate)) + x.N * stirrup <= room + 1e-9)).ToList();
         var fits = bars.Any(x => x.Fits) ? bars.Where(x => x.Fits).ToList() : bars;
         return fits.Where(x => x.Phi <= 0.0125).OrderBy(x => x.N * x.Phi * x.Phi).Concat(fits).Append((Phi: RibDiameters[^1], N: 2, Fits: false)).First();
     }
 
-    /// <summary><see cref="RibBars(double, double, double)"/> com a nervura, o cobrimento e o agregado da laje.</summary>
+    /// <summary><see cref="RibBars(double, double, double, double)"/> com a nervura, o cobrimento e o agregado da laje.</summary>
     public static (double Phi, int N, bool Fits) RibBars(StructuralModel model, Plate plate, double area) => ConcreteCriteria.ForSlab(model, plate) is var criteria
-        ? RibBars(area, (plate.System is { } system ? SlabTypeDesign.MinimumWidth(system) ?? 0 : 0) - 2 * criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab), criteria.Aggregate) : default;
+        ? RibBars(area, (plate.System is { } system ? SlabTypeDesign.MinimumWidth(system) ?? 0 : 0) - 2 * criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab), criteria.Aggregate, RibStirrup(plate)) : default;
+
+    /// <summary>Bitola de referência do estribo da nervura, m: 5 mm quando ela é viga no cortante (13.2.4.2), 0 nas outras.</summary>
+    public static double RibStirrup(Plate plate) => plate.System is { Type: SlabType.Ribbed, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } && bw < s
+        && SlabGeometry.Ribbed(s, bw, hf).Shear == RibShearCheck.AsBeam ? 0.005 : 0;
+
+    /// <summary>
+    /// Estribos da nervura que é viga no cortante: fechados com duas barras embaixo; com uma só, grampo de um ramo que a envolve. Bitola de
+    /// 5 mm a bw/10 e passo inteiro em cm até o de 18.3.3.2, com pelo menos 7 cm; <c>Fits</c> falso quando nenhuma bitola chega a isso.
+    /// </summary>
+    /// <param name="need">Área por metro de nervura (m²/m) e VSd/VRd2.</param>
+    /// <param name="legs">Ramos: 2 no estribo, 1 no grampo.</param>
+    public static (double Phi, double Spacing, bool Fits) RibStirrups(Plate plate, double cover, (double PerMeter, double Ratio) need, int legs)
+    {
+        var largest = BeamDetailing.MaxSpacing(plate.Thickness - cover - 0.010, need.Ratio, 1);
+        var width = SlabTypeDesign.MinimumWidth(plate.System!)!.Value;
+        var all = new[] { 0.005, 0.0063, 0.008 }.Where(t => t <= Math.Max(width / 10, 0.005) + 1e-9)
+            .Select(t => (Phi: t, Spacing: Math.Floor(100 * Math.Min(largest, legs * Math.PI * t * t / 4 / need.PerMeter) + 1e-6) / 100)).ToList();
+        var fits = all.Where(x => x.Spacing >= 0.07 - 1e-9).ToList();
+        return fits.Count > 0 ? (fits[0].Phi, fits[0].Spacing, true) : (all[^1].Phi, Math.Max(all[^1].Spacing, 0.03), false);
+    }
 
     /// <summary>
     /// Flexão da mesa entre as nervuras, exigida com entre-eixo acima de 65 cm (13.2.4.2 b e c); nulo até ali. Faixa de 1 m
@@ -79,13 +100,14 @@ public sealed partial class ConcreteMemberDesigner
     /// das nervuras, conjuntos com o entre-eixo como espaçamento):
     /// <list type="bullet">
     /// <item>N1/N2: barras de baixo das nervuras (N2 só na nervurada em duas direções, por cima da N1), uma ou duas por
-    /// nervura (<see cref="RibBars(double, double, double)"/>) que cobrem <paramref name="asPerRib"/>, 4 cm além do contorno (20.1) ou, na viga
+    /// nervura (<see cref="RibBars(double, double, double, double)"/>) que cobrem <paramref name="asPerRib"/>, 4 cm além do contorno (20.1) ou, na viga
     /// de borda, o que a ancoragem pede, com gancho quando a reta não cabe. Nervuras no meio de
     /// cada entre-eixo a partir da borda.</item>
     /// <item>N3/N4: negativos de <see cref="SlabRebars"/> com <paramref name="asTopPerRib"/> por entre-eixo, na capa.</item>
     /// <item>N5/N6: malha da mesa no meio da capa: 0,9 cm²/m (20.1) ou, com entre-eixo acima de 65 cm, a de <see cref="RibbedFlange"/>.</item>
     /// <item>N7/N8: superior de cada região maciça (<see cref="SlabRegionKind.Solid"/>) nas duas direções, com
     /// <paramref name="solidTopPerMeter"/>, do contorno da região.</item>
+    /// <item>N11/N12: estribos das nervuras (<see cref="RibStirrups"/>), de face a face dos apoios, fora das aberturas e das regiões maciças.</item>
     /// </list>
     /// Nulo se a placa não é nervurada de concreto com entre-eixo, nervura, altura total e capa.
     /// Fora os negativos, as barras param nas aberturas.
@@ -99,9 +121,10 @@ public sealed partial class ConcreteMemberDesigner
     /// <param name="solidBottomPerMeter">Armadura de baixo da região maciça, m²/m (N9/N10, nas duas direções); 0 sem positivo nela.</param>
     /// <param name="cross">Armadura por nervura das nervuras transversais (N2 e o negativo delas), m²; nula = a mesma das outras.
     /// A direção com mais armadura fica embaixo.</param>
+    /// <param name="stirrups">Estribos por nervura, m²/m, e VSd/VRd2; nulo sem eles.</param>
     public static MemberRebars? RibbedRebars(StructuralModel model, int plateId, double asPerRib, double asTopPerRib, double solidTopPerMeter = 0,
         IReadOnlyList<SlabMoment>? moments = null, IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? neighbours = null,
-        double solidBottomPerMeter = 0, (double Bottom, double Top)? cross = null)
+        double solidBottomPerMeter = 0, (double Bottom, double Top)? cross = null, (double PerMeter, double Ratio)? stirrups = null)
     {
         if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { Kind: PlateKind.Slab } plate || !IsConcrete(plate.Material)
             || plate.System is not { Type: SlabType.Ribbed, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } system || !(bw < s))
@@ -138,8 +161,14 @@ public sealed partial class ConcreteMemberDesigner
         (double Beyond, bool Hook) End(bool alongX, double line, double phi, double span) =>
             RibEnd(model, plateId, frame, rect, alongX, line, phi, 16.2 * (h - cover - phi / 2) / span, cover, lb) is var e ? (e.Beyond, e.Hook) : default;
 
-        // Barras de baixo: uma ou duas por nervura, conjunto com uma barra em cada nervura.
-        var bottom = -h / 2 + cover;
+        // Barras de baixo: uma ou duas por nervura, conjunto com uma barra em cada nervura, por dentro do estribo quando há.
+        var openings = (plate.Openings ?? []).Select(o => Rect(frame, o)).ToList();
+        var (main, other) = (RibBars(model, plate, asPerRib), RibBars(model, plate, across));
+        var web = SlabTypeDesign.MinimumWidth(system)!.Value;
+        var tie = RibStirrup(plate);
+        if (stirrups is { } shear)
+            tie = Math.Max(tie, new[] { main.N, other.N }.Max(n => RibStirrups(plate, cover, shear, n).Phi));
+        var bottom = -h / 2 + cover + tie;
         void Ribs(string mark, bool alongX, (double Phi, int N, bool Fits) bars, double z)
         {
             var (phi, n, _) = bars;
@@ -148,7 +177,7 @@ public sealed partial class ConcreteMemberDesigner
             if (count < 1) return;
             var first = a0 + (a1 - a0 - (count - 1) * s) / 2;
             var ((e0, hook0), (e1, hook1)) = (End(alongX, from, phi, to - from), End(alongX, to, phi, to - from));
-            var offset = n == 1 ? 0 : SlabTypeDesign.MinimumWidth(system)!.Value / 2 - cover - phi / 2;
+            var offset = n == 1 ? 0 : web / 2 - cover - tie - phi / 2;
             foreach (var side in n == 1 ? [0.0] : new[] { -1.0, 1.0 })
             {
                 var bar = Bar(mark, phi, alongX, from - e0, to + e1, first + side * offset, z, count, s);
@@ -156,9 +185,33 @@ public sealed partial class ConcreteMemberDesigner
                 var along = alongX ? ex : ey;
                 list.Add(bar with { Points = [.. hook0 ? Upturn(bar.Points[0], along).Reverse() : [], .. bar.Points, .. hook1 ? Upturn(bar.Points[1], along * -1) : []] });
             }
+
+            if (stirrups is { } shear)
+                for (var k = 0; k < count; k++)
+                    Hoops(alongX ? "N11" : "N12", alongX, first + k * s, from, to, n, phi, z, RibStirrups(plate, cover, shear, n));
         }
 
-        var (main, other) = (RibBars(model, plate, asPerRib), RibBars(model, plate, across));
+        // Estribos de uma nervura, centrados em cada trecho livre.
+        void Hoops(string mark, bool alongX, double line, double from, double to, int n, double phi, double z, (double Phi, double Spacing, bool Fits) hoop)
+        {
+            var (t, step, _) = hoop;
+            double Face(double at) => alongX ? EdgeBeamHalf(model, G(at, rect.Y0, 0), G(at, rect.Y1, 0)) : EdgeBeamHalf(model, G(rect.X0, at, 0), G(rect.X1, at, 0));
+            List<(double From, double To)> free = [(from + Face(from), to - Face(to))];
+            foreach (var r in openings.Concat((plate.Regions ?? []).Where(r => r.Kind == SlabRegionKind.Solid).Select(r => Rect(frame, r.Outline))))
+                if ((alongX ? (r.Y0, r.Y1, r.X0, r.X1) : (r.X0, r.X1, r.Y0, r.Y1)) is var (c0, c1, f, e) && line + web / 2 > c0 + 1e-6 && line - web / 2 < c1 - 1e-6)
+                    free = [.. free.SelectMany(x => new[] { (x.From, Math.Min(x.To, f)), (Math.Max(x.From, e), x.To) })];
+            var (low, high) = (z - phi / 2 - t / 2, h / 2 - cover - t / 2);
+            foreach (var (a, b) in free.Where(x => x.To - x.From > 2 * cover + t))
+            {
+                var count = (int)Math.Floor(Math.Max(0, b - a - 0.10) / step + 1e-9) + 1;
+                var start = (a + b - (count - 1) * step) / 2;
+                Vector3 At(double side, double level) => alongX ? G(start, line + side, level) : G(line + side, start, level);
+                var half = web / 2 - cover - t / 2;
+                IReadOnlyList<Vector3> points = n == 1 ? [At((phi + t) / 2, low), At((phi + t) / 2, high)] : [At(-half, high), At(half, high), At(half, low), At(-half, low)];
+                list.Add(new RebarPlacement(mark, n == 1 ? RebarKind.Tie : RebarKind.Stirrup, t, points, 135, Math.Max(5 * t, 0.05), BeamDetailing.StirrupMandrel(t), count, step, alongX ? ex : ey));
+            }
+        }
+
         var crossBelow = system.TwoWay && across > asPerRib;
         Ribs("N1", true, main, bottom + (crossBelow ? other.Phi : 0) + main.Phi / 2);
         if (system.TwoWay)
@@ -209,8 +262,7 @@ public sealed partial class ConcreteMemberDesigner
             return bar with { Points = [.. atStart ? [bar.Points[0] - leg] : Array.Empty<Vector3>(), bar.Points[0], bar.Points[1], .. atEnd ? [bar.Points[1] - leg] : Array.Empty<Vector3>()] };
         }
 
-        var openings = (plate.Openings ?? []).Select(o => Rect(frame, o)).ToList();
-        return new MemberRebars(plateId, cover, Distinct([.. list.SelectMany(b => openings.Count == 0 || IsNegative(b) ? [b] : CutAtOpenings(b, frame, openings, cover))]));
+        return new MemberRebars(plateId, cover, Distinct([.. list.SelectMany(b => openings.Count == 0 || IsNegative(b) || b.Kind != RebarKind.Longitudinal ? [b] : CutAtOpenings(b, frame, openings, cover))]));
     }
 
     /// <summary>

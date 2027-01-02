@@ -1729,6 +1729,8 @@ Fonte: notas de aula do prof. Paulo S. Bastos (UNESP Bauru), públicas em wwwp.f
 | Cortante, 1, modelo I (14 × 50, d = 46, C25, VSd = 153 kN) | VRd2 = 279,5; Vc0 = 49,6; Asw/s = 5,73 cm²/m; mínima 1,44 | iguais | nenhuma |
 | Cortante, 1, modelo II, θ = 30° | VRd2 = 242,0; Vc1 = 22,9; Asw/s = 4,17 | iguais | nenhuma |
 | Sapata rígida, 1 e 2 (pilar 80 × 20, Nk = 1250 kN, 265 × 205 × 70, d = 65, C25) | rígida; tirante pelas bielas 444,7 kN nas duas direções; τSd = 1,35 MPa contra τRd2 = 4,34 | rígida; 444,7; τSd 1,31; τRd2 4,34 | O Reação desconta da força no pilar a reação do solo sob ele (3%), como faz a própria `ColumnFaceShear`; Bastos não desconta |
+| Sapata corrida, 6 (parede de 20 cm, N = 200 kN/m, 190 × 60, d = 55, C20) | rígida; tirante 77,3 kN/m; As = 2,49 cm²/m | 77,3; 2,49 | nenhuma (`StripFootingTests`) |
+| Sapata corrida, 7 (a mesma com h = 50, d = 45) | flexível; Mk = 42,5 kN·m/m; VRd1 = 175,9 kN/m; VSd = 125,3 na face | 42,5; 175,9; VSd = 92,1 a d/2 da face | O livro toma a cortante na face; o Reação, a d/2 (NBR 6118, 17.4.1.2.1) |
 | Pilar intermediário, 1 (50 × 20, ℓe = 280, Nd = 1100 kN, C20) | λy = 48,4; M1d,mín = 23,10; Md,tot = 40,08 kN·m; ábaco A-4: As = 12,49 cm² | 48,5; 23,10; 40,08; com 12,49 cm² a seção por fibras dá aproveitamento 0,98 | nenhuma (a leitura do ábaco fica 2% a favor) |
 | Pilar de extremidade, 1 (20 × 70, Nd = 1554 kN, M1d,A = −M1d,B = 21,70) | αb = 1 (M1d,A abaixo do mínimo); Md,tot = 56,43 kN·m; As = 18,40 cm² | αb = 1; 56,49; As de 18,40 cm² fica entre 0,95 e 1,05 de aproveitamento | Bastos arredonda ν para 0,78 (0,777); +0,1% no Reação |
 | Pilar de canto, 1 (20 × 50, Nd = 1148 kN) | Md,tot = 41,42 e 34,44 kN·m | 41,5; 34,44 | mesmo arredondamento de ν; o As do ábaco fica fora da cópia pública |

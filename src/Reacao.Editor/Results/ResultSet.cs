@@ -295,7 +295,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -440,6 +440,27 @@ public static class AnalysisRunner
                 [.. x.Members.Take(50).Select(EntityRef.Member)])]
             : [];
 
+    /// <summary>
+    /// Fachadas sem pano de vento, ou com panos que não chegam à cobertura, nos panos escolhidos para o vento gerado
+    /// (FACE_SEM_VENTO): a força da direção sai só com as outras faces. Vazio sem casos de vento gerados.
+    /// </summary>
+    public static IReadOnlyList<(string Side, double? Top, double Needed)> UncoveredWindFaces(StructuralModel model)
+    {
+        if (!model.LoadCases.Any(c => c.WindOrigin is not null)) return [];
+        var chosen = model.Wind?.Panels?.ToHashSet();
+        return Reacao.Codes.Wind.WindCaseGenerator.UncoveredFaces(model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false));
+    }
+
+    private static IEnumerable<ResultMessage> UncoveredFaceMessages(StructuralModel model)
+    {
+        var faces = UncoveredWindFaces(model);
+        if (faces.Count == 0) return [];
+        var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        var what = string.Join("; ", faces.Select(f => f.Top is { } t ? string.Create(pt, $"{f.Side} com panos só até {t:0.##} m (cobertura em {f.Needed:0.##} m)") : $"{f.Side} sem pano"));
+        return [new ResultMessage(MessageSeverity.Warning, "FACE_SEM_VENTO",
+            $"Fachada(s) sem vento: {what}. O vento que bate nelas não tem onde agir, e a força dessas direções sai só com as outras faces. Contra a segurança: lance os panos dessas fachadas, inclua-os nos panos do vento e gere o vento de novo; fachada aberta entra como pano com abertura dominante.", [])];
+    }
+
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
     {
         var bare = UnloadedWindPanels(model);
@@ -548,7 +569,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
@@ -927,6 +948,7 @@ public static class AnalysisRunner
         if (twist < TwistLimit)
             messages.Add(TwistWarning(twist.Value));
         messages.AddRange(PulledSlabs(model, combined));
+        messages.AddRange(SlabsAtOnce(model));
         factors.Clear();
         if (!pDelta && SwayWarning(model, combined, sway is not null, cancel) is { } warning)
             messages.Add(warning);
@@ -1004,6 +1026,13 @@ public static class AnalysisRunner
         + " O γz e o B2 só olham as direções X e Y e não mostram isso. Calcule com P-Delta ou afaste do centro os pilares-parede, os núcleos e os contraventamentos"
         + " (critério do programa, com o limite do γz da NBR 6118:2023, 15.5.3).", []);
 
+    /// <summary>Laje contínua com a sobrecarga em todos os vãos ao mesmo tempo, acima do limite da dispensa (NBR 6118:2023, 14.6.6.3).</summary>
+    private static IEnumerable<ResultMessage> SlabsAtOnce(StructuralModel model) =>
+        Reacao.Codes.Concrete.LiveLoadArrangements.SlabsAtOnce(model).GroupBy(x => x.Inside).Select(g => new ResultMessage(MessageSeverity.Warning, "LAJE_SEM_ALTERNANCIA",
+            $"{(g.Count() == 1 ? "Laje contínua" : $"{g.Count()} lajes contínuas")} com sobrecarga acima de 5 kN/m² ou de metade da carga total, aplicada em todos os vãos ao mesmo tempo: o momento positivo do vão pode estar abaixo do real (NBR 6118:2023, 14.6.6.3). "
+            + (g.Key ? "Os vãos são de uma placa só, e os casos alternados não a dividem: lance uma placa por vão e gere as combinações de novo." : "Gere as combinações de novo: os casos da sobrecarga alternada saem com elas."),
+            [.. g.Select(x => new EntityRef(EntityKind.Plate, x.Plate.Id))]));
+
     /// <summary>
     /// Lajes de concreto armado puxadas no próprio plano além de fctd na combinação última: transferência entre paredes de
     /// contraventamento, laje que trabalha como viga deitada. A verificação das lajes só olha momentos e cortantes fora do
@@ -1039,7 +1068,7 @@ public static class AnalysisRunner
                     $"Laje {plate.Name ?? plate.Id.ToString(br)}: tração no próprio plano de até {worst.Force:0} kN/m na combinação \"{worst.Name}\", acima do que o concreto resiste sem fissurar. ")
                     + (plate.System is null or { Type: SlabType.Solid } or { Type: SlabType.Ribbed, TwoWay: true }
                         ? string.Create(br, $"As barras pedidas na verificação já levam essa tração ({worst.Force / 43.478:0.0} cm²/m nas duas faces juntas, N/fyd com CA-50): ancore e emende para ela junto das paredes e dos pilares que recebem a força.")
-                        : string.Create(br, $"A verificação deste tipo de laje só olha a flexão e a cortante: some à armadura, nas duas faces juntas, {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força.")),
+                        : string.Create(br, $"As barras das nervuras já levam a parte que segue a direção delas, mas a malha da capa é só a mínima: some a ela {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força.")),
                     [new EntityRef(EntityKind.Plate, plate.Id)]);
         }
     }

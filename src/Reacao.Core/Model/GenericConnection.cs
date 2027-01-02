@@ -302,6 +302,7 @@ public sealed record GenericConnection : SteelConnection
         var seen = new HashSet<int>();
         var plates = new HashSet<int>(); // peças com número: chapas e perfis adicionais
         var planes = new HashSet<int>();
+        var stiffeners = new HashSet<int>(); // só o contato soldado chega neles (mesa da viga na chapa de continuidade)
         foreach (var op in operations)
         {
             string Where() => $"Ligação {id}, operação {op.Id}";
@@ -352,9 +353,10 @@ public sealed record GenericConnection : SteelConnection
                         throw new ArgumentException($"{Where()}: enrijecedor fora das barras da ligação ou sem espessura, posição, chanfro ou aço.");
                     }
 
+                    stiffeners.Add(st.Id);
                     break;
                 case ContactOperation ct:
-                    if (ct.PartA == ct.PartB || !Known(ct.PartA) || !Known(ct.PartB))
+                    if (ct.PartA == ct.PartB || !(Known(ct.PartA) || stiffeners.Contains(ct.PartA)) || !(Known(ct.PartB) || stiffeners.Contains(ct.PartB)))
                     {
                         throw new ArgumentException($"{Where()}: o contato é entre duas peças já criadas ou barras da ligação.");
                     }

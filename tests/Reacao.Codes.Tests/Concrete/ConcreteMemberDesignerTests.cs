@@ -1304,6 +1304,18 @@ public class ConcreteMemberDesignerTests
         Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha"));
     }
 
+    [Fact]
+    public void MissingServiceWithHandWrittenCombinationsSaysTheyDoNotCount()
+    {
+        // Projeto só com combinações escritas à mão ("SERV ..." sem tipo): a flecha fica pendente e a nota diz por quê.
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        model.AddCombination(new LoadCombination("SERV G+Q", []));
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model,
+            new Frequent([new(0, 0, 0, 90, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -90, 0, 0, 0)], [])));
+        Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha") && n.Message.Contains("escritas à mão"));
+        Assert.DoesNotContain(r.Checks, k => k.Id == "FLECHA");
+    }
+
     private sealed class TwoFrequent(SectionForces[] ultimate, SectionForces[] first, SectionForces[] second) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("FREQ 1", false), new("FREQ 2", false)];
@@ -1377,6 +1389,15 @@ public class ConcreteMemberDesignerTests
         // mínima com 2ª ordem (15.3.2) mantém os 64,93 do momento mínimo nas duas pontas.
         var reversed = new Forces([new(0, -2400, 0, 0, 0, 80, 300), new(3, -2400, 0, 0, 0, -80, 300)]);
         Assert.Equal(Get("Md,tot,i"), new ConcreteMemberDesigner().Check(Model(1.20, 0.20, MemberRole.Column, 3), reversed).Single().Checks
+            .Single(k => k.Id == "PILAR_PAREDE").Trail.Symbols.Single(x => x.Name == "Md,tot,i").Value, 9);
+        // Sem momento no plano vale o mínimo (11.3.3.4.3): 2400·(0,015 + 0,03·1,20) = 122,4 kN·m, e a faixa de x = 0,30 leva
+        // (2400/1,2 + 12·122,4·0,30/1,2³)·0,60 = 1353 kN em vez de 1200.
+        var centered = new Forces([new(0, -2400, 0, 0, 0, 20, 0), new(3, -2400, 0, 0, 0, 20, 0)]);
+        Assert.Equal(1353, new ConcreteMemberDesigner().Check(Model(1.20, 0.20, MemberRole.Column, 3), centered).Single().Checks
+            .Single(k => k.Id == "PILAR_PAREDE").Trail.Symbols.Single(x => x.Name == "Nd,i").Value, 9);
+        // Momento fora do plano só no meio do lance (100 kN·m, 50 na faixa): αb = 1 (15.8.2 b) e soma-se à 2ª ordem inteira, 50 + 31,86.
+        var middle = new Forces([new(0, -2400, 0, 0, 0, 0, 300), new(1.5, -2400, 0, 0, 0, 100, 300), new(3, -2400, 0, 0, 0, 0, 300)]);
+        Assert.Equal(50 + 1575 * 9 / 10.0 * 0.005 / (0.2 * (nu + 0.5)), new ConcreteMemberDesigner().Check(Model(1.20, 0.20, MemberRole.Column, 3), middle).Single().Checks
             .Single(k => k.Id == "PILAR_PAREDE").Trail.Symbols.Single(x => x.Name == "Md,tot,i").Value, 9);
         // A faixa fica no limite com a armadura achada (8 barras iguais na seção 0,60 × 0,20).
         var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;

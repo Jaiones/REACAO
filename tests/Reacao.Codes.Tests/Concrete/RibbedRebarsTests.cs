@@ -72,6 +72,42 @@ public class RibbedRebarsTests
                 }
     }
 
+    /// <summary>
+    /// Entre-eixo de 1,00 m: as nervuras são vigas no cortante (NBR 6118:2023, 13.2.4.2). Duas barras embaixo levam estribo fechado; uma
+    /// só, grampo de um ramo. Nada nas aberturas nem na região maciça, e tudo dentro do cobrimento.
+    /// </summary>
+    [Theory]
+    [InlineData(3.0e-4, RebarKind.Stirrup, 0.13)] // d = 22,5 cm: 0,6·d = 13,5 cm; 2 ramos de 5 mm a cada 13 cm dão 3,0 cm²/m
+    [InlineData(0.4e-4, RebarKind.Tie, 0.09)] // 1 ramo: 0,196/2,0 = 9,8 cm
+    public void Ribs_checked_as_beams_get_stirrups(double area, RebarKind kind, double spacing)
+    {
+        var m = Model();
+        var plate = m.Plates.Single();
+        m.SetPlate(plate with { System = plate.System! with { RibSpacing = 1.0 }, Openings = [[new(2.2, 1.8, 3), new(3.8, 1.8, 3), new(3.8, 3.0, 3), new(2.2, 3.0, 3)]] });
+        var r = ConcreteMemberDesigner.RibbedRebars(m, 1, area, 0.5e-4, stirrups: (2.0e-4, 0.3))!;
+        var hoops = r.Bars.Where(b => b.Mark is "N11" or "N12").ToList();
+        Assert.All(hoops, b => Assert.Equal((kind, 0.005, spacing), (b.Kind, b.Diameter, b.Spacing)));
+        // Nervuras de x em y = 0,9 a 3,9: a de 1,9 e a de 2,9 têm dois trechos, antes e depois da abertura.
+        var along = hoops.Where(b => b.Mark == "N11").ToList();
+        Assert.Equal(6, along.Count);
+        foreach (var b in hoops)
+            foreach (var k in new[] { 0, b.Count - 1 })
+                foreach (var p in b.Points.Select(p => p + b.Direction * (k * b.Spacing)))
+                {
+                    Assert.False(p.X is > 2.2 and < 3.8 && p.Y is > 1.8 and < 3.0 || p.X < 1.2 && p.Y < 1.2, $"{b.Mark} em {p}");
+                    Assert.InRange(Math.Abs(p.Z - 3), 0, 0.13 - r.Cover - 0.0025 + 1e-9);
+                }
+
+        // A barra de baixo apoia dentro do estribo.
+        var n1 = r.Bars.Where(b => b.Mark.Split('-')[0] == "N1").ToList();
+        Assert.Equal(3 - 0.13 + r.Cover + 0.005 + n1[0].Diameter / 2, n1[0].Points.Min(p => p.Z), 9);
+        Assert.Equal(along.Min(b => b.Points.Min(p => p.Z)), n1[0].Points.Min(p => p.Z) - n1[0].Diameter / 2 - 0.0025, 9);
+        // Sem a verificação de viga (entre-eixo de 0,60 m) não há estribo nem recuo das barras.
+        Assert.Equal(0, ConcreteMemberDesigner.RibStirrup(plate));
+        // Pouca largura e muita cortante: nenhuma bitola até bw/10 chega a 7 cm de passo.
+        Assert.False(ConcreteMemberDesigner.RibStirrups(plate, r.Cover, (20e-4, 0.3), 1).Fits);
+    }
+
     [Theory]
     [InlineData(1.2e-4, 0.4e-4)]
     [InlineData(0.4e-4, 1.2e-4)]

@@ -687,6 +687,16 @@ public class SteelMemberDesignerTests
         Assert.Equal(range / allowable, r.Checks.Single(c => c.Id == "nbr8800.fadiga").Utilization, 9);
         Assert.DoesNotContain(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA");
 
+        // H.6.2: a tensão máxima com a ação permanente somada, (300 + 90)/W_x, não passa de 0,66·f_y.
+        model.AddLoadCase(new LoadCase("G") { Nature = LoadNature.Permanent });
+        var heavy = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 60, 0, 0, 0), new(3, 0, 0, 0, 0, 90, 0)] }, new DesignCombination("ELU", true))
+        {
+            CaseAt = (c, x) => new SectionForces(x, 0, 0, 0, 0, c switch { "G" => 300, "P1" => 90, _ => -30 }, 0),
+        };
+        var limited = new SteelMemberDesigner().Check(model, heavy).Single().Checks.Single(c => c.Id == "nbr8800.fadiga");
+        Assert.Equal(390 / W460.Properties.Wx / (0.66 * SteelGrades.A572Grade50.Fy), limited.Utilization, 9);
+        Assert.Contains("H.6.2", limited.Trail.Comment);
+
         // Sem as chaves, a barra carregada pelas posições da ponte fica com a fadiga pendente (não sai "atende" limpo).
         var bare = new StructuralModel();
         var beam = bare.AddMember(new Member(1, bare.AddNode(1, 0, 0, 0), bare.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
@@ -699,6 +709,15 @@ public class SteelMemberDesignerTests
         var pending = new SteelMemberDesigner().Check(bare, forces).Single();
         Assert.Contains(pending.Pending(), n => n.Id == "FADIGA_PONTE_NAO_VERIFICADA");
         Assert.DoesNotContain(pending.Checks, c => c.Id == "nbr8800.fadiga");
+
+        // Com a categoria e os ciclos, como a tela grava, entram sozinhas as posições da ponte que carregam a barra.
+        bare.ReplaceMember(new Member(1, beam.Start, beam.End, beam.Section, beam.Material)
+        {
+            Design = beam.Design, Criterion = new CriterionLink("rolamento") { Options = new Dictionary<string, string> { [FatigueKeys.Category] = "C", [FatigueKeys.Cycles] = "2000000" } },
+        });
+        var byScreen = new SteelMemberDesigner().Check(bare, forces).Single();
+        Assert.Equal(range / allowable, byScreen.Checks.Single(c => c.Id == "nbr8800.fadiga").Utilization, 9);
+        Assert.DoesNotContain(byScreen.Notes, n => n.Id == "FADIGA_PONTE_NAO_VERIFICADA");
     }
 
     /// <summary>
@@ -958,12 +977,20 @@ public class SteelMemberDesignerTests
     }
 
     [Fact]
-    public void Torcao_do_U_so_por_Saint_Venant_fica_pendente()
+    public void Torcao_de_dois_U_so_por_Saint_Venant_fica_pendente()
     {
-        // U laminado com torque: o empenamento conta (C_w > 0, paredes que não se cruzam num ponto) e a fachada só faz
-        // Saint-Venant (5.5.2.3), então a barra não sai "atende" sem a pendência.
+        // Dois U soldados em I com torque: o empenamento conta e a fachada só faz Saint-Venant na composta (5.5.2.3), então a
+        // barra não sai "atende" sem a pendência. O U sozinho já soma o empenamento (TorsionInMemberDesignTests).
         var u = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(x => x.Designation == "U 152 x 12,2");
-        var (model, _) = Beam(u, new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = 1 }, Bottom = new() { UnbracedLength = 1 } } });
+        var twin = new CompositeSection(u, CompositeArrangement.DoubleI, Reacao.Catalogs.Profiles.CompositeConnection.Welded, new CompositeData()).ToCoreSection() with
+        {
+            Profile = new CatalogReference(ProfileCatalogs.All.First(c => c.Profiles.Contains(u)).Name, u.Designation) { Arrangement = nameof(CompositeArrangement.DoubleI), Connection = nameof(Reacao.Catalogs.Profiles.CompositeConnection.Welded) },
+        };
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), twin, SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = 1 }, Bottom = new() { UnbracedLength = 1 } } },
+        });
         var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0.05, 0, 0), new(6, 0, 0, 0, 0.05, 0, 0)] }, new DesignCombination("ELU", true));
         var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
         Assert.Contains(r.Checks, c => c.Id == "nbr8800.torcao");

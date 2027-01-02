@@ -406,6 +406,11 @@ public class FoundationRecordTests
             Assert.All(hoops, b => Assert.True(b.Spacing <= bars[1].Spacing + 1e-9 && b.Points[0].X >= 1.6 - 3 + 0.05 - 1e-9));
             Assert.Equal(1.6 + 3 - 0.05 - bars[1].Diameter / 2, hoops[0].Points[0].X + (hoops[0].Count - 1) * hoops[0].Spacing, 9);
             Assert.Equal(-0.05 - bars[1].Diameter - top.Diameter / 2, top.Points[1].Z, 9);
+            // As transversais do pilar tracionado vão encostadas por baixo das longitudinais de cima, com a perna para dentro.
+            model.Foundations = [h with { Bars = [.. h.Bars!, new(turned ? CapBars.TopA : CapBars.TopB, 0.010, 32)] }];
+            var hung = Assert.Single(Reacao.Codes.Concrete.ConcreteMemberDesigner.FoundationRebars(model, 1)!.Bars, b => b.Mark == "F1.5");
+            Assert.Equal((32, Math.Round(top.Points[1].Z - top.Diameter / 2 - 0.005, 9)), (hung.Count, Math.Round(hung.Points.Max(p => p.Z), 9)));
+            Assert.True(Math.Abs(hung.Direction.Y) < 0.5 == (Math.Abs(hung.Points[^2].Y - hung.Points[1].Y) > 0.5) && hung.Points[0].Z < hung.Points.Max(p => p.Z));
             var (low, side) = (hoops[0].Points.Min(p => p.Z) + bars[1].Diameter / 2, hoops[0].Points.Max(p => p.Y) - bars[1].Diameter / 2);
             var mesh = placed.Where(b => b.Mark is "F1.1" or "F1.2").ToList();
             Assert.All(mesh, b => Assert.True(b.Points[1].Z - b.Diameter / 2 >= low - 1e-9));
@@ -517,6 +522,27 @@ public class FoundationRecordTests
 
         void FoundationCheckOf(double n1, double n2, out MemberCheck check) => check = FoundationDesigner.Check(f,
             n => [new("ELS", false, n == 1 ? 600 : 400), new("ELU", true, n == 1 ? n1 : n2)], At).Checks.Single(k => k.Id == "VIGA_ASSOCIADA");
+    }
+
+    [Fact]
+    public void CombinedFootingHangsFromTheTensionColumnWithTransverseTopBars()
+    {
+        // Pilar 1 de 0,30 m puxado com 300 kN, sapata de 6 × 1,5 × 0,42 m com aterro: T = 300·(1,5 − 0,3)/(8·d) na faixa 0,30 + 2·d, e as barras vão
+        // iguais nos 6 m. Equilíbrio das bielas da sapata rígida (NBR 6118:2023, 22.6.3), com o peso no lugar do solo.
+        var f = new Foundation(1, FoundationKind.CombinedFooting, [new(1, 0.3, 0.3), new(3, 0.3, 0.3)], 6, 1.5, 0.42, 0.05, 30_000)
+        {
+            SoilPressure = 200, OffsetX = 1.6, FillHeight = 2, FillUnitWeight = 20,
+            Bars = [new("a", 0.010, 12), new("b", 0.010, 40), new(CombinedPositions.Top, 0.016, 10), new(CombinedPositions.Stirrups, 0.008, 6, 0.15)],
+        };
+        MemberCheckResult Run(Foundation x) => FoundationDesigner.Check(x, n => [new("ELS", false, n == 1 ? 100 : 500), new("ELU", true, n == 1 ? -300 : 300)], At);
+        var d = 0.42 - 0.05 - 0.008 - 0.016 - 0.010 / 2;
+        var need = StrutAndTie.TieSteel(300 * 1.2 / (8 * d)) * 1e4 * 6 / (0.3 + 2 * d);
+        Assert.Equal(need, Run(f).Checks.Single(k => k.Id == "VIGA_ASSOCIADA").Trail.Symbols.Single(x => x.Name == "As,sup,b").Value, 9);
+        Assert.Contains(Run(f).Notes, n => n.Id == "TIRANTE_DE_CIMA");
+        var count = (int)Math.Ceiling(need / (Math.PI / 4));
+        var armed = f with { Bars = [.. f.Bars!, new(CapBars.TopB, 0.010, count)] };
+        Assert.DoesNotContain(Run(armed).Notes, n => n.Id == "TIRANTE_DE_CIMA");
+        Assert.Equal(need / (count * Math.PI / 4), Run(armed).Checks.Single(k => k.Id == "ARMADURA_SUPERIOR_B").Utilization, 9);
     }
 
     [Fact]

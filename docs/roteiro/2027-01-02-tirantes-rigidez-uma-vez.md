@@ -1,0 +1,1 @@
+- [x] Contraventamento só de tração: a rigidez de cada conjunto de tirantes é montada uma vez para todas as combinações, e a tentativa descartada não calcula os esforços. Prédio de aço de 8 pavimentos de 63 para 44 s, com os mesmos resultados.

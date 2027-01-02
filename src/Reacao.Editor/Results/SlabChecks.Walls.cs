@@ -121,7 +121,7 @@ public static partial class SlabChecks
         var frequent = ServiceStates(document, set, CombinationKind.ServiceFrequent);
         var quasi = ServiceStates(document, set, CombinationKind.ServiceQuasiPermanent);
         if (frequent.Count == 0 || quasi.Count == 0)
-            return row with { Error = MissingService };
+            return row with { Error = MissingService + ConcreteMemberDesigner.UserCombinationsHint(document) };
 
         var criteria = ConcreteCriteria.ForWalls(document);
         var soil = document.LoadCases.SelectMany(c => c.PlatePressures).Any(p => p.Plate == plate.Id && p.Gradient is not null);

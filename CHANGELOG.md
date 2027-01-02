@@ -341,6 +341,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Ligações com chapa estendida, joelho e cumeeira verificadas mais rápido: a análise elastoplástica usa a fatoração esparsa e monta a rigidez da malha uma vez (382 ligações de um prédio de aço, de 54 para 30 s), com os mesmos resultados.
 - Posições das barras das vigas de concreto achadas em cerca de metade do tempo em pavimento com vigas largas (43 para 22 s num prédio de 477 barras), com as mesmas posições.
 - Verificação de vigas, pilares e lajes nervuradas de concreto mais rápida em projetos com sapata de divisa e viga alavanca: numa casa de 1.484 combinações, as barras passam de 23 para 17 s e as nervuradas de 14 para 8 s, com os mesmos resultados.
+- Cálculo mais rápido em estrutura com contraventamento só de tração: prédio de aço de 8 pavimentos de 63 para 44 s, galpão de 899 combinações de 21 para 17 s, com os mesmos resultados.
 - Sessões longas sem sobra na memória: fechar uma vista (planta, elevação, 3D dividido) solta o que ela ocupava e para de redesenhá-la, e o cálculo lido pela revisão do modelo sai da memória com o projeto (num galpão com mezanino ficavam mais de 100 MB).
 - A revisão do modelo aproveita o cálculo que já está na tela, em vez de calcular outra vez, quando o modelo e as opções são os mesmos.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
@@ -388,6 +389,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 ### Ligações e fundações (v0.8, módulos auxiliares)
 
 - Prédio de aço contraventado: a troca pelo mais leve escolhe vigas que cabem na alma do pilar e que aguentam a ligação com a diagonal, a flecha horizontal da viga mista deixa de usar a inércia da laje, o X de barra redonda vai na cartela em vez de furar a viga perpendicular, e a viga de 150 mm ganha ligação. Refazer pendentes passa a refazer contraventamento, terça e corrente. No galpão de duas naves, todos os encontros ganham ligação proposta, e gerar o resto depois de aprovar a proposta não põe mais uma junta entre as tesouras por cima dos joelhos. No galpão com ponte rolante, a proposta põe o assento da viga de rolamento no consolo, e ele não reprova mais por uma interferência que só existia no desenho. (#1828)
+- Viga contínua na alma do pilar: nova ligação rígida, com chapas de continuidade entre as mesas do pilar, mesas da viga soldadas nelas e alma parafusada. O pórtico espacial da galeria, que ficava com 40 pontas de viga sem ligação, agora sai com todas.
+- Torção do perfil U laminado: a verificação soma a tensão de empenamento, e a barra deixa de ficar com essa pendência.
 - Nó soldado de treliça de U formado a frio: quando a solda na borda da aba do banzo não leva a força mínima da NBR 14762, o gerador põe duas chapas que prolongam as abas, com um rasgo de solda ao longo de cada barra, e verifica a solda, a barra e a chapa. Nenhum perfil muda.
 - Ligações iguais (tipo, perfis, aços e face) formam um grupo: a geração dá a todas o mesmo detalhe, pela mais solicitada ou pela força mínima da norma, também nas bases com chumbadores; a lista de resultados e o memorial mostram a conta uma vez por grupo, com os números das ligações que ela cobre. Cada ligação segue verificada com os esforços dela.
 - Fundações: a geração parte da menor sapata que atende, em vez de começar em h = 40 cm, e compara altura constante e piramidal sob pilar de concreto (opção na janela). O botão "Otimizar as sapatas", no lugar de "Ajustar", propõe a mais econômica para cada uma das gravadas, com ou sem folga, e o assistente usa a mesma busca. Quando o que falta não é solo, o ajuste sobe a altura antes de alargar a base. Em três projetos de teste, o concreto caiu 36 % no prédio e na casa e 9 % no galpão, que segue com altura constante
@@ -419,6 +422,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Bloco sobre estacas com a sondagem gravada: a força horizontal passa a dar momento, deslocamento, armadura do fuste e estribos da estaca da fila da frente, a mais solicitada (Matlock e Reese, 1960; AASHTO LRFD, 2020, 10.7.2.4); antes saía só um aviso de que não era verificada. A estaca que precisa de mais aço que a taxa máxima reprova.
 - Blocos sobre estacas: a ancoragem dos tirantes é conferida com as barras gravadas, da face de dentro da estaca à ponta (NBR 6118:2023, 22.7.4.1.1), e "Sugerir barras" escolhe as que ancoram. O bloco flexível (22.7.1) e a estaca fora do contorno do bloco deixam de passar: saem como não verificados, com o motivo.
 - Pilarete de concreto sob pilar de aço: verificação da flexão composta nas duas direções, com 2ª ordem e momento mínimo, e da cortante; as barras do desenho, da lista de ferros e do Revit passam a ser as verificadas. "Otimizar as sapatas" lê os esforços uma vez só (13 para 8 s no galpão da v1.0).
+- Sapata corrida sob parede (formato 69, ADR 0293): alvenaria com a carga por metro digitada ou parede de concreto com as reações do cálculo, no centro ou na divisa, com travessas de equilíbrio; dimensiona largura, altura e barras, e entra no memorial, na lista de ferros e nas quantidades.
+- Sapata associada com pilar tracionado: as barras transversais de cima passam a ser sugeridas, conferidas e desenhadas (antes ficava só a pendência).
 
 ### Concreto (NBR 6118:2023)
 
@@ -432,7 +437,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Pilar circular com a cortante e a torção verificadas e levadas ao estribo (`CORTANTE` e `TORCAO`); antes saíam só como pendência. A NBR não dá bw e d da seção circular: valem D e 0,8·D do ACI 318.
 - Memorial com a carga vertical de cada pavimento, permanente e de uso, em kN e por m² de laje: a laje esquecida ou a carga lançada em dobro salta à vista (Kimura, 2007, cap. 5).
 - Aviso quando o prédio calculado em 1ª ordem é pouco rígido ao giro em planta, que o γz e o B2 não mostram, com o aumento do giro no memorial (Wight e MacGregor, 6ª ed., 12-9). Prédio com as paredes ou o núcleo perto do centro é o caso comum.
-- Aviso quando uma laje de concreto é puxada no próprio plano além do que o concreto resiste (laje que leva a força do vento de uma parede de contraventamento a outra), com a armadura a somar. A verificação da laje só olha flexão e cortante.
+- Aviso quando uma laje de concreto é puxada no próprio plano além do que o concreto resiste (laje que leva a força do vento de uma parede de contraventamento a outra), com a armadura a somar. A tração também entra na fissura e na flecha, e na face das vigas segue na direção dela.
 - Módulo Concreto, aba Reservatórios: cálculo da caixa inteira (paredes e fundo) por um modelo de cascas, com a flexão nas duas direções, a tração que uma parede passa à outra e ao fundo, a armadura de cada face e a fissura. Antes só havia a faixa vertical de 1 m, sem armadura horizontal nem essa tração.
 - Barras corridas de vigas alinhadas que a busca das posições deixava uma dentro da outra, com o aviso ESPACAMENTO_LIVRE, passam a ser separadas: as duas percorrem a largura juntas, e as vizinhas se acomodam.
 - Vigas: o par de barras dos cantos corre por vários vãos, até a barra comercial, com as duas iguais numa posição só ("2 N1"). Antes, onde faltava lugar no apoio, só uma do par se juntava à do vão vizinho, e a viga saía com barras avulsas e bitolas misturadas. A lista de ferros de projetos já gravados muda.
@@ -521,6 +526,11 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Consolo e dente Gerber: força horizontal mínima pelo tipo de apoio (NBR 9062, 7.3.9), barras do tirante e da costura e as medidas mínimas da peça. (#1826)
 - Viga pré-moldada: aviso quando a peça solta é esbelta demais para o saque, o transporte e a montagem (NBR 9062, 6.1.6). (#1826)
 - Cálice de fundação com colarinho: embutimento, pressões e armaduras pela NBR 9062 (7.7), na janela Concreto e no assistente. (#1826)
+- Cálice gravado na sapata ou no bloco, verificado com as reações do cálculo, com as barras do colarinho e a punção da sapata, na tela, no assistente e no memorial. (#1845)
+- Consolo nas opções de norma da viga pré-moldada, verificado com a reação do cálculo, e o botão Apoiar em consolo em Liberações, que leva o momento da excentricidade ao pilar. (#1845)
+- Lista de ferros e quantitativo com as barras do consolo, as do colarinho do cálice e o trecho do pilar dentro dele. (#1845)
+- Concreto pré-moldado (C30 a C50) na lista de materiais. (#1845)
+- As opções de norma digitadas para barras de concreto ou madeira sem tipo de barra passam a valer: antes o botão ficava desligado. (#1845)
 - Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1716)
 
 ### Assistente de IA

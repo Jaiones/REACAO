@@ -292,18 +292,21 @@ public sealed partial class GeneratorsViewModel : Document
     // mais leve escolhe no módulo de 8 m; volta à Ue ao voltar o módulo, se o usuário não escolheu outra.
     private const string LongBayPurlin = "W 150 x 22,5";
 
+    // Longarina laminada do módulo longo: com o peso do fechamento (#1840) a W 150 x 22,5 deitada vai a 101 % na flecha.
+    private const string LongBayGirt = "W 150 x 29,8";
+
     private void LongBayPurlins(bool longBay)
     {
         var ue = Num(ShedNavesText) > 1 || ShedMonoSlope ? TwinPurlin : ShedPurlin;
         if (longBay && PurlinSection?.Name is ShedPurlin or TwinPurlin && Catalogued(LongBayPurlin) is { } w)
         {
             if (GirtSection?.Name is ShedGirt || GirtSection == PurlinSection)
-                GirtSection = w;
+                GirtSection = Catalogued(LongBayGirt) ?? w;
             PurlinSection = w;
         }
         else if (!longBay && PurlinSection?.Name == LongBayPurlin && Catalogued(ue) is { } p)
         {
-            if (GirtSection?.Name == LongBayPurlin && Catalogued(ShedGirt) is { } g)
+            if (GirtSection?.Name is LongBayPurlin or LongBayGirt && Catalogued(ShedGirt) is { } g)
                 GirtSection = g;
             PurlinSection = p;
         }
@@ -316,7 +319,7 @@ public sealed partial class GeneratorsViewModel : Document
     /// </summary>
     private bool ShedBeyondGallery() =>
         ShedInput is { } i && (i.Span > 20 + 1e-6 || i.Eave > 6 + 1e-6 || i.Bays.Max() > 6 + 1e-6)
-        && new[] { ColumnSection?.Name, BeamSection?.Name, PurlinSection?.Name }.Any(n => n is ShedFrame or MonoColumn or MonoRafter or ShedPurlin or TwinPurlin);
+        && new[] { ColumnSection?.Name, BeamSection?.Name, PurlinSection?.Name }.Any(n => n is ShedFrame or CraneColumn or MonoColumn or MonoRafter or ShedPurlin or TwinPurlin);
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate), nameof(Summary))] private Section? _purlinSection;
     [ObservableProperty] private Section? _sagRodSection;
     [ObservableProperty] private Section? _girtSection;
@@ -383,6 +386,8 @@ public sealed partial class GeneratorsViewModel : Document
     /// (terças e longarinas pelo Anexo F da NBR 14762, sugestão do Catálogo: marcada).</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedNavesText = "1";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineWidthText = "0";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineLiveText = "5";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineFloorText = "1";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineHeightText = "0";
     [ObservableProperty] private bool _shedSteelSheeting = true;
 
@@ -421,12 +426,13 @@ public sealed partial class GeneratorsViewModel : Document
     /// <summary>O esboço do galpão é o pórtico transversal, sempre ao longo de X.</summary>
     public bool SketchAlongY => IsFrame && (bool)Direction.Value;
 
-    private (double Span, IReadOnlyList<double> Bays, double Eave, double Ridge, int Purlins, int SagRods, int Girts, int Posts, int Naves, double MezzW, double MezzH)? ShedInput =>
+    private (double Span, IReadOnlyList<double> Bays, double Eave, double Ridge, int Purlins, int SagRods, int Girts, int Posts, int Naves, double MezzW, double MezzH, double MezzQ, double MezzG)? ShedInput =>
         Num(ShedSpanText) is { } span && ReferenceGenerator.ParseSpacings(ShedBaysText).Spacings is { Count: > 0 } bays
         && Num(ShedEaveText) is { } eave && Num(ShedRidgeText) is { } ridge && int.TryParse(ShedPurlinsText.Trim(), out var n)
         && Count(ShedSagRodsText) is var rods and >= 0 && Count(ShedGirtsText) is var girts and >= 0 && Count(ShedGablePostsText) is var posts and >= 0
         && Count(ShedNavesText) is var naves and >= 0 && Optional(ShedMezzanineWidthText) is { } mw && Optional(ShedMezzanineHeightText) is { } mh
-            ? (span, bays, eave, ridge, n, rods, girts, posts, Math.Max(naves, 1), mw, mh) : null;
+        && Optional(ShedMezzanineLiveText) is { } mq && Optional(ShedMezzanineFloorText) is { } mg
+            ? (span, bays, eave, ridge, n, rods, girts, posts, Math.Max(naves, 1), mw, mh, mq, mg) : null;
 
     /// <summary>Medida opcional: vazio vale 0; inválida ou negativa, nulo.</summary>
     private double? Optional(string text) => string.IsNullOrWhiteSpace(text) ? 0 : Num(text) is >= 0 and var v ? v : null;
@@ -786,7 +792,7 @@ public sealed partial class GeneratorsViewModel : Document
     // Viga de rolamento da ponte da galeria (100 kN pendente, rodas de 60/20 kN a 2,5 m, módulo de 6 m, L/750): com o perfil do
     // pórtico reprovava a 829 %; W 410 x 53,0 a 158 % (FLT), W 360 x 79,0 a 124 % e W 410 x 75,0 a 102 % (flecha); o
     // W 460 x 74,0 atendia (96 %, flecha). Com a força transversal só na mesa superior (viga de rolamento), o W 460 x 74,0
-    // passou a 103 % na interação. Consolos e pilares já atendiam com os padrões do galpão.
+    // passou a 103 % na interação. Os consolos atendem com o perfil do pórtico.
     private const string ShedRunway = "W 460 x 82,0";
 
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no galpão ou sair dele.</summary>
@@ -842,12 +848,14 @@ public sealed partial class GeneratorsViewModel : Document
 
             if (ShedMonoSlope)
                 OnShedMonoSlopeChanged(true);
+            if (ShedCrane)
+                OnShedCraneChanged(true);
             return;
         }
 
-        if (ColumnSection?.Name is ShedFrame or MonoColumn)
+        if (ColumnSection?.Name is ShedFrame or CraneColumn or MonoColumn)
         {
-            if (GablePostSection?.Name is ShedFrame or MonoColumn)
+            if (GablePostSection?.Name is ShedFrame or CraneColumn or MonoColumn)
                 GablePostSection = DefaultSection();
             ColumnSection = DefaultSection();
         }
@@ -1002,7 +1010,9 @@ public sealed partial class GeneratorsViewModel : Document
         Reacao.Editor.Document.ModelDocument after, out IReadOnlyList<double> applied)
     {
         applied = [];
-        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline)).ToList();
+        // O piso do mezanino já vem com o uso dele: fica fora da sobrecarga de cobertura.
+        var used = after.LoadCases.Where(c => c.Nature == LoadNature.Variable).SelectMany(c => c.Loads.OfType<PanelLoad>()).Select(l => l.Panel).ToHashSet();
+        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline) && !used.Contains(p.Id)).ToList();
         if (roof.Count == 0
             || after.LoadCases.FirstOrDefault(c => c.Nature == LoadNature.Variable && c.WindOrigin is null && c.Loads.IsEmpty) is not { } live)
             return after;
@@ -1101,7 +1111,8 @@ public sealed partial class GeneratorsViewModel : Document
         bays ??= i.Bays;
         var shed = GeneratorEdits.Shed(Origin!.Value, i.Span, bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
             PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, sagRods ?? i.SagRods, SagRodSection, i.Girts, GirtSection,
-            ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput, monoSlope: ShedMonoSlope);
+            ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput, monoSlope: ShedMonoSlope,
+            mezzanineLive: i.MezzQ, mezzanineFloor: i.MezzG);
         if (ShedTruss)
             shed = GeneratorEdits.TrussRafters(shed, Origin!.Value, i.Span, bays, i.Eave, Num(ShedTrussDepthText)!.Value, TrussPattern.Pratt,
                 BeamSection!, WebSection ?? BraceSection!, Material!, i.Naves, GablePostSection ?? ColumnSection);
