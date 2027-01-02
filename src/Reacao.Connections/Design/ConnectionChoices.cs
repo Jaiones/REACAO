@@ -208,6 +208,7 @@ public static class ConnectionChoices
         }
 
         cancel.ThrowIfCancellationRequested();
+        var failed = new List<SteelConnection>();
         if (rest)
         {
             var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max();
@@ -231,7 +232,10 @@ public static class ConnectionChoices
                     // Nó com diagonais em vários planos fica pendente: uma chapa só não recebe todas.
                     chosen.Add(gusset);
                 else
+                {
                     unresolved.Add(check.Problem is { } problem ? new UnresolvedJunction(c.Node, c.SupportedMember, problem) : Failure(c, check.Trail!));
+                    failed.Add(c);
+                }
             }
         }
 
@@ -249,8 +253,9 @@ public static class ConnectionChoices
 
         // Ponta de barra que nenhum modelo pronto ligou (perfil composto, terça I no banzo de tubo): aviso, e não omissão em
         // silêncio (galpão de Pinheiro, 27/12: 9 das 33 barras da tesoura; galpão com módulo de 8 m, 02/01: as terças todas).
-        var made = model.Connections.Concat(chosen).ToList();
-        var covered = made.SelectMany(c => new[] { c.SupportedMember, c.SupportingMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Select(m => (c.Node, m)))
+        var made = model.Connections.Concat(chosen);
+        // As barras da ligação que não atende já têm o aviso dela.
+        var covered = made.Concat(failed).SelectMany(c => new[] { c.SupportedMember, c.SupportingMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Select(m => (c.Node, m)))
             .Concat(unresolved.Select(u => (u.Node, u.Member))).ToHashSet();
         var at = model.Members.Where(m => m.Material.Kind == MaterialKind.Steel).SelectMany(m => new[] { m.Start.Id, m.End.Id }.Select(k => (k, m))).ToLookup(x => x.k, x => x.m);
         // A barra que segue pelo nó (viga contínua, banzo que dobra pouco) não tem ponta ali; a terça que segue sobre o apoio ainda se prende nele.
