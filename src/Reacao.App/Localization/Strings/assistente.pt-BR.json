@@ -94,6 +94,7 @@
   "assistant.op.GenerateCombinationsOp": "Combinações (NBR 8681)",
   "assistant.op.OpeningOp": "Aberturas",
   "assistant.op.PlateLoadOp": "Cargas nas lajes",
+  "assistant.op.LibraryLoadOp": "Cargas da biblioteca",
   "assistant.op.PanelOp": "Panos de carga",
   "assistant.op.SlabReinforcementOp": "Armaduras de laje",
   "assistant.op.OptimizeOp": "Perfis mais leves que atendem",

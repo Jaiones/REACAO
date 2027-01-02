@@ -57,9 +57,12 @@ public sealed partial class OpenFoamViewModel : Document
     }
 
     // A pasta da rodada fica até a próxima, para "Continuar cálculo"; as de sessões passadas (mais de 12 h) saem aqui.
+    /// <summary>Pasta temporária onde ficam as rodadas do túnel, uma subpasta por projeto.</summary>
+    public static string CaseRoot => System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Reacao", "OpenFoam");
+
     private static void DeleteOldCaseFolders()
     {
-        var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Reacao", "OpenFoam");
+        var root = CaseRoot;
         if (!System.IO.Directory.Exists(root)) return;
         foreach (var d in System.IO.Directory.EnumerateDirectories(root).Where(d => System.IO.Directory.GetLastWriteTimeUtc(d) < DateTime.UtcNow.AddHours(-12)))
         {
@@ -116,7 +119,7 @@ public sealed partial class OpenFoamViewModel : Document
     /// usuário não escolhe pasta: o que importa (Cp e casos de vento) vai para o documento. Cada rodada apaga a anterior.
     /// </summary>
     [ObservableProperty]
-    private string _caseFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Reacao", "OpenFoam", Guid.NewGuid().ToString("N"));
+    private string _caseFolder = System.IO.Path.Combine(CaseRoot, Guid.NewGuid().ToString("N"));
 
     [ObservableProperty]
     private string _status = "";
@@ -225,6 +228,8 @@ public sealed partial class OpenFoamViewModel : Document
         }
         if (tunnel)
             ShowTunnel();
+        if (panels)
+            OnPropertyChanged(nameof(CpMap)); // panos mudaram: o mapa de Cp nas vistas é refeito sobre os novos
         OnPropertyChanged(nameof(CanApply));
         OnPropertyChanged(nameof(IsReady));
         OnPropertyChanged(nameof(HasNeighbors));

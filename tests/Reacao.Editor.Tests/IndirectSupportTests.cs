@@ -81,6 +81,38 @@ public sealed class IndirectSupportTests
         Assert.Empty(Loose(covered, set));
     }
 
+    [Theory]
+    [InlineData(0, 0.8)] // Faces de cima no mesmo nível: 40/50.
+    [InlineData(-0.05, 0.9)] // Rebaixada 5 cm: o fundo dela está a 45 cm do topo da que apoia.
+    [InlineData(-0.10, 1.0)] // Fundos alinhados: a reação inteira entra pela parte de baixo e sobe toda.
+    [InlineData(0.10, 0.8)] // Mais alta que a de apoio: fica o caso nivelado, a favor da segurança.
+    public void Lowered_beam_hangs_more_of_its_reaction(double lowered, double share)
+    {
+        // As,susp = Rd·(h1/h2)/fyd (Leonhardt e Mönnig, v. 3, 1978; Celestino e Horowitz, 2023, eq. 3) supõe os topos nivelados; h1/h2 é a parte da
+        // altura de quem apoia que fica acima do fundo da apoiada.
+        var m = new StructuralModel();
+        var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var (a, mid, b, c) = (m.AddNode(1, 0, 0, 3), m.AddNode(2, 3, 0, 3), m.AddNode(3, 6, 0, 3), m.AddNode(4, 3, 4, 3));
+        m.AddSupport(new Support(a, [true, true, true, true, false, false])); m.AddSupport(new Support(b, [false, true, true, false, false, false])); m.AddSupport(new Support(c, [true, true, true, false, false, false]));
+        Member Beam(int id, Node from, Node to, double width, double h, double dz)
+        {
+            var x = new Member(id, from, to, new RectangleSection(width, h).ToCoreSection(), c30)
+            { Design = new() { Role = MemberRole.Beam }, Placement = new() { Point = InsertionPoint.TopCenter, GlobalOffsetAtStart = new(0, 0, dz), GlobalOffsetAtEnd = new(0, 0, dz) } };
+            m.AddMember(x);
+            return x;
+        }
+
+        Beam(1, a, mid, 0.20, 0.50, 0); Beam(2, mid, b, 0.20, 0.50, 0);
+        var v = Beam(3, c, mid, 0.15, 0.40, lowered);
+        var g = new LoadCase("G"); g.Add(new MemberUniformLoad(v, LoadDirection.GlobalZ, -20)); m.AddLoadCase(g);
+        m.AddCombination(new LoadCombination("ELU", [(g, 1.4)]) { Kind = CombinationKind.UltimateNormal });
+        var doc = ModelBridge.FromModel(m);
+        var forces = new ResultDesignForces(AnalysisRunner.Run(doc, 1, TestContext.Current.CancellationToken));
+        var hung = Hangers(new ConcreteMemberDesigner().Check(ModelBridge.ToModel(doc), forces, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal([1, 2], hung.Select(x => x.Member));
+        Assert.All(hung, x => Assert.Equal(share * Value(x.Check, "Rd") / (500_000 / 1.15) * 1e4, Value(x.Check, "As,susp"), 6));
+    }
+
     private static List<(int Member, MemberCheck Check)> Hangers(IEnumerable<MemberCheckResult> checks) =>
         [.. checks.SelectMany(r => r.Checks.Where(c => c.Id == "ARMADURA_SUSPENSAO").Select(c => (r.MemberId, c))).OrderBy(x => x.MemberId)];
 

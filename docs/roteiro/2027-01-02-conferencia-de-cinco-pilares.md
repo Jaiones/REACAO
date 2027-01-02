@@ -4,4 +4,4 @@
 - [x] Bloco com as estacas dentro do apoio do pilar sai como não verificado, com o motivo, em vez de parar a verificação.
 - [x] Pilar em U largo sobre sapata isolada: armadura de cima e cortante entre as mesas (02/01/2027).
 - [ ] Biela da estaca sob o vazio do pilar em L, T ou U, e U largo sobre sapata de divisa ou associada: pendência `PILAR_COMPOSTO_NA_FUNDACAO`.
-- [ ] Pilar em L, T ou U: emenda entre lances de seções diferentes: pendência `EMENDA_PILAR_COMPOSTO`.
+- [x] Pilar em L, T ou U: emenda entre lances de seções ou barras diferentes (NBR 6118:2023, 9.5.2 e 17.3.5.3.2), `EMENDA_LANCES`.

@@ -1,0 +1,1 @@
+- Gerador de pórtico espacial: pilares com o eixo forte contra o vento da fachada maior; o pórtico da galeria com vento de 30 m/s reprovava 30 pilares no deslocamento entre pavimentos (até 315 %) e agora atende (frente Catálogo, 02/01/2027).

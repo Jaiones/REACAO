@@ -27,6 +27,7 @@ public sealed class ConcreteBeamDrawingTests : IDisposable
 
         var bar = run.Bars[0] with { Bar = run.Bars[0].Bar with { Quantity = 2, Mark = "N1", Diameter = 0.0125, Length = 6.26 }, Layers = [1, 2] };
         Assert.Equal("2 N1 φ12.5 C=626 (1c/2c)", ConcreteElevationView.Callout(bar));
+        Assert.Equal("2 N1 φ12.5 C=626 (U)", ConcreteElevationView.Callout(bar with { Side = true, Layers = [], Loop = true }));
         Assert.Equal("4 N5 c/13", ConcreteElevationView.Callout(new BeamRunStirrups(1, 0, 0.52, 0.13, false, [("N5", 4)])));
         Assert.Equal("4 N5 + 4 N6 c/13", ConcreteElevationView.Callout(new BeamRunStirrups(1, 0, 0.52, 0.13, false, [("N5", 4), ("N6", 4)])));
         Assert.Equal("40 N5 φ5.0 C=127", ConcreteElevationView.Callout(new BeamStirrupShape("N5", 0.005, 40, 0.15, 0.45, 1.27)));

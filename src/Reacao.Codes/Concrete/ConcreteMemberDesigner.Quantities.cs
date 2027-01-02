@@ -192,7 +192,7 @@ public sealed partial class ConcreteMemberDesigner
     {
         var m = model.GetMember(memberId);
         var diameter = CircleOf(m);
-        if (model.EffectiveDesign(m).Role != MemberRole.Column || !IsConcrete(m.Material)
+        if (model.EffectiveDesign(m).Role != MemberRole.Column || !IsConcrete(m.Material) || CoreOf(m) is not null
             || (diameter is { } dd ? (dd, dd) : WebOf(m)) is not var (b, h))
             return null;
         var circle = diameter is not null;

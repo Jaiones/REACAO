@@ -1,0 +1,1 @@
+- Gerar sapatas: só nos apoios que seguram a vertical; na treliça plana da galeria os nós travados só fora do plano ganhavam sapata sobreposta e não verificada (frente Catálogo, 02/01/2027).

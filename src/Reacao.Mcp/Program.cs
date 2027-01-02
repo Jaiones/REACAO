@@ -41,6 +41,7 @@ builder.Services
     .WithTools<ConnectionTools>(ProposalTools.JsonOptions)
     .WithTools<ConcreteTools>(ProposalTools.JsonOptions)
     .WithTools<FoundationTools>(ProposalTools.JsonOptions)
-    .WithTools<ExportTools>(ProposalTools.JsonOptions);
+    .WithTools<ExportTools>(ProposalTools.JsonOptions)
+    .WithTools<LoadTools>(ProposalTools.JsonOptions);
 
 await builder.Build().RunAsync();

@@ -5,7 +5,9 @@ namespace Reacao.Codes.Concrete;
 
 /// <summary>Momentos fletores de cálculo da laje num ponto (centro de uma casca), kN·m/m, nos eixos da placa: o mínimo
 /// (mais negativo) da envoltória das combinações últimas.</summary>
-public sealed record SlabMoment(Vector3 Point, double Mx, double My);
+/// <param name="Vx">Maior cortante na direção x da placa, em módulo, kN/m, só na maciça: dá a força da barra de baixo a ancorar no apoio.</param>
+/// <param name="Vy">O mesmo na direção y.</param>
+public sealed record SlabMoment(Vector3 Point, double Mx, double My, double Vx = 0, double Vy = 0);
 
 public sealed partial class ConcreteMemberDesigner
 {
@@ -111,11 +113,24 @@ public sealed partial class ConcreteMemberDesigner
             return widths.Count == 0 ? null : widths.Min();
         }
 
+        // Maior cortante por metro na fileira de cascas junto da borda, na média de 4d ao longo dela (a mesma largura da região maciça da
+        // nervurada), fora da largura da viga; 0 sem resultados.
+        double EdgeShear(bool alongX, double line, double face, double d)
+        {
+            var near = (moments ?? []).Where(m => Math.Abs(Vector3.Dot(m.Point - origin, ez)) < Math.Max(h, 1e-3)).Select(m => (P: Local(frame, m.Point), V: alongX ? m.Vx : m.Vy))
+                .Where(m => m.P.X > rect.X0 && m.P.X < rect.X1 && m.P.Y > rect.Y0 && m.P.Y < rect.Y1)
+                .Select(m => (T: Math.Abs((alongX ? m.P.X : m.P.Y) - line), S: alongX ? m.P.Y : m.P.X, m.V)).Where(m => m.T > face && m.V > 0).ToList();
+            if (near.Count == 0)
+                return 0;
+            var first = near.Min(m => m.T) + 1e-3;
+            var row = near.Where(m => m.T <= first).ToList();
+            return row.Max(m => row.Where(o => Math.Abs(o.S - m.S) <= 2 * d).Average(o => o.V));
+        }
+
         // Ponta da barra de baixo no apoio: quanto passa do eixo e se dobra. A ancorar da face de dentro, FSd = (aℓ/d)·V com aℓ = 1,5d
-        // (18.3.2.4-b e 18.3.2.3.1, como nas vigas). Sem a cortante aqui, V sai do momento da própria armadura na faixa biengastada
-        // com carga uniforme, V = 12·M/ℓ (a biapoiada dá 4 e a engastada numa ponta 8,9): As,calc/As,ef = 1,5·12·0,9·d/ℓ. No apoio com
-        // laje dos dois lados bastam 10φ (18.3.2.4.1).
-        // shortcut: carga concentrada perto da borda pede mais que isso; trocar pela cortante da casca quando ela chegar aqui.
+        // (18.3.2.4-b e 18.3.2.3.1, como nas vigas). V é no mínimo a do momento da própria armadura na faixa biengastada com carga
+        // uniforme, V = 12·M/ℓ (a biapoiada dá 4 e a engastada numa ponta 8,9): As,calc/As,ef = 1,5·12·0,9·d/ℓ. A cortante das cascas junto
+        // da borda manda quando passa disso (força ou parede perto do apoio). No apoio com laje dos dois lados bastam 10φ (18.3.2.4.1).
         (double Beyond, bool Hook) Support(bool alongX, double line, SlabLayer layer, double extension)
         {
             var (phi, usual) = (layer.Diameter, Beyond(alongX, line, extension));
@@ -124,7 +139,9 @@ public sealed partial class ConcreteMemberDesigner
             if (Continues(alongX, line))
                 return (Math.Max(usual, 10 * phi - b / 2), false);
             var span = alongX ? rect.X1 - rect.X0 : rect.Y1 - rect.Y0;
-            var need = lb is null ? Math.Max(10 * phi, 0.10) : Anchorage.Necessary(phi, lb, Math.Min(1, 16.2 * (h - cover - phi / 2) / span), 1);
+            var d = h - cover - phi / 2;
+            var ratio = Math.Max(16.2 * d / span, 1.5 * EdgeShear(alongX, line, b / 2, d) / (Math.PI * phi * phi / 4 / layer.Spacing * Nbr6118.Fyd(500_000)));
+            var need = lb is null ? Math.Max(10 * phi, 0.10) : Anchorage.Necessary(phi, lb, Math.Min(1, ratio), 1);
             var outer = b / 2 - cover;
             return criteria.SlabBottomHooks || need > b / 2 + outer + 1e-9 ? (outer - phi / 2, true) : (Math.Max(usual, need - b / 2), false);
         }

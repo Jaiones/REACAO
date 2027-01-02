@@ -1,0 +1,2 @@
+- [x] Lajes maciças: a ancoragem da barra de baixo no apoio conta a cortante das cascas, para força ou parede perto da viga; antes só a carga uniforme.
+- [x] Lajes maciças: a cortante entre a força ou parede e o apoio deixa de sair até 28 % menor com uma casca só entre os dois.

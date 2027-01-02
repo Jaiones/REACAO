@@ -95,5 +95,21 @@ public sealed class ConcreteDefaultNonlinearityTests
         Assert.Null(Reacao.Editor.Results.AnalysisRunner.CantileverColumns(ConcreteSettingsEdits.SetPhysicalNonlinearity(true, new(Column: 0.4)).Apply(pinned)));
         var braced = DrawEdits.AddMember(new Vec3(0, 0, 0), new Vec3(6, 0, 3), Rect, C25, role: MemberRole.Brace).Apply(pinned);
         Assert.Null(Reacao.Editor.Results.AnalysisRunner.CantileverColumns(braced));
+
+        // Uma direção por vez: pórtico engastado em X e vigas rotuladas em Y; o contraventamento em X não trava Y.
+        var frame = d;
+        foreach (var x in new[] { 0.0, 6 })
+        {
+            frame = DrawEdits.AddMember(new Vec3(x, 5, 0), new Vec3(x, 5, 3), Rect, C25, role: MemberRole.Column).Apply(frame);
+            frame = DrawEdits.AddMember(new Vec3(x, 0, 3), new Vec3(x, 5, 3), Rect, C25, role: MemberRole.Beam).Apply(frame);
+            var id = frame.Members.Keys.Max();
+            frame = frame with { Members = frame.Members.SetItem(id, frame.Members[id].WithConnections(EndConnection.Pinned, EndConnection.Pinned)) };
+        }
+
+        Assert.Equal(4, Reacao.Editor.Results.AnalysisRunner.CantileverColumns(frame)!.Entities.Count);
+        var inX = DrawEdits.AddMember(new Vec3(0, 0, 0), new Vec3(6, 0, 3), Rect, C25, role: MemberRole.Brace).Apply(frame);
+        Assert.Equal(4, Reacao.Editor.Results.AnalysisRunner.CantileverColumns(inX)!.Entities.Count);
+        var inY = DrawEdits.AddMember(new Vec3(0, 0, 0), new Vec3(0, 5, 3), Rect, C25, role: MemberRole.Brace).Apply(frame);
+        Assert.Null(Reacao.Editor.Results.AnalysisRunner.CantileverColumns(inY));
     }
 }

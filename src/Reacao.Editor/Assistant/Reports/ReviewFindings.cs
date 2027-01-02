@@ -82,6 +82,27 @@ public static partial class AssistantReports
                 list.Add(new($"Caso {c.Name}: carga acima de 100 kN/m² na laje, unidade suspeita (kgf/m²?).", area, "Cargas > Superfície", "Confira o valor em kN/m²."));
         }
 
+        // Conferência das cargas (ADR 0297): laje ou pano deitado sem carga de uso, e carga da biblioteca com outro valor.
+        var live = Editing.LoadAudit.Of(document, [.. Editing.LoadAudit.CasesOf(document, LoadNature.Variable).Select(c => c.Key)], missing: true);
+        if (live.FirstOrDefault(r => r.Kind == Editing.LoadAuditKind.Missing) is { } bare)
+            list.Add(new($"{bare.Count} laje(s) ou pano(s) sem carga variável (sobrecarga de uso ou de cobertura da NBR 6120). Lajes positivas, panos negativos.",
+                [.. bare.Elements.Plates, .. bare.Elements.Panels.Select(id => -id)], "Cargas > Conferir cargas (natureza variável)",
+                "Lance a sobrecarga do uso pela Cargas > Biblioteca, ou confirme que o elemento não recebe uso."));
+        var changed = live.Concat(Editing.LoadAudit.Of(document, [.. Editing.LoadAudit.CasesOf(document, LoadNature.Permanent).Select(c => c.Key)], missing: false))
+            .Where(r => r.Changed).ToList();
+        foreach (var (what, ids) in new[]
+        {
+            ("barra(s)", changed.SelectMany(r => r.Elements.Members)),
+            ("laje(s)", changed.SelectMany(r => r.Elements.Plates)),
+            ("pano(s)", changed.SelectMany(r => r.Elements.Panels)),
+        })
+        {
+            var found = ids.Distinct().Order().ToList();
+            if (found.Count > 0)
+                list.Add(new($"{found.Count} {what} com carga da biblioteca num valor diferente do da tabela.", found, "Cargas > Conferir cargas",
+                    "Confira se o valor foi mudado de propósito; senão, lance de novo pela biblioteca."));
+        }
+
         return list;
     }
 }

@@ -122,10 +122,10 @@ public sealed class ConcreteElevationView : Control
     public static (double From, double To) Range(BeamRun run) =>
         (run.Bars.Select(b => b.Bar.Start).Concat(run.Supports.Select(s => s.From)).Min(), run.Bars.Select(b => b.Bar.End).Concat(run.Supports.Select(s => s.To)).Max());
 
-    /// <summary>Chamada da barra: "2 N1 φ16.0 C=721 (1c)" (comprimento desenvolvido em cm; camadas nas de cima e de baixo).</summary>
+    /// <summary>Chamada da barra: "2 N1 φ16.0 C=721 (1c)" (comprimento desenvolvido em cm; camadas nas de cima e de baixo; "(U)" no grampo).</summary>
     public static string Callout(BeamRunBar b) =>
         FormattableString.Invariant($"{b.Bar.Quantity} {b.Bar.Mark} φ{b.Bar.Diameter * 1000:0.0} C={Math.Round(b.Bar.Length * 100):0}")
-        + (b.Layers.Count > 0 ? $" ({string.Join("/", b.Layers.Select(x => x + "c"))})" : "");
+        + (b.Loop ? " (U)" : b.Layers.Count > 0 ? $" ({string.Join("/", b.Layers.Select(x => x + "c"))})" : "");
 
     /// <summary>Faixa de estribos: "32 N3 c/16"; com estribo de dentro, "32 N3 + 32 N4 c/16".</summary>
     public static string Callout(BeamRunStirrups z) =>
@@ -234,6 +234,16 @@ public sealed class ConcreteElevationView : Control
         foreach (var s in run.Spans)
             context.DrawRectangle(new SolidColorBrush(s.Member == Selected && run.Spans.Count > 1 ? Color.FromArgb(70, 70, 130, 180) : Color.FromArgb(40, 160, 160, 160)), new Pen(Brushes.Gray, 1.2),
                 new Rect(X(s.From), beamTop, X(s.To) - X(s.From), BeamHeight));
+        foreach (var (s, o) in run.Spans.SelectMany(s => s.Openings.Select(o => (s, o))))
+        {
+            double Y(double z) => beamTop + BeamHeight * (1 - z / s.Detail.Height);
+            var hole = new Rect(new Point(X(o.From), Y(o.High)), new Point(X(o.To), Y(o.Low)));
+            if (o.Round)
+                context.DrawEllipse(null, new Pen(Brushes.Gray, 1.2), hole);
+            else
+                context.DrawRectangle(null, new Pen(Brushes.Gray, 1.2), hole);
+        }
+
         foreach (var (from, to, wide) in run.Supports)
             if (wide)
                 context.DrawRectangle(new SolidColorBrush(Color.FromArgb(70, 160, 160, 160)), new Pen(Brushes.Gray, 1.2), new Rect(X(from), beamTop - 5, X(to) - X(from), BeamHeight + 10));

@@ -286,21 +286,41 @@ public sealed partial class ConcreteMemberDesigner
 
         // Barras: φ e espaçamento iguais em todas as lâminas, do conjunto mais leve para o mais pesado, cada um testado no lugar.
         var room = Math.Min(ColumnLimits.MaxAxisSpacing(core.Thinnest), 0.40);
-        var cages = new List<CoreCage>();
-        foreach (var phi in criteria.BarDiameters.Where(d => d >= 0.010 - 1e-9 && d <= core.Thinnest / 8 + 1e-9))
-            foreach (var spacing in new[] { 0.40, 0.35, 0.30, 0.25, 0.20, 0.175, 0.15, 0.125, 0.10 }.Where(s => s <= room + 1e-9))
-            {
-                var guess = CoreInset(cover, phi, new AdoptedStirrups(criteria.StirrupDiameter, 1, 2));
-                var face = core.Walls.Max(w => core.Lines(w, guess, spacing).Count * Math.PI * phi * phi / 4 / w.Length);
-                // 18.5: a horizontal, por metro de face, é ao menos 25 % da vertical da maior face da lâmina.
-                var hoops = ColumnDetailing.AutoStirrups(core.Thinnest, core.Thinnest, phi, criteria.StirrupDiameter, 0, criteria.StirrupSpacing, false, Math.Max(0.25 * face, shear.Leg), shear.MaxSpacing, concrete.Fck > 50);
-                var inset = CoreInset(cover, phi, hoops);
-                if (core.Thinnest - 2 * inset - phi < ColumnLimits.MinClearSpacing(phi, criteria.Aggregate) - 1e-9)
-                    continue;
-                cages.Add(new(phi, spacing, hoops, core.Bars(inset, spacing)));
-            }
+        var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
+        double Face(double phi, double spacing, double inset) => core.Walls.Max(w => core.Lines(w, inset, spacing).Count * Math.PI * phi * phi / 4 / w.Length);
+        CoreCage? Cage(double phi, double spacing)
+        {
+            var face = Face(phi, spacing, CoreInset(cover, phi, new AdoptedStirrups(criteria.StirrupDiameter, 1, 2)));
+            // 18.5: a horizontal, por metro de face, é ao menos 25 % da vertical da maior face da lâmina.
+            var hoops = saved?.Stirrups is { } t ? new AdoptedStirrups(t.Diameter, t.Spacing, 2)
+                : ColumnDetailing.AutoStirrups(core.Thinnest, core.Thinnest, phi, criteria.StirrupDiameter, 0, criteria.StirrupSpacing, false, Math.Max(0.25 * face, shear.Leg), shear.MaxSpacing, concrete.Fck > 50);
+            var inset = CoreInset(cover, phi, hoops);
+            return core.Thinnest - 2 * inset - phi < ColumnLimits.MinClearSpacing(phi, criteria.Aggregate) - 1e-9 ? null : new(phi, spacing, hoops, core.Bars(inset, spacing));
+        }
 
-        cages = [.. cages.Where(c => c.Area >= least - 1e-12 && c.Area <= 0.04 * ac * (1 + 1e-9)).OrderBy(c => c.Area).ThenBy(c => c.Bars.Count)];
+        // Gravadas: o maior espaçamento que dá ao menos a quantidade digitada, nas mesmas posições das automáticas.
+        CoreCage? typed = null;
+        if (saved?.Longitudinal is { } bars)
+        {
+            if (bars.Diameter >= 0.010 - 1e-9 && bars.Diameter <= core.Thinnest / 8 + 1e-9)
+                foreach (var spacing in Enumerable.Range(0, 61).Select(i => Math.Round(0.40 - 0.005 * i, 3)).Where(s => s <= room + 1e-9))
+                    if (Cage(bars.Diameter, spacing) is { } c && (typed = c).Bars.Count >= bars.Count)
+                        break;
+            if (typed is null)
+                notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_GRAVADAS_SEM_USO",
+                    $"As barras gravadas ({bars.Count} φ {Pt(bars.Diameter * 1000)}) não cabem neste pilar: a bitola vai de 10 mm a 1/8 da espessura da lâmina (18.4.2.1), com a folga entre as duas cortinas. A verificação, a lista de ferros e o desenho seguem com as automáticas."));
+            else if (typed.Bars.Count != bars.Count)
+                notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_GRAVADAS_DISTRIBUICAO",
+                    $"Foram gravadas {bars.Count} barras e a conta usa {typed.Bars.Count}: há uma em cada canto e encontro de lâminas e, entre elas, espaços iguais nas duas cortinas, de 10 a {Pt(room * 100)} cm."));
+        }
+
+        List<CoreCage> cages = typed is null
+            ? [.. (from phi in criteria.BarDiameters
+                   where phi >= 0.010 - 1e-9 && phi <= core.Thinnest / 8 + 1e-9
+                   from spacing in new[] { 0.40, 0.35, 0.30, 0.25, 0.20, 0.175, 0.15, 0.125, 0.10 }
+                   where spacing <= room + 1e-9
+                   select Cage(phi, spacing)).OfType<CoreCage>().Where(c => c.Area >= least - 1e-12 && c.Area <= 0.04 * ac * (1 + 1e-9)).OrderBy(c => c.Area).ThenBy(c => c.Bars.Count)]
+            : [typed];
         if (cages.Count == 0)
             return Refuse(m, "PILAR_SEM_BARRAS", "Nenhum conjunto de barras do critério cabe nas lâminas do pilar entre a armadura mínima e 4 % de Ac: aumente a espessura ou reveja as bitolas e o cobrimento.");
 
@@ -416,9 +436,27 @@ public sealed partial class ConcreteMemberDesigner
         checks.AddRange(shear.Checks);
         if (Crack(cage) is { Width: > 0 } open)
             checks.Add(ColumnCracking(open.Combination, open.At, open.Stress, open.Width, cage.Diameter, criteria));
-        if (model.Reinforcements.Any(r => r.Member == m.Id))
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_GRAVADAS_SEM_USO",
-                "Este pilar em L, T ou U tem barras ou estribos gravados, que o cálculo não usa: a verificação, a lista de ferros e o desenho seguem com a armadura automática."));
+        MemberCheck Saved(string id, string title, string item, string formula, double u, params Reacao.Codes.Trail.TrailSymbol[] symbols) =>
+            new(id, title, Norm with { Item = item }, worst.Combination, worst.X, u, Step(id, title, formula, u, symbols)) { Forces = worst.F };
+        if (typed is not null)
+        {
+            checks.Add(Saved("AS_MINIMA", "Armadura mínima com as barras gravadas", "17.3.5.3.1", "As ≥ As,mín", least / cage.Area,
+                Sym("As", cage.Area * 1e4, "cm²", "barras gravadas"), Sym("As,mín", least * 1e4, "cm²", "máx(0,15·Nd/fyd; 0,4 % de Ac)")));
+            checks.Add(Saved("AS_MAXIMA", "Armadura máxima com as barras gravadas", "17.3.5.3.2", "As ≤ 4 % de Ac", cage.Area / (0.04 * ac),
+                Sym("As", cage.Area * 1e4, "cm²", "barras gravadas"), Sym("As,máx", 0.04 * ac * 1e4, "cm²", "4 % de Ac, metade do máximo na emenda")));
+        }
+
+        if (saved?.Stirrups is not null)
+        {
+            var (thick, widest) = (Math.Max(0.005, cage.Diameter / 4), Math.Min(Math.Min(0.200, core.Thinnest), Math.Min(12 * cage.Diameter, shear.MaxSpacing)));
+            var (need, have) = (Math.Max(0.25 * Face(cage.Diameter, cage.Spacing, CoreInset(cover, cage.Diameter, stirrups)), shear.Leg), Math.PI * stirrups.Diameter * stirrups.Diameter / 4 / stirrups.Spacing);
+            checks.Add(Saved("ESTRIBOS_GRAVADOS", "Barras horizontais gravadas", "18.4.3, 18.5 e 17.7.2.3", "φt ≥ φt,mín, s ≤ s,máx e Ash ≥ Ash,mín",
+                new[] { thick / stirrups.Diameter, stirrups.Spacing / widest, need / have }.Max(),
+                Sym("φt", stirrups.Diameter * 1000, "mm", "bitola gravada"), Sym("φt,mín", thick * 1000, "mm", "máx(5 mm; φ/4)"),
+                Sym("s", stirrups.Spacing, "m", "passo gravado"), Sym("s,máx", widest, "m", "mín(20 cm; espessura; 12φ; o da cortante)"),
+                Sym("Ash", have * 1e4, "cm²/m", "por face"), Sym("Ash,mín", need * 1e4, "cm²/m", "25 % da vertical da face ou a da cortante com a torção")));
+        }
+
         if (criteria.MaxSteelRatio is { } ratio)
             checks.Add(ProjectSteelRatio(cage.Area, ac, ratio, worst.Combination, worst.X, worst.F));
         if (ColumnOnBeam(model, m, concrete, cover) is { } onBeam)
@@ -429,10 +467,6 @@ public sealed partial class ConcreteMemberDesigner
             return new MemberCheck(a.Id, a.Title, Norm with { Item = a.Item }, worst.Combination, worst.X, u,
                 Step(a.Id, a.Title, "ℓb,nec ≤ ℓb,disp", u, Sym("limite", a.Required, a.Unit, "pedido pela norma"), Sym("adotado", a.Provided, a.Unit, "do detalhamento"))) { Forces = worst.F };
         }));
-        // shortcut: barras de um lance não chegam às do outro quando a seção muda (também de L, T ou U para retangular); fazer como ColumnRebars se aparecer em projeto.
-        if (Neighbours(model, m).FirstOrDefault(o => o.Section.Name != m.Section.Name) is { } other)
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Error, "EMENDA_PILAR_COMPOSTO",
-                $"Emenda das barras não verificada entre este pilar ({m.Section.Name}) e o lance {other.Id} ({other.Section.Name}): em L, T ou U ela só é calculada entre lances de mesma seção.", Norm with { Item = "9.5.2" }));
         var (end, weak) = EndConcreteCheck(model, m, core.Width, core.Height, true, gammaN, concrete, c => Section(cage, c), forces, combinations);
         if (end is not null)
             checks.Add(end);
@@ -547,8 +581,8 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Barras do pilar em L, T ou U como vão para a lista de ferros e o Revit: verticais (N1) do pé ao topo, com o traspasse para o
-    /// lance de cima de mesma seção; um estribo fechado por lâmina (N2 na alma, N3 nas mesas), com o segundo apoiado no primeiro; e os
-    /// grampos de 18.2.4 através da espessura (N4). Null quando o pilar não passa na verificação das barras.
+    /// lance de cima; um estribo fechado por lâmina (N2 na alma, N3 nas mesas), com o segundo apoiado no primeiro; e os
+    /// grampos de 18.2.4 através da espessura (N4); e as esperas próprias do lance de cima de outra seção (N5). Null quando o pilar não passa na verificação das barras.
     /// </summary>
     private static MemberRebars? CoreRebars(StructuralModel model, Member m, CoreShape core, IDesignForces forces)
     {
@@ -561,19 +595,23 @@ public sealed partial class ConcreteMemberDesigner
         Vector3 At(Vector3 origin, (double Y, double Z) p) => origin + ey * p.Y + ez * p.Z;
         var (phi, t, s) = (cage.Diameter, cage.Stirrups.Diameter, cage.Stirrups.Spacing);
         var up = Above(model, m);
-        var lap = up is not null && up.Section.Name == m.Section.Name && CoreOf(up) is { } same ? CoreLap(model, up, same, forces, phi) : 0;
+        // Lance de cima de outra seção ou com outras barras: cada barra segue até a dele que emenda com ela, e as que faltam saem como espera (N5).
+        var joint = JointBars(model, m, forces);
+        var lap = joint is null && up is not null && up.Section.Name == m.Section.Name && CoreOf(up) is { } same ? CoreLap(model, up, same, forces, phi) : 0;
         var list = new List<RebarPlacement>();
         // Último lance sob vigas: a mesma conta de ANCORAGEM_TOPO_PILAR, com as barras cheias.
         var head = up is null && Fck(m.Material) is { } fckTop
             ? TopAnchor(model, m, core.LegRoom, core.LegRoom, cover, t, new AdoptedBars(cage.Bars.Count, phi), cage.Area, new ConcreteDesignParameters(fckTop), cage.Bars)?.Top : null;
-        foreach (var b in cage.Bars)
+        foreach (var (b, i) in cage.Bars.Select((b, i) => (b, i)))
         {
             var (from, to) = (At(bottom, (b.Y, b.Z)), At(top, (b.Y, b.Z)));
             // A emenda encosta na barra de cima dentro da cortina, com o desvio a 1:6.
             var shift = (ey * b.SideY + ez * b.SideZ) * phi;
             list.Add(new("N1", RebarKind.Longitudinal, phi, lap > 0 ? [from, to - ex * (6 * phi), to + shift, to + shift + ex * lap]
-                : head is { } ta ? LastStoreyBar(ta, from, to, ey * b.SideY + ez * b.SideZ, ex, cover, phi) : [from, to], 0, 0, head?.Bend ?? BeamDetailing.MandrelDiameter(phi)));
+                : joint is { } next ? next.Bar(i, from, to, ex) : head is { } ta ? LastStoreyBar(ta, from, to, ey * b.SideY + ez * b.SideZ, ex, cover, phi) : [from, to], 0, 0, head?.Bend ?? BeamDetailing.MandrelDiameter(phi)));
         }
+
+        list.AddRange((joint?.Starters ?? []).Select(x => new RebarPlacement("N5", RebarKind.Longitudinal, x.Phi, x.Points, 0, 0, BeamDetailing.MandrelDiameter(x.Phi))));
 
         var e = cover + t / 2;
         var count = ColumnDetailing.StirrupCount(m.Length, s);
@@ -611,10 +649,16 @@ public sealed partial class ConcreteMemberDesigner
         return new MemberRebars(m.Id, cover, list);
     }
 
-    // As barras que a verificação escolheu, da trilha dela, e o cobrimento; nulo quando ela não passa.
+    /// <summary>Barras e estribos do pilar em L, T ou U usados na verificação (os gravados ou os automáticos); nulo em outra seção ou sem barras que atendam.</summary>
+    public static (AdoptedBars Bars, AdoptedStirrups Stirrups)? CompositeBars(StructuralModel model, int member, IDesignForces forces) =>
+        CoreOf(model.GetMember(member)) is { } core && CoreCageOf(model, model.GetMember(member), core, forces) is var (cage, _)
+            ? (new(cage.Bars.Count, cage.Diameter), cage.Stirrups) : null;
+
+    // As barras que a verificação usou, da trilha dela, e o cobrimento; nulo quando as automáticas não passam.
     private static (CoreCage Cage, double Cover)? CoreCageOf(StructuralModel model, Member m, CoreShape core, IDesignForces forces)
     {
-        if (new ConcreteMemberDesigner().Check(model, forces, [m.Id]).FirstOrDefault()?.Checks.FirstOrDefault(c => c.Id == "PILAR_COMPOSTO") is not { Utilization: <= 1 } check)
+        if (CheckMember(model, m, forces, [.. forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name)], joints: false).Checks.FirstOrDefault(c => c.Id == "PILAR_COMPOSTO") is not { } check
+            || check.Utilization > 1 && model.Reinforcements.All(r => r.Member != m.Id || r.Longitudinal is null))
             return null;
         double Of(string name) => check.Trail.Symbols.First(x => x.Name == name).Value;
         var cover = ConcreteCriteria.For(model, m).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
@@ -642,7 +686,7 @@ public sealed partial class ConcreteMemberDesigner
         var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
         var below = model.Members.FirstOrDefault(o => o.Id != m.Id && (o.Start.Id == foot.Id || o.End.Id == foot.Id) && IsConcrete(o.Material)
             && model.EffectiveDesign(o).Role == MemberRole.Column && Above(model, o)?.Id == m.Id);
-        return below is not null ? below.Section.Name == m.Section.Name ? CoreLap(model, m, core, forces, diameter) : 0
+        return below is not null ? below.Section.Name == m.Section.Name ? CoreLap(model, m, core, forces, diameter) : SplicesOf(model, below, m, forces)?.Lap ?? 0
             : model.Foundations.Any(f => f.Columns.Any(c => c.Node == foot.Id)) || model.Supports.Any(s => s.Node.Id == foot.Id) ? CoreLap(model, m, core, forces, diameter) : 0;
     }
 

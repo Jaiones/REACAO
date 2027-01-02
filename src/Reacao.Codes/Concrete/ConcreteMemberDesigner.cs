@@ -91,7 +91,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     private static MemberCheckResult Refuse(Member m, string id, string message, CriteriaIssueKind kind = CriteriaIssueKind.Error) =>
         new(m.Id, null, [], [new CriteriaIssue(kind, id, message)]);
 
-    private static MemberCheckResult CheckMember(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations)
+    // joints: falso para quem só quer as barras do lance, porque a emenda pede as dos dois e um chamaria o outro sem fim.
+    private static MemberCheckResult CheckMember(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, bool joints = true)
     {
         var design = model.EffectiveDesign(m);
         if (design.ExcludeFromDesign)
@@ -176,6 +177,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var (corbel, notes) = CorbelCheck(model, m, forces, combinations, seat, b);
             result = result with { Checks = [.. result.Checks, .. corbel], Notes = [.. result.Notes, .. notes] };
         }
+
+        if (core is not null && joints && result.Checks.Count > 0)
+            result = WithCoreJoints(model, m, result, forces, combinations);
 
         return WithAdopted(model, m, result, flexures);
     }
@@ -1419,13 +1423,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     /// <summary>Viga que se apoia em outra num nó: reação de cálculo, área de suspensão, faixa que a recebe e o quanto ela entra na barra a partir do nó.</summary>
-    private sealed record HungBeam(Node Node, Member Beam, IReadOnlyList<Member> Line, double Rd, string Combination, bool Deeper, double Area, double Zone, double Reach, bool First);
+    private sealed record HungBeam(Node Node, Member Beam, IReadOnlyList<Member> Line, double Rd, string Combination, bool Whole, double Area, double Zone, double Reach, bool First);
 
     /// <summary>
     /// Apoios indiretos (18.3.6) na viga <paramref name="m"/>: vigas que se apoiam nela num nó sem apoio nem pilar. Quem apoia quem
     /// sai do sentido da força, e não de quem continua no nó: a ponta de um balanço carrega a viga que passa por ela. A
     /// reação de cálculo Rd da viga apoiada sobe pela de apoio em estribos de
-    /// suspensão: As,susp = Rd·(h1/h2)/fyd com h1 ≤ h2 (faces de cima no mesmo nível) e Rd/fyd com h1 &gt; h2 (Leonhardt e
+    /// suspensão: As,susp = Rd·(h1/h2)/fyd com h1 ≤ h2, h1 contado da face de cima desta viga, e Rd/fyd com h1 &gt; h2 (Leonhardt e
     /// Mönnig, Construções de Concreto, v. 3, Interciência, 1978; Celestino e Horowitz, Rev. IBRACON Estrut. Mater.,
     /// v. 16, n. 1, 2023, eq. 3 e 4), numa faixa de bw da apoiada mais h1/2 de cada lado, até a altura h2 da viga de apoio (h2/2 de cada
     /// lado do eixo, Leonhardt e Mönnig).
@@ -1456,10 +1460,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 if (rd < 1e-3 || k.Section.Bounds is not { } kb)
                     continue;
                 var h1 = kb.ZMax - kb.ZMin;
-                var factor = h1 <= h2 ? h1 / h2 : 1;
+                // Com a apoiada rebaixada, conta a altura da face de cima desta até a de baixo dela: o que está perto do fundo sobe todo. As duas
+                // sem posição dada ficam pelo centro no modelo e contam como niveladas por cima.
+                double Level(Member o) => (AxisOffsets(o) is var (start, end) && o.Start.Id == n.Id ? o.StartPoint + start : o.EndPoint + end).Z - n.Z;
+                var (mine, there) = (Level(m), Level(k));
+                var depth = mine == 0 && there == 0 ? h1 : Math.Max(h1, mine + h2 / 2 - there + h1 / 2);
+                var factor = Math.Min(1, depth / h2);
                 var reach = Math.Min(kb.YMax - kb.YMin + h1, h2) / 2;
                 // Na ponta de m só há viga de um lado do nó.
-                yield return new HungBeam(n, k, line, rd, combo, h1 > h2, rd * factor / (500_000 / 1.15), reach * (inLine.Count > 0 ? 2 : 1), reach, inLine.All(o => o.Id > m.Id));
+                yield return new HungBeam(n, k, line, rd, combo, factor >= 1 - 1e-9, rd * factor / (500_000 / 1.15), reach * (inLine.Count > 0 ? 2 : 1), reach, inLine.All(o => o.Id > m.Id));
             }
         }
     }
@@ -1494,7 +1503,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var who = x.Line.Count == 1 ? $"A barra {x.Beam.Id} apoia-se" : $"As barras {string.Join(" e ", x.Line.Select(o => o.Id).Order())} apoiam-se";
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "ARMADURA_SUSPENSAO",
                 $"{who} nesta viga no nó {x.Node.Id} (apoio indireto, 18.3.6): Rd = {x.Rd.ToString("0.0", pt)} kN, "
-                + $"As,susp = Rd·{(x.Deeper ? "1" : "h1/h2")}/fyd = {(x.Area * 1e4).ToString("0.00", pt)} cm² em estribos de suspensão junto ao apoio, "
+                + $"As,susp = Rd·{(x.Whole ? "1" : "h1/h2")}/fyd = {(x.Area * 1e4).ToString("0.00", pt)} cm² em estribos de suspensão junto ao apoio, "
                 + "somados aos da cortante.");
         }
     }

@@ -383,6 +383,56 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.Equal("+0,75", f.Results.First(r => r.Panel == 1).Cp);
     }
 
+    /// <summary>
+    /// A pasta da rodada é do arquivo do projeto: fechar e abrir o programa com o mesmo arquivo acha a rodada e continua.
+    /// Reabrir a tela no mesmo projeto devolve a mesma tela (mapa de Cp ligado); outro projeto ganha outra pasta.
+    /// </summary>
+    [Fact]
+    public async Task Continue_finds_the_run_after_reopening_the_program()
+    {
+        var bridge = new FakeBridge { AllStable = true };
+        var path = Path.Combine(Path.GetTempPath(), "reacao-continuar-" + Guid.NewGuid().ToString("N") + ".reacao");
+        File.WriteAllText(path, ShedWithWind());
+        string? folder = null;
+        try
+        {
+            _s.Vm.OpenFoamBridge = bridge;
+            _s.Vm.Session.Open(path);
+            _s.Vm.OpenOpenFoam();
+            var f = _s.Vm.OpenFoam!;
+            folder = f.CaseFolder;
+            Assert.Equal(_s.Vm.TunnelFolder(), folder);
+            Assert.StartsWith(Reacao.App.ViewModels.Panes.OpenFoamViewModel.CaseRoot, folder, StringComparison.Ordinal);
+            f.Path = "/opt/of";
+            f.ShowCpOnModel = true;
+            _s.Vm.OpenOpenFoam();
+            Assert.Same(f, _s.Vm.OpenFoam);
+            Assert.True(_s.Vm.OpenFoam!.ShowCpOnModel);
+            await f.RunCommand.ExecuteAsync(null);
+
+            using var other = new Shell();
+            other.Vm.OpenFoamBridge = bridge;
+            other.Vm.Session.Open(path);
+            other.Vm.OpenOpenFoam();
+            var g = other.Vm.OpenFoam!;
+            Assert.Equal(folder, g.CaseFolder);
+            g.Path = "/opt/of";
+            await g.ContinueCommand.ExecuteAsync(null);
+            Assert.Equal("", g.Error);
+            Assert.Equal([0.0, 90.0], bridge.Continued.Select(c => c.Direction));
+
+            other.Vm.Session.OpenJson(ShedWithWind()); // projeto sem arquivo: pasta da sessão
+            other.Vm.OpenOpenFoam();
+            Assert.NotSame(g, other.Vm.OpenFoam);
+            Assert.NotEqual(folder, other.Vm.OpenFoam!.CaseFolder);
+        }
+        finally
+        {
+            File.Delete(path);
+            if (folder is not null && Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
     /// <summary>Cp guardado de um modelo que mudou depois (V0 de 30 para 35 m/s): a tela avisa quais direções rodar de novo.</summary>
     [Fact]
     public async Task Saved_cp_is_flagged_when_the_model_changes()
