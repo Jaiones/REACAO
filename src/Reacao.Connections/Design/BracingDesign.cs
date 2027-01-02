@@ -2003,6 +2003,17 @@ public static class BracingDesign
         support is not null && BracingTemplates.TubeBeam(brace, node, model) && BeamWallThickness(support, brace, node) is { } wall
             ? ShearPlateDesign.MaxThickness(wall, ConnectionMaterials.Steel(support.Material), ConnectionMaterials.Steel(Steel)) : double.PositiveInfinity;
 
+    /// <summary>
+    /// Alma do perfil I de apoio com a cartela das diagonais soldada no meio dela: o escoamento fora do plano pela força que sobra no nó, como na
+    /// chapa de cisalhamento (<see cref="ConnectionChecks.WebPull(StructuralModel, IDesignForces, Member, int, double, double, double)"/>). Nulo no nó
+    /// apoiado, onde a placa de base escora a alma, e na viga de tubo, que tem a conta dela.
+    /// </summary>
+    private static CalcStep? OnWeb(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<BraceRead> braces) =>
+        model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } support && Shape(support) is not null && !braces.Any(b => b.Brace.Id == support.Id || BracingTemplates.TubeBeam(b.Brace, c.Node, model))
+        && braces.Any(b => BeamWallThickness(support, b.Brace, c.Node) is not null) && !model.Supports.Any(s => s.Node.Id == c.Node)
+        && c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == support.Id) is { } weld
+            ? ConnectionChecks.WebPull(model, forces, support, c.Node, braces.Max(b => b.Layout.Gusset), weld.Weld.Length, braces.Max(b => MinimumForce.EndScale(model, forces, b.Brace, c.Node))) : null;
+
     /// <summary>f_b = χ·f_y0 da parede lateral do tubo retangular (EN 1993-1-8, tabela 7.11, β = 1): flambagem na altura da face reta, curva c.</summary>
     internal static double SideWall(double h0, double t0, Material material)
     {
@@ -2699,6 +2710,7 @@ public static class BracingDesign
                 var wall = ChordWall(model, forces, c, braces.Select(b => b.Brace).ToList());
                 var wallFix = wall is { Verdict.Ok: false } ? TubeJoints.WallProposal(model, forces, c, braces.Select(b => b.Brace).ToList()) : null;
                 wall ??= SupportWeb(model, forces, c, braces.Select(b => b.Brace).ToList());
+                wall ??= OnWeb(model, forces, c, braces);
                 if (supportMember is not null && braces.FirstOrDefault(b => BracingTemplates.TubeBeam(b.Brace, c.Node, model)) is { } tubeBeam
                     && BeamWall(model, forces, c, supportMember, tubeBeam.Brace, tubeBeam.Layout.Gusset) is { } beamWall)
                 {
