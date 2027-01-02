@@ -1959,6 +1959,7 @@ public sealed class AnalysisModel
         IReadOnlyList<BeamColumnEnd> joints, bool atNodes, IReadOnlyList<Surface>? surfaces = null, IReadOnlySet<int>? ribs = null)
     {
         var (linked, reach) = (new List<int>(), 0.0);
+        var loose = new List<(int Member, double Gap)>();
         var constrained = model.RigidBodies.SelectMany(b => b.Nodes).Concat(model.EqualConstraints.SelectMany(e => e.Nodes)).Concat(model.Diaphragms.SelectMany(d => d.Nodes))
             .Concat(model.Supports.Select(x => x.Node)).Select(n => n.Id).ToHashSet();
         var masters = new HashSet<int>();
@@ -2032,6 +2033,8 @@ public sealed class AnalysisModel
                 reach = Math.Max(reach, links.Max(c => c.Offset!.Value.Length));
                 cuts.AddRange(links);
             }
+            else if (surfaces is not null && Carries(m) && ribs?.Contains(m.Id) != true && surfaces.Select(x => LooseEdge(m, x, cuts)).DefaultIfEmpty(0).Max() is > 0 and var gap)
+                loose.Add((m.Id, gap));
 
             var (joint0, joint1) = (jointOf.GetValueOrDefault((m.Id, true)), jointOf.GetValueOrDefault((m.Id, false)));
             var rigid0 = model.Analysis.RigidJoints ? (joint0?.RigidLength ?? 0) / length : 0;
@@ -2139,7 +2142,45 @@ public sealed class AnalysisModel
         if (linked.Count > 0)
             notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                 $"Vigas fora das linhas da malha da laje, ligadas aos nós mais próximos por trechos rígidos de até {reach * 100:0.#} cm: {string.Join(", ", linked)}."));
+        if (loose.Count > 0)
+            notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"Borda de laje paralela à viga e afastada dela mais que a meia largura (até {loose.Max(x => x.Gap) * 100:0.#} cm do eixo), sem nó em comum: a borda fica solta e a carga dela não vai à viga. Leve a borda até o eixo da viga. Vigas: {string.Join(", ", loose.Select(x => x.Member))}."));
     }
+
+    /// <summary>
+    /// Borda de laje paralela à viga, no plano dela, do lado de fora da meia largura e a até <see cref="LooseReach"/> do eixo, ao
+    /// longo de metade da viga ou mais, sem nó da malha na viga: distância do eixo à borda, m, ou 0. Desenho que deixou a borda
+    /// na face de fora da viga ou no alinhamento da parede, em vez do eixo.
+    /// </summary>
+    private static double LooseEdge(Member m, Surface surface, IReadOnlyList<(double T, Node Node, Vector3? Offset)> cuts)
+    {
+        var (plate, normal, nodes) = surface;
+        var (a, b) = (m.StartPoint, m.EndPoint);
+        var length = (b - a).Length;
+        if (new[] { a, b }.Any(p => Math.Abs(Vector3.Dot(p - plate.Outline[0], normal)) > PanelLoadDistribution.PlaneTolerance)
+            || nodes.Contains(m.Start) || nodes.Contains(m.End) || cuts.Any(c => nodes.Contains(c.Node)))
+            return 0;
+        var dir = (b - a).Normalized();
+        var side = Vector3.Cross(normal, dir);
+        var half = EdgeSnap + HalfWidth(m, side);
+        var worst = 0.0;
+        for (var e = 0; e < plate.Outline.Count; e++)
+        {
+            var (p0, p1) = (plate.Outline[e], plate.Outline[(e + 1) % plate.Outline.Count]);
+            if (Math.Abs(Vector3.Dot((p1 - p0).Normalized(), dir)) < 0.999)
+                continue;
+            var gap = Math.Abs(Vector3.Dot(p0 - a, side));
+            var (t0, t1) = (Vector3.Dot(p0 - a, dir), Vector3.Dot(p1 - a, dir));
+            var overlap = Math.Min(length, Math.Max(t0, t1)) - Math.Max(0, Math.Min(t0, t1));
+            if (gap > half && gap <= LooseReach && overlap >= 0.5 * length)
+                worst = Math.Max(worst, gap);
+        }
+
+        return worst;
+    }
+
+    /// <summary>Até onde a borda paralela conta como da viga (desenho na face ou na parede), m.</summary>
+    private const double LooseReach = 0.5;
 
     /// <summary>Comprimento até o qual um trecho de barra entre dois nós vira ligação rígida, m.</summary>
     private const double ShortPiece = 0.002;
