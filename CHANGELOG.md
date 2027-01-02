@@ -421,6 +421,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Bloco sobre estacas com a sondagem gravada: a força horizontal passa a dar momento, deslocamento, armadura do fuste e estribos da estaca da fila da frente, a mais solicitada (Matlock e Reese, 1960; AASHTO LRFD, 2020, 10.7.2.4); antes saía só um aviso de que não era verificada. A estaca que precisa de mais aço que a taxa máxima reprova.
 - Blocos sobre estacas: a ancoragem dos tirantes é conferida com as barras gravadas, da face de dentro da estaca à ponta (NBR 6118:2023, 22.7.4.1.1), e "Sugerir barras" escolhe as que ancoram. O bloco flexível (22.7.1) e a estaca fora do contorno do bloco deixam de passar: saem como não verificados, com o motivo.
 - Pilarete de concreto sob pilar de aço: verificação da flexão composta nas duas direções, com 2ª ordem e momento mínimo, e da cortante; as barras do desenho, da lista de ferros e do Revit passam a ser as verificadas. "Otimizar as sapatas" lê os esforços uma vez só (13 para 8 s no galpão da v1.0).
+- Sapata corrida sob parede (formato 69, ADR 0293): alvenaria com a carga por metro digitada ou parede de concreto com as reações do cálculo, no centro ou na divisa, com travessas de equilíbrio; dimensiona largura, altura e barras, e entra no memorial, na lista de ferros e nas quantidades.
+- Sapata associada com pilar tracionado: as barras transversais de cima passam a ser sugeridas, conferidas e desenhadas (antes ficava só a pendência).
 
 ### Concreto (NBR 6118:2023)
 
