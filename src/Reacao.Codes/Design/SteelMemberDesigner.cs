@@ -481,16 +481,23 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             : (p.J, p.Area, p.Wx, p.Wy);
         if (tmax is not { } tm || !(j > 0) || !(wx > 0) || !(wy > 0))
             return Unchecked("a fachada não tem a espessura das chapas desta seção para a tensão de torção.");
-        // No I duplamente simétrico, o empenamento aparece mesmo com as pontas livres quando o torque varia no vão. Sem o
+        // No I duplamente simétrico e no U, o empenamento aparece mesmo com as pontas livres quando o torque varia no vão. Sem o
         // bimomento, vale o limite superior B ≤ T_máx/λ (barra longa com torque concentrado): σ_w = T_máx·W_n/(λ·C_w), com
-        // λ = √(G·J/(E·C_w)) e W_n = h_o·b_f/4 (Vlasov; conferido contra cascas no OpenSees, ADR 0054).
+        // λ = √(G·J/(E·C_w)) e W_n = h_o·b_f/4 (Vlasov; conferido contra cascas no OpenSees, ADR 0054). No U, W_n é o maior entre
+        // a ponta da mesa, h_o·(b − e)/2, e o canto com a alma, h_o·e/2 (Seaburg e Carter, AISC Design Guide 9, apêndice C).
         var tmaxBy = new Dictionary<string, double>();
         foreach (var (c, f) in all)
             tmaxBy[c] = Math.Max(tmaxBy.GetValueOrDefault(c), Math.Abs(f.T));
         // IPN pela espessura média da mesa, como nas tabelas dos fabricantes.
-        var flanges = profile.Section switch { CatalogI wi => (wi.D, wi.Tf, wi.Bf), TaperedISection ti => (ti.D, ti.Tf, ti.Bf), _ => default((double D, double Tf, double Bf)?) };
-        double warping(string c) => !composite && flanges is var (wd, wtf, wbf) && p.Cw is > 0 and var cw
-            ? tmaxBy[c] * ((wd - wtf) * wbf / 4) / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
+        double? normalized = profile.Section switch
+        {
+            CatalogI wi => (wi.D - wi.Tf) * wi.Bf / 4,
+            TaperedISection ti => (ti.D - ti.Tf) * ti.Bf / 4,
+            TaperedChannelSection u when u.Bf - u.Tw / 2 is var ub && u.D - u.Tf is var uh => uh / 2 * (3 * ub * ub * u.Tf / (6 * ub * u.Tf + uh * u.Tw) is var ue ? Math.Max(ub - ue, ue) : 0),
+            _ => null,
+        };
+        double warping(string c) => !composite && normalized is { } wn && p.Cw is > 0 and var cw
+            ? tmaxBy[c] * wn / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
             : 0;
         // A trilha é montada só para a pior seção.
         (double Sigma, double Tau) StressesAt((string C, SectionForces F) t) =>
@@ -509,9 +516,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             + (sw > 0 ? $", com σ_w ≤ T_máx·W_n/(λ·C_w) = {sw / 1000:0.#} MPa do empenamento (limite superior)." : ".");
         return With("nbr8800.torcao", "Torção (tensões)", worst.At, worst.Step, sw > 0
             ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_EMPENAMENTO_LIMITE",
-                "Torção do I: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
+                "Torção do I ou do U: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
             // T, cantoneira (simples ou em par) e chapa têm C_w desprezível (as paredes de cada peça se cruzam num ponto): Saint-Venant basta. Nas demais
-            // (U, I monossimétrico, compostas) o empenamento conta e fica por verificar: pendência, não "atende".
+            // (I monossimétrico, compostas) o empenamento conta e fica por verificar: pendência, não "atende".
             : profile.Section is CatalogTee or AngleSection || !composite && profile.Section is RectangleSection
                 ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SEM_EMPENAMENTO",
                     "Torção por Saint-Venant: neste perfil (T, cantoneira ou chapa) as paredes se cruzam num ponto e o empenamento é desprezível.", Nbr8800.Ref("5.5.2.3"))
