@@ -102,8 +102,17 @@ public sealed class ResultSet
         Model = model;
         var pieces = model is null ? null : AnalysisRunner.PiecesOf(model);
         States = pieces is null ? states : states.Select(x => x with { Pieces = pieces }).ToList();
-        Messages = messages;
+        Messages = pieces is null ? messages : [.. messages.Select(m => WholeMembers(m, pieces))];
         Engine = engine ?? EngineInfo.Reacao;
+    }
+
+    // Trecho de barra dividida só no cálculo apontado por uma mensagem do motor: vira a barra do documento, que a tela mostra.
+    private static ResultMessage WholeMembers(ResultMessage m, IReadOnlyDictionary<int, IReadOnlyList<PieceSpan>> pieces)
+    {
+        if (!m.Entities.Any(e => e.Kind == EntityKind.Member && !pieces.ContainsKey(e.Number)))
+            return m;
+        var owner = pieces.SelectMany(kv => kv.Value.Select(p => (p.Member, Whole: kv.Key))).ToDictionary(x => x.Member, x => x.Whole);
+        return m with { Entities = [.. m.Entities.Select(e => e.Kind == EntityKind.Member && owner.TryGetValue(e.Number, out var w) ? new EntityRef(EntityKind.Member, w) : e).Distinct()] };
     }
 
     /// <summary>Motor que gerou os números (nome e versão), para a tela dizer de onde vêm (ADR 0017, item 5).</summary>

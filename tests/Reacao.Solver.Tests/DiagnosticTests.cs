@@ -204,7 +204,10 @@ public class DiagnosticTests
         Assert.Equal("PDELTA_PERDA_DE_RIGIDEZ", diagnostic.Code);
         Assert.Equal(error.Message, diagnostic.Message);
         Assert.IsType<int>(diagnostic["iteracao"]);
-        Assert.Equal(EntityKind.Node, Assert.Single(diagnostic.Entities).Kind);
+        // O nó e a barra que chega a ele (o nó pode ser de uma divisão que a tela não mostra).
+        Assert.Equal(EntityKind.Node, diagnostic.Entities[0].Kind);
+        Assert.Equal([EntityKind.Member], diagnostic.Entities.Skip(1).Select(e => e.Kind));
+        Assert.Contains("O nó fica em x = ", error.Message);
     }
 
     [Fact]
