@@ -84,7 +84,7 @@ public static class ConnectionChoices
             var check = ConnectionChecks.Alone(model, x.Connection, forces, closedFormFirst: true);
             var verdict = check.Trail?.Verdict;
             var reason = check.Problem ?? (verdict is null ? "sem verificação" : verdict.Ok ? null : top
-                ? $"não atende nem com a chapa e os parafusos mais pesados ({verdict.Utilization:0.00}, governa: {Governing(check.Trail!)}); troque o perfil da viga ou do pilar"
+                ? $"não atende nem com {(x.Name == nameof(ClassicTemplates.WeldedBeam) ? "a solda maior" : "a chapa e os parafusos mais pesados")} ({verdict.Utilization:0.00}, governa: {Governing(check.Trail!)}); troque o perfil da viga ou do pilar"
                 : $"não atende ({verdict.Utilization:0.00})");
             return new RankedConnection(x.Name, x.Connection, reason is null, verdict?.Utilization, reason, mass);
         }
@@ -455,8 +455,8 @@ public static class ConnectionChoices
             && !why.StartsWith("não cabe entre as mesas do pilar", StringComparison.Ordinal)).ToList();
         if (tested.Count > 0 && tested.All(r => r.Reason == continuous))
         {
-            // Só o pilar tubular tem um tipo único (a chapa de cisalhamento).
-            var face = j.Face switch { SupportFace.ColumnWeb => "na alma do pilar", SupportFace.GirderWeb => "na alma da viga de apoio", _ => ranked.Count == 1 ? "no pilar tubular" : "na mesa do pilar" };
+            // Só o pilar tubular tem um tipo único (a viga soldada na parede não cabe inclinada, fora do esquadro ou com mesa mais larga que o tubo).
+            var face = j.Face switch { SupportFace.ColumnWeb => "na alma do pilar", SupportFace.GirderWeb => "na alma da viga de apoio", _ => ranked.Count == 1 ? "no pilar tubular (a viga soldada na parede pede viga no nível, no esquadro com a face e de mesa até a largura do tubo)" : "na mesa do pilar" };
             return $"a ponta da viga é contínua no cálculo e não há modelo pronto rígido {face}; solte a ponta (articulada) ou use a ligação genérica";
         }
 
@@ -509,6 +509,8 @@ public static class ConnectionChoices
             ClassicTemplates.WebContinuity(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, r.Thickness, r.Diameter))],
         nameof(ClassicTemplates.SkewedClipAngle) => [.. ClassicTemplates.SkewedRungs.Select(r =>
             ClassicTemplates.SkewedClipAngle(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, r.Thickness, diameter: r.Diameter))],
+        nameof(ClassicTemplates.WeldedBeam) when TubeMomentDesign.Applies(model, g) => [.. ClassicTemplates.WeldLegs.Select(leg =>
+            ClassicTemplates.WeldedBeam(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, leg))],
         nameof(ClassicTemplates.MomentBeamToBeam) => [.. ThroughRungs.Select(r =>
             ClassicTemplates.MomentBeamToBeam(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.OtherMembers![0], r.Thickness, r.Diameter))],
         _ => null,
@@ -539,12 +541,13 @@ public static class ConnectionChoices
         }
     }
 
-    /// <summary>Mesma espessura de chapa e mesmo diâmetro de parafuso.</summary>
-    private static bool SameRung(GenericConnection a, SteelConnection b) => b is GenericConnection g
-        && a.Operations.OfType<PlateOperation>().First().Thickness == g.Operations.OfType<PlateOperation>().First().Thickness
+    /// <summary>Mesma espessura de chapa e mesmo diâmetro de parafuso; na viga soldada, que não tem chapa, o mesmo filete.</summary>
+    private static bool SameRung(GenericConnection a, SteelConnection b) => b is GenericConnection g && (a.Template == nameof(ClassicTemplates.WeldedBeam)
+        ? a.Operations.OfType<WeldOperation>().First().Weld.Leg == g.Operations.OfType<WeldOperation>().FirstOrDefault()?.Weld.Leg
+        : a.Operations.OfType<PlateOperation>().First().Thickness == g.Operations.OfType<PlateOperation>().First().Thickness
         && a.Operations.OfType<PlateOperation>().Max(o => o.Thickness) == g.Operations.OfType<PlateOperation>().Max(o => o.Thickness)
         && a.Operations.OfType<StiffenerOperation>().Select(o => o.Thickness).DefaultIfEmpty(0).Max() == g.Operations.OfType<StiffenerOperation>().Select(o => o.Thickness).DefaultIfEmpty(0).Max()
-        && a.Operations.OfType<BoltOperation>().First().Layout.Diameter == g.Operations.OfType<BoltOperation>().First().Layout.Diameter;
+        && a.Operations.OfType<BoltOperation>().First().Layout.Diameter == g.Operations.OfType<BoltOperation>().First().Layout.Diameter);
 
     /// <summary>O detalhe da ligação (peças, parafusos e soldas), sem o encontro; nulo na ligação genérica.</summary>
     public static object? Detail(SteelConnection c) => c switch

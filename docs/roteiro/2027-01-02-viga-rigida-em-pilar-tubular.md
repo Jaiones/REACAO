@@ -1,0 +1,1 @@
+- [x] Viga rígida em pilar tubular: soldada na parede do tubo, com a parede pelas tabelas da EN 1993-1-8, o painel e os filetes verificados em conta fechada, também no topo do pilar.

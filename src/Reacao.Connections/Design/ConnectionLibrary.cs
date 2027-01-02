@@ -36,7 +36,7 @@ public static class ConnectionLibrary
 
             if (kind != ConnectionKind.ShearPlate && model.Members.FirstOrDefault(m => m.Id == supportingMember) is { } column && ConnectionChecks.TubeColumn(column) is not null)
             {
-                options.Add(new(kind, false, "no pilar tubular só a chapa de cisalhamento", null, null));
+                options.Add(new(kind, false, "no pilar tubular a viga articulada só vai em chapa de cisalhamento", null, null));
                 continue;
             }
 
