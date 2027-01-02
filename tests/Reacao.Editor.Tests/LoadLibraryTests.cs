@@ -120,6 +120,27 @@ public class LoadLibraryTests
     }
 
     [Fact]
+    public void Wind_case_shows_the_normal_pressure_of_each_panel()
+    {
+        // Vento no pano de 4 × 5 m (20 m²): média −0,6 kN/m² com duas faixas, −0,9 nos 2 m de barlavento e −0,4 no resto
+        // ((−0,9·2 + −0,4·3)/5 = −0,6). A conferência mostra a média, a menor e a maior zona, e a força normal −0,6·20 = −12 kN.
+        var d = Model();
+        var bands = new Reacao.Core.Model.PanelLoadBands(new Vector3(0, 1, 0), [new(0, -0.9), new(2, -0.4)], -0.6);
+        var wind = new LoadCaseEntry(d.LoadCases.Max(c => c.Key) + 1, "V0", false, 1, [new PanelLoad(1, -0.6, LoadDirection.LocalZ) { Bands = bands }])
+            { Nature = LoadNature.Wind };
+        d = d with { LoadCases = d.LoadCases.Add(wind) };
+
+        Assert.Equal(["V0"], LoadAudit.SingleCases(d).Select(c => c.Name));
+        var row = Assert.Single(LoadAudit.Of(d, [wind.Key], missing: false));
+        Assert.Equal(LoadAuditKind.Pressure, row.Kind);
+        Assert.Equal([1], row.Elements.Panels);
+        Assert.Equal((-0.9, -0.4), (row.Parts[0].Min, row.Parts[0].Max), (a, b) => Math.Abs(a.Item1 - b.Item1) < 1e-9 && Math.Abs(a.Item2 - b.Item2) < 1e-9);
+        Assert.Equal(-12, row.Total, 9);
+        Assert.False(row.Untagged);
+        Assert.NotEqual(0u, row.Color);
+    }
+
+    [Fact]
     public void Panel_over_a_loaded_twin_is_not_missing()
     {
         // Como no Beachlife: dois panos iguais no mesmo lugar, um com a permanente e outro com a variável.

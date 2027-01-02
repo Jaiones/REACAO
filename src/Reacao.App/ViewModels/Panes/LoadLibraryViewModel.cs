@@ -371,6 +371,7 @@ public sealed partial class LoadLibraryViewModel : Document
         [
             new(L["loadaudit.filter.Variable"], "Variable"), new(L["loadaudit.filter.Permanent"], "Permanent"),
             .. new[] { LoadNature.Variable, LoadNature.Permanent }.SelectMany(n => LoadAudit.CasesOf(d, n)).Select(c => new Choice<string>(c.Name, "case:" + c.Key)),
+            .. LoadAudit.SingleCases(d).Select(c => new Choice<string>(L.Format(LoadAudit.IsWind(c) ? "loadaudit.filter.wind" : "loadaudit.filter.seismic", c.Name), "case:" + c.Key)),
         ]);
         _filling = true;
         AuditFilter = AuditFilters.FirstOrDefault(f => f.Value == was) ?? AuditFilters[0];
@@ -399,7 +400,10 @@ public sealed partial class LoadLibraryViewModel : Document
         _filling = false;
         var typed = rows.Count(r => r.Untagged);
         var changed = rows.Count(r => r.Changed);
-        AuditSummary = L.Format("loadaudit.summary", N(Math.Round(rows.Sum(r => r.Total), 1)), typed, changed);
+        var wind = rows.Where(r => r.Kind == LoadAuditKind.Pressure).ToList();
+        AuditSummary = wind.Count > 0
+            ? L.Format("loadaudit.summary.wind", wind.Sum(r => r.Count), N(wind.Min(r => r.Parts.Min(p => p.Min))), N(wind.Max(r => r.Parts.Max(p => p.Max))))
+            : L.Format("loadaudit.summary", N(Math.Round(rows.Where(r => r.Kind != LoadAuditKind.Pressure).Sum(r => r.Total), 1)), typed, changed);
         Painting = Paint ? ToPainting(Lines) : null;
     }
 
@@ -414,7 +418,7 @@ public sealed partial class LoadLibraryViewModel : Document
 
     private LoadAuditLine ToLine(LoadAuditRow r)
     {
-        var area = r.Kind is LoadAuditKind.Area or LoadAuditKind.Stair;
+        var area = r.Kind is LoadAuditKind.Area or LoadAuditKind.Stair or LoadAuditKind.Pressure;
         var unit = area ? "kN/m²" : "kN/m";
         string Range(double a, double b) => Math.Abs(b - a) < 0.005 ? N(b) : L.Format("loadaudit.range", N(a), N(b));
         string Value(LoadAuditPart p) => $"{Range(p.Min, p.Max)} {unit}" + (p.Source is { } s && (area ? s.Unit == "kN/m³" : s.Unit == "kN/m²")
@@ -424,6 +428,9 @@ public sealed partial class LoadLibraryViewModel : Document
             LoadAuditKind.Missing => (L["loadaudit.missing"], "—"),
             LoadAuditKind.Other => (L["loadaudit.other"], "—"),
             LoadAuditKind.Stair => (L["loadaudit.stair"], Value(r.Parts[0])),
+            // Com faixas, a média do pano e entre parênteses a menor e a maior zona.
+            LoadAuditKind.Pressure => (L[r.Parts[0].Max <= 0 ? "loadaudit.suction" : "loadaudit.pressure"],
+                string.Join(" + ", r.Parts.Select(p => Math.Abs(p.Max - p.Min) < 0.005 ? $"{N(p.Max)} {unit}" : L.Format("loadaudit.bands", N(r.Total / r.Amount), N(p.Min), N(p.Max), unit)))),
             _ => (string.Join(" + ", r.Parts.Select(p => p.Source?.Name ?? L["loadaudit.typed"])), string.Join(" + ", r.Parts.Select(Value))),
         };
         var status = r.Kind == LoadAuditKind.Missing ? L["loadaudit.status.missing"]
@@ -433,7 +440,8 @@ public sealed partial class LoadLibraryViewModel : Document
         return new LoadAuditLine(r, r.Color == 0 ? "Transparent" : "#" + r.Color.ToString("X8", CultureInfo.InvariantCulture), title, value,
             string.Join(", ", r.Parts.Select(p => p.Case).Distinct()), r.Count.ToString(L.Culture),
             r.Amount == 0 ? "" : $"{r.Amount.ToString("0.0", L.Culture)} {(r.Kind == LoadAuditKind.Line ? "m" : "m²")}",
-            r.Kind is LoadAuditKind.Area or LoadAuditKind.Line ? r.Total.ToString("0.0", L.Culture) + " kN" : "", status,
+            r.Kind is LoadAuditKind.Area or LoadAuditKind.Line ? r.Total.ToString("0.0", L.Culture) + " kN"
+                : r.Kind == LoadAuditKind.Pressure ? L.Format("loadaudit.normal", r.Total.ToString("0.0", L.Culture)) : "", status,
             r.Kind == LoadAuditKind.Missing || r.Changed);
     }
 
