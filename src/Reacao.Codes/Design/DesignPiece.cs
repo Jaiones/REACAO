@@ -13,7 +13,11 @@ namespace Reacao.Codes.Design;
 public sealed record DesignPiece(string Name, double Length, IReadOnlyList<DesignPiece.Part> Parts, int Member)
 {
     /// <summary>Barra da cadeia: início na peça (m), comprimento e se o x local corre contra a peça.</summary>
-    public sealed record Part(int Id, double Offset, double Length, bool Reversed);
+    public sealed record Part(int Id, double Offset, double Length, bool Reversed)
+    {
+        /// <summary>Furos na alma da barra, com a posição no x local dela.</summary>
+        public IReadOnlyList<MemberWebOpening> Openings { get; init; } = [];
+    }
 
     private Part Own => Parts.First(p => p.Id == Member);
 
@@ -59,7 +63,7 @@ public sealed record DesignPiece(string Name, double Length, IReadOnlyList<Desig
         foreach (var m in members)
         {
             var reversed = m.Start.Id != node;
-            parts.Add(new Part(m.Id, offset, m.Length, reversed));
+            parts.Add(new Part(m.Id, offset, m.Length, reversed) { Openings = m.WebOpenings });
             offset += m.Length;
             node = reversed ? m.Start.Id : m.End.Id;
         }

@@ -1180,6 +1180,16 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             Add(cap.ShearZ.Id, cap.ShearZ.Title, Nbr8800.Ref("5.4.3"), vx, ShearOf(cap.ShearZ, vx, f => f.Vz).Trail);
         if (Math.Abs(vy.F.Vy) > 0)
             Add(cap.ShearY.Id, cap.ShearY.Title, Nbr8800.Ref("5.4.3"), vy, ShearOf(cap.ShearY, vy, f => f.Vy).Trail);
+        // Furos na alma (formato 47) da viga I em pé: dispensa ou verificação do Anexo F; nas outras seções fica a pendência.
+        if (m.WebOpenings.Count > 0 && !lying && composite is null && profile.Shape == ProfileShape.ParallelFlangeI && profile.Section is CatalogI web)
+        {
+            var whole = new ISection(web.D, web.Bf, web.Tf, web.Tw, web.D - 2 * web.Tf - 2 * web.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, family.Fabrication == Fabrication.Welded);
+            var (holes, holeNotes) = SteelWebOpenings.Check(m, whole, steel, p.Zy, piece, length, combinations, forces, cap.ShearZ.Check(null).Resistance, mixed is not null,
+                flex is { } b ? (b.C, b.F, b.Lb, b.Cb) : null);
+            checks.AddRange(holes);
+            notes.AddRange(holeNotes);
+        }
+
         if (composite?.Openings is { } openings)
         {
             // Posição das aberturas desconhecida: cada estação é verificada como se houvesse uma abertura nela.

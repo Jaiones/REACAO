@@ -1,0 +1,1 @@
+- [x] Furo na alma da viga de aço verificado (NBR 8800:2024, Anexo F): dispensa do furo redondo de F.3 e, fora dela, momento, cortante, interação e tê comprimido na seção com a abertura, com ou sem barras de reforço, conferido com os exemplos 1 a 4 de Veríssimo (UFMG, 1996, Apêndice C). As barras de reforço entram pela tela.

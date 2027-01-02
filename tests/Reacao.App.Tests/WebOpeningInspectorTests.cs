@@ -7,7 +7,7 @@ using Xunit;
 namespace Reacao.App.Tests;
 
 // Furos na alma pelo inspetor da barra (formato 47, ADR 0271): a tela grava o registro, a conferência das medidas é a dele
-// (MemberWebOpening.Problem) e a verificação marca a barra como pendente. Sem conta nova aqui.
+// (MemberWebOpening.Problem) e a verificação do aço confere o furo (NBR 8800, Anexo F). Sem conta nova aqui.
 public sealed class WebOpeningInspectorTests : IDisposable
 {
     private readonly Shell _s = new();
@@ -19,7 +19,7 @@ public sealed class WebOpeningInspectorTests : IDisposable
     private TextField Text(string label) => Fields.OfType<TextField>().Single(f => f.Label == label);
 
     [Fact]
-    public async Task Beam_gets_a_round_then_rectangular_web_opening_and_the_check_flags_it()
+    public async Task Beam_gets_a_round_then_rectangular_web_opening_and_the_steel_check_covers_it()
     {
         _s.Vm.Registry.Run("file.new");
         _s.Vm.Registry.Run("model.generators");
@@ -38,10 +38,10 @@ public sealed class WebOpeningInspectorTests : IDisposable
         Assert.Contains(Fields, f => f.Label == "Furos na alma (1)");
 
         var dia = Text("Diâmetro");
-        dia.Text = "150";
+        dia.Text = "100";
         dia.Commit();
         Assert.Equal("", dia.Error);
-        Assert.Equal((0.15, 0.15), (_s.Vm.Session.Document.Members[beam.Id].WebOpenings[0].Width, _s.Vm.Session.Document.Members[beam.Id].WebOpenings[0].Height));
+        Assert.Equal((0.10, 0.10), (_s.Vm.Session.Document.Members[beam.Id].WebOpenings[0].Width, _s.Vm.Session.Document.Members[beam.Id].WebOpenings[0].Height));
 
         var shape = Fields.OfType<ChoiceField>().Single(f => f.Label == "Forma");
         shape.Selected = shape.Items.Single(i => i.Label == "Retangular");
@@ -58,7 +58,19 @@ public sealed class WebOpeningInspectorTests : IDisposable
         await _s.Vm.RunAnalysisAsync();
         await _s.Vm.OpenMemberChecksAsync();
         var row = _s.Vm.MemberChecks!.Rows.Single(r => r.Member == beam.Id);
-        Assert.Contains(row.Result.Notes, n => n.Id == PendingChecks.WebOpeningsNote);
+        Assert.DoesNotContain(row.Result.Notes, n => n.Id == PendingChecks.WebOpeningsNote);
+        var bare = row.Result.Checks.Single(k => k.Id == "FURO.nbr8800").Utilization;
+
+        // Reforço dos dois lados: entra no registro e alivia o furo.
+        var bars = Fields.OfType<ChoiceField>().Single(f => f.Label == "Barras de reforço");
+        bars.Selected = bars.Items.Single(i => i.Label == "Dos dois lados da alma");
+        var thickness = Text("Espessura da barra");
+        thickness.Text = "6";
+        thickness.Commit();
+        Assert.Equal(new WebOpeningReinforcement(0.05, 0.006, 0.15, true), _s.Vm.Session.Document.Members[beam.Id].WebOpenings[0].Reinforcement);
+        await _s.Vm.RunAnalysisAsync();
+        await _s.Vm.OpenMemberChecksAsync();
+        Assert.True(_s.Vm.MemberChecks!.Rows.Single(r => r.Member == beam.Id).Result.Checks.Single(k => k.Id == "FURO.nbr8800").Utilization < bare);
 
         Fields.OfType<ActionField>().Single(f => f.Action == "Tirar").RunCommand.Execute(null);
         Assert.Empty(_s.Vm.Session.Document.Members[beam.Id].WebOpenings);
