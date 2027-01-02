@@ -1,6 +1,7 @@
 using ModelContextProtocol;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Concrete.Stairs;
 using Reacao.Codes.Concrete.Walls;
 using Reacao.Mcp.Tools;
@@ -50,6 +51,9 @@ public sealed class ConcreteElementToolsTests
         Assert.DoesNotContain(r.NaoVerificado, n => n.Contains("Hd = 0"));
         var noHorizontal = ConcreteTools.Element("consolo", new Dictionary<string, double>(data) { ["hd"] = 0 });
         Assert.Contains(noHorizontal.NaoVerificado, n => n.Contains("Hd = 0") && n.Contains("NBR 9062"));
+        var dry = ConcreteTools.Element("consolo", new Dictionary<string, double>(data) { ["hd"] = 0, ["tipo_apoio"] = 1 }); // a seco, 0,8·Fd
+        Assert.Equal(Math.Round(0.8 * 360, 3), dry.Valores.Single(v => v.Nome.StartsWith("Hd usada", StringComparison.Ordinal)).Valor);
+        Assert.DoesNotContain(dry.NaoVerificado, n => n.Contains("Hd = 0"));
 
         // O dente pede a distância da face ao eixo da suspensão (22.5.2.2 a); γn = 1,2 (22.2) entra nas duas peças.
         Assert.Contains("suspensao", Assert.Throws<McpException>(() => ConcreteTools.Element("dente_gerber", data)).Message);
@@ -57,6 +61,22 @@ public sealed class ConcreteElementToolsTests
         Assert.DoesNotContain(gerber.NaoVerificado, n => n.Contains("γn"));
         Assert.Contains(ConcreteTools.Element("consolo", new(data) { ["gama_n"] = 1 }).NaoVerificado, n => n.Contains("γn"));
         Assert.Equal(Math.Round(1.2 * 300 / (500_000 / 1.15) * 1e4, 2), gerber.Valores.Single(v => v.Nome.StartsWith("Suspensão")).Valor);
+    }
+
+    [Fact]
+    public void Calice_repete_o_colarinho_da_9062()
+    {
+        var data = new Dictionary<string, double>
+        {
+            ["nd"] = 600, ["md"] = 90, ["vd"] = 30, ["h"] = 0.40, ["b"] = 0.40, ["embutimento"] = 0.80, ["espessura"] = 0.20, ["folga"] = 0.05, ["interface"] = 2, ["fck"] = 30,
+        };
+        var r = ConcreteTools.Element("calice", data);
+        var direct = SocketFoundation.Design(600, 90, 30, 0.40, 0.40, 0.80, 0.20, 0.05, SocketInterface.Rough, new ConcreteDesignParameters(30));
+        Assert.Equal(Math.Round(direct.Front, 3), r.Valores.Single(v => v.Nome.Contains("Hsfd")).Valor);
+        Assert.Equal("atende com pendência", r.Situacao);
+        Assert.Contains(r.NaoVerificado, n => n.Contains("punção"));
+        Assert.Equal("não atende", ConcreteTools.Element("calice", new(data) { ["embutimento"] = 0.50 }).Situacao); // pede 62 cm
+        Assert.Contains("interface", Assert.Throws<McpException>(() => ConcreteTools.Element("calice", new(data) { ["interface"] = 0 })).Message);
     }
 
     [Fact]

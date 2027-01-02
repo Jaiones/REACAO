@@ -54,6 +54,26 @@ public class StoryCopyTests
         Assert.Equal(4, d.Members.Values.Count(m => d.Nodes[m.Start.Id].Z == 6 && d.Nodes[m.End.Id].Z == 9));
     }
 
+    // Prédio montado pela tela (02/01/2027): a laje nascia sem nome e a cópia repetia o da origem; agora L{pavimento}{nn},
+    // como o "Numerar peças" (NamingEdits.Number), já ao desenhar, ao copiar e ao propagar.
+    [Fact]
+    public void Lajes_nascem_com_nome_do_pavimento_tambem_nas_copias()
+    {
+        var d = OneStory();
+        Assert.Equal("L101", d.Plates.Values.Single().Name);
+        Vec3[] c = [new(4, 0, 3), new(8, 0, 3), new(8, 5, 3), new(4, 5, 3)];
+        d = PlateEdits.AddPlate(c, new PlateSpec(0.12, Mat, 1, SplitMembers: false)).Apply(d);
+        Assert.Equal(["L101", "L102"], d.Plates.Values.Select(p => p.Name));
+
+        var s = DrawEdits.Stories(d);
+        d = DrawEdits.CopyStory(s[0], [s[1], s[2]], replace: false).Apply(d);
+        Assert.Equal(["L101", "L102", "L201", "L202", "L301", "L302"], d.Plates.Values.OrderBy(p => p.Outline[0].Z).ThenBy(p => p.Outline[0].X).Select(p => p.Name));
+
+        d = DrawEdits.CopyStory(s[0], [s[1]], replace: true).Apply(d);
+        Assert.Equal(["L201", "L202"], d.Plates.Values.Where(p => p.Outline[0].Z == 6).OrderBy(p => p.Outline[0].X).Select(p => p.Name));
+        Assert.Equal(6, d.Plates.Values.Select(p => p.Name).Distinct().Count());
+    }
+
     [Fact]
     public void Mudanca_no_pavimento_tipo_propaga_para_os_iguais_sem_duplicar()
     {

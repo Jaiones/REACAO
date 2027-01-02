@@ -269,6 +269,8 @@ public sealed partial class GeneratorsViewModel : Document
             if (ShedSagRodsText.Trim() == _autoSagRods)
                 ShedSagRodsText = rods;
             _autoSagRods = rods;
+            if (IsShed)
+                LongBayPurlins(bays.Max() > 7.5 + 1e-9);
         }
         if (Num(ShedSpanText) is not > 0 || Num(ShedEaveText) is not { } eave || eave <= 0 || Num(ShedRidgeText) is not { } ridge || ridge < eave)
             return;
@@ -283,6 +285,28 @@ public sealed partial class GeneratorsViewModel : Document
         if (ShedGirtsText.Trim() == _autoGirts)
             ShedGirtsText = girts;
         (_autoPurlins, _autoGirts) = (purlins, girts);
+    }
+
+    // Módulo acima de 7,5 m: nenhuma Ue do catálogo atende como terça (módulo de 8 m, vento de 30 m/s: a Ue 300 x 85 x 25 x 6,30
+    // a 128 % na flecha; a 7,5 m a Ue 300 x 100 x 25 x 4,25 ainda atende). Terça e longarina laminadas, a W que a troca pelo
+    // mais leve escolhe no módulo de 8 m; volta à Ue ao voltar o módulo, se o usuário não escolheu outra.
+    private const string LongBayPurlin = "W 150 x 22,5";
+
+    private void LongBayPurlins(bool longBay)
+    {
+        var ue = Num(ShedNavesText) > 1 || ShedMonoSlope ? TwinPurlin : ShedPurlin;
+        if (longBay && PurlinSection?.Name is ShedPurlin or TwinPurlin && Catalogued(LongBayPurlin) is { } w)
+        {
+            if (GirtSection?.Name is ShedGirt || GirtSection == PurlinSection)
+                GirtSection = w;
+            PurlinSection = w;
+        }
+        else if (!longBay && PurlinSection?.Name == LongBayPurlin && Catalogued(ue) is { } p)
+        {
+            if (GirtSection?.Name == LongBayPurlin && Catalogued(ShedGirt) is { } g)
+                GirtSection = g;
+            PurlinSection = p;
+        }
     }
 
     /// <summary>

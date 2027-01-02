@@ -338,6 +338,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Linhas de influência com a matriz fatorada uma vez só e sem saltos falsos de arredondamento (viga com 800 barras: de 19 s para 5 s); cascas em camadas até três vezes mais rápidas, com os mesmos resultados.
 - O memorial aproveita a verificação das ligações já feita na tela, sem repetir os elementos finitos.
 - Verificação e troca de perfis de chapa dobrada mais rápidas: a curva de flambagem de cada perfil sai três vezes mais rápido e é calculada uma vez só (85 perfis Ue de 23 para 9 s), com os mesmos resultados.
+- Ligações com chapa estendida, joelho e cumeeira verificadas mais rápido: a análise elastoplástica usa a fatoração esparsa e monta a rigidez da malha uma vez (382 ligações de um prédio de aço, de 54 para 30 s), com os mesmos resultados.
+- Posições das barras das vigas de concreto achadas em cerca de metade do tempo em pavimento com vigas largas (43 para 22 s num prédio de 477 barras), com as mesmas posições.
 - Sessões longas sem sobra na memória: fechar uma vista (planta, elevação, 3D dividido) solta o que ela ocupava e para de redesenhá-la, e o cálculo lido pela revisão do modelo sai da memória com o projeto (num galpão com mezanino ficavam mais de 100 MB).
 - A revisão do modelo aproveita o cálculo que já está na tela, em vez de calcular outra vez, quando o modelo e as opções são os mesmos.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
@@ -418,7 +420,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
-- Pilar que não passa: a verificação diz a menor seção que atende com os mesmos esforços, de 5 em 5 cm, e a menor que mantém um dos lados, com os limites de bitola, armadura máxima e emenda do detalhamento (num pilar de 15 × 30 cm, 15 × 35; num de 50 × 60 sob um de 30 × 70, 50 × 70). Com barras gravadas que não bastam, diz se a seção atende com as automáticas. Pilar com menos de 360 cm² (13.2.3), como o de 14 × 20 cm, passa a ser reprovado, e o γn dos lados entre 14 e 19 cm aparece na conta. No pilar de divisa, o aviso diz também que a viga alavanca mais alta alivia o momento dele.
+- Pilar que não passa: a verificação diz a menor seção que atende com os mesmos esforços, de 5 em 5 cm, e a menor que mantém um dos lados, com os limites de bitola, armadura máxima e emenda do detalhamento (num pilar de 15 × 30 cm, 15 × 35; num de 50 × 60 sob um de 30 × 70, 50 × 70). Com barras gravadas que não bastam, diz se a seção atende com as automáticas. Pilar com menos de 360 cm² (13.2.3), como o de 14 × 20 cm, passa a ser reprovado, e o γn dos lados entre 14 e 19 cm aparece na conta.
+- Pilar que não ancora no pé ou no topo: a verificação traz a saída já calculada, com a menor altura da sapata, da viga de apoio ou da viga alavanca, de 5 em 5 cm, e, sem nenhuma dessas, a menor seção. No Beachlife, os cinco pilares que reprovavam por isso passam com as alturas propostas.
+- Incêndio nos pilares de concreto: com o TRRF no critério e γz acima de 1,30, o memorial deixa a pendência no capítulo de estabilidade, porque os métodos da NBR 15200 para pilares não valem ali.
 - Nervurada em duas direções: a cortante da nervura passa a ser a média das cascas na largura do entre-eixo, e não o pico de uma casca só. No contorno da região maciça, a malha de 0,25 m dava 38 % a mais que a de 0,50 m; agora dá 13 %. Laje que reprovava só por esse pico pode passar.
 - O concreto que a laje e a viga moldadas no local têm em comum conta uma vez só no peso próprio, em todos os projetos; o cálculo diz quantos kN são. As cargas dos prédios de concreto caem: os projetos já calculados mudam ao recalcular, e as reações, as fundações e as armaduras com eles.
 - Pilares, emenda: as barras dos lances e as esperas da fundação emendam com o comprimento de ancoragem inteiro (φ 10 em C30: 33 cm, antes 20). "Reduzir a emenda pela sobra de aço", na janela Concreto, volta ao comprimento menor de 9.5.2.3. As barras e as folhas de pilar de projetos existentes mudam: refaça-as. Sapata de divisa: o memorial explica por que a altura não é comparada com (a − ap)/3 na direção da viga alavanca. (#1693)
@@ -512,6 +516,9 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Viga pré-moldada com capa moldada no local: a peça sozinha na montagem, com ou sem escora, os estribos que costuram o contato dos dois concretos e a flecha da montagem, pela NBR 9062:2017, 6.3, nas opções da aba Norma do tipo de barra. (#1766)
 - Pré-laje treliçada como tipo de laje: armadura que cruza as juntas calculada e desenhada só na capa, contato entre a placa e a capa pela NBR 9062:2017, 6.3.3, e escoras na concretagem. (#1771)
 - Nervura de travamento da laje treliçada, com o número, a largura e as barras pelo vão e pela altura da treliça, na planta e na lista de ferros. (#1782)
+- Consolo e dente Gerber: força horizontal mínima pelo tipo de apoio (NBR 9062, 7.3.9), barras do tirante e da costura e as medidas mínimas da peça. (#1826)
+- Viga pré-moldada: aviso quando a peça solta é esbelta demais para o saque, o transporte e a montagem (NBR 9062, 6.1.6). (#1826)
+- Cálice de fundação com colarinho: embutimento, pressões e armaduras pela NBR 9062 (7.7), na janela Concreto e no assistente. (#1826)
 - Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1716)
 
 ### Assistente de IA
