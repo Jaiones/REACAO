@@ -4,8 +4,8 @@ using Xunit;
 
 namespace Reacao.Editor.Tests;
 
-// A lista do aviso (SafetyFixes), o nível do arquivo (SafetyFixLevel.Current) e o CHANGELOG andam juntos: quem registra uma
-// correção contra a segurança num deles e esquece os outros quebra este teste (coordenador, 26/12).
+// A lista numerada do aviso (SafetyFixes) e a do CHANGELOG são a mesma, e toda correção contra a segurança citada no
+// CHANGELOG está no aviso (coordenador, 26/12). As novas têm arquivo próprio e não entram na numeração (ADR 0291).
 public sealed class SafetyFixesChangelogTests
 {
     private static readonly string Changelog = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "CHANGELOG.md"));
@@ -21,8 +21,7 @@ public sealed class SafetyFixesChangelogTests
     [Fact]
     public void Changelog_section_lists_the_same_fixes_in_the_same_order()
     {
-        Assert.Equal(SafetyFixes.All.Select(f => f.Pr), Section());
-        Assert.Equal(Reacao.Core.Model.SafetyFixLevel.Current, Section().Count);
+        Assert.Equal(SafetyFixes.All.Where(f => f.Level > 0).Select(f => f.Pr), Section());
     }
 
     [Fact]
