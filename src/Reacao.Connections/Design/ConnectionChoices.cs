@@ -212,6 +212,11 @@ public static class ConnectionChoices
             {
                 if (check is { Problem: null, Trail.Verdict.Ok: true })
                     chosen.Add(c);
+                else if (Tube(c) && Model.BracingTemplates.GussetInstead(model, forces, (GenericConnection)c) is { } gusset
+                    && ConnectionChecks.Alone(passed, gusset, forces) is { Problem: null, Trail.Verdict.Ok: true }
+                    && (passed.Connections.Where(x => x.Node == c.Node).ToList() is not { Count: > 0 } around || !Crosses(model, around, gusset)))
+                    // O nó soldado não atende e a cartela no banzo sim (a saída recomendada na ficha): a proposta já vem com ela.
+                    chosen.Add(gusset);
                 else
                     unresolved.Add(check.Problem is { } problem ? new UnresolvedJunction(c.Node, c.SupportedMember, problem) : Failure(c, check.Trail!));
             }

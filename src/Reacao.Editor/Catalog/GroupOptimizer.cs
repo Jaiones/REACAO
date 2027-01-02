@@ -95,6 +95,10 @@ public static class GroupOptimizer
         _ => null,
     };
 
+    /// <summary>As medidas de fora do tubo (diâmetro, ou largura e altura), em mm.</summary>
+    private static (double, double) Faces(CatalogProfile p) =>
+        (Outer(p) ?? 0, p.Dimensions.TryGetValue("h", out var h) ? h : p.Dimensions.GetValueOrDefault("d"));
+
     /// <summary>
     /// Perfil de tubo dentro do domínio do nó soldado (EN 1993-1-8, tabelas 7.1 e 7.8): banzo d₀/t₀ ≤ 50 no circular e
     /// b₀/t₀ ≤ 35 no retangular, e a mesma esbeltez na diagonal. Só vale para o grupo que é banzo ou diagonal de treliça de tubo;
@@ -364,6 +368,35 @@ public static class GroupOptimizer
 
         var jointGroups = passingJoints is { Count: > 0 } && lastForces is not null
             ? KeepJoints(document, work, chosen, ok, utilization, passingJoints, lastForces, designer, leads, cancellationToken) : [];
+        // Banzo ou pilar de tubo que recebe cartela de travamento: a parede sobe, com o mesmo diâmetro ou as mesmas faces (os nós
+        // soldados não mudam de forma), até aguentar a cartela; sem nenhuma, fica a da troca, e a verificação mostra.
+        // shortcut: esforços da última análise, como nos nós de tubo; a análise abaixo confirma.
+        if (tubes && lastForces is not null)
+        {
+            var thin = TubeJoints.ThinWalls(ModelBridge.ToModel(ApplyAll(document, work, chosen)), lastForces);
+            for (var i = 0; i < work.Count; i++)
+            {
+                var at = thin.Where(x => work[i].Group.Members.Contains(x.Tube)).Select(x => x.Node).ToHashSet();
+                if (!ok[i] || at.Count == 0)
+                    continue;
+                var (now, face) = (chosen[i], Faces(chosen[i]));
+                foreach (var p in work[i].Profiles.Where(p => p.Shape == now.Shape && Faces(p) == face && Web(p) > Web(now)).OrderBy(Web))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var trial = chosen.ToArray();
+                    trial[i] = p;
+                    if (TubeJoints.ThinWalls(ModelBridge.ToModel(ApplyAll(document, work, trial)), lastForces, at).Any(x => work[i].Group.Members.Contains(x.Tube)))
+                        continue;
+                    var results = Screened(ApplyAll(document, work, chosen), work[i].Group.Members, p, work[i].Axis, lastForces, designer, leads, i, cancellationToken);
+                    if (results.Count != work[i].Group.Members.Count || !results.All(Passes))
+                        continue;
+                    (chosen[i], utilization[i]) = (p, results.Max(r => r.Utilization));
+                    jointGroups.Add(i);
+                    break;
+                }
+            }
+        }
+
         // Viga com a diagonal presa nela junto ao pilar: a ligação dela passa a força das duas, e a viga baixa não tem alma
         // para os parafusos. Sobe até o mais leve em que a ligação atende; sem nenhum, fica a da troca, e a verificação mostra.
         // shortcut: esforços da última análise, como nos nós de tubo; a análise abaixo confirma.

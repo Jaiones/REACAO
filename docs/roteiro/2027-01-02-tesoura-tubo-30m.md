@@ -1,0 +1,1 @@
+- [x] Galpão de 30 m em tesoura de tubo fecha com todas as ligações: a troca pelo mais leve sobe a parede do banzo para as cartelas dos travamentos, e o nó soldado que não atende vem com a cartela na proposta.
