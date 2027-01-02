@@ -131,6 +131,25 @@ public sealed class PulledSlabTests
         Assert.True(pulled.Row.Service!.Wk >= wk, $"{pulled.Row.Service.Wk * 1000:0.000} e {wk * 1000:0.000} mm");
     }
 
+    /// <summary>
+    /// Nervura de uma direção: a tração, repartida entre a capa e a barra da grelha, passa pelo centro do T, e a barra de baixo leva M + N·y; a cortante resistente perde
+    /// 0,15·σcp (19.4.1). Antes a grelha não via a tração que passava pela casca da capa.
+    /// </summary>
+    [Fact]
+    public void Tension_in_the_topping_reaches_the_one_way_ribs()
+    {
+        var system = new SlabSystem(SlabType.Ribbed) { RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.25, Topping = 0.05, Direction = new(1, 0, 0) };
+        RibbedSlabRow Row(double force) => Pulled(force, 3, system) is var (m, set) ? Assert.Single(SlabChecks.Ribbed(m, set)) : default!;
+        var (free, pulled) = (Row(0), Row(50));
+        Assert.Null(pulled.Error);
+        Assert.Equal(free.Vd, pulled.Vd, 0.02 * free.Vd);
+        // N = 100 kN/m · 0,5 m = 50 kN por nervura, na média; junto ao canto puxado é maior.
+        const double y = (0.5 * 0.05 * 0.025 + 0.10 * 0.20 * 0.15) / (0.5 * 0.05 + 0.10 * 0.20);
+        Assert.InRange(pulled.MdPositive - free.MdPositive, 0.95 * 50 * y, 1.5 * 50 * y);
+        Assert.True(pulled.ShearUtilization > free.ShearUtilization * 1.1, $"{free.ShearUtilization:0.000} e {pulled.ShearUtilization:0.000}");
+        Assert.True(pulled.Service!.MaFrequent > free.Service!.MaFrequent + 0.95 * 50 * y, $"{free.Service.MaFrequent:0.00} e {pulled.Service.MaFrequent:0.00} kN·m");
+    }
+
     /// <summary>Na face de uma viga paralela à tração, a tração segue na direção dela: as barras de través não mudam.</summary>
     [Fact]
     public void Tension_keeps_its_direction_at_the_support_face()

@@ -660,24 +660,34 @@ public static partial class SlabChecks
         var count = ribIds?.Count ?? 0;
         if (count > 0)
         {
-            Dictionary<(string Combination, int Rib), List<(double At, double V)>>? shared = null;
+            Dictionary<(string Combination, int Rib), List<(double At, double V, double N)>> shared;
             try
             {
-                shared = sys.PinnedRibs ? null : ToppingShear(set, plate, ribIds!, ultimate, s);
+                shared = ToppingForces(set, plate, ribIds!, ultimate, s);
             }
             catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
             {
                 return Fail("Sem os esforços das nervuras ou da capa no cálculo: laje não verificada.");
             }
 
+            // A tração no plano, da capa e da barra da nervura juntas, passa pelo centro do T (a y da face de cima): a barra de baixo
+            // leva M + N·(z − d + y) ≤ M + N·y e a de cima, M + N·d, a favor da segurança.
+            var center = RibCenter(sys);
+            var loss = 0.15 * d * SlabTypeDesign.MinimumWidth(sys)!.Value / (s * hf + SlabTypeDesign.MinimumWidth(sys)!.Value * (h - hf));
             foreach (var rib in ribIds!.AsParallel().Select(id =>
                      {
-                         var (pos, neg, shear) = (0.0, 0.0, 0.0);
-                         foreach (var (f, q) in ultimate.SelectMany(c => forces.Stations(id, c).Select(f => (f, At(shared?.GetValueOrDefault((c, id)), f.X)))))
-                             (pos, neg, shear) = (Math.Max(pos, topping * f.My), Math.Min(neg, topping * f.My), Math.Max(shear, Math.Abs(f.Vz + q)));
-                         return (Pos: pos, Neg: neg, Shear: shear);
+                         var (pos, neg, shear, pulled) = (0.0, 0.0, 0.0, 0.0);
+                         foreach (var (f, q) in ultimate.SelectMany(c => forces.Stations(id, c).Select(f => (f, At(shared.GetValueOrDefault((c, id)), f.X)))))
+                         {
+                             var n = q.N + Math.Max(f.N, 0);
+                             var vd = Math.Abs(f.Vz + (sys.PinnedRibs ? 0 : q.V));
+                             (pos, neg) = (Math.Max(pos, PulledRib(topping * f.My, n, center)), Math.Min(neg, -PulledRib(-topping * f.My, n, d)));
+                             (shear, pulled) = (Math.Max(shear, vd), Math.Max(pulled, vd + loss * n));
+                         }
+
+                         return (Pos: pos, Neg: neg, Shear: shear, Pulled: pulled);
                      }))
-                (mPos, mNeg, v) = (Math.Max(mPos, rib.Pos), Math.Min(mNeg, rib.Neg), Math.Max(v, rib.Shear));
+                (mPos, mNeg, v, pulledV) = (Math.Max(mPos, rib.Pos), Math.Min(mNeg, rib.Neg), Math.Max(v, rib.Shear), Math.Max(pulledV, rib.Pulled));
         }
         else
         {
@@ -890,10 +900,21 @@ public static partial class SlabChecks
             solidM, solidV, solidAs, solidAsBottom) { Ways = count == 0 ? (x.Steel, y.Steel!) : null, Flange = ConcreteMemberDesigner.RibbedFlange(document, plate), CoarseSolid = coarse };
     }
 
-    // Cortante que a capa em casca leva ao longo de cada nervura (distância do começo e média das cascas pela largura que têm dentro do entre-eixo, vezes ele,
+    // Distância da face de cima ao centro do T da nervura.
+    private static double RibCenter(SlabSystem sys)
+    {
+        var (s, h, hf, bw) = (sys.RibSpacing!.Value, sys.TotalHeight!.Value, sys.Topping!.Value, SlabTypeDesign.MinimumWidth(sys)!.Value);
+        return (s * hf * hf / 2 + bw * (h - hf) * (h + hf) / 2) / (s * hf + bw * (h - hf));
+    }
+
+    // Momento que dá, na barra da nervura, o aço do momento dela mais o da tração da capa. Só na face que o momento traciona: onde a
+    // nervura biapoiada não tem momento, a malha da capa leva a tração (LAJE_TRACIONADA_NO_PLANO avisa acima de fctd).
+    private static double PulledRib(double moment, double n, double arm) => moment > 1e-3 ? moment + n * arm : Math.Max(moment, 0);
+
+    // Cortante (V) e tração no plano (N, por nervura) que a capa em casca leva ao longo de cada nervura (distância do começo e média das cascas pela largura que têm dentro do entre-eixo, vezes ele,
     // com o sinal de Vz da barra), por combinação. A capa é bem mais rígida ao cortante que à flexão: com o fator das inércias (WithTopping) a nervura ficava
     // com 2/3 da cortante do equilíbrio (Bocchi Júnior, 1995, exemplo 4: 4,7 contra 7,3 kN).
-    private static Dictionary<(string Combination, int Rib), List<(double At, double V)>> ToppingShear(ResultSet set, Plate plate, IReadOnlyList<int> ribIds,
+    private static Dictionary<(string Combination, int Rib), List<(double At, double V, double N)>> ToppingForces(ResultSet set, Plate plate, IReadOnlyList<int> ribIds,
         IReadOnlyList<string> ultimate, double spacing)
     {
         var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
@@ -907,10 +928,11 @@ public static partial class SlabChecks
             return (m.Id, Axis: axis, Up: up, Rows: shells.Select(x => (x.Shell, At: Vector3.Dot(x.Center - m.StartPoint, axis), Width: Inside(x.Shell, m.StartPoint, Vector3.Cross(up, axis))))
                 .Where(x => x.At > 0 && x.Width > 1e-6).GroupBy(x => Math.Round(x.At, 3)).Select(g => (At: g.Key, Shells: g.ToList())).ToList());
         }).ToList();
-        if (ribs.Any(r => r.Rows.Count == 0))
+        if (plate.System?.PinnedRibs != true && ribs.Any(r => r.Rows.Count == 0))
             throw new KeyNotFoundException("Nervura sem a capa em casca.");
         return set.States.Where(x => x.State is not null && ultimate.Contains(x.Name)).DistinctBy(x => x.Name)
-            .SelectMany(st => ribs.Select(r => (Key: (st.Name, r.Id), Rows: r.Rows.Select(row => (row.At, -spacing * row.Shells.Sum(x => x.Width * Along(st.State!.Shell(x.Shell.Id), x.Shell, r.Axis).Qx * Math.Sign(Vector3.Dot(x.Shell.LocalAxes().Z, r.Up))) / row.Shells.Sum(x => x.Width))).ToList())))
+            .SelectMany(st => ribs.Select(r => (Key: (st.Name, r.Id), Rows: r.Rows.Select(row => (row.At, -spacing * row.Shells.Sum(x => x.Width * Along(st.State!.Shell(x.Shell.Id), x.Shell, r.Axis).Qx * Math.Sign(Vector3.Dot(x.Shell.LocalAxes().Z, r.Up))) / row.Shells.Sum(x => x.Width),
+                spacing * row.Shells.Sum(x => x.Width * (Along(st.State!.Shell(x.Shell.Id), x.Shell, r.Axis) is var g ? Pull(g.Nx, g.Nxy) : 0)) / row.Shells.Sum(x => x.Width))).ToList())))
             .ToDictionary(x => x.Key, x => x.Rows);
 
         // Largura da casca dentro do entre-eixo da nervura.
@@ -922,7 +944,14 @@ public static partial class SlabChecks
     }
 
     // A da capa na faixa mais perto da seção; no meio de duas (o nó sobre a viga), a maior em módulo.
-    private static double At(List<(double At, double V)>? rows, double x) => rows is null ? 0 : rows.Min(r => Math.Abs(r.At - x)) is var near ? rows.Where(r => Math.Abs(r.At - x) <= near + 1e-3).MaxBy(r => Math.Abs(r.V)).V : 0;
+    private static (double V, double N) At(List<(double At, double V, double N)>? rows, double x)
+    {
+        if (rows is not { Count: > 0 })
+            return default;
+        var near = rows.Min(r => Math.Abs(r.At - x)) + 1e-3;
+        var at = rows.Where(r => Math.Abs(r.At - x) <= near).ToList();
+        return (at.MaxBy(r => Math.Abs(r.V)).V, at.Max(r => r.N));
+    }
 
     // Borda da laje sobre um pilar de borda numa região maciça: a folga da barra (Room), a direção dela e quanto de cada casca
     // encosta na borda dentro da faixa do pilar (Overlap, m).

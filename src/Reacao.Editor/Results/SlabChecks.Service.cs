@@ -461,16 +461,18 @@ public static partial class SlabChecks
             var own = strips.Keys.ToDictionary(id => id, id => value(byShell[id]));
             return s * strips.Values.Select(r => (alongX ? r.X : r.Y).Sum(p => p.Width * own[p.Shell])).DefaultIfEmpty(0).Max();
         }
+        var shared = gridNodes.Count > 0 ? ToppingForces(set, plate, ribIds!, [.. frs.Select(x => x.Combination.Name)], s) : [];
+        double Tension(string combination, int rib, double x) => At(shared.GetValueOrDefault((combination, rib)), x).N;
         // Maior momento positivo de uma nervura: grelha pelas estações das nervuras; casca equivalente por metro × entre-eixo.
         // Numa direção dada (fissura), com a tração no plano como no dimensionamento (Pulled).
         double MaxPositive(string combination, Reacao.Solver.IResultState state, bool? alongX = null) => gridNodes.Count > 0
-            ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => topping * f.My).DefaultIfEmpty(0).Max()
+            ? ribIds!.SelectMany(id => forces.Stations(id, combination).Select(f => alongX is null ? topping * f.My : PulledRib(topping * f.My, Tension(combination, id, f.X) + Math.Max(f.N, 0), RibCenter(plate.System)))).DefaultIfEmpty(0).Max()
             : new[] { true, false }.Where(x => alongX is null || alongX == x).Max(way => Math.Max(0, Strongest(way, x => { var f = Along(state.Shell(x.Id), x, ribs); return (way ? f.Mx : f.My) + (alongX is null ? 0 : Pull(way ? f.Nx : f.Ny, f.Nxy) * h / 2); })));
         // Maior negativo de uma nervura, em valor absoluto: na casca equivalente, na face dos apoios e fora das regiões maciças.
         var inside = new Dictionary<int, Vector3?>();
         var toFace = gridNodes.Count > 0 ? [] : ToSupportFace(document, set.Plumb, plate, shells, inside, solid);
         double MaxNegative(string combination, Reacao.Solver.IResultState state, bool alongX) => gridNodes.Count > 0
-            ? alongX ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => -topping * f.My).DefaultIfEmpty(0).Max() : 0
+            ? alongX ? ribIds!.SelectMany(id => forces.Stations(id, combination).Select(f => PulledRib(-topping * f.My, Tension(combination, id, f.X) + Math.Max(f.N, 0), row.D))).DefaultIfEmpty(0).Max() : 0
             : Math.Max(0, Strongest(alongX, x => AtFaces(state.Shell(x.Id), x, toFace.GetValueOrDefault(x.Id), ribs).Max(f => -(alongX ? f.Mx : f.My) + 1.5 * Pull(alongX ? f.Nx : f.Ny, f.Nxy) * h / 2)));
         try
         {
