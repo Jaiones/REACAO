@@ -16,5 +16,14 @@
   "slabService.withBeams": "com as vigas",
   "slabService.camber": "contraflecha",
   "slabService.afterWall": "parede",
-  "slabService.col.wk": "wk / limite (mm)"
+  "slabService.col.wk": "wk / limite (mm)",
+  "plate.soilModulus": "Reação do solo (kN/m³)",
+  "plate.soilPressure": "Tensão admissível do solo (kN/m²)",
+  "raftSoil.title": "Radier: tensão no solo nas combinações de serviço e área comprimida de pelo menos 2/3 da base (NBR 6122, 7.6.2).",
+  "raftSoil.col.pressure": "σ / σadm (kN/m²)",
+  "raftSoil.col.contact": "Área comprimida",
+  "raftSoil.col.settlement": "Recalque (mm)",
+  "raftSoil.pressureFails": "Tensão no solo de {0} kN/m², acima da admissível de {1} kN/m², na {2}; aumente o radier ou a espessura.",
+  "raftSoil.contactFails": "Só {0} % da base fica em contato com o solo na {1}, abaixo de 2/3 (NBR 6122, 7.6.2); aumente o radier do lado comprimido.",
+  "analysis.raftsFail": "{0} radier(s) não atende(m) ou está(ão) sem a tensão admissível do solo: veja a aba Lajes do concreto."
 }

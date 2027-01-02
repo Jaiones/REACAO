@@ -224,10 +224,13 @@ public static class IfcStructureProposal
                     var pair = through.SelectMany(i => through.Where(j => j > i && Dir(i) is var a && Dir(j) is var b && a.X * b.X + a.Y * b.Y < -0.999).Select(j => new[] { i, j })).FirstOrDefault();
                     if (pair is null || pair.Contains(k))
                         continue;
+                    // as duas metades ficam com a mesma altura, a maior delas e da que se apoia: com alturas diferentes, o
+                    // detalhamento tomava a que chega de lado como apoio da metade mais alta (Esplanades, 20 × 35 e 20 × 40)
+                    var target = pair.Select(j => Size(sections[j])?.H ?? 0).Append(carried.H).Max();
                     foreach (var j in pair)
-                        if (Size(sections[j]) is { } s && s.H < carried.H - 1e-9 && carried.H <= beams[j].Clearance + 1e-9)
+                        if (Size(sections[j]) is { } s && s.H < target - 1e-9 && target <= beams[j].Clearance + 1e-9)
                         {
-                            sections[j] = Ret(s.W, carried.H);
+                            sections[j] = Ret(s.W, target);
                             changed = true;
                         }
                 }

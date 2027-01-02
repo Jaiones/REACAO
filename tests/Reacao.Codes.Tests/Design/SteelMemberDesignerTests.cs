@@ -505,6 +505,41 @@ public class SteelMemberDesignerTests
     }
 
     [Fact]
+    public void Torcao_na_viga_mista_interage_com_a_flexao_da_secao_mista()
+    {
+        // NBR 8800:2024, 5.5.2.2 (interação com a torção): na viga mista, a flexão entra pelo aproveitamento da seção mista, e
+        // não pelas tensões do perfil sozinho com o momento inteiro (que reprovava secundária mista com torque de resíduo).
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.BeamSpacing] = "2.8", [CompositeBeamKeys.StudCount] = "20",
+                },
+            },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 150, 0.02, 0, 0), new(4.5, 0, 0, 0, 0.02, 340, 0), new(9, 0, 0, -150, 0.02, 0, 0)] },
+            new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var step = Assert.Single(r.Checks, c => c.Id == "nbr8800.torcao").Trail;
+        Assert.Equal("nbr8800.torcao.interacao", step.Id);
+        double S(string n) => step.Symbols.Single(x => x.Name == n).Value;
+        var um = r.Checks.Where(c => c.Id == "nbr8800.mista" || c.Id.StartsWith("nbr8800.flexao", StringComparison.Ordinal)).Max(c => c.Utilization);
+        var fy = SteelGrades.MR250.Fy;
+        var expected = um + S("σ_w") / (fy / 1.10) + Math.Pow(S("V_Sd/V_Rd") + S("τ_T") / (0.6 * fy / 1.10), 2);
+        Assert.Equal(expected, step.Value, 9);
+        Assert.Equal(um, S("M_Sd/M_Rd"), 9);
+        // Pelas tensões do perfil sozinho, M/W_x passaria de f_y/γ_a1; pela seção mista, atende.
+        Assert.True(340 / W460.Properties.Wx > fy / 1.10);
+        Assert.True(step.Value < 1);
+    }
+
+    [Fact]
     public void Viga_mista_sem_distancia_entre_vigas_volta_com_o_campo_que_falta()
     {
         var model = new StructuralModel();
@@ -591,6 +626,34 @@ public class SteelMemberDesignerTests
         var split = new SteelMemberDesigner().Check(runway, forces).Single().Checks;
         Assert.Equal(0.009 / 0.01, split.Single(c => c.Id == "nbr8800.flecha.total").Utilization, 9);
         Assert.Equal(0.016 / 0.015, split.Single(c => c.Id == "nbr8800.flecha.horizontal").Utilization, 9);
+    }
+
+    /// <summary>
+    /// Viga de rolamento: a força transversal da ponte age no topo do trilho e o modelo não tem essa torção, então a mesa
+    /// superior leva sozinha o momento em y (Fisher, AISC Steel Design Guide 7, 2. ed., vigas de rolamento). Mesa compacta:
+    /// M_y,Rd = (b_f²·t_f/4)·f_y/γ_a1 (NBR 8800:2024, 5.4.2 e Anexo G, M_pl = Z·f_y). Sem o limite horizontal no critério,
+    /// vale a seção inteira.
+    /// </summary>
+    [Fact]
+    public void Viga_de_rolamento_leva_o_momento_em_y_so_na_mesa_superior()
+    {
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0, 0, 0), new(3, 0, 0, 0, 0, 0, 12)] }, new DesignCombination("ELU", true));
+        StructuralModel Model(Dictionary<string, string>? options)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Beam },
+                Criterion = options is null ? null : new CriterionLink("rolamento") { Options = options },
+            });
+            return model;
+        }
+        var i = (Reacao.Catalogs.Sections.ISection)W460.Section;
+        var flange = i.Bf * i.Bf * i.Tf / 4 * 345_000 / 1.10;
+        var runway = new SteelMemberDesigner().Check(Model(new() { [DeflectionKeys.HorizontalRatio] = "500" }), forces).Single().Checks.Single(c => c.Id == "nbr8800.flexao.y");
+        Assert.Equal(12 / flange, runway.Utilization, 6);
+        var plain = new SteelMemberDesigner().Check(Model(null), forces).Single().Checks.Single(c => c.Id == "nbr8800.flexao.y");
+        Assert.True(plain.Utilization < 0.6 * runway.Utilization, $"{plain.Utilization:0.000} contra {runway.Utilization:0.000}");
     }
 
     /// <summary>

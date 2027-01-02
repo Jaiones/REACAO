@@ -294,6 +294,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         notes.AddRange(CoarseSlabMesh(model, m));
         notes.AddRange(BesidePinnedRibs(model, m));
         notes.AddRange(BeamProportions(model, m, b, h, flange));
+        notes.AddRange(LoosePieceStability(model, m, criteria, b, h, flange));
         if (DeepBeam(model, m, h, d).Issue is { } deep)
             notes.Add(deep);
         checks.AddRange(WebHoles(m, b, h, concrete, criteria, stations, forces, notes, () => SavedBeamDetail(model, m.Id, forces)?.Openings ?? []));
@@ -336,6 +337,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 // Asl repartida pelo perímetro ue: a face de cima e a de baixo levam cada uma a parte do lado horizontal de Ae.
                 Sym("Asl,face", steel.Face * 1e4, "cm²", "parte de Asl na face de cima e na de baixo"),
                 Sym("Asl,lado", steel.Side * 1e4, "cm²", "parte de Asl em cada lateral"))) { Forces = twistAt.F });
+        // A opção dos 15 % existe mas vem desligada: quem vê a viga reprovar precisa saber dela (não a ligamos sozinhos).
+        if (uTorsion > 1 && !(m.Modifiers?.Torsion <= 0.15 + 1e-9))
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_COMPATIBILIDADE",
+                "Se esta torção vem só da laje ou da viga que se apoia nesta (torção de compatibilidade), a NBR 6118 permite reduzir a rigidez à torção das vigas a 15 % (14.6.6.2) ou desprezá-la (17.5.1.2). A opção fica na janela Concreto, em Configurações do concreto…, aba Modelo de cálculo: \"Rigidez à torção das vigas em 15 % da elástica\". A torção necessária ao equilíbrio, como a de uma marquise engastada na viga, continua inteira."));
         return steel.A90PerS;
     }
 
@@ -497,6 +502,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             catch (ArgumentException) { return (0, 1, criteria.Creep); } // vizinha com seção insuficiente: já reprova nela
         }
 
+        // Grelha fissurada: a análise já tem a rigidez de Branson de cada viga (e a do vão vizinho no giro do balanço), então
+        // a flecha dela entra com fator 1 e só leva a fluência.
+        var grid = criteria.CrackedGrid ? forces.CrackedDeflection(model, m.Id, qp) : null;
+        // δel fica a elástica com a rigidez integral: δ/δel é o fator que as lajes aplicam à parte da viga na flecha delas.
+        var integral = whole;
+        if (grid is not null)
+            (whole, turn, factor, support) = (Math.Abs(grid.Value), 0, 1, (0, 1, criteria.Creep));
         var immediate = (whole - turn) * factor + turn * support.Factor;
         var total = (whole - turn) * factor * (1 + own.Creep) + turn * support.Factor * (1 + support.Creep);
         // Viga com capa sem escora: o que a peça sozinha desce a mais, antes da parede.
@@ -512,8 +524,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var camber = criteria.Camber ? BeamDeflection.Camber(total, allowed, spanL) : 0;
         var u = (total - camber) / allowed;
         List<MemberCheck> checks = [new MemberCheck("FLECHA", camber > 0 ? $"Flecha total, com contraflecha de {(camber * 1000).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"))} mm" : "Flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, m.Length / 2, u,
-            Step("FLECHA", "Flecha total com fissuração e fluência", (turn > 0 ? "δ = [(δel − δg)·Ecs·Ic/(EI)eq + δg·kv]·(1 + αf)" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf)") + (erected > 0 ? " + δ1" : "") + (camber > 0 ? "; δ − δc ≤ δlim" : " ≤ δlim"), u,
-                Sym("δel", whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
+            Step("FLECHA", "Flecha total com fissuração e fluência", (grid is not null ? "δ = δfiss·(1 + αf)" : turn > 0 ? "δ = [(δel − δg)·Ecs·Ic/(EI)eq + δg·kv]·(1 + αf)" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf)") + (erected > 0 ? " + δ1" : "") + (camber > 0 ? "; δ − δc ≤ δlim" : " ≤ δlim"), u,
+                Sym("δfiss", grid is not null ? whole : double.NaN, "m", grid is null ? "" : $"flecha imediata da grelha recalculada com a rigidez de Branson de cada viga ({grid.Iterations} volta(s), "
+                    + (grid.Converged ? "convergiu" : $"sem convergir: mudança de {grid.Change:P1} na última") + ")"),
+                Sym("δel", grid is not null ? integral : whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
                 Sym("δg", turn > 0 ? turn : double.NaN, "m", "parte da flecha elástica que vem do giro do apoio do balanço"),
                 Sym("kv", turn > 0 ? support.Factor : double.NaN, "", support.Member > 0 ? $"Ecs·Ic/(EI)eq do vão vizinho, barra {support.Member}" : "giro do apoio sem viga que continue o balanço"),
                 Sym("M1", m1, "kN·m", "momento no apoio inicial"), Sym("M0", m0, "kN·m", "maior momento positivo"), Sym("M2", m2, "kN·m", "momento no apoio final"),
@@ -1182,14 +1196,21 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
     /// <summary>
     /// Viga paralela às vigotas biapoiadas (<see cref="SlabSystem.PinnedRibs"/>, ADR 00200): a capa do cálculo não tem flexão e leva a
-    /// ela só a faixa vizinha. Carvalho e Figueiredo Filho (3. ed., cap. 2) dão às duas paralelas (42 − 17λ) % da carga da laje, com
-    /// λ = largura/vão das vigotas até 2: a nota diz a faixa de laje que cabe a esta viga.
+    /// ela só a faixa vizinha. O cálculo soma a ela a faixa de <see cref="Reacao.Core.Preprocessing.JoistEdgeShare"/>, com a nota FAIXA_DA_VIGOTA; na laje em que
+    /// isso não é feito (fora do retângulo, sem viga na ponta das vigotas), a pendência diz a faixa a somar.
     /// </summary>
     private static IEnumerable<CriteriaIssue> BesidePinnedRibs(StructuralModel model, Member m)
     {
         var (dir, middle) = ((m.EndPoint - m.StartPoint).Normalized(), (m.StartPoint + m.EndPoint) * 0.5);
         var strips = new List<(int Plate, double Width)>();
-        foreach (var p in model.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { PinnedRibs: true, TwoWay: false }))
+        var pinned = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { PinnedRibs: true, TwoWay: false }).ToList();
+        if (pinned.Count == 0)
+            yield break;
+        var carried = Reacao.Core.Preprocessing.JoistEdgeShare.Of(model).Where(s => s.Member == m.Id && s.Width > 0).ToList();
+        if (carried.Count > 0)
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "FAIXA_DA_VIGOTA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+                $"As vigotas da laje {string.Join(" e da ", carried.Select(s => s.Plate).Distinct())} correm paralelas a esta viga. O cálculo já soma a ela a carga de uma faixa de {carried.GroupBy(s => s.Plate).Sum(g => g.Max(s => s.Width)):0.00} m, que a capa leva, e a tira das vigas em que as vigotas se apoiam."));
+        foreach (var p in pinned.Where(p => carried.All(s => s.Plate != p.Id)))
         {
             var ribs = (p.System!.Direction ?? (p.Outline[1] - p.Outline[0])).Normalized();
             if (Math.Abs(Vector3.Dot(ribs, dir)) < 0.999 || !p.Outline.Select((a, i) => (A: a, B: p.Outline[(i + 1) % p.Outline.Count]))
@@ -1197,7 +1218,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 continue;
             double Extent(Vector3 axis) => p.Outline.Max(o => Vector3.Dot(o, axis)) - p.Outline.Min(o => Vector3.Dot(o, axis));
             var (span, width) = (Extent(ribs), Extent(Vector3.Cross(PlaneGeometry.Normal(p.Outline), ribs)));
-            strips.Add((p.Id, width * (0.42 - 0.17 * Math.Min(width / span, 2)) / 2));
+            strips.Add((p.Id, Reacao.Core.Preprocessing.JoistEdgeShare.Width(width, span)));
         }
 
         if (strips.Count == 0)

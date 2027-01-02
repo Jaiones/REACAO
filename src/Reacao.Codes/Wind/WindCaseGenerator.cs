@@ -190,6 +190,14 @@ public static class WindCaseGenerator
         if (selected.Count == 0) throw new ArgumentException("Nenhum pano de carga para receber o vento.", nameof(panels));
 
         var warnings = new List<string>();
+        // Piso interno (laje de pavimento com outra cobertura em cima): não é cobertura e não pega vento. Com todos os panos
+        // no vento, as lajes dos andares recebiam a sucção do telhado e as paredes acima do 1º piso viravam platibanda.
+        var interior = InteriorPanels(selected);
+        if (interior.Count > 0 && interior.Count < selected.Count)
+        {
+            selected = selected.Except(interior).ToList();
+            warnings.AddPt($"Piso interno: {interior.Count} pano(s) horizontal(is) com cobertura em cima ficam sem vento (não são cobertura): {string.Join(", ", interior.Take(12).Select(p => $"P{p.Id}"))}{(interior.Count > 12 ? "…" : "")}.");
+        }
         if (code.Status != DataStatus.Reviewed) warnings.AddPt($"DADOS_A_CONFERIR: os dados da {code.Designation}:{code.Edition} ainda não foram conferidos.");
 
         var info = selected.Select(p => (Panel: p, Normal: PlaneGeometry.Normal(p.Outline), Center: Centroid(p.Outline))).ToList();
@@ -354,8 +362,18 @@ public static class WindCaseGenerator
         bool OnEdge(Vector3 n, Vector3 c) => Math.Abs(n.X) > 0.5
             ? Math.Min(Math.Abs(c.X - x0), Math.Abs(c.X - x1)) < 1e-3
             : Math.Min(Math.Abs(c.Y - y0), Math.Abs(c.Y - y1)) < 1e-3;
-        var parapets = multi is null ? aboveRoof.Where(i => OnEdge(i.Normal, i.Center)).ToList() : [];
-        var lanterns = multi is null ? aboveRoof.Except(parapets).ToList() : [];
+        // Volume elevado (caixa d'água, casa de máquinas, andar recuado): paredes acima da cobertura que, ligadas pelas
+        // pontas, olham para os quatro lados. A norma não cobre edificação com alturas diferentes; o volume recebe a Tabela 6
+        // dele mesmo (h = altura acima da cobertura, a × b da planta dele) com q na cota, como uma edificação sobre a laje.
+        // Como platibanda (muro curto, fora da Tabela 23) ou lanternim (sucção da zona do telhado nas duas faces), a face de
+        // barlavento não tinha pressão e a força no volume saía nula ou contra o vento (ADR 0120, decisão 25).
+        // O volume que ocupa a planta inteira é a própria edificação acima de um piso lançado como pano (fica como antes).
+        var raisedOf = multi is null ? RaisedVolumes(aboveRoof, code).Where(kv => kv.Value.X1 - kv.Value.X0 < lx - 1e-3 || kv.Value.Y1 - kv.Value.Y0 < ly - 1e-3)
+            .ToDictionary(kv => kv.Key, kv => kv.Value) : [];
+        foreach (var r in raisedOf.Values.Distinct())
+            warnings.AddPt($"Volume elevado de {r.X1 - r.X0:0.##} × {r.Y1 - r.Y0:0.##} m, {r.Top - r.Base:0.##} m acima da cobertura: as {r.Count} faces recebem a Tabela 6 do próprio volume, com q na cota e o Cpi da edificação; a norma não cobre alturas diferentes. Confira pelo túnel virtual OpenFOAM.");
+        var parapets = multi is null ? aboveRoof.Where(i => !raisedOf.ContainsKey(i.Panel) && OnEdge(i.Normal, i.Center)).ToList() : [];
+        var lanterns = multi is null ? aboveRoof.Except(parapets).Where(i => !raisedOf.ContainsKey(i.Panel)).ToList() : [];
         walls = walls.Except(parapets).Except(lanterns).ToList();
         if (lanterns.Count > 0)
             warnings.AddPt($"Lanternim: {lanterns.Count} face(s) vertical(is) acima da cobertura, dentro da planta, com o Ce da zona do telhado onde estão; o Cpe médio −2,0 da cobertura do lanternim (Nota 2 da Tabela 7) é só para telhas e fixações e não entra. No túnel virtual (lanternim de 4 m com faces de 1,5 m, malha média), a 90° a água de sotavento do lanternim deu −0,54 contra −0,40 do GHJ; confira pelo túnel virtual OpenFOAM.");
@@ -440,7 +458,9 @@ public static class WindCaseGenerator
         var wallSet = walls.Select(i => i.Panel).ToHashSet();
         if (opening is not null && !wallSet.Any(p => p.Id == opening.Panel))
             throw new ArgumentException($"A abertura dominante precisa estar num pano de parede (pano {opening.Panel}).", nameof(opening));
-        var outwardOf = info.ToDictionary(i => i.Panel, i => wallSet.Contains(i.Panel)
+        var outwardOf = info.ToDictionary(i => i.Panel, i => raisedOf.TryGetValue(i.Panel, out var rv)
+            ? i.Normal * Math.Sign(Vector3.Dot(i.Normal, i.Center - rv.Center))
+            : wallSet.Contains(i.Panel)
             ? Outward(i.Normal, i.Center)
             : lanterns.Any(l => l.Panel == i.Panel) ? i.Normal * Math.Sign(Vector3.Dot(i.Normal, i.Center - center))
             : multi?.Outward.GetValueOrDefault(i.Panel) ?? Up(i.Normal));
@@ -537,6 +557,19 @@ public static class WindCaseGenerator
             if (friction > 0 && frictionStart < l2)
                 warnings.AddPt($"Vento a {direction:0}°: atrito (6.1.5) com Cf = {friction:0.0#} além de {frictionStart:0.##} m da borda de barlavento (ℓ2 = {l2:0.##} m).");
             double WallCe(Vector3 point, double facing) => WallZone(point, facing).Ce;
+            (double Ce, string Zone) RaisedZone(RaisedVolume r, Vector3 point, double facing)
+            {
+                var (rx, ry, rh) = (r.X1 - r.X0, r.Y1 - r.Y0, r.Top - r.Base);
+                var (va, vb) = (Math.Max(rx, ry), Math.Min(rx, ry));
+                var along = rx >= ry ? Math.Abs(w.X) > 0.5 : Math.Abs(w.Y) > 0.5;
+                var s = Vector3.Dot(point - r.Center, w) + (along ? va : vb) / 2;
+                var vx = Math.Min(Math.Max(vb / 3, va / 4), 2 * rh);
+                var c = r.Ce;
+                var (ce, zone) = along
+                    ? facing < -0.5 ? (c.C0, "C") : facing > 0.5 ? (c.D0, "D") : s <= vx ? (c.A1B1, "A1/B1") : s <= va / 2 ? (c.A2B2, "A2/B2") : (c.A3B3 ?? c.A2B2, "A3/B3")
+                    : facing < -0.5 ? (c.A90, "A") : facing > 0.5 ? (c.B90, "B") : s <= Math.Min(2 * rh, vb / 2) ? (c.C1D1, "C1/D1") : (c.C2D2, "C2/D2");
+                return (ce, zone + " (volume elevado)");
+            }
             (double Ce, string Zone) WallZone(Vector3 point, double facing)
             {
                 var s = Vector3.Dot(point, w) - start;
@@ -589,7 +622,16 @@ public static class WindCaseGenerator
             // faixa de borda (EG, A1/B1) nas terças e longarinas do vão da ponta. Cortes em s = p·w − start.
             var bandsOf = new List<(double From, double S0, double S2)>?[info.Count];
             var dragBandsOf = new List<(double From, double Drag)>?[info.Count];
-            double[] cuts = [x, a / 2, Math.Min(2 * eave, b / 2), roofX, ra / 2, rb / 2];
+            double[] cuts = [x, a / 2, Math.Min(2 * eave, b / 2), roofX, ra / 2, rb / 2, .. raisedOf.Values.Distinct().SelectMany(RaisedCuts)];
+            // Faixas do volume elevado (A1/B1, A2/B2, C1/D1) em s da edificação.
+            IEnumerable<double> RaisedCuts(RaisedVolume r)
+            {
+                var (rx, ry, rh) = (r.X1 - r.X0, r.Y1 - r.Y0, r.Top - r.Base);
+                var (va, vb) = (Math.Max(rx, ry), Math.Min(rx, ry));
+                var along = rx >= ry ? Math.Abs(w.X) > 0.5 : Math.Abs(w.Y) > 0.5;
+                var s0 = Vector3.Dot(r.Center, w) - (along ? va : vb) / 2 - start;
+                return along ? [s0 + Math.Min(Math.Max(vb / 3, va / 4), 2 * rh), s0 + va / 2] : [s0 + Math.Min(2 * rh, vb / 2)];
+            }
             try
             {
                 Parallel.For(0, info.Count, k =>
@@ -610,7 +652,7 @@ public static class WindCaseGenerator
                         }
                         if (isWall)
                         {
-                            var (ce, zone) = WallZone(point, facing);
+                            var (ce, zone) = raisedOf.TryGetValue(panel, out var rv) ? RaisedZone(rv, point, facing) : WallZone(point, facing);
                             if (facing > -0.5 && reentrant.Contains(panel)) (ce, zone) = (wallSuction, zone + " (canto reentrante)");
                             zones.Add(zone);
                             return ce;
@@ -676,7 +718,11 @@ public static class WindCaseGenerator
             {
                 if (Math.Abs(Vector3.Dot(normal, w)) < 0.5) continue;
                 var o = panel.Outline;
-                var length = o.Max(p => Vector3.Dot(p, across)) - o.Min(p => Vector3.Dot(p, across));
+                // ℓ da Tabela 23 é o da platibanda inteira naquela face, não o do pano: dividida em panos curtos, cada um
+                // ficava abaixo de ℓ/ha = 1 e sem vento.
+                var line = parapets.Where(j => Vector3.Dot(j.Normal, normal) * Vector3.Dot(j.Normal, normal) > 0.99
+                    && Math.Abs(Vector3.Dot(j.Center - panel.Outline[0], normal)) < 1e-3).SelectMany(j => j.Panel.Outline).ToList();
+                var length = line.Max(p => Vector3.Dot(p, across)) - line.Min(p => Vector3.Dot(p, across));
                 var top = o.Max(p => p.Z);
                 var cf = ParapetCf(code, length, top - o.Min(p => p.Z), warnings);
                 if (cf > 0) parapetLoads.Add((panel, cf * Q(top) * Vector3.Dot(w, normal)));
@@ -714,13 +760,15 @@ public static class WindCaseGenerator
                 if (found[k] is not { } t) continue;
                 var isWall = wallSet.Contains(t.Panel);
                 var lantern = lanterns.Any(l => l.Panel == t.Panel);
-                var (kind, table) = isWall ? ("parede", globalDrag is null ? "6.2.2, Tabela 6" : "6.1.2, força de arrasto global, sem Cpi")
+                var (kind, table) = raisedOf.ContainsKey(t.Panel) ? ("parede de volume elevado", "6.2.2, Tabela 6 do próprio volume (ADR 0120, decisão 25)")
+                    : isWall ? ("parede", globalDrag is null ? "6.2.2, Tabela 6" : "6.1.2, força de arrasto global, sem Cpi")
                     : multi is not null ? (multi.Raised.Any(r => r.Panel == t.Panel) ? "face vertical de telhado múltiplo" : "telhado múltiplo", "Tabela 12")
                     : lantern ? ("lanternim", oneSlope ? "Tabela 8 (zona do telhado)" : "Tabela 7 (zona do telhado)")
                     : ("telhado", oneSlope ? "Tabela 8" : "Tabela 7");
                 var fv = near.Count > 0 ? "; com fv (6.4.4)" : "";
                 if (!isWall && multi is null && nonRectangular) fv += "; planta não retangular: zonas de sucção com a maior sucção da tabela";
                 if (!isWall && longShed && !roofAlpha0) fv += "; galpão comprido (a/b ≥ 4): Ce no mínimo do túnel virtual, não o da tabela (decisão de 26/12)";
+                if (!isWall && multi is not null && multi.ShedRaised(t.Centroid, t.Outward, w)) fv += "; shed com vento pelas costas das faces verticais: água de barlavento e água do último tramo no mínimo do túnel virtual (−0,65 e −0,30), não o da tabela (decisão de 01/01/2027)";
                 if (zonesOf[k]!.Contains("beiral")) fv += "; no beiral, Ce menos o Ce da parede abaixo e sem Cpi (Nota 1 da Tabela 7)";
                 var q0 = isWall ? t.S2 : qTop;
                 trace.Add(new WindPanelTrace(direction, t.Panel.Id, kind, $"{code.Designation}:{code.Edition}, {table}, α = {(alpha0 ? 0 : 90)}°{fv}",
@@ -829,12 +877,52 @@ public static class WindCaseGenerator
 
     // Telhado múltiplo reconhecido (Tabelas 10 a 12): `Spans` tramos iguais ao longo de `Across`, cumeeiras perpendiculares
     // a ele; nos assimétricos as águas íngremes (ou verticais) olham para −Across.
+    private sealed record RaisedVolume(double X0, double X1, double Y0, double Y1, double Base, double Top, int Count, WallPressureCoefficients Ce)
+    {
+        public Vector3 Center => new((X0 + X1) / 2, (Y0 + Y1) / 2, (Base + Top) / 2);
+    }
+
+    // Grupos de paredes acima da cobertura ligadas pelas pontas em planta; o grupo com parede nos quatro lados do seu
+    // retângulo fecha um volume.
+    private static Dictionary<LoadPanel, RaisedVolume> RaisedVolumes(List<(LoadPanel Panel, Vector3 Normal, Vector3 Center)> above, Nbr6123 code)
+    {
+        var result = new Dictionary<LoadPanel, RaisedVolume>();
+        var group = Enumerable.Range(0, above.Count).ToArray();
+        int Find(int i) => group[i] == i ? i : group[i] = Find(group[i]);
+        bool Touch(LoadPanel p, LoadPanel q) => p.Outline.Any(u => q.Outline.Any(v => Math.Abs(u.X - v.X) < 1e-3 && Math.Abs(u.Y - v.Y) < 1e-3));
+        for (var i = 0; i < above.Count; i++)
+            for (var j = i + 1; j < above.Count; j++)
+                if (Touch(above[i].Panel, above[j].Panel)) group[Find(i)] = Find(j);
+        foreach (var g in Enumerable.Range(0, above.Count).GroupBy(Find).Select(g => g.Select(k => above[k]).ToList()))
+        {
+            if (g.Count < 4) continue;
+            var pts = g.SelectMany(i => i.Panel.Outline).ToList();
+            var (x0, x1, y0, y1) = (pts.Min(p => p.X), pts.Max(p => p.X), pts.Min(p => p.Y), pts.Max(p => p.Y));
+            var (bottom, top) = (pts.Min(p => p.Z), g.Max(i => WallTop(i.Panel.Outline)));
+            // Cada lado precisa de parede (a normal só não distingue os lados opostos): as quatro bordas do retângulo.
+            bool Side(bool alongX, double at) => g.Any(i => Math.Abs(alongX ? i.Normal.X : i.Normal.Y) > 0.5 && Math.Abs((alongX ? i.Center.X : i.Center.Y) - at) < 1e-3);
+            if (!(Side(true, x0) && Side(true, x1) && Side(false, y0) && Side(false, y1))) continue;
+            var (va, vb) = (Math.Max(x1 - x0, y1 - y0), Math.Min(x1 - x0, y1 - y0));
+            var ce = code.Coefficients.Walls(Math.Min(top - bottom, 6 * vb), vb, Math.Min(va, 4 * vb));
+            var r = new RaisedVolume(x0, x1, y0, y1, bottom, top, g.Count, ce);
+            foreach (var i in g) result[i.Panel] = r;
+        }
+        return result;
+    }
+
     private static double ParapetCf(Nbr6123 code, double length, double height, List<string> warnings)
     {
         try
         {
             // Sem saber se as platibandas fecham nos cantos, vale o maior Cf das duas condições de extremidade.
             return new[] { false, true }.Max(ends => code.Coefficients.WallOrPlate(length, height, 0, ends).Single(f => f.AlphaDegrees == 90).Cf);
+        }
+        catch (Exception ex) when (ex is ArgumentOutOfRangeException or NotSupportedException && length < height && length > 0)
+        {
+            // Mais alta que comprida: fora da Tabela 23 (ℓ/ha ≥ 1); fica o Cf de ℓ/ha = 1, o menor da tabela, em vez de nada.
+            var text = $"Platibanda de {length:0.##} × {height:0.##} m: fora da Tabela 23 (ℓ/ha < 1), usado o Cf de ℓ/ha = 1.";
+            lock (warnings) if (!warnings.Contains(text)) warnings.Add(text);
+            return ParapetCf(code, height, height, warnings);
         }
         catch (Exception ex) when (ex is ArgumentOutOfRangeException or NotSupportedException)
         {
@@ -882,11 +970,29 @@ public static class WindCaseGenerator
             var k = Math.Clamp((int)Math.Floor((Vector3.Dot(point, u) - lo) / ((hi - lo) / Spans)), 0, Spans - 1);
             var (first, second) = k == 0 ? ("a*", "b*") : k == Spans - 1 ? ("x*", "z*") : k == 1 ? ("c*", "d*") : ("m*", "n*");
             var table = Code.Coefficients.MultiSpan(Type, Theta, alpha).Ce;
-            var ce = table[Vector3.Dot(outward, u) < 0 ? first : second];
+            var label = Vector3.Dot(outward, u) < 0 ? first : second;
+            var ce = table[label];
+            // Shed com vento pelas costas das faces verticais (α = 180°): o túnel virtual (malha média, 10H) deu −0,64 na água de
+            // barlavento (z*) e −0,26 na água do último tramo (b*), contra −0,2 e −0,1 da Tabela 12 (decisão do João em 01/01/2027, ADR 0120).
+            if (ShedRaised(label, alpha)) return Math.Min(ce, label == "z*" ? ShedFirst : ShedSecond);
             // Túnel virtual (duas naves simétricas, θ ≈ 11°): a água de barlavento das naves seguintes deu −0,48 a −0,53
             // contra −0,28 da tabela; leva ao menos o Ce de b* (a favor da segurança, ADR 0120).
             return Type == MultiSpanRoof.Symmetric && k > 0 && Vector3.Dot(outward, u) < 0 ? Math.Min(ce, table["b*"]) : ce;
         }
+
+        public const double ShedFirst = -0.65, ShedSecond = -0.30;
+
+        /// <summary>Verdadeiro quando o pano leva o Ce do túnel do shed (vento pelas costas das faces verticais, z* ou b*).</summary>
+        public bool ShedRaised(Vector3 point, Vector3 outward, Vector3 wind)
+        {
+            if (Type != MultiSpanRoof.VerticalFace || Math.Abs(Vector3.Dot(wind, Across)) < 0.5 || Vector3.Dot(wind, Across) > 0) return false;
+            var (lo, hi) = Range(Across);
+            var k = Math.Clamp((int)Math.Floor((Vector3.Dot(point, Across) - lo) / ((hi - lo) / Spans)), 0, Spans - 1);
+            var inclined = Vector3.Dot(outward, Across) >= 0;
+            return inclined && (k == 0 || k == Spans - 1);
+        }
+
+        private bool ShedRaised(string label, double alpha) => Type == MultiSpanRoof.VerticalFace && alpha == 180 && label is "z*" or "b*";
 
         private (double Min, double Max) Range(Vector3 u)
         {
@@ -1080,8 +1186,19 @@ public static class WindCaseGenerator
                 load.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}°, carregamento {loading} (Tabela {(oneSlope ? "24" : "25")}), q = {q:0.###} kN/m².");
                 foreach (var (panel, normal, _) in roofs)
                 {
+                    var sgn = Math.Sign(Vector3.Dot(normal, Up(normal)));
                     var pushDown = AreaAverage(panel.Outline, p => q * down(panel, normal, p));
-                    load.Add(new PanelLoad(panel.Id, -pushDown * Math.Sign(Vector3.Dot(normal, Up(normal))), LoadDirection.LocalZ));
+                    // Tabela 24: variação linear de barlavento a sotavento em oito faixas (formato 65), para a terça da borda não
+                    // ficar com a média do pano.
+                    PanelLoadBands? bands = null;
+                    if (oneSlope && Bands(panel.Outline, w, start, Enumerable.Range(1, 7).Select(i => depth * i / 8),
+                            p => (q * down(panel, normal, p), 0, 0)) is { } parts)
+                    {
+                        pushDown = parts.Sum(x => x.Avg.S0 * x.Area) / parts.Sum(x => x.Area);
+                        if (pushDown != 0)
+                            bands = new PanelLoadBands(w, parts.Select(x => new PanelLoadBand(start + x.From, -x.Avg.S0 * sgn)).ToList(), -pushDown * sgn);
+                    }
+                    load.Add(new PanelLoad(panel.Id, -pushDown * sgn, LoadDirection.LocalZ) { Bands = bands });
                     trace.Add(new WindPanelTrace(direction, panel.Id, "cobertura isolada", $"Tabela {(oneSlope ? "24" : "25")}", $"carregamento {loading}", pushDown / q, q));
                 }
                 cases.Add(new WindCase(load, direction, 0));
@@ -1187,6 +1304,20 @@ public static class WindCaseGenerator
                 for (var j = 0; i + j <= n; j++)
                     yield return p0 + e1 * ((double)i / n) + e2 * ((double)j / n);
         }
+    }
+
+    /// <summary>
+    /// Panos horizontais ou inclinados com outro pano horizontal ou inclinado mais de 0,5 m acima do centro deles, dentro da
+    /// planta desse outro (retângulo envolvente): lajes de pavimento e fundo de caixa d'água. Ficam fora do vento.
+    /// </summary>
+    public static IReadOnlyList<LoadPanel> InteriorPanels(IEnumerable<LoadPanel> panels)
+    {
+        var flat = panels.Where(p => p.Outline.Count >= 3 && Math.Abs(PlaneGeometry.Normal(p.Outline).Z) >= 0.05)
+            .Select(p => (Panel: p, Center: Centroid(p.Outline))).ToList();
+        return flat.Where(r => flat.Any(o => o.Panel != r.Panel && o.Panel.Outline.Min(v => v.Z) > r.Center.Z + 0.5
+                && r.Center.X > o.Panel.Outline.Min(v => v.X) + 1e-3 && r.Center.X < o.Panel.Outline.Max(v => v.X) - 1e-3
+                && r.Center.Y > o.Panel.Outline.Min(v => v.Y) + 1e-3 && r.Center.Y < o.Panel.Outline.Max(v => v.Y) - 1e-3))
+            .Select(r => r.Panel).ToList();
     }
 
     private static Vector3 Centroid(IReadOnlyList<Vector3> outline) =>

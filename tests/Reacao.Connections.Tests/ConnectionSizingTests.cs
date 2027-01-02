@@ -27,6 +27,36 @@ public class ConnectionSizingTests
             new[] { new SectionForces(0, 0, 0, 50, 0, start, 0), new SectionForces(6, 0, 0, -50, 0, end, 0) };
     }
 
+    /// <summary>
+    /// W 200 × 15,0 na alma do pilar W 150 × 22,5 (d = 152, t_f = 6,6, t_w = 5,8 mm): entre as mesas há 138,8 mm, e as duas abas
+    /// de 76 mm com a alma de 4,3 mm no meio pedem 156,3; a chapa de extremidade de 180 mm também não cabe. Fica a chapa de
+    /// cisalhamento, com 6,3 mm: a de 9,5 mm puncionaria a alma do pilar (SCI P358, Check 10:
+    /// 5,8·400/(250·1,35) = 6,9 mm no MR250).
+    /// </summary>
+    [Fact]
+    public void Viga_na_alma_de_pilar_estreito_sai_com_chapa_fina()
+    {
+        var model = new StructuralModel();
+        var top = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 0), top, ShedAccessoriesTests.S("W 150 x 22,5"), ShedAccessoriesTests.Steel));
+        model.AddMember(new Member(2, top, model.AddNode(3, 0, 5, 3), ShedAccessoriesTests.S("W 200 x 15,0"), ShedAccessoriesTests.Steel)
+        {
+            ConnectionAtStart = new EndConnection(My: 0, Mz: 0), ConnectionAtEnd = new EndConnection(My: 0, Mz: 0),
+        });
+        var angles = ConnectionDefaults.DoubleAngle(model, 1, 1, 1, 2, SupportFace.ColumnWeb);
+        var (needed, free) = ConnectionChecks.TooWide(model, angles)!.Value;
+        Assert.Equal(0.1563, needed, 4);
+        Assert.Equal(0.1388, free, 4);
+        Assert.Contains("não cabe entre as mesas", ConnectionChecks.Check(model, angles, 20).Problem, StringComparison.Ordinal);
+        Assert.Null(ConnectionChecks.TooWide(model, ConnectionDefaults.DoubleAngle(model, 1, 1, 1, 2))); // na mesa não há o limite
+
+        var ranked = ConnectionChoices.Rank(model, new Forces(20), new Junction(1, 1, 2, SupportFace.ColumnWeb));
+        var plate = Assert.IsType<ShearPlateConnection>(ranked[0].Connection);
+        Assert.True(ranked[0].Ok);
+        Assert.Equal(0.0063, plate.Plate.Thickness, 9);
+        Assert.All(ranked.Where(r => r.Name is "DoubleAngle" or "EndPlate"), r => Assert.Equal("não cabe entre as mesas do pilar", r.Reason));
+    }
+
     [Fact]
     public void Rigidas_do_mesmo_grupo_saem_iguais_pela_de_maior_esforco()
     {

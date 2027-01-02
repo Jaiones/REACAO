@@ -40,6 +40,9 @@ public static partial class AssistantReports
             m.Marks.Count > 0)).ToList();
         var total = members.Count == 0 ? null : new ConcreteTotal(R(q.Volume), R(q.Formwork), R(q.SteelMass, 1), R(q.Rate, 1),
             [.. q.Summary.Select(l => new BarTotal(Math.Round(l.Diameter * 1000, 1), R(l.Length, 2), R(l.Mass, 1)))]);
+        var rafts = SlabChecks.RaftSoil(model, set).Where(r => !r.Ok).ToDictionary(r => r.Plate, r => r.Error
+            ?? (r.PressureOk ? $"Não atende: só {r.Contact * 100:0} % do radier em contato com o solo na {r.ContactCombination}, menos de 2/3 (NBR 6122:2019, 7.6.2)."
+                : $"Não atende: tensão no solo de {r.Pressure:0.0} kN/m², acima da admissível de {r.Limit:0.0} kN/m², na {r.Combination}."));
         var slabs = flexure.Select(s => new SlabInfo(s.Plate, s.Name, R(s.Thickness * 1000, 1),
             R(s.MdBottomX, 2), R(s.MdBottomY, 2), R(s.MdTopX, 2), R(s.MdTopY, 2),
             Cm2(s.AsBottomX), Cm2(s.AsBottomY), Cm2(s.AsTopX), Cm2(s.AsTopY), Cm2(s.AsMinBottom), Cm2(s.AsMinTop),
@@ -47,7 +50,8 @@ public static partial class AssistantReports
                 : s.NeedsCompressionSteel ? "Não atende: pede armadura de compressão (14.6.4.3); aumente a espessura."
                 : s.NoBars ? "Não atende: nenhuma bitola até h/8 (20.1) cobre a armadura; aumente a espessura."
                 : s.ShearUtilization > 1 + 1e-9 ? $"Não atende: cortante sem estribos VSd/VRd1 = {s.ShearUtilization:0.00} (19.4.1); aumente a espessura."
-                : s.InterfaceUtilization > 1 + 1e-9 ? $"Não atende: contato da pré-laje com a capa τSd/τRd = {s.InterfaceUtilization:0.00} (NBR 9062:2017, 6.3.3); aumente a espessura." : null))
+                : s.InterfaceUtilization > 1 + 1e-9 ? $"Não atende: contato da pré-laje com a capa τSd/τRd = {s.InterfaceUtilization:0.00} (NBR 9062:2017, 6.3.3); aumente a espessura."
+                : rafts.GetValueOrDefault(s.Plate)))
         {
             Adotadas = s.Error is null ? Adopted(model, s) : [],
             Observacao = s.GammaN > 1 ? $"Laje em balanço: esforços com γn = {s.GammaN:0.00} (NBR 6118:2023, Tabela 13.2)."

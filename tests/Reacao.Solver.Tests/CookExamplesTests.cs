@@ -157,6 +157,47 @@ public class CookExamplesTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// O modelo de análise divide o vão das barras coladas em eixos diferentes até 8 trechos ou mais, com nós comuns às duas
+    /// barras: o mesmo balanço de Cook (3. ed., p. 221) com n trechos lançados sai com N = n·⌈8/n⌉ trechos, e a flecha com o
+    /// erro de 1/N² (antes, a segunda barra pulava os cortes da primeira e ficava inteira). As cargas seguem nos trechos.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 8)]
+    [InlineData(3, 9)]
+    [InlineData(4, 8)]
+    [InlineData(8, 8)]
+    public void Modelo_de_analise_divide_as_barras_excentricas_em_8(int n, int expected)
+    {
+        const double b = 0.1, h = 0.2, length = 4, q = 10, e = 20e6;
+        var mat = new Material("m", e, 0, 1e7);
+        var sec = new Section("s", b * h, b * h * h * h / 12, h * b * b * b / 12, 1e-4);
+        var m = new StructuralModel();
+        Node[] nodes = [.. Enumerable.Range(0, n + 1).Select(i => m.AddNode(i + 1, length * i / n, 0, 0))];
+        var load = m.AddLoadCase(new LoadCase("q"));
+        for (var i = 0; i < n; i++)
+        {
+            var top = m.AddMember(new Member((2 * i) + 1, nodes[i], nodes[i + 1], sec, mat));
+            // A de baixo desenhada ao contrário: os cortes são os mesmos nós.
+            m.AddMember(new Member((2 * i) + 2, nodes[i + 1], nodes[i], sec, mat) { OffsetAtStart = new(0, 0, -h), OffsetAtEnd = new(0, 0, -h) });
+            load.Add(new MemberUniformLoad(top, LoadDirection.GlobalZ, -q));
+        }
+
+        m.AddSupport(Support.Fixed(nodes[0]));
+        Assert.Equal(n < 8, Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(m));
+
+        var analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(m);
+        var pieces = analysis.MemberPieces;
+        Assert.Equal(n < 8 ? expected / n : 1, pieces.TryGetValue(1, out var p1) ? p1.Count : 1);
+        Assert.Equal(n < 8 ? expected / n : 1, pieces.TryGetValue(2, out var p2) ? p2.Count : 1);
+        Assert.Equal(2 * expected, analysis.Model.Members.Count);
+        Assert.DoesNotContain(ModelValidator.Validate(analysis.Model), i => i.Diagnostic.Code == "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS");
+
+        var r = LinearStaticAnalysis.Run(analysis.Model, analysis.Model.LoadCases[0]);
+        double exact = q * Math.Pow(length, 4) / (8 * e * b * Math.Pow(2 * h, 3) / 12);
+        TestModels.Near(1 + (1.0 / (expected * expected)), -r.Displacement(n + 1).Uz / exact, relative: 1e-6);
+    }
+
+    /// <summary>
     /// Cada vão conta sozinho: dois vãos de 4 elementos separados por um pilar dão dois avisos, e não um conjunto de 8.
     /// Barras no mesmo eixo continuam acusadas como sobrepostas.
     /// </summary>

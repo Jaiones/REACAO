@@ -76,6 +76,16 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
     /// </summary>
     public bool Hinged { get; init; }
 
+    /// <summary>
+    /// Radier: coeficiente de reação vertical do solo sob a laje (kN/m³), base de Winkler que só empurra a laje (descola onde ela
+    /// levanta); nulo = sem solo. Na horizontal o solo entra com metade dele (Barkan, <i>Dynamics of Bases and Foundations</i>,
+    /// McGraw-Hill, 1962: Cτ ≈ 0,5·Cu).
+    /// </summary>
+    public double? FoundationModulus { get; init; }
+
+    /// <summary>Radier: tensão admissível do solo em serviço (kN/m²), como na sapata; nulo = a tensão no solo fica sem verificação.</summary>
+    public double? SoilPressure { get; init; }
+
     /// <summary>Cabos de pós-tração (formato 35, ADR 0259), só na laje; nulo = nenhum.</summary>
     public IReadOnlyList<SlabTendon>? Tendons { get; init; }
 
@@ -114,6 +124,21 @@ public sealed record Plate(int Id, IReadOnlyList<Vector3> Outline, double Thickn
         if (!(TwistFactor > 0 && TwistFactor <= 1))
         {
             errors.Add($"Placa {Id}: o fator de rigidez à torção vai de 0 (exclusive) a 1.");
+        }
+
+        if (FoundationModulus is { } soil && !(soil > 0 && double.IsFinite(soil)))
+        {
+            errors.Add($"Placa {Id}: o coeficiente de reação do solo precisa ser maior que zero.");
+        }
+
+        if (SoilPressure is { } allowable && !(allowable > 0 && double.IsFinite(allowable)))
+        {
+            errors.Add($"Placa {Id}: a tensão admissível do solo precisa ser maior que zero.");
+        }
+
+        if (FoundationModulus is not null && (Kind == PlateKind.Wall || IsVertical(Outline) || Outline.Any(p => Math.Abs(p.Z - Outline[0].Z) > 1e-6) || System is { IsSolid: false }))
+        {
+            errors.Add($"Placa {Id}: só a laje maciça e horizontal se apoia no solo.");
         }
 
         if (MeshSize <= 0)

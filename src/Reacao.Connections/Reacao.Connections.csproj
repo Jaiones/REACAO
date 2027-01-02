@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Reacao.Connections.Tests" />
+    <InternalsVisibleTo Include="Reacao.App.Tests" />
   </ItemGroup>
 
 </Project>

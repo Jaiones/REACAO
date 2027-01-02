@@ -46,7 +46,23 @@ public sealed class ResultDesignForces : IDesignForces
     public ResultSet Set { get; }
 
     /// <inheritdoc/>
-    public object Analysis => Set;
+    public object Analysis => _levers is null ? Set : this;
+
+    // Pórtico das vigas alavanca experimentado no lugar do calculado.
+    private LeverFrames? _levers;
+
+    /// <inheritdoc/>
+    public IDesignForces? WithLeverHeight(int foundation, double height)
+    {
+        if (LeverFrames.Of(Set).WithHeight(Set, foundation, height) is not { } levers)
+            return null;
+        var copy = (ResultDesignForces)MemberwiseClone();
+        (copy._levers, copy._stations, copy._stored) = (levers, new(), 0);
+        return copy;
+    }
+
+    public IReadOnlyList<Codes.Concrete.Foundations.FoundationLoad> FoundationLoads(StructuralModel model, Foundation foundation) =>
+        FoundationChecks.Loads(model, foundation, Set, this)(foundation.Columns[0].Node);
 
     /// <inheritdoc/>
     public bool? SecondOrder => Set.SecondOrder;
@@ -194,7 +210,7 @@ public sealed class ResultDesignForces : IDesignForces
         var (piece, at) = result.Locate(memberId, x);
         var f = result.State!.InternalForcesAt(piece, at);
         if (combination is not null)
-            f = LeverFrames.Of(Set).Add(f, combination, piece, at);
+            f = CollectorForces.Of(Set).Add((_levers ?? LeverFrames.Of(Set)).Add(f, combination, piece, at), combination, piece, at);
         var n = f.N;
         // Redução linear por cima da combinação: em P-Delta a parcela tirada é a de 1ª ordem do caso.
         if (combination is not null && _reduction.TryGetValue(piece, out var cuts) && _factors.TryGetValue(combination, out var factors))
@@ -279,6 +295,9 @@ public sealed class ResultDesignForces : IDesignForces
     /// entre as pontas do grupo (ou da peça, ADR 00197): deslocamento menos o da corda no mesmo ponto, sem a parcela ao longo da corda.
     /// Amostra a linha elástica em L/20 de cada barra.
     /// </summary>
+    public CrackedDeflection? CrackedDeflection(StructuralModel document, int memberId, string combination) =>
+        CrackedGrid.Deflection(document, Set, memberId, combination);
+
     public double? Deflection(int memberId, string combination) => Measure(memberId, _states.GetValueOrDefault(combination).Result)?.Total;
 
     /// <summary>A flecha de <see cref="Deflection"/> projetada nos eixos locais z e y da barra (maior de cada um).</summary>

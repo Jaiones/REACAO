@@ -216,16 +216,26 @@ public sealed partial class FoundationsViewModel : ObservableObject
             try
             {
                 var mesh = !FourPiles && row.Position is ("a" or "b" or CapBars.TopA or CapBars.TopB);
-                var bars = mesh ? FoundationDesigner.MeshBars(row.Required!.Value / 1e4, width - 2 * v[2], office.FootingBarDiameters) : null;
-                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, office.Aggregate, office.FootingBarDiameters);
+                var area = row.Required!.Value / 1e4 / rows;
                 // Os lados se cruzam um por cima do outro: o de cima tem menos altura útil e pede mais aço.
-                if (ring && Parse(H) is { } h)
+                var wrap = Bars.FirstOrDefault(r => r.Position == CapBars.Suspension) is { Required: > 0 } hanger ? (Parse(hanger.Diameter) ?? 0) / 1000 : 0;
+                double Factor(ChosenBars x) => ring && Parse(H) is { } h ? CapBars.SideFactor(new(CapBars.Sides, x.Diameter, x.Count * rows), rows, h, v[2], v[3], wrap, office.Aggregate) : 1;
+                ChosenBars? Choose(double more, IReadOnlyList<double> diameters)
                 {
-                    var wrap = Bars.FirstOrDefault(r => r.Position == CapBars.Suspension) is { Required: > 0 } hanger ? (Parse(hanger.Diameter) ?? 0) / 1000 : 0;
-                    var factor = CapBars.SideFactor(new(CapBars.Sides, bars.Diameter, bars.Count * rows), rows, h, v[2], v[3], wrap, office.Aggregate);
-                    bars = BarChoice.ForArea(row.Required!.Value / 1e4 / rows * factor, width, v[2], stirrup: 0, office.Aggregate, office.FootingBarDiameters);
+                    try
+                    {
+                        ChosenBars Fit(double k) => BarChoice.ForArea(area * more * k, width, v[2], stirrup: 0, office.Aggregate, diameters);
+                        return mesh && FoundationDesigner.MeshBars(area * more, width - 2 * v[2], diameters) is { } spread ? spread : Fit(1) is var x && ring ? Fit(Factor(x)) : x;
+                    }
+                    catch (ArgumentException) when (more > 1) { return null; } // a bitola não cabe na faixa
                 }
 
+                // No bloco, a barra também ancora da face de dentro da estaca à ponta: quando a mais leve não chega, mais barras ou mais finas.
+                double Share(double phi) => _checked is { } last ? FoundationDesigner.TieShare(last.Record, last.Result, row.Position, phi) : 1;
+                var bars = Choose(1, office.FootingBarDiameters)!;
+                if (Share(bars.Diameter) * bars.Area < area * Factor(bars) * (1 - 1e-9))
+                    bars = office.FootingBarDiameters.Where(phi => Share(phi) > 0).Select(phi => Choose(Math.Max(1 / Share(phi), 1 + 1e-9), [phi])).OfType<ChosenBars>()
+                        .OrderBy(x => x.Layers > 2).ThenBy(x => x.Area).FirstOrDefault() ?? bars;
                 row.Diameter = Num(bars.Diameter * 1000);
                 row.Count = (bars.Count * rows).ToString(CultureInfo.InvariantCulture);
                 row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
@@ -400,6 +410,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
     partial void OnNodeChanged(string value)
     {
         ClearChecks();
+        // O segundo pilar era do nó anterior: ficava, e a divisa seguinte saía com a alavanca na diagonal (casa pela tela, 02/01/2027).
+        Node2 = "";
+        if (IsPair && int.TryParse(value.Trim(), out var node) && _document.Supports.ContainsKey(node))
+            StartPair(node);
         if (_loadsFrom is { } from && from.Node != value.Trim())
         {
             Loads.Clear();
@@ -848,7 +862,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             // Sem o nó do outro pilar não há eixo em planta: fica só o pré-dimensionamento.
             SelectedCheck = Checks.FirstOrDefault();
-            Summary = _l["foundations.pair.done"];
+            Summary = _l["foundations.pair.done"] + (IsEdge ? _leverHint : "");
             return;
         }
 
@@ -904,7 +918,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         ShowPileCapacity(record);
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
-        Summary = errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails);
+        Summary = (errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails)) + (IsEdge ? _leverHint : "");
         ShowGoverning(result);
         if (draw)
             Detail = DetailOf(model, record);

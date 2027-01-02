@@ -1,3 +1,5 @@
+using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Columns;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 
@@ -35,16 +37,35 @@ public static partial class FoundationDesigner
     // Nas bielas e tirantes do ELU o peso do pilarete solicita: entra em N com 1,4.
     private static FoundationLoad OnStruts(FoundationLoad l) => l.PedestalWeight > 0 ? l with { N = l.N + 1.4 * l.PedestalWeight } : l;
 
+    // Esforços na base do pilarete, no eixo do pilar: desfaz a passagem para o centro da sapata e soma o peso dele ÷ 1,2.
+    private static List<FoundationLoad> OnPedestal(Foundation f, IEnumerable<FoundationLoad> below)
+    {
+        var (oa, ob) = f.Kind == FoundationKind.Footing ? OffsetAxes(f) : (0, 0);
+        return [.. below.Where(l => l.Ultimate).Select(l => l with { N = l.N + FavorableWeight * l.PedestalWeight, Ma = l.Ma + oa * l.N, Mb = l.Mb + ob * l.N })];
+    }
+
+    /// <summary>Armadura do pilarete de <paramref name="f"/> com os esforços do topo dele: a mesma da verificação PILARETE, para o desenho e a lista de ferros.</summary>
+    /// <param name="top">Os mesmos esforços de <see cref="Check"/>; vazio = a armadura mínima.</param>
+    public static PedestalRebar PedestalBars(Foundation f, double height, IEnumerable<FoundationLoad> top)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        var c = f.Columns[0];
+        return PedestalBars(c.Ap, c.Bp, f.Cover, f.Fck, height, OnPedestal(f, top.Select(l => BelowPedestal(l, c.Ap, c.Bp, height)))).Bars;
+    }
+
     /// <summary>
-    /// Armadura do pilarete de ap × bp (m) com cobrimento <paramref name="cover"/>: a mínima de pilar, 0,4 % Ac e
-    /// 0,15·Nd/fyd (17.3.5.3.1), e, em cada face, a tração dos chumbadores e do momento na base, T = M/z − N/2, com z
-    /// entre as faces (CA-50). Barras de 10 a 20 mm (a de menor área de aço), φt ≥ 5 mm e φ/4, s ≤ 20 cm, menor lado e 12φ (18.4.2 e 18.4.3).
+    /// Armadura do pilarete de ap × bp × altura (m) com cobrimento <paramref name="cover"/>: a mínima de pilar, 0,4 % Ac e
+    /// 0,15·Nd/fyd (17.3.5.3.1), em cada face a tração dos chumbadores e do momento na base, T = M/z − N/2, com z
+    /// entre as faces (CA-50), e a seção inteira à flexão composta oblíqua com 2ª ordem (<see cref="PedestalDemands"/>).
+    /// Barras de 10 a 20 mm (a de menor área de aço), φt ≥ 5 mm e φ/4, s ≤ 20 cm, menor lado e 12φ (18.4.2 e 18.4.3), e o passo que a cortante pedir.
     /// </summary>
     /// <param name="loads">Esforços na base do pilarete (ver <see cref="BelowPedestal"/>); só os do ELU contam.</param>
     public static (PedestalRebar Bars, double Minimum, double TensionA, double TensionB, string Combination) PedestalBars(
-        double ap, double bp, double cover, IEnumerable<FoundationLoad> loads)
+        double ap, double bp, double cover, double fck, double height, IEnumerable<FoundationLoad> loads)
     {
         var ultimate = loads.Where(l => l.Ultimate).ToList();
+        var concrete = new ConcreteDesignParameters(fck / 1000);
+        var demands = PedestalDemands(ap, bp, height, ultimate, concrete);
         var nd = ultimate.Select(l => l.N).DefaultIfEmpty(0).Max();
         var minimum = Math.Max(0.004 * ap * bp, 0.15 * nd / PedestalFyd);
         (PedestalRebar Bars, double Minimum, double TensionA, double TensionB, string Combination)? best = null;
@@ -66,19 +87,90 @@ public static partial class FoundationDesigner
             {
                 var along = (int)Math.Round(extra * ap / (ap + bp));
                 var bars = new PedestalRebar(phi, along, extra - along, phiT, spacing);
+                // A menor área de aço; no empate, a bitola menor (vem primeiro).
+                if (best is { } found && bars.Area >= found.Bars.Area - 1e-12)
+                    break;
                 if (bars.Area >= minimum && (2 + bars.AlongB) * one * PedestalFyd >= ta.T && (2 + bars.AlongA) * one * PedestalFyd >= tb.T
-                    && za / (bars.AlongA + 1) <= gap && zb / (bars.AlongB + 1) <= gap)
+                    && za / (bars.AlongA + 1) <= gap && zb / (bars.AlongB + 1) <= gap
+                    && PedestalSection(ap, bp, cover, bars, concrete) is var section && demands.All(x => section.Below(x.N, x.Mb, x.Ma, 1) || section.Utilization(x.N, x.Mb, x.Ma) <= 1))
                 {
-                    // A menor área de aço; no empate, a bitola menor (vem primeiro).
-                    if (best is null || bars.Area < best.Value.Bars.Area - 1e-12)
-                        best = (bars, minimum, Math.Max(ta.T, 0), Math.Max(tb.T, 0), ta.T >= tb.T ? ta.Combination : tb.Combination);
+                    best = (WithShear(bars), minimum, Math.Max(ta.T, 0), Math.Max(tb.T, 0), ta.T >= tb.T ? ta.Combination : tb.Combination);
                     break;
                 }
             }
         }
 
         // Nada coube: devolve o maior arranjo, e a verificação sai reprovada.
-        return best ?? (new PedestalRebar(0.020, 4, 4, 0.0063, Math.Min(0.20, Math.Min(ap, bp))), minimum, double.PositiveInfinity, double.PositiveInfinity, "");
+        return best ?? (WithShear(new PedestalRebar(0.020, 4, 4, 0.0063, Math.Min(0.20, Math.Min(ap, bp)))), minimum, double.PositiveInfinity, double.PositiveInfinity, "");
+
+        // shortcut: só fecha o passo, até 7 cm, com dois ramos; bitola maior ou mais ramos quando algum pilarete real não couber.
+        PedestalRebar WithShear(PedestalRebar bars)
+        {
+            var legs = Math.PI * bars.StirrupDiameter * bars.StirrupDiameter / 2;
+            var need = PedestalShear(ap, bp, cover, bars, ultimate, concrete).Needed;
+            return need > 0 && legs / need < bars.StirrupSpacing ? bars with { StirrupSpacing = Math.Max(0.07, Math.Floor(legs / need * 100 + 1e-9) / 100) } : bars;
+        }
+    }
+
+    // Distância da face ao centro das barras do pilarete.
+    private static double PedestalEdge(double cover, PedestalRebar bars) => cover + bars.StirrupDiameter + bars.Diameter / 2;
+
+    // Seção do pilarete com X ao longo de a e Y ao longo de b: Ma é o My dela e Mb, o Mx.
+    private static RectangularColumnSection PedestalSection(double ap, double bp, double cover, PedestalRebar bars, ConcreteDesignParameters concrete)
+    {
+        var edge = PedestalEdge(cover, bars);
+        var (xa, yb, one) = (ap / 2 - edge, bp / 2 - edge, Math.PI * bars.Diameter * bars.Diameter / 4);
+        IEnumerable<double> Between(double half, int count) => Enumerable.Range(1, count).Select(k => -half + 2 * half * k / (count + 1));
+        return new(ap, bp, [new(-xa, -yb, one), new(xa, -yb, one), new(xa, yb, one), new(-xa, yb, one),
+            .. Between(xa, bars.AlongA).SelectMany(x => new ReinforcingBar[] { new(x, -yb, one), new(x, yb, one) }),
+            .. Between(yb, bars.AlongB).SelectMany(y => new ReinforcingBar[] { new(-xa, y, one), new(xa, y, one) })], concrete);
+    }
+
+    /// <summary>
+    /// Solicitações da base do pilarete na flexão composta oblíqua (17.2.2): cada combinação com o peso dele a favor (÷ 1,2) e contra
+    /// (× 1,4), como balanço (ℓe = 2·hp, αb = 1) com a 2ª ordem de 15.8.3.3.2 quando λ passa de λ1, e o momento mínimo de
+    /// 11.3.3.4.3 em cada direção sozinha, com a maior normal. Com λ &gt; 90 (fora dos métodos aproximados sem a fluência), infinito.
+    /// </summary>
+    private static List<(string Combination, double N, double Ma, double Mb)> PedestalDemands(double ap, double bp, double height,
+        IReadOnlyList<FoundationLoad> loads, ConcreteDesignParameters concrete)
+    {
+        var le = 2 * height;
+        double Total(double width, double side, double n, double m, bool floor) => !(n > 0) ? Math.Abs(m)
+            : !(le > 0) ? Math.Max(Math.Abs(m), floor ? ColumnSecondOrder.MinimumMoment(n, side) : 0)
+            : le * Math.Sqrt(12) / side > 90 ? double.PositiveInfinity
+            : ColumnSecondOrder.Design(width, side, le, n, 0, Math.Abs(m), concrete, alphaBIsOne: true, minimumFloor: floor).MdTotal;
+        var list = loads.SelectMany(l => new[] { l.N, l.N + (1.4 - FavorableWeight) * l.PedestalWeight }.Distinct()
+            .Select(n => (l.Combination, N: n, Total(bp, ap, n, l.Ma, false), Total(ap, bp, n, l.Mb, false)))).ToList();
+        if (list.Count > 0 && list.MaxBy(x => x.N) is { N: > 0 } top)
+            list.InsertRange(0, [(top.Combination, top.N, Total(bp, ap, top.N, 0, true), 0), (top.Combination, top.N, 0, Total(ap, bp, top.N, 0, true))]);
+        return list;
+    }
+
+    /// <summary>
+    /// Cortante do pilarete pelo modelo I (17.4.2.2), com as duas direções somadas nas bielas; Vc = 0 na seção toda tracionada.
+    /// Devolve o pior aproveitamento das bielas e a maior armadura transversal pedida (m²/m, dois ramos), zero quando Vc basta.
+    /// </summary>
+    private static (double Strut, string Combination, double Va, double Vb, double Needed) PedestalShear(double ap, double bp, double cover,
+        PedestalRebar bars, IReadOnlyList<FoundationLoad> loads, ConcreteDesignParameters concrete)
+    {
+        var edge = PedestalEdge(cover, bars);
+        (double Strut, string Combination, double Va, double Vb, double Needed) worst = (0, "", 0, 0, 0);
+        foreach (var l in loads)
+        {
+            (double Strut, double Needed) One(double width, double side, double v, double m)
+            {
+                v = Math.Abs(v);
+                var r = BeamShear.Design(width, side - edge, v, concrete, null, BeamShear.FullTension(-l.N, m, width, side, side / 2 - edge, concrete) ? v : 0);
+                return (v / r.VRd2, r.Required > 0 ? r.AswPerS : 0);
+            }
+
+            var (a, b) = (One(bp, ap, l.Ha, l.Ma), One(ap, bp, l.Hb, l.Mb));
+            var needed = Math.Max(worst.Needed, Math.Max(a.Needed, b.Needed));
+            worst = a.Strut + b.Strut > worst.Strut || Math.Max(a.Needed, b.Needed) > worst.Needed
+                ? (Math.Max(worst.Strut, a.Strut + b.Strut), l.Combination, l.Ha, l.Hb, needed) : worst with { Needed = needed };
+        }
+
+        return worst;
     }
 
     // Verificação e notas do pilarete (ou da placa enterrada) sobre o resultado da fundação.
@@ -94,8 +186,8 @@ public static partial class FoundationDesigner
             return result;
         var c = f.Columns[0];
         // Na tração por face o peso alivia (÷ 1,2); a mínima por Nd usa o mesmo N (0,15·Nd/fyd fica bem abaixo de 0,4 % Ac no pilarete).
-        var (bars, minimum, ta, tb, combination) = PedestalBars(c.Ap, c.Bp, f.Cover,
-            [.. loads.Select(l => l with { N = l.N + FavorableWeight * l.PedestalWeight })]);
+        var at = OnPedestal(f, loads);
+        var (bars, minimum, ta, tb, combination) = PedestalBars(c.Ap, c.Bp, f.Cover, f.Fck, pedestal.Height, at);
         var one = Math.PI * bars.Diameter * bars.Diameter / 4;
         var u = Math.Max(minimum / bars.Area, Math.Max(ta / ((2 + bars.AlongB) * one * PedestalFyd), tb / ((2 + bars.AlongA) * one * PedestalFyd)));
         var check = new MemberCheck("PILARETE", "Pilarete", Norm with { Item = "17.3.5.3.1 e 18.4" }, combination, 0, u,
@@ -106,7 +198,40 @@ public static partial class FoundationDesigner
                 Sym("Ta", ta, "kN", "tração na face paralela a b (momento no plano de a)"),
                 Sym("Tb", tb, "kN", "tração na face paralela a a"),
                 Sym("As", bars.Area * 1e4, "cm²", "armadura adotada")));
-        return result with { Checks = [.. result.Checks, check, PedestalAnchorage(f, bars, ta, tb, combination)] };
+        return result with { Checks = [.. result.Checks, check, PedestalBending(f, c, bars, pedestal.Height, at), PedestalStirrups(f, c, bars, at), PedestalAnchorage(f, bars, ta, tb, combination)] };
+    }
+
+    private static MemberCheck PedestalBending(Foundation f, FoundationColumn c, PedestalRebar bars, double height, IReadOnlyList<FoundationLoad> at)
+    {
+        var concrete = new ConcreteDesignParameters(f.Fck / 1000);
+        var section = PedestalSection(c.Ap, c.Bp, f.Cover, bars, concrete);
+        ((string Combination, double N, double Ma, double Mb) At, double U) worst = (("", 0, 0, 0), 0);
+        foreach (var x in PedestalDemands(c.Ap, c.Bp, height, at, concrete))
+            if (!double.IsFinite(x.Ma + x.Mb))
+                worst = (x, double.PositiveInfinity);
+            else if (!section.Below(x.N, x.Mb, x.Ma, worst.U) && section.Utilization(x.N, x.Mb, x.Ma) is var u && u > worst.U)
+                worst = (x, u);
+        return new MemberCheck("FLEXAO_PILARETE", "Flexão composta do pilarete", Norm with { Item = "17.2.2, 11.3.3.4.3 e 15.8.3.3.2" }, worst.At.Combination, 0, worst.U,
+            Step("FLEXAO_PILARETE", "Normal com os momentos nas duas direções, na base do pilarete, como balanço (ℓe = 2·hp)", "Md ≤ MRd(Nd), na direção do momento resultante", worst.U,
+                Sym("Nd", worst.At.N, "kN", "normal de cálculo, compressão positiva, com o peso do pilarete"),
+                Sym("Mad", worst.At.Ma, "kN·m", "momento no plano de a, com a 2ª ordem ou o mínimo"),
+                Sym("Mbd", worst.At.Mb, "kN·m", "momento no plano de b, com a 2ª ordem ou o mínimo"),
+                Sym("λ", 2 * height * Math.Sqrt(12) / Math.Min(c.Ap, c.Bp), "", "esbeltez no lado menor; acima de 90 não é verificado: aumente o lado"),
+                Sym("As", bars.Area * 1e4, "cm²", "armadura adotada")));
+    }
+
+    private static MemberCheck PedestalStirrups(Foundation f, FoundationColumn c, PedestalRebar bars, IReadOnlyList<FoundationLoad> at)
+    {
+        var (strut, combination, va, vb, needed) = PedestalShear(c.Ap, c.Bp, f.Cover, bars, at, new ConcreteDesignParameters(f.Fck / 1000));
+        var provided = Math.PI * bars.StirrupDiameter * bars.StirrupDiameter / 2 / bars.StirrupSpacing;
+        var u = Math.Max(strut, needed / provided);
+        return new MemberCheck("CORTANTE_PILARETE", "Cortante do pilarete", Norm with { Item = "17.4.2.2" }, combination, 0, u,
+            Step("CORTANTE_PILARETE", $"Estribos φ{bars.StirrupDiameter * 1000:0.#} c/{bars.StirrupSpacing * 100:0} de dois ramos, modelo I", "VSd/VRd2 ≤ 1 (a soma das duas direções); Asw/s ≥ (VSd − Vc)/(0,9·d·fywd)", u,
+                Sym("Vad", Math.Abs(va), "kN", "cortante na direção de a"),
+                Sym("Vbd", Math.Abs(vb), "kN", "cortante na direção de b"),
+                Sym("VSd/VRd2", strut, "", "bielas comprimidas"),
+                Sym("Asw/s", needed * 1e4, "cm²/m", "estribos pedidos pela cortante; zero quando o concreto basta"),
+                Sym("Asw/s,ef", provided * 1e4, "cm²/m", "estribos adotados")));
     }
 
     /// <summary>

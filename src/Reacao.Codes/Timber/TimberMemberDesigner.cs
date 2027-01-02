@@ -75,12 +75,29 @@ public sealed class TimberMemberDesigner : IMemberDesigner
     /// <summary>
     /// Classe da madeira: a do campo <see cref="Material.Grade"/> (formato 48) ou, sem ele, a do nome inteiro ("D40") ou de
     /// uma palavra dele ("Eucalipto D40"). <see cref="Material.Fck"/> troca o f_c0,k da classe; sem classe ele não basta,
-    /// porque faltam f_v0,k e E_0. Nula se não houver classe da NBR 7190-1.
+    /// porque faltam f_v0,k e E_0. Com f_c0,k abaixo do da classe, f_v0,k, E_0 e G caem também: o menor entre a proporção
+    /// do f_c0,k e a classe mais forte da mesma família que não passa do f_c0,k dado (sem ela, só a proporção); acima, ficam
+    /// os da classe. Nula se não houver classe da NBR 7190-1.
     /// </summary>
-    internal static TimberClass? ClassOf(Material material) =>
-        (Find(material.Grade) ?? Find(material.Name)) is { } c
-            ? material.Fck is > 0 and var f && Math.Abs(f - c.Fc0k) > 1 ? c with { Name = $"{c.Name} (f_c0,k = {f / 1000:0.#} MPa)", Fc0k = f } : c
-            : null;
+    public static TimberClass? ClassOf(Material material)
+    {
+        if ((Find(material.Grade) ?? Find(material.Name)) is not { } c)
+            return null;
+        if (material.Fck is not (> 0 and var f) || Math.Abs(f - c.Fc0k) <= 1)
+            return c;
+        var named = c with { Name = $"{c.Name} (f_c0,k = {f / 1000:0.#} MPa)", Fc0k = f };
+        if (f >= c.Fc0k)
+            return named;
+        var ratio = f / c.Fc0k;
+        var below = TimberClasses.All.Where(x => x.Name[0] == c.Name[0] && x.Fc0k <= f + 1).MaxBy(x => x.Fc0k);
+        double Least(double own, double? other) => Math.Min(own * ratio, other ?? double.PositiveInfinity);
+        return named with
+        {
+            Fv0k = Least(c.Fv0k, below?.Fv0k),
+            E0Mean = Least(c.E0Mean, below?.E0Mean),
+            GMean = Least(c.ShearModulus, below?.ShearModulus),
+        };
+    }
 
     private static TimberClass? Find(string? text) => string.IsNullOrWhiteSpace(text) ? null
         : TimberClasses.Find(text.Trim())

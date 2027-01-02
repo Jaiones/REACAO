@@ -40,7 +40,7 @@ public static partial class FoundationDesigner
         if (f.Kind != FoundationKind.PileCap)
             result = WithTop(f, result, seismic);
         if (f.Columns.Count > 0)
-            result = WithPile(f, result, loadsAt(f.Columns[0].Node), criteria ?? ConcreteCriteria.Default);
+            result = WithPile(f, WithCapShape(f, result), loadsAt(f.Columns[0].Node), criteria ?? ConcreteCriteria.Default);
         if (result.Checks.Count > 0)
             result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
         // Sapata isolada com lado abaixo de 60 cm em planta (NBR 6122:2019, 7.7.1).
@@ -71,7 +71,7 @@ public static partial class FoundationDesigner
         if (result.Checks.Count > 0 && f.Columns.Count > 0 && WindIncrease(loadsAt(f.Columns[0].Node)) is { } wind)
             result = result with { Notes = [.. result.Notes, wind] };
         if (f.Columns.Count > 0)
-            result = WithPedestal(f, result, pedestal, [.. centered(f.Columns[0].Node).Select(l => l with { Ma = l.Ma + oa * l.N, Mb = l.Mb + ob * l.N })]);
+            result = WithPedestal(f, result, pedestal, centered(f.Columns[0].Node));
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, OnBase(f, loadsAt)) : result, criteria ?? ConcreteCriteria.Default);
     }
 
@@ -156,7 +156,7 @@ public static partial class FoundationDesigner
             foreach (var position in new[] { "a", "b" })
                 if (Have(position) is > 0 and var mesh)
                     checks.Add(Saved($"Malha de distribuição em {position}", "22.7.4.1.2", 0.2 * needed * sides / 2, mesh, "20 % dos tirantes na direção", "barras gravadas na direção"));
-            return result with { Checks = [.. result.Checks, .. checks] };
+            return result with { Checks = [.. result.Checks, .. checks, TieAnchorage(f, ring, side.Diameter, needed / adopted, SideRoom(f), "em cada lado")] };
 
             MemberCheck Saved(string title, string item, double need, double have, string needText, string haveText)
             {
@@ -195,7 +195,10 @@ public static partial class FoundationDesigner
             Step("ARMADURA_ADOTADA", $"Malha gravada contra os tirantes em {(a ? "a" : "b")}", "As,nec ≤ As,adot", u,
                 Sym("As,nec", (a ? n.NeedA : n.NeedB) * 1e4, "cm²", "tirantes do modelo de bielas na direção"),
                 Sym("As,adot", Have(a ? "a" : "b") * 1e4, "cm²", "barras gravadas na direção")));
-        return result with { Checks = [.. result.Checks, check] };
+        // O tirante do bloco ancora a partir da face de dentro da estaca; na sapata, a tração chega a zero na borda.
+        IEnumerable<MemberCheck> anchored = f.Kind != FoundationKind.PileCap ? [] : new[] { (Ratio: ua, Position: "a"), (Ratio: ub, Position: "b") }.Where(x => x.Ratio is > 0).Select(x =>
+            TieAnchorage(f, n.Tie, bars.Where(b => CapBars.Is(b, x.Position) || (x.Position == "a" && CapBars.Is(b, "tirante"))).Max(b => b.Diameter), x.Ratio!.Value, RowRoom(f, x.Position == "a"), $"em {x.Position}"));
+        return result with { Checks = [.. result.Checks, check, .. anchored] };
 
         // Direção sem barra gravada fica de fora (escolha automática).
         static double? Ratio(double need, double have) => have > 0 ? need / have : null;

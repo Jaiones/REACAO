@@ -155,6 +155,19 @@ public sealed partial class OpenFoamViewModel : Document
     [ObservableProperty]
     private bool _withoutNeighbors = true;
 
+    /// <summary>
+    /// Ao gerar os casos, cada pano fica com a maior carga entre o túnel e a tabela da NBR 6123 (o RANS dá menos sucção
+    /// que a norma a jusante das quinas). Ligado por padrão; desligado quando o projeto já tem casos do túnel gerados
+    /// sem essa opção, para não mudar um projeto gravado sem o usuário pedir.
+    /// </summary>
+    [ObservableProperty]
+    private bool _tableFloor = true;
+
+    // Casos do túnel já gravados sem a tabela como piso: o nome termina em "(OpenFOAM)" e nenhuma descrição lista panos da tabela.
+    private static bool SavedWithoutFloor(ModelDocument d) =>
+        d.LoadCases.Any(c => c.Nature == LoadNature.Wind && c.Name.EndsWith("(OpenFOAM)", StringComparison.Ordinal))
+        && !d.LoadCases.Any(c => c.Description.Contains(OpenFoamWindCases.TableFloorPanels, StringComparison.Ordinal));
+
     partial void OnCloseGapsChanged(bool value) => FreeWarning = FreeText(_document);
 
     private string FreeText(ModelDocument d)
@@ -190,8 +203,16 @@ public sealed partial class OpenFoamViewModel : Document
         var first = Directions.Count == 0 || !Equals(d.Wind?.Directions, _document.Wind?.Directions);
         var tunnel = Results.Count == 0 && d.WindTunnel.Count > 0 || !ReferenceEquals(d.WindTunnel, _document.WindTunnel);
         var panels = !ReferenceEquals(d.LoadPanels, _document.LoadPanels) || Directions.Count == 0;
-        var changed = panels || tunnel || !Equals(d.Wind, _document.Wind);
+        var wind = !Equals(d.Wind, _document.Wind);
+        var changed = panels || tunnel || wind;
+        var cases = !ReferenceEquals(d.LoadCases, _document.LoadCases) || Directions.Count == 0;
         _document = d;
+        if (cases)
+            TableFloor = !SavedWithoutFloor(d);
+        // Outro arquivo ou outros panos e vento: o erro da tentativa anterior não vale mais (no galpão aberto depois do
+        // Superleste a tela ainda dizia "OpenFOAM não encontrado" antes de qualquer clique).
+        if (panels || wind)
+            Error = "";
         if (changed)
             Outdated = d.WindTunnel.Count == 0 ? "" : string.Join(Environment.NewLine, Stale(d));
         if (panels)
@@ -249,6 +270,13 @@ public sealed partial class OpenFoamViewModel : Document
     [RelayCommand(IncludeCancelCommand = true)]
     private async Task Run(CancellationToken token)
     {
+        // Projeto sem panos ou sem vento: diz isso antes de procurar o OpenFOAM, que o usuário talvez nem precise instalar ainda.
+        if (!IsReady)
+        {
+            Error = _l["openfoam.error.notReady"];
+            return;
+        }
+
         if (Installation is null)
             await Locate();
         if (Installation is not { } installation || Cases(installation.Line) is not { } cases)
@@ -447,7 +475,7 @@ public sealed partial class OpenFoamViewModel : Document
             var model = ModelBridge.ToModel(_document);
             var installation = Saved(_document.WindTunnel[0].Version);
             runs = _document.WindTunnel.Select(t => Saved(model, installation.Line, t)).ToList();
-            g = OpenFoamWindCases.Generate(model, code, installation, runs, wind.Cpi);
+            g = OpenFoamWindCases.Generate(model, code, installation, runs, wind.Cpi, tableFloor: TableFloor);
             // As direções dos dados de vento que não foram ao túnel seguem com os casos das tabelas.
             var rest = wind.Directions.Where(a => runs.All(r => Math.Abs(r.Case.Direction - a) > 1e-6)).ToList();
             if (rest.Count > 0 && model.Wind is { } settings)

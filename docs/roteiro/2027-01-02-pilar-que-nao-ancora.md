@@ -1,0 +1,1 @@
+- [x] Pilar que não ancora (02/01/2027): altura da sapata, da viga de apoio ou da viga alavanca que resolve, calculada e escrita na verificação; seção maior por último. (#1823)

@@ -27,7 +27,12 @@ public static class ConnectionGroups
             if (!known.TryGetValue(Key(m), out var force))
             {
                 var all = twins[Key(m)].SelectMany(x => new[] { x.Start.Id, x.End.Id }.Select(n => MinimumForce.Axial(model, forces, x, n))).ToList();
-                known[Key(m)] = force = (all.MaxBy(f => Math.Max(f.Tension, f.Compression)).Combination, all.Max(f => f.Tension), all.Max(f => f.Compression));
+                var (tension, compression) = (all.Max(f => f.Tension), all.Max(f => f.Compression));
+                // Na força mínima com tração e compressão parecidas, os dois sentidos levam ela: qual deles passa do outro muda com o vento (galpão da v1.0, mão-francesa
+                // dimensionada para 45 kN de compressão e 41 de tração reprovava quando a tração passou à frente).
+                if (Math.Min(tension, compression) > Math.Max(MinimumForce.Noise, 0.6 * Math.Max(tension, compression)) && MinimumForce.Applies(model, m) && Math.Max(tension, compression) <= MinimumForce.Of(model, forces, m).Value + 1e-9)
+                    tension = compression = Math.Max(tension, compression);
+                known[Key(m)] = force = (all.MaxBy(f => Math.Max(f.Tension, f.Compression)).Combination, tension, compression);
             }
 
             return force;
@@ -43,7 +48,7 @@ public static class ConnectionGroups
     {
         var sections = model.Members.ToDictionary(m => m.Id, m => (m.Section.Name, m.Material.Name));
         object Key(SteelConnection c) => (c.GetType(), c.Face, sections.GetValueOrDefault(c.SupportingMember), sections.GetValueOrDefault(c.SupportedMember));
-        bool Passes(SteelConnection c) => ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is { Problem: null, Trail.Verdict.Ok: true };
+        bool Passes(SteelConnection c) => ConnectionChecks.Alone(model, c, forces) is { Problem: null, Trail.Verdict.Ok: true };
         var leveled = new Dictionary<int, SteelConnection>();
         foreach (var group in made.Connections.Where(c => !skip.Contains(c.Id) && ConnectionChoices.Detail(c) is not null).GroupBy(Key))
         {
@@ -66,7 +71,7 @@ public static class ConnectionGroups
                 {
                     d = ConnectionChoices.Transplant(c, d!)! switch
                     {
-                        ColumnBaseConnection b => SpliceBaseSizing.Size(model, forces, b),
+                        ColumnBaseConnection b => SpliceBaseSizing.Size(model, new Reserve(forces), b),
                         SpliceConnection s => SpliceBaseSizing.Size(model, forces, s),
                         var x => x,
                     };

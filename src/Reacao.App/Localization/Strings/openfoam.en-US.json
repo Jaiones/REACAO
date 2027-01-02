@@ -30,6 +30,8 @@
   "openfoam.free.some": "Free panels in the tunnel (air on both sides): {0}. Parapets and canopies are like this; a free wall means a panel is missing from the envelope (below a gable, for instance), and the tunnel sees an open building.",
   "openfoam.withoutNeighbors": "Also run without the neighbours",
   "openfoam.withoutNeighbors.tip": "Each direction runs again without the neighbouring buildings, and each panel keeps the larger load of the two runs: the shelter of a neighbour may go away, and NBR 6123 only adds its effect when it raises the load (6.4.4). Doubles the time.",
+  "openfoam.tableFloor": "In the cases, use the NBR 6123 table where it gives more load than the tunnel",
+  "openfoam.tableFloor.tip": "When generating the wind cases, each panel takes the larger load between the tunnel Cp and the NBR 6123 table Ce, for each Cpi. The tunnel (steady RANS) gives less suction than the code past the corners and on the leeward side. The panels that took the table show in the messages, the case description and the report.",
   "openfoam.running.bare": "(without the neighbours)",
   "openfoam.freePanel": "free panel: net Cp of both sides, in the table sign",
   "openfoam.belowTable": "below the code or of opposite sign: generating with these Cp gives this panel less load than NBR 6123",

@@ -84,7 +84,7 @@ public sealed class GalleryDefaultsTests : IDisposable
         g.Kind = g.Kinds.Single(k => k.Key == "shed");
         g.ShedNavesText = "2";
         Assert.Equal("Redondo 22,22", g.BraceSection!.Name); // o X da fila do meio reprovava a 138 % em Redondo 15,88
-        Assert.Equal("Ue 300 x 100 x 25 x 3,00", g.PurlinSection!.Name); // a terça do vale, a 111 % na de 2,65 mm
+        Assert.Equal("Ue 300 x 100 x 25 x 3,35", g.PurlinSection!.Name); // a terça do vale, a 111 % na de 2,65 mm e no limite na de 3,00
         Assert.True(g.Generate(), g.Summary);
 
         Assert.True(vm.Registry.Run("loads.wind"));

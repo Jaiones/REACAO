@@ -36,6 +36,9 @@ public sealed record NetSectionData(
     /// </summary>
     public bool SpaceTruss { get; init; }
 
+    /// <summary>Ponta em que a barra segue reta: nada a fura nem a solda.</summary>
+    internal bool Plain => Chains.Count == 0 && !Welded;
+
     /// <summary>Diâmetro nominal do parafuso (m), para o C_t do perfil formado a frio (NBR 14762, 9.6.2); nulo = furo − 1,5 mm.</summary>
     public double? BoltDiameter { get; init; }
 

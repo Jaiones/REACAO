@@ -198,6 +198,12 @@ public static class ConcreteCriteriaKeys
     /// <summary>"true" = a flecha total das vigas desconta a contraflecha necessária, até ℓ/350 (Tabela 13.3).</summary>
     public const string Camber = "concrete.camber";
 
+    /// <summary>
+    /// "true" = a flecha das vigas sai da grelha inteira recalculada com a rigidez fissurada de cada viga (Branson, 17.3.2.1.1),
+    /// até convergir, em vez de corrigir a flecha elástica viga a viga; ausente = viga a viga.
+    /// </summary>
+    public const string CrackedGrid = "concrete.crackedGrid";
+
     /// <summary>"true" = a flecha total das lajes desconta a contraflecha necessária, até ℓ/350 (Tabela 13.3).</summary>
     public const string SlabCamber = "concrete.slab.camber";
 

@@ -15,6 +15,9 @@ public static class ConnectionSizing
     private static readonly double[] Diameters = { 0.016, 0.020, 0.022, 0.024, 0.027 };
     private static readonly double[] Thicknesses = { 0.0095, 0.0125, 0.016, 0.019 };
 
+    // Chapa de cisalhamento mais fina que a inicial, por último: a que não punciona a alma fina do apoio (SCI P358, Check 10).
+    private static readonly double[] Thinner = { 0.008, 0.0063 };
+
     /// <summary>Os valores iniciais do tipo.</summary>
     public static SteelConnection Start(StructuralModel model, ConnectionKind kind, int id, int node, int supportingMember, int supportedMember, SupportFace face) =>
         kind switch
@@ -24,8 +27,8 @@ public static class ConnectionSizing
             _ => ConnectionDefaults.ShearPlate(model, id, node, supportingMember, supportedMember, face),
         };
 
-    /// <summary>A primeira ligação da escada que passa na cortante (kN), na ordem dos tipos dados.</summary>
-    public static SteelConnection Size(StructuralModel model, IReadOnlyList<SteelConnection> kinds, double shear)
+    /// <summary>A primeira ligação da escada que passa na cortante e na normal (kN; a normal só a chapa de cisalhamento lê), na ordem dos tipos dados.</summary>
+    public static SteelConnection Size(StructuralModel model, IReadOnlyList<SteelConnection> kinds, double shear, double axial = 0)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(kinds);
@@ -33,7 +36,7 @@ public static class ConnectionSizing
         var lowest = double.MaxValue;
         foreach (var c in kinds.SelectMany(Ladder))
         {
-            var (trail, _) = ConnectionChecks.Check(model, c, shear);
+            var (trail, _) = ConnectionChecks.Check(model, c, shear, axial);
             if (trail?.Verdict is not { } verdict)
             {
                 continue;
@@ -54,7 +57,7 @@ public static class ConnectionSizing
         // cantoneira couber na alma (até 0,8 da altura livre entre as mesas).
         if (best is not null && kinds.Count > 0 && Taller(model, best) is { } taller)
         {
-            return Size(model, [taller], shear) is var t && ConnectionChecks.Check(model, t, shear).Trail?.Verdict is { } v && v.Utilization < lowest ? t : best;
+            return Size(model, [taller], shear, axial) is var t && ConnectionChecks.Check(model, t, shear, axial).Trail?.Verdict is { } v && v.Utilization < lowest ? t : best;
         }
 
         return best ?? kinds[0];
@@ -69,13 +72,16 @@ public static class ConnectionSizing
             return null;
         }
 
-        bool Fits(BoltGroup g) => g.Rows * g.Pitch + 2 * g.EdgeDistance <= 0.8 * (d - 2 * tf) + 1e-9;
+        // Não cabendo com o passo de partida (70 mm), a 60 mm: 3·d_b até o parafuso de 20 mm e 2,7·d_b até o de 22 mm.
+        BoltGroup? More(BoltGroup g) => new[] { g.Pitch, 0.060 }.Where(p => p <= g.Pitch && g.Rows * p + 2 * g.EdgeDistance <= 0.8 * (d - 2 * tf) + 1e-9)
+            .Select(p => g with { Rows = g.Rows + 1, Pitch = p }).FirstOrDefault();
+        static double Height(BoltGroup g) => (g.Rows - 1) * g.Pitch + 2 * g.EdgeDistance;
         return c switch
         {
-            ShearPlateConnection p when Fits(p.Bolts) => new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
-                p.Plate with { Height = p.Plate.Height + p.Bolts.Pitch }, p.Bolts with { Rows = p.Bolts.Rows + 1 }, p.Weld with { Length = p.Weld.Length + p.Bolts.Pitch }),
-            DoubleAngleConnection a when Fits(a.BeamBolts) => new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
-                a.Angles with { Length = a.Angles.Length + a.BeamBolts.Pitch }, a.BeamBolts with { Rows = a.BeamBolts.Rows + 1 }, a.SupportBolts with { Rows = a.SupportBolts.Rows + 1 }),
+            ShearPlateConnection p when More(p.Bolts) is { } g => new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                p.Plate with { Height = Height(g) }, g, p.Weld with { Length = Height(g) }),
+            DoubleAngleConnection a when More(a.BeamBolts) is { } g => new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
+                a.Angles with { Length = Height(g) }, g, a.SupportBolts with { Rows = g.Rows, Pitch = g.Pitch }),
             _ => null,
         };
     }
@@ -94,26 +100,25 @@ public static class ConnectionSizing
             DoubleAngleConnection a => a.Angles.Thickness,
             _ => 0,
         };
-        foreach (var d in Diameters)
+        var thin = c is ShearPlateConnection ? Thinner.Where(t => t < first - 1e-9) : [];
+        foreach (var (d, t) in Diameters.SelectMany(d => Thicknesses.Where(x => x > first + 1e-9).Prepend(first).Select(t => (d, t)))
+            .Concat(Diameters.SelectMany(d => thin.Select(t => (d, t)))))
         {
-            foreach (var t in Thicknesses.Where(x => x > first + 1e-9).Prepend(first))
+            var leg = t > 0.0125 + 1e-9 ? 0.008 : 0.006;
+            switch (c)
             {
-                var leg = t > 0.0125 + 1e-9 ? 0.008 : 0.006;
-                switch (c)
-                {
-                    case ShearPlateConnection p:
-                        yield return new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
-                            p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.Weld with { Leg = Math.Max(leg, ShearPlateDesign.MinLeg(p.Plate with { Thickness = t })) });
-                        break;
-                    case EndPlateConnection p:
-                        yield return new EndPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
-                            p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.FlangeWeld with { Leg = leg }, p.WebWeld with { Leg = leg });
-                        break;
-                    case DoubleAngleConnection a:
-                        yield return new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
-                            a.Angles with { Thickness = t }, a.BeamBolts with { Diameter = d }, a.SupportBolts with { Diameter = d });
-                        break;
-                }
+                case ShearPlateConnection p:
+                    yield return new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                        p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.Weld with { Leg = Math.Max(leg, ShearPlateDesign.MinLeg(p.Plate with { Thickness = t })) });
+                    break;
+                case EndPlateConnection p:
+                    yield return new EndPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                        p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.FlangeWeld with { Leg = leg }, p.WebWeld with { Leg = leg });
+                    break;
+                case DoubleAngleConnection a:
+                    yield return new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
+                        a.Angles with { Thickness = t }, a.BeamBolts with { Diameter = d }, a.SupportBolts with { Diameter = d });
+                    break;
             }
         }
     }

@@ -52,6 +52,26 @@ public static partial class GeneratorEdits
     }
 
     /// <summary>
+    /// A laje de steel deck do prédio: a chapa do catálogo com a nervura mais perto da altura da fôrma, na espessura mais
+    /// fina (a que a verificação adota), o concreto do f_ck e o peso da laje (fôrma, nervuras e concreto acima, kN/m²).
+    /// </summary>
+    internal static (SlabSystem System, Material Concrete, double Weight)? DeckSlabOf(DeckSlab deck)
+    {
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(deck.Fck));
+        // Só as chapas com a geometria no catálogo (sem ela não há inércia nem peso); empate na altura: a primeira da lista.
+        if (Reacao.Catalogs.Slabs.SlabCatalog.Embedded.SteelDecks.Where(s => s.Thicknesses.Count > 0)
+                .Select(s => (Sheet: s, K: Reacao.Codes.Nbr.DeckSlabStiffness.Of(s, s.Thicknesses.Min(), deck.TopThickness, concrete.ElasticModulus, concrete.UnitWeight)))
+                .Where(t => t.K is not null).MinBy(t => Math.Abs(t.Sheet.RibHeight - deck.FormHeight * 1000)) is not ({ } sheet, { } k))
+            return null;
+        var system = new SlabSystem(SlabType.SteelDeck)
+        {
+            Direction = new Vector3(1, 0, 0), Topping = deck.TopThickness, Product = sheet.Designation, Composite = true,
+            InertiaPerMeter = k.Inertia, SelfWeight = k.WeightWithoutTopping,
+        };
+        return (system, concrete, k.WeightWithoutTopping + deck.TopThickness * concrete.UnitWeight);
+    }
+
+    /// <summary>
     /// Prédio de aço de andares (roteiro 5.2d): pórtico espacial contraventado com vigas rotuladas. Pilares contínuos em
     /// cada cruzamento de eixos (uma barra por pavimento); em cada piso, vigas principais ao longo de X divididas nas
     /// <paramref name="secondaries"/> secundárias por vão (ao longo de Y, rotuladas) e vigas ao longo de Y nos eixos. X de
@@ -98,6 +118,11 @@ public static partial class GeneratorEdits
             var round = Catalog.ProfileFamilies.Of(brace)?.Current.Shape == Reacao.Catalogs.Profiles.ProfileShape.RoundBar;
             var braceKind = round ? MemberKind.Bracing : MemberKind.Truss;
             var xPairs = new List<(int, int)>();
+            // Pé do tirante que atravessa a alma do pilar (fachadas em Y) num nó acima da placa de base, onde cabem a arruela e a
+            // porca (como no galpão). Nas fachadas em X ele chega na mesa e vai soldado numa cartela, no nível da base.
+            var foot = round ? BraceFoot : 0;
+            var braced = bracedY.SelectMany(i => new[] { (xs[0], ys[i]), (xs[0], ys[i + 1]), (xs[^1], ys[i]), (xs[^1], ys[i + 1]) }).ToHashSet();
+            var footed = new List<int[]>();
             var secondaryX = new List<double>();
             for (var i = 0; i < spansX.Count; i++)
                 for (var k = 1; k <= secondaries; k++)
@@ -107,7 +132,14 @@ public static partial class GeneratorEdits
                 var z = zs[j + 1];
                 foreach (var y in ys)
                     foreach (var x in xs)
-                        Add(P(x, y, zs[j]), P(x, y, z), column, MemberKind.Frame, MemberRole.Column, "Prédio · pilares");
+                    {
+                        int Lift(double a, double b) => Add(P(x, y, a), P(x, y, b), column, MemberKind.Frame, MemberRole.Column, "Prédio · pilares");
+                        if (j == 0 && round && braced.Contains((x, y)))
+                            footed.Add([Lift(0, foot), Lift(foot, z)]);
+                        else
+                            Lift(zs[j], z);
+                    }
+
                 // Principais em X, divididas nas secundárias: uma peça por vão, rotulada nos pilares.
                 foreach (var y in ys)
                     for (var i = 0; i < spansX.Count; i++)
@@ -124,6 +156,7 @@ public static partial class GeneratorEdits
                 foreach (var x in secondaryX)
                     for (var i = 0; i < spansY.Count; i++)
                         pieces.Add([Add(P(x, ys[i], z), P(x, ys[i + 1], z), secondary, MemberKind.Frame, MemberRole.Beam, "Prédio · vigas secundárias")]);
+                var low = j == 0 ? foot : zs[j];
                 foreach (var i in bracedX.Distinct())
                     foreach (var y in new[] { ys[0], ys[^1] })
                     {
@@ -134,8 +167,8 @@ public static partial class GeneratorEdits
                 foreach (var i in bracedY.Distinct())
                     foreach (var x in new[] { xs[0], xs[^1] })
                     {
-                        xPairs.Add((Add(P(x, ys[i], zs[j]), P(x, ys[i + 1], z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento"),
-                            Add(P(x, ys[i + 1], zs[j]), P(x, ys[i], z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento")));
+                        xPairs.Add((Add(P(x, ys[i], low), P(x, ys[i + 1], z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento"),
+                            Add(P(x, ys[i + 1], low), P(x, ys[i], z), brace, braceKind, MemberRole.Brace, "Prédio · contraventamento")));
                     }
             }
 
@@ -162,6 +195,7 @@ public static partial class GeneratorEdits
 
             // Critérios: flecha de viga de piso e, com laje mista, as chaves da viga mista.
             string F(double v) => v.ToString(CultureInfo.InvariantCulture);
+            var slab = deck is null ? null : DeckSlabOf(deck);
             IReadOnlyDictionary<string, string>? Composite(int kind)
             {
                 if (deck is null)
@@ -185,6 +219,10 @@ public static partial class GeneratorEdits
                 // Vibração: largura do piso na direção das principais (n_p·L_p, o prédio ao longo de X); a massa sai das cargas.
                 if (deck.Damping > 0 && deck.PeakLimit > 0)
                 {
+                    // Massa da laje lançada como placa (a carga em casca não chega à barra): peso da laje mais 0,1 da
+                    // sobrecarga de 2,5 kN/m² que a tela põe nos pisos (I.1.5, ψ = 0,1), por g.
+                    if (slab is not null && kind == 2)
+                        o["vibration.floorMass"] = F(Math.Round((slab.Value.Weight + 0.1 * 2.5) * 1000 / 9.81, 1));
                     o["vibration.floorWidth"] = F(spansX.Sum());
                     o["vibration.damping"] = F(deck.Damping);
                     o["vibration.peakLimit"] = F(deck.PeakLimit);
@@ -231,14 +269,31 @@ public static partial class GeneratorEdits
             else // cantoneira ou perfil que comprime: diagonais ligadas no cruzamento (flambagem pela regra do X no dimensionamento)
                 foreach (var (a, b) in xPairs)
                     d = BracingEdits.JoinCrossing(a, b).Apply(d);
-            foreach (var p in pieces.Where(p => p.Count > 1))
+            foreach (var p in pieces.Where(p => p.Count > 1).Concat<IReadOnlyList<int>>(footed))
                 d = PieceEdits.Create(PieceEdits.NextName(d), p).Apply(d);
 
-            // Laje: diafragma rígido por piso e um pano de carga por vão, numa direção ao longo de X.
+            // Laje: diafragma rígido por piso e, com steel deck, a laje mista lançada no contorno do piso (nervuras ao longo de
+            // X, faixas biapoiadas nas secundárias): o peso do concreto e da fôrma entra no peso próprio e a laje é verificada
+            // (Anexo Q). Antes ficava um pano de carga por vão, sem o peso da laje em caso nenhum. Sem deck, os panos.
             for (var j = 1; j < zs.Count; j++)
             {
                 var level = d.Nodes.Values.Where(n => Math.Abs(n.Z - (origin.Z + zs[j])) < DrawEdits.MergeTolerance).ToList();
                 d = d with { Diaphragms = d.Diaphragms.Add(new RigidDiaphragm($"Piso {j}", level)) };
+                if (slab is { } sl)
+                {
+                    // Uma laje por vão, como os panos: o pilar fica no canto (sem punção falsa, N.3.1.4 é carga dentro da
+                    // laje). Malha e faixas de 1 m: com 0,5 m e as faixas de 40 cm, o cálculo do prédio padrão ia de 7 a 166 s.
+                    for (var a = 0; a < spansX.Count; a++)
+                        for (var b = 0; b < spansY.Count; b++)
+                        {
+                            d = PlateEdits.AddPlate([P(xs[a], ys[b], zs[j]), P(xs[a + 1], ys[b], zs[j]), P(xs[a + 1], ys[b + 1], zs[j]), P(xs[a], ys[b + 1], zs[j])],
+                                new PlateSpec(deck!.TopThickness, sl.Concrete, 1.0)).Apply(d);
+                            var id = d.Plates.Keys.Max();
+                            d = d with { Plates = d.Plates.SetItem(id, d.Plates[id] with { System = sl.System with { StripWidth = 1.0 } }) };
+                        }
+                    continue;
+                }
+
                 for (var a = 0; a < spansX.Count; a++)
                     for (var b = 0; b < spansY.Count; b++)
                         d = PanelEdits.Add([P(xs[a], ys[b], zs[j]), P(xs[a + 1], ys[b], zs[j]), P(xs[a + 1], ys[b + 1], zs[j]), P(xs[a], ys[b + 1], zs[j])],

@@ -68,6 +68,7 @@ public static partial class DrawEdits
             if (source.Members.IsEmpty && source.Plates.IsEmpty && source.Panels.IsEmpty)
                 return d;
             var result = d;
+            var copies = new List<int>();
             foreach (var target in to.Where(t => Math.Abs(t.Elevation - from.Elevation) > StoryTolerance))
             {
                 if (replace)
@@ -86,17 +87,19 @@ public static partial class DrawEdits
                 var scale = height > StoryTolerance ? (target.Elevation - target.Below) / height : 1;
                 var had = result.Supports;
                 var footings = result.Foundations.Count;
+                var plates = result.Plates;
                 result = CopyCore(result, source, 1, (p, _) => new Vec3(p.X, p.Y, target.Below + (p.Z - from.Below) * scale));
                 // O apoio do pé do pilar (base) não sobe com a cópia: o pilar de cima nasce no piso de baixo.
                 result = result with { Supports = result.Supports.RemoveRange(result.Supports.Keys
                     .Where(id => !had.ContainsKey(id) && Math.Abs(result.Nodes[id].Z - target.Below) < StoryTolerance).ToList()),
                     // Nem a sapata: pilar de andar não tem fundação.
                     Foundations = result.Foundations.Take(footings).ToImmutableList() };
+                copies.AddRange(result.Plates.Keys.Where(id => !plates.ContainsKey(id)));
                 if (replace)
                     result = DropUnusedNodes(result, StorySelection(d, target).Nodes);
             }
 
-            return result;
+            return NamingEdits.NameNewSlabs(result, copies);
         }, from.Name, to.Count);
 
     /// <summary>Tira os nós da lista que ficaram sem nada (barra, casca, sólido, apoio, vínculo) depois de substituir o pavimento.</summary>

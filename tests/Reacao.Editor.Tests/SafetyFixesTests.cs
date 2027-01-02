@@ -1,4 +1,5 @@
 using Reacao.Core.IO;
+using Reacao.Core.Model;
 using Reacao.Editor.Session;
 using Xunit;
 
@@ -28,7 +29,8 @@ public sealed class SafetyFixesTests
         var model = ModelFile.Load(Example);
         Assert.Empty(SafetyFixes.Missing(ModelFile.FormatVersion, model));
         Assert.All(SafetyFixes.All, f => Assert.InRange(f.Format, 1, ModelFile.FormatVersion));
-        Assert.Equal(Enumerable.Range(1, SafetyFixes.All.Count), SafetyFixes.All.Select(f => f.Level));
+        var numbered = SafetyFixes.All.Where(f => f.Level > 0).ToList();
+        Assert.Equal(Enumerable.Range(1, numbered.Count), numbered.Select(f => f.Level));
     }
 
     [Fact]
@@ -66,9 +68,24 @@ public sealed class SafetyFixLevelTests
     private static readonly string Old = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Reacao.App", "Examples", "galpao-mezanino.reacao");
 
     [Fact]
-    public void Level_constant_matches_the_list()
+    public void Numbered_list_is_closed_and_the_core_knows_every_file()
     {
-        Assert.Equal(Reacao.Core.Model.SafetyFixLevel.Current, SafetyFixes.All.Count);
+        // Falhou aqui? Correção nova não entra na lista numerada: crie um arquivo em src/Reacao.Editor/Session/Correcoes.
+        Assert.Equal(SafetyFixLevel.Numbered, SafetyFixes.All.Count(f => f.Level > 0));
+        // Falhou aqui? A propriedade do arquivo tem de ter o nome do arquivo.
+        Assert.Equal(SafetyFixLevel.Current.Later, SafetyFixLevel.Join(SafetyFixes.All.Where(f => f.Level == 0).Select(f => f.Name)));
+        Assert.All(SafetyFixes.All.Where(f => f.Level == 0), f => Assert.Matches($"^{f.Pr}[a-z]?$", f.Name));
+    }
+
+    [Fact]
+    public void Fix_with_its_own_file_is_pending_until_the_project_has_its_name()
+    {
+        // Duas correções de PRs que entraram fora de ordem: cada projeto deve só a que não tem, sem depender da outra.
+        var (a, b) = (new SafetyFixes.Fix(1810, 68, _ => [], "") { Name = "1810" }, new SafetyFixes.Fix(1807, 68, _ => [], "") { Name = "1807" });
+        var saved = new SafetyFixLevel(SafetyFixLevel.Numbered, "1810");
+        Assert.True(a.In(saved));
+        Assert.False(b.In(saved));
+        Assert.False(a.In(new SafetyFixLevel(SafetyFixLevel.Numbered))); // gravado só com o nível
     }
 
     [Fact]
@@ -105,9 +122,32 @@ public sealed class SafetyFixLevelTests
     public void Saved_level_lists_exactly_the_fixes_above_it()
     {
         var model = ModelFile.Load(Old);
-        model.SavedFixLevel = SafetyFixes.All.Count - 2;
+        model.SavedFixLevel = SafetyFixLevel.Current with { Level = SafetyFixLevel.Numbered - 2 };
         var missing = SafetyFixes.Missing(ModelFile.FormatVersion, model);
-        Assert.All(missing, f => Assert.True(f.Level > SafetyFixes.All.Count - 2));
+        Assert.All(missing, f => Assert.True(f.Level > SafetyFixLevel.Numbered - 2));
         Assert.Empty(SafetyFixes.Uncertain(ModelFile.FormatVersion, model));
+    }
+}
+
+// Laje malhada com triângulos antes do #1814 (cortante estabilizado do triângulo): abertura ou contorno de mais de quatro lados
+// fora das duas direções avisa; o retângulo e o L ortogonal, malhados com quadriláteros, não.
+public sealed class TriangleSlabFixTests
+{
+    private static StructuralModel Slab(IReadOnlyList<Vector3> outline, IReadOnlyList<IReadOnlyList<Vector3>>? openings = null)
+    {
+        var m = new StructuralModel { SavedFixLevel = null }; // gravado no formato 67, sem nível
+        m.SetPlate(new Plate(1, outline, 0.12, new Material("C30", 30e6, 25, 30e6 / 2.4), 0.5) { Openings = openings });
+        return m;
+    }
+
+    private static bool Warns(StructuralModel m) => SafetyFixes.Missing(67, m).Any(f => f.Pr == 1814);
+
+    [Fact]
+    public void Only_slabs_that_mesh_with_triangles_are_warned()
+    {
+        Assert.False(Warns(Slab([new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)])));
+        Assert.False(Warns(Slab([new(0, 0, 0), new(6, 0, 0), new(6, 2, 0), new(3, 2, 0), new(3, 4, 0), new(0, 4, 0)])));
+        Assert.True(Warns(Slab([new(0, 0, 0), new(6, 0, 0), new(6, 2, 0), new(4, 4, 0), new(0, 4, 0)])));
+        Assert.True(Warns(Slab([new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)], [[new(2, 1, 0), new(3, 1, 0), new(3, 2, 0), new(2, 2, 0)]])));
     }
 }

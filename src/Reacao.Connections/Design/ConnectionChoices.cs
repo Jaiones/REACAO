@@ -46,17 +46,20 @@ public static class ConnectionChoices
         if (candidates.Count == 0)
             return [];
         var shear = ConnectionChecks.GoverningShear(model, forces, candidates[0].Connection, beam).V;
-        shear *= MinimumForce.Scale(model, forces, beam, shear);
+        // A chapa de cisalhamento lê também a maior normal, como na verificação.
+        var axial = ConnectionForces.At(model, forces, candidates[0].Connection, ForceFilter.All).Where(e => e.Member == beam.Id).Select(e => Math.Abs(e.Forces.N)).DefaultIfEmpty(0).Max();
+        var scale = MinimumForce.Scale(model, forces, beam, Math.Sqrt(shear * shear + axial * axial));
+        (shear, axial) = (shear * scale, axial * scale);
         RankedConnection Check((string Name, SteelConnection Connection, bool Rigid, string? Reason) x, bool withMesh)
         {
             if (x.Reason is null && x.Connection is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection)
-                x = x with { Connection = ConnectionSizing.Size(model, [x.Connection], shear) };
+                x = x with { Connection = ConnectionSizing.Size(model, [x.Connection], shear, axial) };
             // Chapa estendida e joelho sobem os degraus de chapa e parafuso do gerador pela conta fechada (rápida); a
             // proposta confirma pela malha e sobe mais se ela pedir.
             var top = false;
             if (x.Reason is null && ConnectionGenerator.Rigid(beam, j.Node, x.Rigid) == x.Rigid && Rungs(model, x.Connection) is { } rungs)
             {
-                var first = rungs.FirstOrDefault(r => ConnectionChecks.Run(model.WithConnections([r]), forces, closedFormFirst: true).Single().Trail?.Verdict is { Ok: true });
+                var first = rungs.FirstOrDefault(r => ConnectionChecks.Alone(model, r, forces, closedFormFirst: true).Trail?.Verdict is { Ok: true });
                 (x, top) = (x with { Connection = first ?? rungs[^1] }, first is null);
             }
 
@@ -69,7 +72,7 @@ public static class ConnectionChoices
                     x.Rigid ? "a ponta da viga é articulada no cálculo; esta ligação é rígida" : "a ponta da viga é contínua no cálculo; esta ligação é articulada", mass);
             if (!withMesh && meshOnly.Contains(x.Name))
                 return new RankedConnection(x.Name, x.Connection, false, null, "só pelos elementos finitos: não verificado na escolha rápida", mass);
-            var check = ConnectionChecks.Run(model.WithConnections([x.Connection]), forces, closedFormFirst: true).Single();
+            var check = ConnectionChecks.Alone(model, x.Connection, forces, closedFormFirst: true);
             var verdict = check.Trail?.Verdict;
             var reason = check.Problem ?? (verdict is null ? "sem verificação" : verdict.Ok ? null : top
                 ? $"não atende nem com a chapa e os parafusos mais pesados ({verdict.Utilization:0.00}, governa: {Governing(check.Trail!)}); troque o perfil da viga ou do pilar"
@@ -105,7 +108,11 @@ public static class ConnectionChoices
         // A escolha rápida aprova chapa estendida, joelho e cumeeira só pela conta fechada; os elementos finitos podem dar
         // mais (galpão com cargas ×4: joelho 0,77 na conta e 0,82 na malha), então o tipo escolhido passa pela verificação
         // completa antes de entrar na proposta, e o próximo da lista entra se ele não passar.
-        bool Passes(SteelConnection c) => ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is { Problem: null, Trail.Verdict.Ok: true };
+        // A diagonal presa na viga junto ao pilar passa a força dela pela ligação da viga: a proposta já conta com ela,
+        // mesmo antes de o contraventamento ter ligação.
+        var braces = Model.BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
+        var loaded = model.WithConnections([.. model.Connections, .. braces]);
+        bool Passes(SteelConnection c) => ConnectionChecks.Alone(loaded, c, forces) is { Problem: null, Trail.Verdict.Ok: true };
         // O escolhido e, se a malha reprovar, até três degraus acima dele.
         // 'floor': degrau já confirmado num encontro de mesma geometria, de onde a subida começa se for acima deste.
         SteelConnection? Confirmed(SteelConnection c, SteelConnection? floor = null)
@@ -121,7 +128,7 @@ public static class ConnectionChoices
         // confirmado pela verificação completa (galpão com cargas ×3: 241 s antes, cada degrau reprovado custa 20 a 30 s).
         // Um irmão com menos esforço pode ficar um degrau acima do mínimo dele, como na padronização.
         var done = 0;
-        var results = junctions.AsParallel().WithCancellation(cancel).Select(j => (j, Ranked: Rank(model, forces, j))).ToList()
+        var results = junctions.AsParallel().WithCancellation(cancel).Select(j => (j, Ranked: Rank(loaded, forces, j))).ToList()
             .GroupBy(x => Twin(model, x.j)).AsParallel().WithCancellation(cancel).SelectMany(group =>
             {
                 var members = group.OrderByDescending(x => Height(model, x.Ranked)).ToList();
@@ -154,6 +161,18 @@ public static class ConnectionChoices
             else
                 unresolved.Add(new UnresolvedJunction(j.Node, j.Supported, ranked.FirstOrDefault(r => r.Ok) is { } r
                     ? $"{r.Name} passa na conta fechada e não nos elementos finitos" : Why(ranked, j)));
+        }
+
+        // A cartela da diagonal que passa pela viga proposta entra junto, gerada de novo com a ligação escolhida no nó: sem
+        // ela, a verificação leria a viga sozinha. A que cruzaria outra peça do nó fica para o gerador de contraventamentos.
+        var hung = chosen.Where(c => ConnectionForces.Carried(loaded, c).Any(m => m.Design?.Role is MemberRole.Brace or MemberRole.Tie)).ToList();
+        if (hung.Count > 0)
+        {
+            var placed = model.Connections.Concat(chosen).ToList();
+            var again = Model.BracingTemplates.Generate(model.WithConnections(placed), new ConnectionPreference(), forces, nodes: hung.Select(c => c.Node).ToHashSet()).Connections;
+            chosen.AddRange(again.Where(b => hung.Any(c => c.Node == b.Node && c.SupportedMember == b.SupportingMember)
+                && model.Members.FirstOrDefault(m => m.Id == b.SupportedMember)?.Design?.Role is MemberRole.Brace or MemberRole.Tie
+                && !Crosses(model, [.. placed.Where(c => c.Node == b.Node)], b)).ToList());
         }
 
         cancel.ThrowIfCancellationRequested();
@@ -233,7 +252,19 @@ public static class ConnectionChoices
                 redone.Add(c.WithId(old.Id));
         }
 
-        // Toda pendente sai refeita ou apontada: emenda, contraventamento, terça e as outras que a proposta não monta também.
+        // Contraventamento, terça e corrente: o gerador refaz pelo mesmo modelo, com os esforços de agora, e só entra o que atende.
+        var others = pending.OfType<GenericConnection>().Where(c => !redone.Any(r => r.Id == c.Id)).ToList();
+        if (others.Count > 0)
+        {
+            static string Key(SteelConnection c) => $"{c.Node}|{(c as GenericConnection)?.Template}|{string.Join(",", ((c as GenericConnection)?.OtherMembers ?? []).Append(c.SupportedMember).Append(c.SupportingMember).Order())}";
+            var kept = model.WithConnections([.. model.Connections.Where(c => !gone.Contains(c.Id))]);
+            var again = Model.BracingTemplates.Generate(kept, new ConnectionPreference(), forces, nodes: others.Select(c => c.Node).ToHashSet()).Connections.ToLookup(Key);
+            redone.AddRange(others.AsParallel().AsOrdered().WithCancellation(cancel)
+                .Select(old => again[Key(old)].Select(c => (c is GenericConnection g ? Model.PurlinTemplates.Clear(kept, g, kept.Connections) : c).WithId(old.Id)).FirstOrDefault(c => ConnectionChecks.Alone(kept, c, forces) is { Problem: null, Trail.Verdict.Ok: true }))
+                .OfType<SteelConnection>());
+        }
+
+        // Toda pendente sai refeita ou apontada: emenda e as outras que a proposta não monta também.
         var ids = redone.Select(c => c.Id).ToHashSet();
         return new ConnectionProposal(redone, [.. pending.Where(p => !ids.Contains(p.Id)).Select(p =>
             fresh.Unresolved.FirstOrDefault(u => p.Node == u.Node && p.SupportedMember == u.Member)
@@ -275,7 +306,7 @@ public static class ConnectionChoices
             if (passes.TryGetValue((i, detail), out var c))
                 return c;
             c = Transplant(list[i], donors[detail]);
-            if (c is not null && ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is not { Problem: null, Trail.Verdict.Ok: true })
+            if (c is not null && ConnectionChecks.Alone(model, c, forces) is not { Problem: null, Trail.Verdict.Ok: true })
                 c = null;
             return passes[(i, detail)] = c;
         }
@@ -346,7 +377,8 @@ public static class ConnectionChoices
     internal static string Why(IReadOnlyList<RankedConnection> ranked, Junction j)
     {
         const string continuous = "a ponta da viga é contínua no cálculo; esta ligação é articulada";
-        var tested = ranked.Where(r => !r.Reason?.StartsWith("só pelos elementos finitos", StringComparison.Ordinal) ?? true).ToList();
+        var tested = ranked.Where(r => r.Reason is not { } why || !why.StartsWith("só pelos elementos finitos", StringComparison.Ordinal)
+            && !why.StartsWith("não cabe entre as mesas do pilar", StringComparison.Ordinal)).ToList();
         if (tested.Count > 0 && tested.All(r => r.Reason == continuous))
         {
             var face = j.Face switch { SupportFace.ColumnWeb => "na alma do pilar", SupportFace.GirderWeb => "na alma da viga de apoio", _ => "na mesa do pilar" };
@@ -465,6 +497,13 @@ public static class ConnectionChoices
 
     private static IEnumerable<(string Name, SteelConnection Connection, bool Rigid, string? Reason)> Candidates(StructuralModel model, int id, Junction j)
     {
+        // Viga de rolamento sobre a ponta do consolo: só o assento, porque os outros tipos a prenderiam pela alma.
+        if (ConnectionGenerator.RunwaySeat(model, id, j.Node, j.Supporting, j.Supported) is { } seat)
+        {
+            yield return (nameof(ClassicTemplates.RunwaySeat), seat, false, null);
+            yield break;
+        }
+
         foreach (var o in ConnectionLibrary.Options(model, id, j.Node, j.Supporting, j.Supported, j.Face).Where(o => o.Connection is not null))
             yield return (o.Kind.ToString(), o.Connection!, false, o.Fits ? null : o.Reason);
         foreach (var o in ClassicTemplates.Options(model, id, j.Node, j.Supporting, j.Supported, j.Face))
