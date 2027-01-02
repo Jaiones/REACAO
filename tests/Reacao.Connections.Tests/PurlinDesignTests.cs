@@ -285,6 +285,49 @@ public class PurlinDesignTests
         Assert.False(Assert.Single(ConnectionChecks.Run(model.WithConnections([c]), new PurlinsOnly(4, 0.5, 35))).Trail!.All().Single(s => s.Id == wall.Id).Verdict!.Ok);
     }
 
+    /// <summary>
+    /// Chapa transversal no tubo 150 × 150 × 4,75 mm, f_y = 250 MPa (Packer, Transverse plate-to-square/rectangular HSS connections, STI, 2015):
+    /// larga (β = 1), governam as paredes laterais (EN 1993-1-8, tabela 7.11), abaixo dos 53,6 kN da largura efetiva; de 75 mm
+    /// (β = 0,5), 0,95·10·250e3·0,00475²·0,5 = 26,8 kN pela largura efetiva, com a charneira da face a 29,0 kN.
+    /// </summary>
+    [Fact]
+    public void Chapa_transversal_no_tubo_retangular_em_conta_fechada()
+    {
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Assert.Equal(26.793, PurlinDesign.BoxWall(0.150, 0.150, 0.00475, 0.075, 0.0063, steel), 2);
+        // λ = 3,46·(150/4,75 − 2)/(π·√(E/f_y)) = 1,152, curva c; 2·t₁ + 10·t₀ = 60,1 mm.
+        var lambda = 3.46 * (150 / 4.75 - 2) / (Math.PI * Math.Sqrt(200e6 / 250e3));
+        var phi = 0.5 * (1 + 0.49 * (lambda - 0.2) + lambda * lambda);
+        var chi = 1 / (phi + Math.Sqrt(phi * phi - lambda * lambda));
+        Assert.Equal(chi * 250e3 * 0.00475 * 0.0601 / 1.1, PurlinDesign.BoxWall(0.150, 0.150, 0.00475, 0.150, 0.0063, steel), 2);
+    }
+
+    /// <summary>Banzo de tubo quadrado sob a chapa da terça: antes, a parede não era verificada nele.</summary>
+    [Fact]
+    public void Parede_do_banzo_retangular_entra_na_verificacao_da_terca()
+    {
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var all = ProfileCatalogs.All.SelectMany(c => c.Profiles).ToList();
+        var tube = ProfileCatalogs.FindAll("Tubo 100 x 100 x 4,75").First().ToCoreSection();
+        var ue = all.First(x => x.Shape == ProfileShape.ColdFormedLippedChannel && x.Dimensions.GetValueOrDefault("bw") >= 150 && x.Dimensions["t"] <= 3).ToCoreSection();
+        var model = new StructuralModel();
+        var mid = model.AddNode(2, 3, 0, 4);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, tube, steel));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 4), tube, steel));
+        var role = new MemberDesign { Role = MemberRole.Purlin };
+        model.AddMember(new Member(3, model.AddNode(4, 3, -5, 4), mid, ue, steel) { Design = role });
+        model.AddMember(new Member(4, mid, model.AddNode(5, 3, 5, 4), ue, steel) { Design = role });
+        var forces = new PurlinsOnly(4, 0.3, 6);
+        var c = Assert.IsType<GenericConnection>(Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections));
+        var trail = Assert.Single(ConnectionChecks.Run(model.WithConnections([c]), forces)).Trail!;
+        var wall = Assert.Single(trail.All(), s => s.Id == "ligacao.terca.parede-banzo");
+        var layout = PurlinTemplates.Read(model, c)[0];
+        var nRd = PurlinDesign.BoxWall(0.100, 0.100, 0.00475, 0.100, layout.Layout.Cleat, steel);
+        Assert.Equal(12 / nRd + 2 * 0.3 * PurlinLayout.BoltHeight(layout.Section) / (layout.Layout.Cleat / 2 * nRd), wall.Value, 6);
+        Assert.True(trail.Verdict!.Ok);
+        Assert.False(Assert.Single(ConnectionChecks.Run(model.WithConnections([c]), new PurlinsOnly(4, 0.3, 35))).Trail!.All().Single(s => s.Id == wall.Id).Verdict!.Ok);
+    }
+
     private sealed class PurlinsOnly(double n, double vy, double vz) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };

@@ -495,14 +495,15 @@ public static class PurlinTemplates
         var members = purlins.Select(i => model.Members.FirstOrDefault(m => m.Id == i) ?? throw new ArgumentException($"Barra {i} fora do modelo.")).ToList();
         if (members.Any(p => !SitsOnTube(node, p, a)))
         {
-            throw new ArgumentException($"O assento em tê recebe terça I em esquadro com o tubo circular {a.Id}.");
+            throw new ArgumentException($"O assento em tê recebe terça I em esquadro com o tubo {a.Id}.");
         }
 
         var (plane, up, top) = WebPlane(model, node, members[0], a);
         var (w, half, h) = (l.Length / 2, l.Width / 2, top + FlangeSeatLayout.Height);
-        // O pé da chapa é recortado no contorno do tubo, até a meia altura dele.
-        var foot = Enumerable.Range(-12, 25).Select(k => k * Math.PI / 24).Select(t => (U: top * Math.Sin(t), V: up * top * Math.Cos(t))).ToList();
-        if (w > top)
+        // O pé da chapa é recortado no contorno do tubo circular, até a meia altura dele; no retangular, apoia na face.
+        var round = BracingDesign.Section(a)!.Shape == BraceShape.CircularTube;
+        var foot = !round ? [(-w, up * top), (w, up * top)] : Enumerable.Range(-12, 25).Select(k => k * Math.PI / 24).Select(t => (U: top * Math.Sin(t), V: up * top * Math.Cos(t))).ToList();
+        if (round && w > top)
         {
             foot = [(-w, 0), .. foot, (w, 0)];
         }
@@ -594,10 +595,9 @@ public static class PurlinTemplates
             plates[0].Outline.Max(q => q.V) - plates[0].Outline.Min(q => q.V)));
     }
 
-    /// <summary>A terça I chega em esquadro por cima de um banzo de tubo circular deitado.</summary>
-    // shortcut: só tubo circular; no retangular falta a verificação da parede (PurlinDesign.WithWall).
+    /// <summary>A terça I chega em esquadro por cima de um banzo de tubo deitado.</summary>
     internal static bool SitsOnTube(int node, Member purlin, Member support) =>
-        FlangePurlinDesign.Fits(purlin) && BracingDesign.Section(support) is { Shape: BraceShape.CircularTube } && support.Section.Bounds is not null
+        FlangePurlinDesign.Fits(purlin) && BracingDesign.Section(support) is { Tube: true } && support.Section.Bounds is not null
         && Math.Abs(Direction(support, node).Z) < 0.9 && Math.Abs(Vector3.Dot(Direction(purlin, node), Direction(support, node))) < 0.1;
 
     /// <summary>As terças, o banzo e as medidas de uma ligação montada por <see cref="FlangeSeat"/>; nula se não for uma.</summary>

@@ -150,6 +150,31 @@ public class FlangePurlinTests
         Assert.False(Assert.Single(ConnectionChecks.Run(model, new OnPurlins(4, 12, 6))).Trail!.Verdict!.Ok);
     }
 
+    /// <summary>O mesmo assento no banzo de tubo quadrado, com o pé reto na face dele e a parede pela conta do tubo retangular.</summary>
+    [Fact]
+    public void Terca_I_sobre_banzo_de_tubo_quadrado_vai_no_assento_em_te()
+    {
+        var mr250 = SteelGrades.MR250.ToCoreMaterial();
+        var tube = ProfileCatalogs.FindAll("Tubo 150 x 150 x 6,35").First().ToCoreSection();
+        var w = ProfileCatalogs.FindAll("W 150 x 22,5").First().ToCoreSection();
+        var model = new StructuralModel();
+        var mid = model.AddNode(2, 3, 0, 4);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, tube, mr250));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 4), tube, mr250));
+        model.AddMember(new Member(3, model.AddNode(4, 3, -8, 4), mid, w, SteelGrades.A572Grade50.ToCoreMaterial()) { Design = Role });
+        model.AddMember(new Member(4, mid, model.AddNode(5, 3, 8, 4), w, SteelGrades.A572Grade50.ToCoreMaterial()) { Design = Role });
+        var forces = new OnPurlins(4, 1, 6);
+        var c = Assert.IsType<GenericConnection>(Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections));
+        Assert.Equal(nameof(PurlinTemplates.FlangeSeat), c.Template);
+        model.Connections = [c];
+        var trail = Assert.Single(ConnectionChecks.Run(model, forces)).Trail!;
+        Assert.True(trail.Verdict!.Ok, string.Join("\n", trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
+        Assert.Single(trail.All(), s => s.Id == "ligacao.terca.parede-banzo");
+        // O pé da chapa em pé apoia na face de cima do tubo, e não entra nele.
+        Assert.Equal(4.075, ConnectionGeometry.Plates(model, c).SelectMany(p => p.Faces).SelectMany(f => f).Min(v => v.Z), 3);
+        Assert.Empty(ConnectionInterference.Find(model));
+    }
+
     /// <summary>
     /// Longarina W 150 x 22,5 no pilar de canto W 310 x 38,7 (d = 310, b_f = 165, t_f = 9,7, t_w = 5,8 mm) pelo lado da alma: chapa entre as mesas.
     /// Conta fechada com N = 4, V = 6 e V_lat = 1 kN: L = 310 − 2·9,7 = 290,6 mm, a = L/2 − e e b = L/2 + e; F_t = 6/2 + 1·152/(g + 152);

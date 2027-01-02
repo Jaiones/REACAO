@@ -107,21 +107,27 @@ public class RoundBarGussetTests
     }
 
     /// <summary>Cumeeira de tesoura de tubo com as barras redondas dos dois X da cobertura: a 35° entre elas (módulo de 8 m), cada cartela para na bissetriz.</summary>
-    [Fact]
-    public void Cartelas_das_duas_aguas_na_cumeeira_nao_se_cruzam()
+    [Theory]
+    [InlineData("Tubo Ø 139,70 x 6,35", "Tubo Ø 76,10 x 3,75", "")]
+    [InlineData("Tubo Ø 139,70 x 6,35", "Tubo Ø 76,10 x 3,75", "Tubo Ø 127,00 x 3,00")]
+    [InlineData("Tubo 150 x 150 x 6,35", "Tubo 80 x 80 x 3,00", "Tubo 110 x 110 x 3,35")]
+    public void Cartelas_das_duas_aguas_na_cumeeira_nao_se_cruzam(string chord, string post, string vertical)
     {
         var steel = SteelGrades.MR250.ToCoreMaterial();
-        var (tube, rod) = (ProfileCatalogs.FindAll("Tubo Ø 139,70 x 6,35").First().ToCoreSection(), ProfileCatalogs.FindAll("Redondo 14,29").First().ToCoreSection());
+        var (tube, rod) = (ProfileCatalogs.FindAll(chord).First().ToCoreSection(), ProfileCatalogs.FindAll("Redondo 14,29").First().ToCoreSection());
         var model = new StructuralModel();
         var ridge = model.AddNode(1, 0, 0, 7.5);
         model.AddMember(new Member(1, model.AddNode(2, -2.5, 0, 7.12), ridge, tube, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
         model.AddMember(new Member(2, ridge, model.AddNode(3, 2.5, 0, 7.12), tube, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
         model.AddMember(new Member(3, ridge, model.AddNode(4, -2.5, -8, 7.12), rod, steel) { Design = new MemberDesign { Role = MemberRole.Tie } });
         model.AddMember(new Member(4, ridge, model.AddNode(5, 2.5, -8, 7.12), rod, steel) { Design = new MemberDesign { Role = MemberRole.Tie } });
-        model.AddMember(new Member(5, ridge, model.AddNode(6, 0, 0, 4.5), ProfileCatalogs.FindAll("Tubo Ø 76,10 x 3,75").First().ToCoreSection(), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(5, ridge, model.AddNode(6, 0, 0, 4.5), ProfileCatalogs.FindAll(post).First().ToCoreSection(), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
         model.AddMember(new Member(6, model.AddNode(7, 0, -2.67, 7.5), ridge, ProfileCatalogs.FindAll("W 150 x 22,5").First().ToCoreSection(), steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+        // A diagonal vertical entre tesouras desce do mesmo nó, entre as duas barras redondas: cartela também, por baixo das outras.
+        if (vertical.Length > 0)
+            model.AddMember(new Member(7, ridge, model.AddNode(8, 0, -8, 4.5), ProfileCatalogs.FindAll(vertical).First().ToCoreSection(), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
         var made = BracingTemplates.Generate(model, new ConnectionPreference()).Connections.Where(c => c.Node == 1).ToList();
-        Assert.Equal(2, made.Cast<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.Gusset)));
+        Assert.Equal(vertical.Length > 0 ? 3 : 2, made.Cast<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.Gusset)));
         model.Connections = made;
         Assert.Empty(ConnectionInterference.Find(model));
     }

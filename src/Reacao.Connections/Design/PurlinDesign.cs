@@ -436,9 +436,9 @@ public static class PurlinDesign
     /// Parede do banzo de tubo circular sob a chapa de apoio em pé, de través no banzo: chapa transversal da EN 1993-1-8:2005 (7.4.2,
     /// tabela 7.5), N_Rd = k_p·f_y0·t₀²·(4 + 20·β²)/γ_a1 com β = b₁/d₀ ≤ 1 e d₀/t₀ ≤ 50; no plano do banzo (a cortante lateral da
     /// terça tomba a chapa) M_ip,Rd = t₁·N_Rd, e fora dele (a normal que só uma das terças leva) M_op,Rd = 0,5·b₁·N_Rd (Tata Steel,
-    /// Design of welded joints, 2013, 5.1.6). Em cada combinação somam-se os apoios das duas terças. Sem efeito em outro apoio.
+    /// Design of welded joints, 2013, 5.1.6). Tubo retangular: <see cref="BoxWall"/>. Em cada combinação somam-se os apoios das duas
+    /// terças. Sem efeito em outro apoio.
     /// </summary>
-    // shortcut: banzo de tubo retangular fica sem esta conta; entrar com a tabela 7.13 se aparecer tesoura de tubo retangular com terça na chapa.
     internal static CalcStep WithWall(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> purlins, PurlinLayout l, double height, CalcStep trail) =>
         model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } chord ? WithWall(model, forces, chord, c.Node, purlins, (l.Cleat, l.Width, height, height), trail) : trail;
 
@@ -446,16 +446,23 @@ public static class PurlinDesign
     internal static CalcStep WithWall(StructuralModel model, IDesignForces forces, Member chord, int node, IReadOnlyList<Member> purlins,
         (double Thickness, double Width, double LatArm, double AxialArm) plate, CalcStep trail, double factor = 1)
     {
-        if (BracingDesign.Section(chord) is not { Shape: BraceShape.CircularTube } tube)
+        if (BracingDesign.Section(chord) is not { Tube: true } tube)
         {
             return trail;
         }
 
-        var (d0, t0, b1) = (tube.Width, tube.Thickness, Math.Min(plate.Width, tube.Width));
+        var circular = tube.Shape == BraceShape.CircularTube;
+        var t0 = tube.Thickness;
+        var d0 = circular ? tube.Width : Math.Min(PurlinTemplates.SeatWidth(model, node, purlins[0], chord), Math.Max(tube.Width, tube.Depth));
+        var b1 = Math.Min(plate.Width, d0);
         var fy0 = ConnectionMaterials.Steel(chord.Material).Fy;
-        var kp = TubeJointDesign.Kp(BracingDesign.ChordCompression(model, forces, chord, node, tube, BracingTemplates.Kink) / tube.Area / fy0);
-        var nRd = kp * fy0 * t0 * t0 * (4 + 20 * Math.Pow(b1 / d0, 2)) / Nbr8800.GammaA1;
-        var (ipRd, opRd) = (plate.Thickness * nRd, 0.5 * b1 * nRd);
+        var ratio = BracingDesign.ChordCompression(model, forces, chord, node, tube, BracingTemplates.Kink) / tube.Area / fy0;
+        var kp = circular ? TubeJointDesign.Kp(ratio) : Math.Min(1, 1.3 * (1 - ratio));
+        var nRd = kp * (circular ? fy0 * t0 * t0 * (4 + 20 * Math.Pow(b1 / d0, 2)) / Nbr8800.GammaA1
+            : BoxWall(d0, tube.Width + tube.Depth - d0, t0, b1, plate.Thickness, chord.Material));
+        // No retangular, sem conta publicada para o momento na chapa, um binário a favor da segurança: no plano do banzo, metade de N_Rd em
+        // cada face da chapa; fora dele, metade em cada meia largura.
+        var (ipRd, opRd) = circular ? (plate.Thickness * nRd, 0.5 * b1 * nRd) : (plate.Thickness / 2 * nRd, b1 / 4 * nRd);
         var (u, nSd, ip, op, combination) = (0.0, 0.0, 0.0, 0.0, "");
         foreach (var (name, web, lat, axial) in Together(forces, purlins, node))
         {
@@ -467,25 +474,44 @@ public static class PurlinDesign
             }
         }
 
-        var slender = d0 / t0;
-        u = Math.Max(u, slender > 50 ? slender / 50 : 0);
+        var (slender, limit) = (d0 / t0, circular ? 50 : 35);
+        u = Math.Max(u, slender > limit ? slender / limit : 0);
         trail.Add(new CalcStep
         {
             Id = $"{Prefix}.parede-banzo",
             Title = $"Parede do tubo sob a chapa de apoio (barra {chord.Id})",
-            Formula = "N_Rd = k_p·f_y0·t₀²·(4 + 20·β²)/γ_a1; M_ip,Rd = t₁·N_Rd; M_op,Rd = 0,5·b₁·N_Rd; N/N_Rd + M_ip/M_ip,Rd + M_op/M_op,Rd ≤ 1",
+            Formula = (circular ? "N_Rd = k_p·f_y0·t₀²·(4 + 20·β²)/γ_a1; M_ip,Rd = t₁·N_Rd; M_op,Rd = 0,5·b₁·N_Rd"
+                : "N_Rd = k_m·mín(face: 4·f_y0·t₀²/√(1 − β)/γ_a1, com β ≤ 0,85; largura efetiva: 9,5·f_y0·t₀²·β; punção: 0,57·f_y0·t₀·(2·t₁ + 20·t₀·β), com b₁ ≤ b₀ − 2·t₀; paredes laterais: f_b·t₀·(2·t₁ + 10·t₀)/γ_a1, com β > 0,85); "
+                + "M_ip,Rd = t₁/2·N_Rd; M_op,Rd = b₁/4·N_Rd") + "; N/N_Rd + M_ip/M_ip,Rd + M_op/M_op,Rd ≤ 1",
             Symbols = new[]
             {
-                new TrailSymbol("β", b1 / d0, "", "largura da chapa / d₀, até 1"), new TrailSymbol("d₀/t₀", slender, "", "até 50"), new TrailSymbol("k_p", kp, "", "compressão no banzo"),
+                new TrailSymbol("β", b1 / d0, "", $"largura da chapa / {(circular ? "d₀" : "b₀")}, até 1"), new TrailSymbol(circular ? "d₀/t₀" : "b₀/t₀", slender, "", $"até {limit}"), new TrailSymbol(circular ? "k_p" : "k_m", kp, "", "compressão no banzo"),
                 new TrailSymbol("N", nSd, "kN", combination), new TrailSymbol("N_Rd", nRd, "kN", ""), new TrailSymbol("M_ip", ip, "kN·m", "V_lat × altura dos parafusos"),
                 new TrailSymbol("M_ip,Rd", ipRd, "kN·m", ""), new TrailSymbol("M_op", op, "kN·m", "normal não equilibrada × altura"), new TrailSymbol("M_op,Rd", opRd, "kN·m", ""),
             },
             Value = u,
-            Norm = new NormReference("EN 1993-1-8", "2005", "7.4.2", "Tabela 7.5"),
-            Comment = slender > 50 ? "Banzo esbelto demais para receber chapa: fora do domínio da tabela." : null,
+            Norm = circular ? new NormReference("EN 1993-1-8", "2005", "7.4.2", "Tabela 7.5") : new NormReference("AISC 360", "2010", "K1", "Tabela K1.2"),
+            Books = circular ? [] : [new BookReference("packer-sti-2015-transversal", "chapa transversal em tubo retangular")],
+            Comment = slender > limit ? "Banzo esbelto demais para receber chapa: fora do domínio da tabela." : null,
             Verdict = new TrailVerdict(u <= 1, u),
         });
         return Parts.Close(trail);
+    }
+
+    /// <summary>
+    /// N_Rd (kN) da chapa transversal de largura <paramref name="b1"/> e espessura <paramref name="t1"/> na face b₀ do tubo retangular, sem a
+    /// compressão do banzo (Packer, Transverse plate-to-square/rectangular HSS connections, Steel Tube Institute, 2015, com as
+    /// equações da AISC 360-10, tabela K1.2, e φ = 0,95): a charneira plástica da face, sem a parcela da espessura da chapa, a largura efetiva da chapa junto à
+    /// parede e a punção (b_ep = 10·b₁/(b₀/t₀)); na chapa quase da largura do tubo, as paredes laterais pela tabela 7.11 da EN 1993-1-8.
+    /// </summary>
+    internal static double BoxWall(double b0, double h0, double t0, double b1, double t1, Material material)
+    {
+        var fy0 = ConnectionMaterials.Steel(material).Fy;
+        var beta = b1 / b0;
+        var resistance = 0.95 * 10 * fy0 * t0 * t0 * beta;
+        resistance = Math.Min(resistance, beta <= 0.85 ? 4 * fy0 * t0 * t0 / Math.Sqrt(1 - beta) / Nbr8800.GammaA1
+            : BracingDesign.SideWall(h0, t0, material) * t0 * (2 * t1 + 10 * t0) / Nbr8800.GammaA1);
+        return b1 <= b0 - 2 * t0 ? Math.Min(resistance, 0.95 * 0.6 * fy0 * t0 * (2 * t1 + 2 * Math.Min(b1, 10 * b1 * t0 / b0))) : resistance;
     }
 
     /// <summary>
