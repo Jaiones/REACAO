@@ -1,1 +1,1 @@
-- Motor: a pendência da flecha sem combinação quase permanente diz que combinação escrita à mão não conta, e a viga apoiada em outra viga com flecha perto do limite ganha a nota FLECHA_APOIO_EM_VIGA, que sugere a grelha fissurada (#PR).
+- Motor: a pendência da flecha sem combinação quase permanente diz que combinação escrita à mão não conta, e a viga apoiada em outra viga com flecha perto do limite ganha a nota FLECHA_APOIO_EM_VIGA, que sugere a grelha fissurada (#1859).
