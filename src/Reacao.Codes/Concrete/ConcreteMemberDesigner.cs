@@ -171,6 +171,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (floor)
             result = result with { Notes = [.. result.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "MOMENTO_POSITIVO_MINIMO",
                 "Momento positivo do vão aumentado para o que ele teria com engastamento perfeito nos apoios internos, porque a viga contínua está sobre apoios simples, sem pilares no modelo (NBR 6118, 14.6.6.1).")] };
+        if (design.Role != MemberRole.Column && criteria.Corbel is { } seat)
+        {
+            var (corbel, notes) = CorbelCheck(model, m, forces, combinations, seat, b);
+            result = result with { Checks = corbel is null ? result.Checks : [.. result.Checks, corbel], Notes = [.. result.Notes, .. notes] };
+        }
+
         return WithAdopted(model, m, result, flexures);
     }
 
@@ -1193,7 +1199,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     private static Vector3 Along(Member o, Node from)
     {
         var (a, b) = o.Start.Id == from.Id ? (o.Start, o.End) : (o.End, o.Start);
-        return new Vector3((b.X - a.X) / o.Length, (b.Y - a.Y) / o.Length, (b.Z - a.Z) / o.Length);
+        return new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z).Normalized(); // de nó a nó: com trecho rígido, maior que o.Length
     }
 
     /// <summary>
@@ -1460,8 +1466,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 var (dy, dz) = (Math.Abs(Vector3.Dot(into, y)), Math.Abs(Vector3.Dot(into, z)));
                 var face = circle ? b / 2 : Math.Min(dy > 1e-6 ? b / 2 / dy : double.PositiveInfinity, dz > 1e-6 ? h / 2 / dz : double.PositiveInfinity);
                 var given = Vector3.Dot(o.Start.Id == n.Id ? o.OffsetAtStart : o.OffsetAtEnd, into);
-                if (given < face - 0.01)
-                    beams.Add((o, into * (face + (Precast(o) ? 0.10 : 0) - given)));
+                // Com o consolo no critério, a distância é a dele; sem ele, a ponta levada até a face já basta.
+                var seat = ConcreteCriteria.For(model, o).Corbel?.Distance;
+                if (given < face + (seat ?? 0) - 0.01)
+                    beams.Add((o, into * (face + (seat ?? (Precast(o) ? CorbelSeat.UsualDistance : 0)) - given)));
             }
 
             (string Combination, double Moment, double Share)? worst = null;
@@ -1484,7 +1492,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var pt = CultureInfo.GetCultureInfo("pt-BR");
             var ids = beams.Select(x => x.Beam.Id).Order().ToList();
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_ROTULADA_NO_EIXO", string.Create(pt,
-                $"{(ids.Count == 1 ? $"A viga {ids[0]} chega rotulada" : $"As vigas {string.Join(", ", ids)} chegam rotuladas")} ao eixo do pilar no nó {n.Id}, e a reação não dá momento no pilar. Com o apoio {(beams.Any(x => Precast(x.Beam)) ? "a 10 cm da face" : "na face")} são {w.Moment:0.0} kN·m no nó ({w.Combination}), {w.Share:0.0} kN·m neste lance, que não entraram na conta."),
+                $"{(ids.Count == 1 ? $"A viga {ids[0]} chega rotulada" : $"As vigas {string.Join(", ", ids)} chegam rotuladas")} ao eixo do pilar no nó {n.Id}, e a reação não dá momento no pilar. Com o apoio {(beams.Any(x => ConcreteCriteria.For(model, x.Beam).Corbel is not null) ? "no consolo do critério" : beams.Any(x => Precast(x.Beam)) ? "a 10 cm da face" : "na face")} são {w.Moment:0.0} kN·m no nó ({w.Combination}), {w.Share:0.0} kN·m neste lance, que não entraram na conta."),
                 Norm with { Item = "11.3.3.4.3 e 14.6.6.1" });
         }
     }

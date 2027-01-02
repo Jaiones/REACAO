@@ -239,7 +239,7 @@ public static class FoundationChecks
 
             FootingResize Best(Foundation shape) => FoundationDesigner.Resize(shape, loads, XY(model), pedestal: f.Pedestal(model), criteria: criteria, seismic: seismic, starters: starters, trim: true);
             FootingResize best;
-            if (sloped && ConcreteColumn(model, f))
+            if (sloped && f.Socket is null && ConcreteColumn(model, f))
             {
                 best = Best(f with { EdgeHeight = null, TopMargin = null });
                 var ramp = Best(f with { EdgeHeight = f.EdgeHeight ?? f.H });
@@ -275,7 +275,8 @@ public static class FoundationChecks
         {
             var here = members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && ConcreteMemberDesigner.IsConcrete(m.Material)).ToList();
             var lift = here.FirstOrDefault(m => (m.Start.Id == c.Node ? m.End.Z - m.Start.Z : m.Start.Z - m.End.Z) > 0.7 * m.Length);
-            var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support };
+            var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support,
+                Fck = here.Count == 0 ? null : here.Min(m => ConcreteMemberDesigner.FckOf(m.Material) ?? double.PositiveInfinity) is var fck && double.IsFinite(fck) ? 1000 * fck : null };
             // Só com as medidas da caixa da seção: as digitadas à mão ficam.
             if (here.FirstOrDefault(ConcreteMemberDesigner.IsComposite) is { } composite && Editing.PropertyEdits.ColumnSides(composite, f.Rotation) is { } sides
                 && Math.Abs(sides.Ap - c.Ap) < 0.005 && Math.Abs(sides.Bp - c.Bp) < 0.005)

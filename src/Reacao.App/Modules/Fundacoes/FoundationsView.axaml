@@ -168,6 +168,24 @@
           <TextBlock Grid.Row="25" Text="{l:Tr foundations.offsetY}" VerticalAlignment="Center" IsVisible="{Binding IsFooting}" ToolTip.Tip="{l:Tr foundations.offset.hint}" />
           <TextBox Grid.Row="25" Grid.Column="1" Text="{Binding OffsetY}" IsVisible="{Binding IsFooting}" Watermark="0" />
           </Grid>
+          <StackPanel Spacing="6" Margin="0,8,0,0" MaxWidth="402" HorizontalAlignment="Left" IsVisible="{Binding IsCentered}">
+            <TextBlock Text="{l:Tr foundations.socket.title}" FontWeight="SemiBold" />
+            <TextBlock Text="{l:Tr foundations.socket.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
+              <TextBlock Grid.Row="0" Text="{l:Tr foundations.socket.embedment}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding SocketEmbedment}" Watermark="{l:Tr foundations.optional}" />
+              <TextBlock Grid.Row="1" Text="{l:Tr foundations.socket.wall}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SocketWall}" />
+              <TextBlock Grid.Row="2" Text="{l:Tr foundations.socket.gap}" VerticalAlignment="Center" />
+              <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding SocketGap}" />
+              <TextBlock Grid.Row="3" Text="{l:Tr concreteModule.socket.interface}" VerticalAlignment="Center" TextWrapping="Wrap" />
+              <ComboBox Grid.Row="3" Grid.Column="1" SelectedIndex="{Binding SocketInterfaceIndex}" HorizontalAlignment="Stretch">
+                <ComboBoxItem Content="{l:Tr concreteModule.socket.smooth}" />
+                <ComboBoxItem Content="{l:Tr concreteModule.socket.rough}" />
+                <ComboBoxItem Content="{l:Tr concreteModule.socket.keyed}" />
+              </ComboBox>
+            </Grid>
+          </StackPanel>
           <StackPanel Spacing="6" Margin="0,8,0,0" MaxWidth="402" HorizontalAlignment="Left" IsVisible="{Binding IsPileCap}">
             <TextBlock Text="{l:Tr foundations.pile.title}" FontWeight="SemiBold" />
             <TextBlock Text="{l:Tr foundations.pile.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
