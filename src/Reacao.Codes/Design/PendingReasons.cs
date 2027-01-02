@@ -61,6 +61,7 @@ public static class PendingReasons
         ["MALHA_LAJE_GROSSA"] = U("Refine a malha da laje (0,5 m ou menos; cascas à mão, 0,25 m) e calcule de novo."),
         ["SAPATA_FACE_SUPERIOR"] = U("Sugira ou digite as posições de cima no Detalhamento da sapata e grave (ou aumente a base até ela não descolar no ELU)."),
         ["VIGA_ALAVANCA_TRACAO"] = U("Informe a largura e a altura da viga alavanca, sugira as barras e grave."),
+        ["PILAR_COMPOSTO_CAIXA"] = U("Confira as bielas e os tirantes da sapata com o contorno do pilar em L, T ou U, ou use sapata isolada ou bloco."),
         ["TIRANTE_DE_CIMA"] = U("Arme a face de cima da sapata com a As indicada, junto ao pilar tracionado."),
         ["FUNDACOES_COTAS"] = U("Confira o tipo de solo: afaste as sapatas ou iguale as cotas das bases."),
         ["ANCORAGEM_ESPERAS"] = U("Aumente a altura da fundação para a indicada, ou use no pilar barras mais finas ou em maior número."),

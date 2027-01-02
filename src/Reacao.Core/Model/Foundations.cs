@@ -30,6 +30,13 @@ public sealed record FoundationColumn(int Node, double Ap, double Bp)
     /// <summary>Na divisa, menor lado do pilar interno da viga alavanca (m), lido da fundação dele; nulo sem ela. Também não vai para o arquivo.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public double? LeverSupport { get; init; }
+
+    /// <summary>
+    /// Pilar em L, T ou U: lados do retângulo equivalente nas bielas e no tirante, a área da seção (m²) e o quanto o pilar se afasta do nó em a e em b (m);
+    /// Ap e Bp seguem os da caixa. Também não vai para o arquivo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public (double Ap, double Bp, double Area, double ReachA, double ReachB)? Equal { get; init; }
 }
 
 /// <summary>Estaca do bloco: posição em planta (m) nos eixos a e b do bloco, a partir do centro.</summary>

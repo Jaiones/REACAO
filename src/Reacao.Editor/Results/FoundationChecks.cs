@@ -252,13 +252,14 @@ public static class FoundationChecks
             }
 
             var lacking = f.H < f.Cover + starters - 1e-9 || FoundationDesigner.WithOfficeSizes(f, criteria) != f
-                || FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)).Status == CheckStatus.Fails;
+                || FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)) is var now
+                    && (now.Status == CheckStatus.Fails || now.Notes.Any(n => n.Id == "SAPATA_DESLOCADA"));
             return lacking || best.Ok && FoundationDesigner.Volume(best.After) < FoundationDesigner.Volume(f) - 1e-6 ? best with { Before = f } : null;
         }
     }
 
     /// <summary>
-    /// A fundação com o que ela não guarda dos pilares de concreto: os circulares marcados (<see cref="FoundationColumn.Round"/>), pela seção
+    /// A fundação com o que ela não guarda dos pilares de concreto: os circulares marcados (<see cref="FoundationColumn.Round"/>) e o retângulo equivalente dos em L, T ou U (<see cref="FoundationColumn.Equal"/>), pela seção
     /// da barra que chega no nó, o lance que nasce nela (<see cref="FoundationColumn.Lift"/>) e, na divisa, o lado do pilar interno (<see cref="FoundationColumn.LeverSupport"/>). Com a fundação girada, as medidas
     /// gravadas do circular eram as da caixa do círculo girada (até 1,41·D): voltam a D.
     /// </summary>
@@ -275,6 +276,10 @@ public static class FoundationChecks
             var here = members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && ConcreteMemberDesigner.IsConcrete(m.Material)).ToList();
             var lift = here.FirstOrDefault(m => (m.Start.Id == c.Node ? m.End.Z - m.Start.Z : m.Start.Z - m.End.Z) > 0.7 * m.Length);
             var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support };
+            // Só com as medidas da caixa da seção: as digitadas à mão ficam.
+            if (here.FirstOrDefault(ConcreteMemberDesigner.IsComposite) is { } composite && Editing.PropertyEdits.ColumnSides(composite, f.Rotation) is { } sides
+                && Math.Abs(sides.Ap - c.Ap) < 0.005 && Math.Abs(sides.Bp - c.Bp) < 0.005)
+                return known with { Equal = ConcreteMemberDesigner.EqualColumn(composite, f.Rotation) };
             return Math.Abs(c.Ap - c.Bp) < 1e-6 && here.Select(ConcreteMemberDesigner.CircleOf).FirstOrDefault(d => d > 0 && c.Ap >= d - 1e-6 && c.Ap <= Math.Sqrt(2) * d + 1e-6) is { } diameter
                 ? known with { Ap = diameter, Bp = diameter, Round = true } : known;
         }).ToList();

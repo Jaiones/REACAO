@@ -141,14 +141,15 @@ public static partial class FoundationDesigner
             : bar with { Spacing = Math.Floor(((bar.Position.Trim() == "a" ? g.B : g.A) - 2 * g.Cover) / (bar.Count - 1) * 100) / 100 };
 
         // A malha gravada não se resolve crescendo a sapata (ela é refeita no fim), nem a seção do pilarete, que fica reprovada.
-        static bool Short(MemberCheckResult c) => c.Checks.Any(k => k.Id is not ("ARMADURA_ADOTADA" or "PILARETE" or "FLEXAO_PILARETE" or "CORTANTE_PILARETE") && k.Utilization > 1);
+        // A base que não cobre o pilar em L, T ou U também cresce.
+        static bool Short(MemberCheckResult c) => c.Checks.Count == 0 && c.Notes.Any(n => n.Id == "SAPATA_DESLOCADA") || c.Checks.Any(k => k.Id is not ("ARMADURA_ADOTADA" or "PILARETE" or "FLEXAO_PILARETE" or "CORTANTE_PILARETE") && k.Utilization > 1);
 
         double Scratch(double v) => Side(office.FootingSideStep > 0 ? v : Up(v), office);
 
         double Lowest(double a, double b)
         {
             var h = Math.Max(trim ? MinimumHeight : f.H, office.FootingMinHeight);
-            while (h < cover + starters - 1e-9 || !SpreadFooting.IsRigid(a, b, column.Ap, column.Bp, h))
+            while (h < cover + starters - 1e-9 || !SpreadFooting.IsRigid(a, b, column.Equal?.Ap ?? column.Ap, column.Equal?.Bp ?? column.Bp, h))
                 h = Math.Round(h + 0.05, 6);
             return h;
         }
