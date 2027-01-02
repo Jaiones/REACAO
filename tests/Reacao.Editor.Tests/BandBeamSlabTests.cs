@@ -163,24 +163,27 @@ public sealed class BandBeamSlabTests
         Assert.True(ConcreteMemberDesigner.FlangePointMoment(span, 2 * span).Field < 0.1 * field);
     }
 
-    // Parede de 5 kN/m: 7·0,68/8 = 0,60 kN·m/m a mais, e cortante de 14·0,34 + 7 = 11,8 kN/m contra 39,3 (19.4.1, com a armadura mínima de 17.3.5.2.1, 2,36 cm²/m). Paredes em cruz somam.
+    // Parede de 5 kN/m: 4·7·0,68/27 = 0,705 kN·m/m a mais, na pior posição (viga engastada com a força a ℓ0/3), e cortante de 14·0,34 + 7 = 11,8 kN/m contra 39,3 (19.4.1, com a armadura mínima de 17.3.5.2.1, 2,36 cm²/m). Paredes em cruz somam; dois trechos seguidos da mesma parede, não.
     [Fact]
     public void The_flange_under_a_wall_matches_the_hand_calculation()
     {
-        RibFlange Wall(double y, bool cross = false)
+        RibFlange Wall(double y, bool cross = false, bool split = false)
         {
             var m = Grid(0.3, 0.6);
             var live = m.LoadCases.First(c => c.Name == "Q");
-            live.Add(new PlateLineLoad(1, new(1.5, y, 0), new(6, y, 0), -5));
+            live.Add(new PlateLineLoad(1, new(1.5, y, 0), new(split ? 3.6 : 6, y, 0), -5));
+            if (split)
+                live.Add(new PlateLineLoad(1, new(3.6, y, 0), new(6, y, 0), -5));
             if (cross)
                 live.Add(new PlateLineLoad(1, new(3.6, 1.5, 0), new(3.6, 6, 0), -5));
             return ConcreteMemberDesigner.RibbedFlange(m, m.Plates.First())!.Value;
         }
 
         var wall = Wall(3.6);
-        Assert.Equal(0.5395 + 0.595, wall.Md, 0.002);
+        Assert.Equal(0.5395 + 0.705, wall.Md, 0.002);
+        Assert.Equal(wall.Md, Wall(3.6, split: true).Md, 1e-9);
         Assert.Equal(11.76 / 39.3, wall.Shear, 0.002);
-        Assert.Equal(0.5395 + 2 * 0.595, Wall(3.6, cross: true).Md, 0.002);
+        Assert.Equal(0.5395 + 2 * 0.705, Wall(3.6, cross: true).Md, 0.02);
         Assert.Equal(0.5395, Wall(0.1).Md, 0.002); // em cima da viga de borda
     }
 

@@ -68,7 +68,8 @@ public sealed partial class ConcreteMemberDesigner
     /// abaixo de 0,15 % (Tabela 19.1) e de 0,9 cm²/m (20.1). Somam-se, na pior combinação última:
     /// <list type="bullet">
     /// <item>carga por área: q·ℓ0²/12;</item>
-    /// <item>parede (carga em linha) no meio do vão e ao longo das nervuras, a pior posição: p·ℓ0/8 e cortante p junto à nervura;</item>
+    /// <item>parede (carga em linha) ao longo das nervuras e na pior posição do vão, a ℓ0/3: 4·p·ℓ0/27 na nervura e cortante p junto dela. A parede
+    /// que atravessa o vão dá o mesmo (0,15·p·ℓ0 na placa engastada, com 7 a 10 cm de largura); em cantos e cruzamentos as duas somam;</item>
     /// <item>força concentrada em 5 × 5 cm: <see cref="FlangePointMoment"/>, e punção (19.5) nos contornos C e C'.</item>
     /// </list>
     /// Acima de 110 cm a mesa é laje maciça (13.2.4.2 c), com pelo menos 7 cm (13.2.4.1).
@@ -86,6 +87,11 @@ public sealed partial class ConcreteMemberDesigner
         var at = nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).ToList();
         var lines = model.LoadCases.SelectMany(c => c.PlateLineLoads.Where(l => l.Plate == plate.Id).Select(l => (l.Start, l.End))).Distinct()
             .Where(l => Enumerable.Range(0, 21).Any(i => OnFlange(model, plate, l.Start + (l.End - l.Start) * (i / 20.0)))).ToList();
+        // Em cada ponto das paredes, a passo de um quarto de vão, as que passam a menos de um vão dele, com o mesmo peso ℓ0²/(ℓ0² + r²) das forças concentradas na nervura
+        // (com duas paredes paralelas no mesmo vão, a viga engastada dá no máximo isso).
+        var wallPoints = lines.SelectMany(l => Enumerable.Range(0, (int)Math.Ceiling(4 * (l.End - l.Start).Length / span) + 1).Select(i => l.Start + (l.End - l.Start) * Math.Min(1, i * span / 4 / Math.Max((l.End - l.Start).Length, 1e-9))))
+            .Where(p => OnFlange(model, plate, p)).Select(p => Enumerable.Range(0, lines.Count).Select(j => (Line: j, Distance: PointToSegment(p, lines[j].Start, lines[j].End)))
+                .Where(x => x.Distance < span).Select(x => (x.Line, Weight: span * span / (span * span + x.Distance * x.Distance))).ToList()).ToList();
         var (md, vd, punch) = (0.0, 0.0, 0.0);
         foreach (var c in model.Combinations.Where(c => c.Kind is CombinationKind.User or CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional
                 && !(c.Kind == CombinationKind.User && c.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase))))
@@ -94,14 +100,31 @@ public sealed partial class ConcreteMemberDesigner
                 + t.Case.PlatePressures.Where(p => p.Plate == plate.Id).Sum(p => p.Value))));
             var walls = lines.Select(l => Math.Abs(c.Terms.Sum(t => t.Factor * t.Case.PlateLineLoads.Where(x => x.Plate == plate.Id && x.Start == l.Start && x.End == l.End).Sum(x => x.Value)))).ToList();
             var points = nodes.Select(n => Math.Abs(c.Terms.Sum(t => t.Factor * t.Case.NodalLoads.Where(x => x.Node == n).Sum(x => Vector3.Dot(new(x.Fx, x.Fy, x.Fz), normal))))).ToList();
-            // Paredes a menos de um vão uma da outra (cantos e cruzamentos) somam.
-            var wall = lines.Select((l, i) => lines.Select((o, j) => i == j || SegmentDistance(l.Start, l.End, o.Start, o.End) < span ? walls[j] : 0).Sum()).DefaultIfEmpty(0).Max();
+            var wall = wallPoints.Select(near => LineSum(near, walls)).DefaultIfEmpty(0).Max();
             var point = at.Select(p => (Field: at.Select((o, j) => points[j] * FlangePointMoment(span, (o - p).Length).Field).Sum(),
                 Support: at.Select((o, j) => points[j] * FlangePointMoment(span, (o - p).Length).Support).Sum())).Select(x => Math.Max(x.Field, x.Support)).DefaultIfEmpty(0).Max();
-            md = Math.Max(md, q * span * span / 12 + wall * span / 8 + point);
+            md = Math.Max(md, q * span * span / 12 + 4 * wall * span / 27 + point);
             vd = Math.Max(vd, q * span / 2 + wall);
             // Forças dentro do mesmo contorno C' furam juntas.
             punch = Math.Max(punch, at.Select(p => at.Select((o, j) => (o - p).Length <= 4 * d + FlangePatch ? points[j] : 0).Sum()).DefaultIfEmpty(0).Max());
+        }
+
+        // Trechos seguidos da mesma parede contam um só, o mais carregado.
+        double LineSum(List<(int Line, double Weight)> near, List<double> loads)
+        {
+            var counted = new List<(int Line, double Weight)>();
+            foreach (var x in near.OrderByDescending(x => x.Weight * loads[x.Line]))
+                if (!counted.Any(k => Follows(lines[x.Line], lines[k.Line])))
+                    counted.Add(x);
+            return counted.Sum(x => x.Weight * loads[x.Line]);
+        }
+
+        static bool Follows((Vector3 Start, Vector3 End) a, (Vector3 Start, Vector3 End) b)
+        {
+            var (u, v) = ((b.End - b.Start).Normalized(), b.Start);
+            double Off(Vector3 p) => (p - v - u * Vector3.Dot(p - v, u)).Length;
+            var (from, to) = (Vector3.Dot(a.Start - v, u), Vector3.Dot(a.End - v, u));
+            return Math.Max(Off(a.Start), Off(a.End)) < 0.05 && Math.Min(Math.Max(from, to), (b.End - b.Start).Length) - Math.Max(Math.Min(from, to), 0) < 0.05;
         }
 
         var (minimum, concrete) = (Math.Max(0.0015 * hf, SecondaryMinimum), new ConcreteDesignParameters(fck));
