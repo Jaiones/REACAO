@@ -68,6 +68,10 @@
             <TextBlock Grid.Row="14" Grid.Column="2" Text="{l:Tr gen.shed.mezzanineFloor}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
             <TextBox Grid.Row="15" Grid.Column="2" Classes="field inspector" Text="{Binding ShedMezzanineFloorText}" FontSize="12" />
           </Grid>
+          <StackPanel Spacing="4" IsVisible="{Binding ShedNeedsRain}">
+            <TextBlock Text="{l:Tr gen.shed.rain}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
+            <TextBox Classes="field inspector" Text="{Binding ShedRainText}" FontSize="12" />
+          </StackPanel>
           <CheckBox IsChecked="{Binding ShedPanels}" FontSize="12">
             <TextBlock Text="{l:Tr gen.shed.panels}" TextWrapping="Wrap" />
           </CheckBox>

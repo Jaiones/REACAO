@@ -48,7 +48,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 
 | Estado-limite | Item | Situação |
 |---|---|---|
-| Flexo-compressão oblíqua | 17.2.5, 15.8.3, 17.3.5.3 | verificado (`FLEXO_COMPRESSAO`) com As adotada |
+| Flexo-compressão oblíqua | 17.2.5, 15.8.3, 17.3.5.3 | verificado (`FLEXO_COMPRESSAO`) com As adotada, também na seção de menor normal do lance com os momentos dela **(corrigido)**: só entrava a maior compressão |
 | Efeitos locais de 2ª ordem | 15.8 | verificado (pilar-padrão e método geral acima de λ = 90); λ > 200 dá erro `PILAR_ESBELTO` e carga acima da crítica, `PILAR_INSTAVEL` (15.8.4) |
 | Dimensão mínima | 13.2.3 | γn aplicado (nota `GAMA_N`); abaixo de 14 cm, erro `PILAR_FINO`; área abaixo de 360 cm² reprova (`AREA_MINIMA_PILAR`); o pilar que não passa diz a menor seção que atende (`PILAR_SECAO_MINIMA`) |
 | Pilar-parede | 15.9 e 11.3.3.4.3 | verificado (`PILAR_PAREDE`, faixa mais comprimida, com o momento mínimo também no plano; em L, T e U, `PILAR_COMPOSTO` e `LAMINA_PILAR_PAREDE`) |
@@ -59,7 +59,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Pilar sobre viga | 9.4.2.1 e 9.4.2.5 | verificado (`ANCORAGEM_PILAR_NA_VIGA`), com as esperas no desenho e na lista de ferros |
 | Concreto do nó e da fundação mais fraco que o do pilar | 21.2.1 e 17.2.2 | `CONCRETO_DA_PONTA`: seção do pilar com o fck equivalente do piso ou do contato (PR 1652) |
 | Nó viga–pilar | 21.4 e 22.3.2 | `NO_PORTICO` (biela no nó), estribos do canto de cobertura que fecha (`ESTRIBOS_NO_CANTO`) e pendência `NO_ABRINDO` no que abre (barras inclinadas geradas, laço não) |
-| Fissuração e flecha | 17.3 | fissuração não se aplica: peça comprimida; deslocamento horizontal pelo vento verificado (`DESLOCAMENTO_TOPO` e `DESLOCAMENTO_PAVIMENTO`, Tabela 13.3) |
+| Fissuração e flecha | 17.3 | fissuração verificada no retangular e no circular (`FISSURACAO`, combinação frequente, estádio II oblíquo) **(corrigido)**: saía como "peça comprimida", e o pilar de cobertura com momento alto traciona as barras; em L, T e U não é verificada; deslocamento horizontal pelo vento verificado (`DESLOCAMENTO_TOPO` e `DESLOCAMENTO_PAVIMENTO`, Tabela 13.3) |
 | Fogo | NBR 15200:2024, 8.2, 8.3.2 e Anexo E | verificado com o TRRF no critério (`INCENDIO`); fora do método, pendência `INCENDIO_NAO_VERIFICADO` |
 
 ## Parede do modelo
