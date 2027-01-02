@@ -79,4 +79,43 @@ public sealed class CompositeDeflectionPropertyTests
         if (Math.Abs(total / (span / 350) - 1) > 0.05)
             Assert.Equal(!shored && total > span / 350, result.Notes.Any(n => n.Id == PendingChecks.UnshoredCamber));
     }
+
+    /// <summary>
+    /// Viga mista de fachada com carga vertical e vento na horizontal: a laje entra só na parcela vertical; a horizontal é
+    /// 5·q·L⁴/(384·E·I_y) do perfil (mais o cortante das mesas, abaixo de 2 %), e as duas se somam em quadratura.
+    /// </summary>
+    [Fact]
+    public void Flecha_horizontal_da_viga_mista_nao_leva_o_fator_da_laje()
+    {
+        const double span = 6, q = 10, wind = 2;
+        var profile = ProfileCatalogs.Gerdau.TryFind("W 360 x 44,6", out var p) ? p : throw new InvalidOperationException();
+        var model = new StructuralModel();
+        var (a, b) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, span, 0, 0));
+        model.AddSupport(Support.Pinned(a));
+        model.AddSupport(new Support(b, [false, true, true, true, false, false]));
+        var beam = model.AddMember(new Member(1, a, b, profile.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Criterion = new CriterionLink("viga de piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "25", [CompositeBeamKeys.BeamSpacing] = "2.5",
+                    [CompositeBeamKeys.StudCount] = "60", [CompositeBeamKeys.StudDiameter] = "0.019",
+                },
+            },
+            Design = new MemberDesign { Role = MemberRole.Beam, Deflection = new DeflectionLimits { Total = new DeflectionLimit(350) } },
+        });
+        var load = new LoadCase("Q").Add(new MemberDistributedLoad(beam, LoadDirection.GlobalZ, -q, -q)).Add(new MemberDistributedLoad(beam, LoadDirection.GlobalY, wind, wind));
+        model.AddLoadCase(load);
+        model.AddCombination(new LoadCombination("ELU", [(load, 1.4)]));
+        model.AddCombination(new LoadCombination("ELS", [(load, 1.0)]));
+
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(model), 1, TestContext.Current.CancellationToken);
+        var trail = new SteelMemberDesigner().Check(model, new ResultDesignForces(set), cancellationToken: TestContext.Current.CancellationToken).Single()
+            .Checks.Single(c => c.Id == "nbr8800.flecha.total").Trail;
+        double S(string n) => trail.Symbols.Single(s => s.Name == n).Value;
+        var hand = 5 * wind * Math.Pow(span, 4) / (384 * SteelGrades.A572Grade50.ElasticModulus * profile.Properties.Iy);
+        Assert.InRange(S("δ_h"), hand, 1.02 * hand);
+        Assert.Equal(double.Hypot(S("δ_a") * S("I_a") / S("I_ef,ℓ"), S("δ_h")), trail.Value, 1e-9);
+    }
 }

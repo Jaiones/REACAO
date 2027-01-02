@@ -2008,7 +2008,10 @@ public static partial class BracingTemplates
                 }
             }
 
-            if (rods.Count > 0 && Pierce())
+            // X de parede que a alma não segura sob a arruela (prédio alto): vai na cartela soldada, abaixo.
+            if (rods.Count > 0 && Pierce() && (forces is null || !rods.All(r => BracingDesign.Section(r) is { Shape: BraceShape.RoundBar } && Math.Abs(Direction(r, node.Id).Z) > 0.35)
+                || ConnectionChecks.Dimension(carriers[0], "tw") is not { } web
+                || rods.All(r => SagRodDesign.MinimumWeb(SagRodDesign.Diameter(r)!.Value, level(r).Tension, ConnectionMaterials.Steel(carriers[0].Material).Fu) <= web)))
             {
                 created.Add(PurlinTemplates.SagRod(model, next, node.Id, carriers[0].Id, rods.Select(r => r.Id).ToList(),
                     carriers.Skip(1).Where(m => !existing.Contains((node.Id, m.Id))).Select(m => m.Id).ToList()));

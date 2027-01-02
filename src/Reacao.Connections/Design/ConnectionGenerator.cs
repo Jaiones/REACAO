@@ -401,9 +401,26 @@ public static class ConnectionGenerator
         }
     }
 
+    /// <summary>
+    /// Encontros de viga com o apoio em que a largura importa, também os que não cabem: viga entre as mesas do pilar
+    /// (<see cref="SupportFace.ColumnWeb"/>) e na alma da viga principal (<see cref="SupportFace.GirderWeb"/>).
+    /// </summary>
+    public static IReadOnlyList<(int Beam, int Support, SupportFace Face)> TightJunctions(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var found = new List<(int, int, SupportFace)>();
+        Generate(model.WithConnections([]), false, null, (_, _, support, beam, face, _) =>
+        {
+            if (face != SupportFace.ColumnFlange)
+                found.Add((beam.Id, support.Id, face));
+            return null;
+        }, anyWidth: true);
+        return found;
+    }
+
     private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,
         Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose, Func<List<SteelConnection>, List<SteelConnection>>? finish = null,
-        Action<UnresolvedJunction>? skipped = null)
+        Action<UnresolvedJunction>? skipped = null, bool anyWidth = false)
     {
         var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
         var existing = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
@@ -485,7 +502,7 @@ public static class ConnectionGenerator
                     }
                 }
 
-                if (support is null || !Classic(support) || !Fits(beam, support, face))
+                if (support is null || !Classic(support) || !anyWidth && !Fits(beam, support, face))
                 {
                     if (support is not null)
                         skipped?.Invoke(new(node.Id, beam.Id, !Classic(support) ? $"o apoio {support.Id} não é perfil I de catálogo" : $"a viga {beam.Section.Name} não cabe no apoio {support.Section.Name}"));
@@ -708,10 +725,18 @@ public static class ConnectionGenerator
     private static bool Fits(Member beam, Member support, SupportFace face)
     {
         double D(Member m, string n) => ConnectionChecks.Dimension(m, n)!.Value;
+        return Fits(n => D(beam, n), n => D(support, n), face);
+    }
+
+    /// <summary>A viga passa entre as mesas do pilar, ou não é mais alta que a viga que a apoia; medidas do perfil I pelo nome (d, bf, tf).</summary>
+    public static bool Fits(Func<string, double> beam, Func<string, double> support, SupportFace face)
+    {
+        ArgumentNullException.ThrowIfNull(beam);
+        ArgumentNullException.ThrowIfNull(support);
         return face switch
         {
-            SupportFace.ColumnWeb => D(beam, "bf") <= D(support, "d") - 2 * D(support, "tf"),
-            SupportFace.GirderWeb => D(beam, "d") <= D(support, "d"),
+            SupportFace.ColumnWeb => beam("bf") <= support("d") - 2 * support("tf"),
+            SupportFace.GirderWeb => beam("d") <= support("d"),
             _ => true,
         };
     }

@@ -840,11 +840,15 @@ public static class ConnectionChecks
         var row = support.Section.AxisOnLocalY == SectionAxis.Y ? 2 : 1;
         var normal = new Vector3(axes[row, 0], axes[row, 1], axes[row, 2]);
         var along = (support.EndPoint - support.StartPoint).Normalized();
-        Vector3 Away(Member m) => (m.Start.Id == c.Node ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
-        var others = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && Math.Abs(Vector3.Dot(Away(m), along)) < 0.99)
+        // Diagonal com o pé num nó do apoio logo acima da viga (folga do gusset) chega à mesma região da alma.
+        var here = model.GetNode(c.Node);
+        var near = model.Nodes.Where(n => n.Id == c.Node || new Vector3(n.X - here.X, n.Y - here.Y, n.Z - here.Z) is var v && v.Length <= d / 2 && Vector3.Cross(v, along).Length < 1e-3)
+            .Select(n => n.Id).ToHashSet();
+        Vector3 Away(Member m) => (near.Contains(m.Start.Id) ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
+        var others = model.Members.Where(m => near.Contains(m.Start.Id) != near.Contains(m.End.Id) && Math.Abs(Vector3.Dot(Away(m), along)) < 0.99)
             .Select(m => (Member: m, Lever: Vector3.Dot(Away(m), normal))).Where(t => Math.Abs(t.Lever) > 1e-3).ToList();
         var worst = forces.Combinations.Where(x => x.Ultimate)
-            .Select(x => (x.Name, Force: Math.Abs(others.Sum(t => forces.Stations(t.Member.Id, x.Name) is { Count: > 0 } f ? (t.Member.Start.Id == c.Node ? f[0] : f[^1]).N * t.Lever : 0))))
+            .Select(x => (x.Name, Force: Math.Abs(others.Sum(t => forces.Stations(t.Member.Id, x.Name) is { Count: > 0 } f ? (near.Contains(t.Member.Start.Id) ? f[0] : f[^1]).N * t.Lever : 0))))
             .DefaultIfEmpty().MaxBy(x => x.Force);
         var force = worst.Force * scale;
         if (force <= 0.5)

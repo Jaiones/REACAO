@@ -241,6 +241,17 @@ public static class GroupOptimizer
         var frame = work.Select(w => w.Group.Members.All(id => document.Members[id] is { RollAngle: 0 } m && (m.Design?.Role == MemberRole.Column
             || m.Design?.Role == MemberRole.Beam && m.ConnectionAtStart.My != 0 && m.ConnectionAtEnd.My != 0))).ToArray();
         var minInertia = new double[work.Count];
+        // Viga que não passa entre as mesas do pilar, ou mais alta que a viga que a apoia, fica sem ligação: os encontros dizem
+        // que perfis cabem juntos (num prédio de 6 pavimentos, 120 ligações ficavam sem modelo pronto).
+        var tight = ConnectionGenerator.TightJunctions(ModelBridge.ToModel(document)).Select(j => (Beam: Index(j.Beam), Support: Index(j.Support), j.Face))
+            .Where(j => j.Beam >= 0 && j.Support >= 0 && j.Beam != j.Support).Distinct().ToList();
+        int Index(int member) => work.FindIndex(w => w.Group.Members.Contains(member));
+        static double Size(CatalogProfile p, string name) => p.Dimensions.TryGetValue(name, out var v) ? v : double.NaN;
+        // Medida ausente (perfil que não é I) não recusa nada.
+        static bool Room(CatalogProfile beam, CatalogProfile support, SupportFace face) =>
+            new[] { Size(beam, "d"), Size(beam, "bf"), Size(support, "d"), Size(support, "tf") }.Any(double.IsNaN)
+            || ConnectionGenerator.Fits(n => Size(beam, n), n => Size(support, n), face);
+        bool Beside(CatalogProfile p, int i, CatalogProfile[] others) => tight.All(j => j.Beam == i ? Room(p, others[j.Support], j.Face) : j.Support != i || Room(others[j.Beam], p, j.Face));
         // Piso de massa por grupo vindo dos nós soldados de tubo: o banzo não afina além da parede que o nó pede.
         var tubes = work.Any(w => w.Before.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube);
         Dictionary<int, TubeJointResult>? passingJoints = null;
@@ -271,7 +282,7 @@ public static class GroupOptimizer
             lastForces = forces;
             // Nós soldados de tubo que atendem com os perfis de antes: a troca não pode fazê-los reprovar.
             passingJoints ??= tubes ? TubeJoints.Check(model, forces, remedies: false).Where(j => j.Calculated <= 1).GroupBy(j => j.Node).ToDictionary(g => g.Key, g => g.First()) : [];
-            var next = new CatalogProfile[work.Count];
+            var next = chosen.ToArray();
             for (var i = 0; i < work.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -285,9 +296,12 @@ public static class GroupOptimizer
                 ok[i] = false;
                 // Do mais leve ao mais pesado, em lotes paralelos; vale o mais leve do primeiro lote com algum que atende.
                 var batch = Math.Max(4, 2 * Environment.ProcessorCount);
-                for (var k = 0; k < profiles.Count && !ok[i]; k += batch)
+                // Primeiro os que cabem nos encontros com os outros grupos; sem nenhum, todos.
+                var fitting = profiles.Where(p => Beside(p, i, next)).ToList();
+                var pool = fitting.Count < profiles.Count ? [.. fitting, .. profiles.Except(fitting)] : profiles;
+                for (var k = 0; k < pool.Count && !ok[i]; k += batch)
                 {
-                    var tried = profiles.Skip(k).Take(batch).Where(p => !rejected[i].Contains(p.Designation) && demand.Fits(p, axis, like) && !(Outer(p) > cap + 1e-6)
+                    var tried = pool.Skip(k).Take(batch).Where(p => !rejected[i].Contains(p.Designation) && demand.Fits(p, axis, like) && !(Outer(p) > cap + 1e-6)
                             && !(Outer(p) < minOuter[i] - 1e-6) && InJointDomain(p, truss) && Web(p) >= web - 1e-9 && Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9))
                         .AsParallel().AsOrdered().WithCancellation(cancellationToken)
                         .Select(p => (p, Results: Screened(current, group.Members, p, axis, forces, designer, leads, i, cancellationToken)))
@@ -376,7 +390,7 @@ public static class GroupOptimizer
                     continue;
                 }
 
-                var up = work[i].Profiles.Where(p => p.MassPerMeter > chosen[i].MassPerMeter)
+                var up = work[i].Profiles.Where(p => p.MassPerMeter > chosen[i].MassPerMeter).OrderBy(p => Beside(p, i, chosen) ? 0 : 1)
                     .Select(p => (p, R: Trial(current, work[i].Group.Members, p, work[i].Axis, forces, designer, cancellationToken)))
                     .FirstOrDefault(t => t.R.All(Passes));
                 if (up.p is null)

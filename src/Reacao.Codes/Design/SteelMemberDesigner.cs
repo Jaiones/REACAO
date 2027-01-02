@@ -1847,16 +1847,28 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             if (worst.D is not { } d)
                 return null;
             // A análise já usa I_ef na viga mista: volta à flecha do perfil sozinho antes de passar para I_ef,ℓ.
-            if (scaled)
-                d *= forces.CompositeStiffness(m.Id);
-            var steelOnly = d;
-            d *= scaled ? mixed?.Factor ?? 1 : 1;
             var composite = scaled ? mixed : null;
+            var ratio = scaled ? forces.CompositeStiffness(m.Id) : 1;
+            // A laje só enrijece a vertical: a horizontal (vento na viga de fachada) fica com o I_y do perfil.
+            var side = 0.0;
+            if (scaled && !split && Math.Abs(ratio * (composite?.Factor ?? 1) - 1) > 1e-9)
+            {
+                (string Name, double Z, double Y) Parted(string c) => forces.DeflectionLocal(m.Id, c) is { } l ? (c, Math.Abs(l.Z), Math.Abs(l.Y)) : (c, Math.Abs(read(c) ?? 0), 0);
+                var k = ratio * (composite?.Factor ?? 1);
+                var parted = service.Select(Parted).MaxBy(t => double.Hypot(t.Z * k, t.Y));
+                if (parted.Y > 1e-5)
+                    (worst.Name, d, side) = parted;
+            }
+
+            d *= ratio;
+            var steelOnly = d;
+            d = double.Hypot(d * (composite?.Factor ?? 1), side);
             var trail = new CalcStep
             {
                 Id = id,
                 Title = title,
-                Formula = composite is null ? $"{symbol} ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : $"{symbol} = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
+                Formula = composite is null ? $"{symbol} ≤ δ_lim, δ_lim = min(L/n; δ_abs)"
+                    : side > 0 ? $"{symbol} = √((δ_a·I_a/I_ef,ℓ)² + δ_h²) ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : $"{symbol} = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
                 Symbols = new[]
                 {
                     new TrailSymbol(symbol, Math.Abs(d), "m", (composite is null ? meaning : "flecha da viga mista") + where),
@@ -1864,7 +1876,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
                 }.Concat(composite is { } x
                     ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha com o perfil sozinho (a do modelo, vezes o I_ef/I_a usado na análise)"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
-                    : []).ToArray(),
+                    : []).Concat(side > 0 ? [new TrailSymbol("δ_h", side, "m", "flecha horizontal, só com o perfil")] : []).ToArray(),
                 Value = Math.Abs(d),
                 Unit = "m",
                 Norm = reference,
