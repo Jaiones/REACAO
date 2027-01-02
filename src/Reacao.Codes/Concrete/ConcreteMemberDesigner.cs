@@ -283,7 +283,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         // ELS de flecha e de fissuras: sem a combinação de serviço, pendência declarada em vez de sumir.
         if (BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { Count: > 0 } deflection)
         {
-            checks.AddRange(deflection);
+            checks.AddRange(deflection.Where(c => c.Id != WallTurn));
+            if (deflection.FirstOrDefault(c => c.Id == WallTurn) is { Utilization: > 1 } turned)
+                notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "GIRO_SOB_PAREDE", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+                    $"Depois da parede, a viga gira {turned.Utilization * 0.0017:0.0000} rad, {turned.Utilization:0.00} vezes os 0,0017 rad da Tabela 13.3 da NBR 6118 para alvenaria. O programa avisa e não reprova; a flecha depois da parede é que é cobrada. Para reduzir o giro, aumente a altura da viga.")));
             // A correção viga a viga tira a fissuração de cada viga sozinha; a viga apoiada noutra ganha momento quando a de
             // apoio fissura e desce (na grelha fissurada de uma casa de cliente, a flecha subiu até 1,75 vez).
             if (deflection.FirstOrDefault(c => c.Id == "FLECHA") is { Utilization: >= NearDeflectionLimit } near
@@ -292,7 +295,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     $"A viga se apoia noutra viga no nó {node:0} e a flecha usa {near.Utilization:P0} do limite: a correção viga a viga não conta a descida da viga de apoio fissurada, que pode levar a flecha até 1,75 vez. Ligue a grelha fissurada (concrete.crackedGrid) no critério do concreto para conferir.")));
             if (!deflection.Any(c => c.Id == "FLECHA_PAREDE") && WallCase(model, m) is { } wall)
                 notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "PAREDE_SEM_LIMITE",
-                    $"A viga leva carga do caso \"{wall}\" e o limite da flecha depois da parede está vazio: a flecha e a rotação que trincam a alvenaria (ℓ/500, 10 mm e 0,0017 rad, NBR 6118, Tabela 13.3) não foram verificadas. Preencha o limite nas configurações do concreto (500 sob alvenaria, 250 sob divisória leve)."));
+                    $"A viga leva carga do caso \"{wall}\" e o limite da flecha depois da parede está vazio: a flecha que trinca a alvenaria (ℓ/500 e 10 mm, NBR 6118, Tabela 13.3) não foi verificada. Preencha o limite nas configurações do concreto (500 sob alvenaria, 250 sob divisória leve)."));
         }
         else
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação quase permanente calculada: a flecha (17.3.2) não foi verificada." + UserCombinationsHint(model)));
@@ -615,20 +618,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         before += erected;
         var late = Math.Max(total - before, 0);
+        var tilt = slopes.Max(Math.Abs);
         checks.Add(new MemberCheck("FLECHA_PAREDE", "Flecha depois da parede", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, m.Length / 2, late / after,
             Step("FLECHA_PAREDE", "Flecha depois da construção da parede", "δp = δ − δ0,pp ≤ δp,lim", late / after,
                 Sym("δ", total, "m", "flecha total com fissuração e fluência"),
                 Sym("δ0,pp", before, "m", before > 0 ? "flecha imediata só do peso próprio, anterior à parede" : "nada descontado: sem caso de carga só com o peso próprio nesta combinação"),
-                Sym("δp", late, "m", "flecha depois da parede (com toda a fluência)"), Sym("δp,lim", after, "m", "limite do critério, com o absoluto da Tabela 13.3 quando só há o relativo"))));
+                Sym("δp", late, "m", "flecha depois da parede (com toda a fluência)"), Sym("δp,lim", after, "m", "limite do critério, com o absoluto da Tabela 13.3 quando só há o relativo"),
+                Sym("θ", masonry ? tilt : double.NaN, "rad", overhang ? "giro da ponta do balanço depois da parede, só informado" : "maior giro nas pontas do vão, da reta entre os apoios, depois da parede, só informado"))));
+        // O giro vai ao aviso, e não reprova (escolha do autor, 02/01/2027): em viga biapoiada, 0,0017 rad pede uns ℓ/1900.
         if (masonry)
-        {
-            const double limit = 0.0017;
-            var tilt = slopes.Max(Math.Abs);
-            checks.Add(new MemberCheck("ROTACAO_PAREDE", "Rotação depois da parede", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, 0, tilt / limit,
-                Step("ROTACAO_PAREDE", "Rotação da viga sob a parede de alvenaria", overhang ? "θ = [∫M/(EI)eq dx + δg·kv/ℓ]·(1 + αf) − θ0,pp ≤ 0,0017 rad" : "θ = ∫M·(1 − x/ℓ)/(EI)eq dx·(1 + αf) − θ0,pp ≤ 0,0017 rad", tilt / limit,
-                    Sym("θ", tilt, "rad", overhang ? "rotação da ponta do balanço depois da parede" : "maior rotação nas pontas do vão, medida da reta entre os apoios, depois da parede"),
-                    Sym("(EI)eq", ei, "kN·m²", "rigidez da flecha"), Sym("αf", own.Creep, "", "fator da fluência"), Sym("θlim", limit, "rad", "limite sob parede de alvenaria"))));
-        }
+            checks.Add(new MemberCheck(WallTurn, "", Norm, qp, 0, tilt / 0.0017, checks[^1].Trail));
 
         return checks;
     }
@@ -758,6 +757,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             },
         };
     }
+
+    private const string WallTurn = "GIRO";
 
     // Caso permanente de parede, pelo nome, com carga nesta viga: a carga não diz o que é.
     private static string? WallCase(StructuralModel model, Member m) => model.LoadCases.FirstOrDefault(c => c.Nature == LoadNature.Permanent

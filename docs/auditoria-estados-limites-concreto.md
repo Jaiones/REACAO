@@ -30,7 +30,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Torção com cortante | 17.5.1, 17.7.2.2 | verificado (`TORCAO`), com c1 no centro da barra do canto; em trecho de até 2h, VSd ≤ 0,7·VRd2 (`TORCAO_TRECHO_CURTO`, 17.5.1.2) |
 | Armadura de suspensão (apoio indireto) | 18.3.6 | verificado (`ARMADURA_SUSPENSAO`) na viga que recebe a carga (pelo sentido da força no nó), com os estribos no detalhamento |
 | Armadura de pele | 17.3.5.2.3 | detalhada automaticamente (h > 60 cm) |
-| Flecha | 17.3.2.1, Tabela 13.3 | verificado (`FLECHA`), Branson e fluência; depois da parede (`FLECHA_PAREDE`, e a rotação em `ROTACAO_PAREDE`) quando o critério traz o limite; sem combinação quase permanente, erro `SEM_QUASE_PERMANENTE` |
+| Flecha | 17.3.2.1, Tabela 13.3 | verificado (`FLECHA`), Branson e fluência; depois da parede (`FLECHA_PAREDE`) quando o critério traz o limite, com o giro acima de 0,0017 rad só no aviso `GIRO_SOB_PAREDE`; sem combinação quase permanente, erro `SEM_QUASE_PERMANENTE` |
 | Abertura de fissuras | 17.3.3.2, Tabela 13.4 | verificado (`FISSURACAO`) com as barras adotadas; acima do limite as barras sobem (#1376) |
 | Largura mínima | 13.2.2 | pendência `VIGA_ESTREITA` abaixo de 12 cm **(corrigido)**: só o pré-dimensionamento olhava |
 | Instabilidade lateral | 15.10 | pendência `INSTABILIDADE_LATERAL` quando nenhuma laje do modelo trava a viga e b < ℓ/50 ou b < 0,4·h **(corrigido)**: não era olhada. T e L do catálogo ficam de fora (mesa comprimida). A viga pré-moldada ainda solta segue a NBR 9062:2017, 6.1.6 (`PECA_SOLTA_ESTABILIDADE`) |

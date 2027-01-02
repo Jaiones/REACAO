@@ -75,20 +75,21 @@ public sealed class WallDeflectionTests
         m.AddCombination(new LoadCombination("ELU", [(weight, 1.4), (masonry, 1.4)]) { Kind = CombinationKind.UltimateNormal });
         m.AddCombination(new LoadCombination("QP", [(weight, 1.0), (masonry, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
         var doc = ModelBridge.FromModel(m);
-        var checks = Assert.Single(new ConcreteMemberDesigner().Check(ModelBridge.ToModel(doc),
-            new ResultDesignForces(AnalysisRunner.Run(doc, 1, TestContext.Current.CancellationToken)), cancellationToken: TestContext.Current.CancellationToken)).Checks;
+        var result = Assert.Single(new ConcreteMemberDesigner().Check(ModelBridge.ToModel(doc),
+            new ResultDesignForces(AnalysisRunner.Run(doc, 1, TestContext.Current.CancellationToken)), cancellationToken: TestContext.Current.CancellationToken));
         if (ratio <= 250)
         {
-            Assert.DoesNotContain(checks, c => c.Id == "ROTACAO_PAREDE");
+            Assert.DoesNotContain(result.Notes, n => n.Id == "GIRO_SOB_PAREDE");
             return;
         }
 
-        var check = checks.Single(c => c.Id == "ROTACAO_PAREDE");
-        double Of(string name) => check.Trail.Symbols.Single(s => s.Name == name).Value;
+        double Of(string name) => result.Checks.Single(c => c.Id == (name == "θ" ? "FLECHA_PAREDE" : "FLECHA")).Trail.Symbols.Single(s => s.Name == name).Value;
         var (g, cube) = (c30.UnitWeight * 0.15 * 0.50, Math.Pow(length, 3) / k);
         var expected = (g + wall) * cube / Of("(EI)eq") * (1 + Of("αf")) - g * cube / (c30.ElasticModulus * 0.15 * Math.Pow(0.5, 3) / 12);
         Assert.InRange(Of("θ"), 0.98 * expected, 1.02 * expected);
-        Assert.Equal(Of("θ") / 0.0017, check.Utilization, 9);
+        // Acima do limite sai o aviso com o valor, sem reprovar.
+        Assert.Equal(Of("θ") > 0.0017, result.Notes.Any(n => n.Id == "GIRO_SOB_PAREDE"));
+        Assert.DoesNotContain(result.Checks, c => c.Id == "GIRO");
     }
 
     [Fact]
