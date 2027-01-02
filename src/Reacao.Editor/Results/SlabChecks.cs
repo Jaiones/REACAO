@@ -721,15 +721,15 @@ public static partial class SlabChecks
             .. row.CoarseSolid is { } side
                 ? [("MACICO_MALHA_GROSSA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"A malha da região maciça chega a {side:0.00} m, mais que a altura útil ({row.D:0.00} m): a cortante junto aos pilares sai abaixo da real, até a metade. Calcule de novo com a malha desta laje em até {Math.Floor(row.D * 20) / 20:0.00} m."))] : Array.Empty<(string, string)>(),
             .. LooseFlangeNodes(document, plate) is { Count: > 0 } points
-                ? [("MESA_CARGA_CONCENTRADA", $"Há força ou momento concentrado na mesa, entre as vigas ({(points.Count == 1 ? "nó" : "nós")} {string.Join(", ", points.Take(5).Select(n => n.Id))}{(points.Count > 5 ? " e outros" : "")}), que não entra na verificação da mesa (13.2.4.2 e 19.5): {(plate.System!.Type == SlabType.Ribbed ? "ela cobre força fora do contorno da laje e sem momento" : "ela só existe na laje nervurada moldada no local")}. Confira à mão ou ponha uma região maciça ou uma viga ali.")] : Array.Empty<(string, string)>(),
+                ? [("MESA_CARGA_CONCENTRADA", $"Há força ou momento concentrado na mesa, entre as vigas ({(points.Count == 1 ? "nó" : "nós")} {string.Join(", ", points.Take(5).Select(n => n.Id))}{(points.Count > 5 ? " e outros" : "")}), que não entra na verificação da mesa (13.2.4.2 e 19.5): ela cobre força fora do contorno da laje e sem momento. Confira à mão ou ponha uma região maciça ou uma viga ali.")] : Array.Empty<(string, string)>(),
             .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false } ? [("VIGOTA_ENGASTADA", FixedJoistText)] : Array.Empty<(string, string)>(),
             .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, Filler: null } open
                 ? [("ENCHIMENTO_SEM_PESO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"O enchimento desta laje não foi escolhido e o peso próprio conta só o concreto. Com lajota cerâmica faltam cerca de {SlabTypeDesign.FillerWeight(open with { Filler = "Lajota H8 30x20" }):0.00} kN/m²; com EPS, quase nada. Escolha o enchimento nas propriedades da laje."))] : Array.Empty<(string, string)>(),
             .. service.Error is { } e ? [("NERVURADA_SEM_ELS", $"{RibbedServiceText} {e}")] : Array.Empty<(string, string)>()];
 
-    // Nós carregados da mesa que RibbedFlange não cobre: todos na treliçada e na vigota; na nervurada, os com momento e os do contorno, onde a mesa é um balanço.
-    private static List<Node> LooseFlangeNodes(StructuralModel document, Plate plate) => [.. ConcreteMemberDesigner.FlangeNodes(document, plate).Where(n => plate.System!.Type != SlabType.Ribbed
-        || ConcreteMemberDesigner.OnOutline(plate, new(n.X, n.Y, n.Z)) || document.LoadCases.Any(c => c.NodalLoads.Any(l => l.Node == n && (l.Mx != 0 || l.My != 0 || l.Mz != 0))))];
+    // Nós carregados da mesa que RibbedFlange não cobre: os com momento e os do contorno, onde a mesa é um balanço.
+    private static List<Node> LooseFlangeNodes(StructuralModel document, Plate plate) => [.. ConcreteMemberDesigner.FlangeNodes(document, plate).Where(n =>
+        ConcreteMemberDesigner.OnOutline(plate, new(n.X, n.Y, n.Z)) || document.LoadCases.Any(c => c.NodalLoads.Any(l => l.Node == n && (l.Mx != 0 || l.My != 0 || l.Mz != 0))))];
 
     private static bool RibStirrupsFit(StructuralModel document, Plate plate, RibbedSlabRow row, double asw) =>
         (row.Ways is var (x, y) ? new[] { x.AsPositive, y.AsPositive } : [row.AsPositive]).All(a => ConcreteMemberDesigner.RibStirrups(plate,
@@ -1235,7 +1235,9 @@ public static partial class SlabChecks
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var axes = plate.DesignAxes().X;
             var mesh = ConcreteMemberDesigner.FlangeMeshMoment(document, plate); // o que a malha da capa já leva, na nervurada
-            foreach (var sh in set.Plumb.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock))
+            var shells = set.Plumb.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+            var shear = plate.System is { Type: SlabType.Ribbed } ? [] : EdgeShear(document, plate, set.Plumb, shells, states);
+            foreach (var sh in shells)
             {
                 var (mx, my) = (double.PositiveInfinity, double.PositiveInfinity);
                 foreach (var st in states)
@@ -1252,7 +1254,7 @@ public static partial class SlabChecks
 
                 var c = new Vector3(sh.Nodes.Average(n => n.X), sh.Nodes.Average(n => n.Y), sh.Nodes.Average(n => n.Z));
                 if (mx < double.PositiveInfinity)
-                    list.Add(new SlabMoment(c, mx + mesh, my + mesh));
+                    list.Add(new SlabMoment(c, mx + mesh, my + mesh, shear.GetValueOrDefault(sh.Id).Vx, shear.GetValueOrDefault(sh.Id).Vy));
             }
         }
 
@@ -1287,6 +1289,41 @@ public static partial class SlabChecks
         }
 
         return list;
+    }
+
+    // Cascas com força concentrada ou parede dentro delas ou num nó delas, fora das barras.
+    private static HashSet<int> NearForce(StructuralModel analysis, IReadOnlyList<ShellElement> shells)
+    {
+        var joined = analysis.Members.SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
+        var loaded = analysis.LoadCases.SelectMany(c => c.NodalLoads).Where(l => l.Fz != 0 && !joined.Contains(l.Node.Id)).Select(l => l.Node.Id)
+            .Concat(analysis.LoadCases.SelectMany(c => c.ShellPointLoads).SelectMany(l => l.Shell.Nodes.Select(n => n.Id))).ToHashSet();
+        return loaded.Count == 0 ? [] : shells.Where(s => s.Nodes.Any(n => loaded.Contains(n.Id))).Select(s => s.Id).ToHashSet();
+    }
+
+    // Maior cortante em módulo nas direções x e y da placa, por casca, para a ancoragem das barras de baixo nos apoios: a do equilíbrio dos
+    // momentos, sem as cascas dentro dos pilares com viga e a menos de h deles, onde ela é o pico do nó. Entre a força concentrada e o apoio a
+    // superfície do equilíbrio alisa o degrau (28 % a menos com uma casca só entre os dois): ali vale também a do próprio elemento.
+    private static Dictionary<int, (double Vx, double Vy)> EdgeShear(StructuralModel document, Plate plate, StructuralModel analysis, IReadOnlyList<ShellElement> shells, IReadOnlyList<ResultState> states)
+    {
+        try
+        {
+            var all = states.SelectMany(st => shells.Select(sh => (Key: (st.Name, sh.Id), Force: st.State!.Shell(sh.Id)))).ToDictionary(x => x.Key, x => x.Force);
+            var peaks = Inside(shells, ColumnsOn(document, plate, framed: true), plate.Thickness).Select(x => x.Id).ToHashSet();
+            var byId = shells.ToDictionary(x => x.Id);
+            var near = NearForce(analysis, shells);
+            var (ax, ay, _) = plate.DesignAxes();
+            return EquilibriumShear(shells, [.. states.Select(s => s.Name)], all, peaks).GroupBy(x => x.Key.Shell).ToDictionary(g => g.Key, g =>
+            {
+                var (ex, ey, _, _) = byId[g.Key].LocalAxes();
+                var q = near.Contains(g.Key) ? g.Select(x => x.Value).Concat(g.Select(x => (all[x.Key].Qx, all[x.Key].Qy))).ToList() : g.Select(x => x.Value).ToList();
+                double Most(Vector3 axis) => q.Max(v => Math.Abs(v.Item1 * Vector3.Dot(ex, axis) + v.Item2 * Vector3.Dot(ey, axis)));
+                return (Most(ax), Most(ay));
+            });
+        }
+        catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+        {
+            return [];
+        }
     }
 
     /// <summary>
@@ -1627,6 +1664,10 @@ public static partial class SlabChecks
         var loose = framed.Count == 0 ? [] : Inside(shells.Where(x => !inside.ContainsKey(x.Id) && !punched.Contains(x.Id)), framed, 10 * d).ToList();
         var beside = Inside(loose.Where(Fine), framed, 6 * d).Select(x => x.Id).ToHashSet();
         var spread = beside.Count == 0 ? [] : RibStrips(loose, axes, across, 4 * d, shift: true);
+        // Entre uma força ou parede e o apoio a cortante tem um degrau que a superfície alisa (28 % a menos com uma casca só entre os dois): ali
+        // vale também a do próprio elemento, na média em 4d.
+        var stepped = NearForce(set.Plumb, shells).Where(id => toFace.ContainsKey(id) && !inside.ContainsKey(id) && !punched.Contains(id) && !beside.Contains(id)).ToHashSet();
+        var ownStrips = stepped.Count == 0 ? [] : RibStrips([.. shells.Where(x => toFace.ContainsKey(x.Id) && !inside.ContainsKey(x.Id) && !punched.Contains(x.Id))], axes, across, 4 * d, shift: true);
         foreach (var sh in shells.Where(sh => !inside.ContainsKey(sh.Id) && !punched.Contains(sh.Id)))
         {
             var a = perShell[sh.Id];
@@ -1639,14 +1680,22 @@ public static partial class SlabChecks
                 Reacao.Solver.ShellForces Shear(ShellElement x, (double Qx, double Qy) v) =>
                     Along(all[(st.Name, x.Id)] with { Qx = GammaOf(x.Id) * v.Qx, Qy = GammaOf(x.Id) * v.Qy }, x, axes);
                 double Mean(List<RowPart> row, Func<Reacao.Solver.ShellForces, double> value) => row.Sum(p => p.Width * value(Shear(byId[p.Shell], q[(st.Name, p.Shell)])));
+                double Own(List<RowPart> row, Func<Reacao.Solver.ShellForces, double> value) => row.Sum(p => p.Width * value(Shear(byId[p.Shell], (all[(st.Name, p.Shell)].Qx, all[(st.Name, p.Shell)].Qy))));
+                void Check(Reacao.Solver.ShellForces r)
+                {
+                    if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
+                        (shearU, shearCombination) = (u, st.Name);
+                }
+
+                if (stepped.Contains(sh.Id))
+                    Check(Shear(sh, default) with { Qx = Own(ownStrips[sh.Id].X, f => f.Qx), Qy = Own(ownStrips[sh.Id].Y, f => f.Qy) });
                 foreach (var v in beside.Contains(sh.Id) ? [q[(st.Name, sh.Id)]] : nearFace.GetValueOrDefault((st.Name, sh.Id), []).Prepend(q[(st.Name, sh.Id)]))
                 {
                     // Nas direções da armadura (a de x com d, a de y com d − φ).
                     var r = Shear(sh, v);
                     if (beside.Contains(sh.Id))
                         r = r with { Qx = Mean(spread[sh.Id].X, f => f.Qx), Qy = Mean(spread[sh.Id].Y, f => f.Qy) };
-                    if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
-                        (shearU, shearCombination) = (u, st.Name);
+                    Check(r);
                 }
             }
         }
