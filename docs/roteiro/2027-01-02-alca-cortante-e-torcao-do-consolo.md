@@ -1,2 +1,2 @@
-- [x] Torção do consolo (#PRNUM; NBR 9062:2017, 7.3.1.8; El Debs, 2000, 3.3 e 4.6.3): dois planos de bielas e a torção acidental Fd·ℓ/300.
-- [x] Peça solta (#PRNUM; NBR 9062:2017, 5.3.2 e 5.3.3): cortante, fissuração e alça em U de aço A36; o que fica sem conta sai como pendência na peça.
+- [x] Torção do consolo (#1894; NBR 9062:2017, 7.3.1.8; El Debs, 2000, 3.3 e 4.6.3): dois planos de bielas e a torção acidental Fd·ℓ/300.
+- [x] Peça solta (#1894; NBR 9062:2017, 5.3.2 e 5.3.3): cortante, fissuração e alça em U de aço A36; o que fica sem conta sai como pendência na peça.
