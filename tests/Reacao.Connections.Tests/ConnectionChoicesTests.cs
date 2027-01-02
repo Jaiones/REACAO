@@ -3,6 +3,7 @@ using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 using Xunit;
 
@@ -153,6 +154,31 @@ public class ConnectionChoicesTests
         Assert.Equal(norm.Verdict!.Utilization, quick.Trail.Steps[0].Verdict!.Utilization, 9);
     }
 
+    /// <summary>
+    /// Viga inclinada a 10 % no pilar (galpão): a chapa estendida fica no esquadro da viga e entraria no pilar, então a escolha
+    /// só oferece o joelho, e a estendida gravada reprova com o motivo (galpão de 3 naves, 20 encontros sem tipo em 01/01/2027).
+    /// </summary>
+    [Fact]
+    public void Viga_inclinada_nao_recebe_chapa_estendida()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section P(string d) => new(d, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, d) };
+        var top = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 0), top, P("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, top, model.AddNode(3, 6, 0, 3.6), P("VS 450 x 51"), steel));
+
+        var kinds = ClassicTemplates.Options(model, 1, 1, 1, 2, SupportFace.ColumnFlange).Select(o => o.Kind).ToList();
+        Assert.Contains(ClassicKind.HaunchedKnee, kinds);
+        Assert.DoesNotContain(ClassicKind.ExtendedEndPlate, kinds);
+        Assert.DoesNotContain(ClassicKind.WeldedBeam, kinds);
+
+        model.Connections = [ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange)];
+        var check = Assert.Single(ConnectionChecks.Run(model, new MomentForces(), closedFormFirst: true));
+        Assert.Contains(check.Trail!.All(), s => s.Id == "interferencia.esquadro");
+        Assert.False(check.Trail!.Verdict!.Ok);
+    }
+
     private sealed class AxialForces : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
@@ -258,5 +284,8 @@ public class ConnectionChoicesTests
         Assert.Contains("não há modelo pronto rígido na alma do pilar", ConnectionChoices.Why(onlyPinned, j));
         RankedConnection[] other = [new("ShearPlate", plate, false, null, "não cabe", 1), .. onlyPinned];
         Assert.Equal("não cabe", ConnectionChoices.Why(other, j));
+        // A articulada que não cabe entre as mesas não muda o motivo: nenhuma articulada serviria.
+        RankedConnection[] wide = [new("DoubleAngle", plate, false, null, "não cabe entre as mesas do pilar", 1), .. onlyPinned];
+        Assert.Contains("não há modelo pronto rígido na alma do pilar", ConnectionChoices.Why(wide, j));
     }
 }

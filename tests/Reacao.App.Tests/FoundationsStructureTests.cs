@@ -138,6 +138,13 @@ public sealed class FoundationsStructureTests : IDisposable
             Assert.True(f.Checks.Single(c => c.Item == "Malha gravada").Ok);
         }
 
+        if (piles > 0) // a sugestão já escolhe barras que ancoram na estaca
+        {
+            var anchored = f.Checks.Where(c => c.Item.StartsWith("Ancoragem dos tirantes", StringComparison.Ordinal)).ToList();
+            Assert.NotEmpty(anchored);
+            Assert.All(anchored, c => Assert.True(c.Ok, $"{c.Item} {c.Utilization} {string.Join("; ", f.Bars.Select(b => $"{b.Count} φ {b.Diameter}"))}"));
+        }
+
         Assert.NotNull(f.Detail);
         Assert.NotEmpty(f.Detail.Schedule);
         Assert.Same(before, _s.Vm.Session.Document); // só Gravar muda o modelo

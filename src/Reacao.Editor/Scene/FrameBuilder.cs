@@ -475,6 +475,7 @@ public static class FrameBuilder
 
         var arrows = new List<ArrowPrim>();
         var max = o.Reactions.Select(r => Math.Max(r.Force.Length, r.MinForce?.Length ?? 0)).DefaultIfEmpty(0).Max();
+        var maxMoment = o.Reactions.Select(r => Math.Max(r.Moment.Length, r.MinMoment?.Length ?? 0)).DefaultIfEmpty(0).Max();
         foreach (var r in o.Reactions)
         {
             if (!inRange(r.At))
@@ -483,15 +484,19 @@ public static class FrameBuilder
             if (!head.Visible)
                 continue;
             // Na envoltória, as duas setas quando o sinal troca (compressão e arrancamento no mesmo apoio); com o mesmo
-            // sinal, uma seta no maior valor e o menor escrito embaixo dela.
-            var components = r.MinForce is not { } lo
-                ? new[] { (Vec3.UnitX, r.Force.X, (double?)null), (Vec3.UnitY, r.Force.Y, null), (Vec3.UnitZ, r.Force.Z, null) }
-                : new[] { (Vec3.UnitX, r.Force.X, lo.X), (Vec3.UnitY, r.Force.Y, lo.Y), (Vec3.UnitZ, r.Force.Z, lo.Z) }
+            // sinal, uma seta no maior valor e o menor escrito embaixo dela. O momento do engaste sai igual, em seta dupla
+            // (vetor pela regra da mão direita), como o das cargas nodais.
+            static (Vec3 Axis, double Value, double? Other)[] Components(Vec3 hi, Vec3? min) => min is not { } lo
+                ? [(Vec3.UnitX, hi.X, null), (Vec3.UnitY, hi.Y, null), (Vec3.UnitZ, hi.Z, null)]
+                : new[] { (Vec3.UnitX, hi.X, lo.X), (Vec3.UnitY, hi.Y, lo.Y), (Vec3.UnitZ, hi.Z, lo.Z) }
                     .SelectMany(c => c.Item2 > 0 && c.Item3 < 0 ? new[] { (c.Item1, c.Item2, (double?)null), (c.Item1, c.Item3, null) }
                         : c.Item2 >= 0 ? [(c.Item1, c.Item2, c.Item3)] : [(c.Item1, c.Item3, c.Item2)]).ToArray();
-            foreach (var (axis, value, other) in components)
+            var all = Components(r.Force, r.MinForce).Select(c => (c.Axis, c.Value, c.Other, Moment: false))
+                .Concat(Components(r.Moment, r.MinMoment).Select(c => (c.Axis, c.Value, c.Other, Moment: true)));
+            foreach (var (axis, value, other, moment) in all)
             {
-                if (Math.Abs(value) < Math.Max(max * 1e-3, 1e-9))
+                var limit = moment ? maxMoment : max;
+                if (Math.Abs(value) < Math.Max(limit * 1e-3, 1e-9))
                     continue;
                 // A reação age sobre a estrutura: a seta chega ao apoio no sentido da força.
                 var b = camera.Project(r.At - axis * Math.Sign(value), width, height);
@@ -500,10 +505,11 @@ public static class FrameBuilder
                     continue;
                 var u = d * (1 / d.Length);
                 var tail = head.Screen - u * NodalArrowLength;
-                arrows.Add(new ArrowPrim(tail, head.Screen, r.NodeId, true));
-                labels.Add(new ResultLabelPrim(tail - u * 8, value, "kN"));
-                if (other is { } v && Math.Abs(v - value) >= Math.Max(max * 1e-3, 1e-9))
-                    labels.Add(new ResultLabelPrim(tail - u * 8 + new Vec2(0, 14), v, "kN"));
+                arrows.Add(new ArrowPrim(tail, head.Screen, r.NodeId, true) { IsMoment = moment });
+                var unit = moment ? "kN·m" : "kN";
+                labels.Add(new ResultLabelPrim(tail - u * 8, value, unit));
+                if (other is { } v && Math.Abs(v - value) >= Math.Max(limit * 1e-3, 1e-9))
+                    labels.Add(new ResultLabelPrim(tail - u * 8 + new Vec2(0, 14), v, unit));
             }
         }
 

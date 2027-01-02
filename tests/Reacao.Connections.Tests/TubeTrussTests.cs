@@ -1,3 +1,4 @@
+using Reacao.Codes.Trail;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
@@ -155,6 +156,54 @@ public class TubeTrussTests
         Assert.Null(warning.Verdict);
         var wide = new[] { braces[0] with { H = 0.06, B = 0.06 }, braces[1] with { H = 0.06, B = 0.06 } };
         Assert.DoesNotContain(RhsJointDesign.Check(b0, b0, t0, 0.0017, "MR250", 0, wide, "MR250").All(), x => x.Id == RhsJointDesign.WarningId);
+    }
+
+    /// <summary>
+    /// Normal do banzo no afastamento (EN 1993-1-8:2005, tabela 7.10), conta fechada: banzo 100 × 100 × 4,75 (A₀ = 17 cm²,
+    /// MR250), diagonais 50 × 50 × 3 a 45° com 60 kN. A_v = (2·100 + α·100)·4,75, α = 1/√(1 + 4·29,3²/(3·4,75²)) = 0,139:
+    /// 10,16 cm²; V_pl = 133,3 kN; V = 42,4 kN; N_Rd = (6,84 + 10,16·√(1 − 0,318²))·25/1,10 = 374 kN. Com a tração do banzo em
+    /// 380 kN o nó reprova, e antes passava (só a compressão do banzo entrava, em k_n).
+    /// </summary>
+    [Fact]
+    public void Banzo_tracionado_no_afastamento_do_no_K_leva_a_cortante()
+    {
+        var s45 = Math.Sqrt(0.5);
+        var braces = new[]
+        {
+            new RhsBrace(1, 0.05, 0.05, 0.003, false, Math.PI / 4, -s45, 0, 60, 0.005),
+            new RhsBrace(2, 0.05, 0.05, 0.003, false, Math.PI / 4, s45, 60, 0, 0.005),
+        };
+        CalcStep Gap(double n) => RhsJointDesign.Check(0.1, 0.1, 0.00475, 0.0017, "MR250", 0, braces, "MR250", chordGap: n).All()
+            .Single(x => x.Title == "Normal do banzo no afastamento, com a cortante");
+        Assert.InRange(Gap(370).Value, 373, 375);
+        Assert.True(Gap(370).Verdict!.Ok);
+        Assert.False(Gap(380).Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// Nó T/Y e X com β &gt; 0,85 (EN 1993-1-8:2005, tabela 7.11), conta fechada com banzo e diagonal 100 × 100 a 90°, t₀ = 5 mm,
+    /// MR250: na tração, 250·5·(2·100 + 10·5)/1,10 = 284,1 kN; na compressão, λ = 3,46·18/(π·√(200000/250)) = 0,701,
+    /// χ = 0,724 (curva c): 205,6 kN no T e 0,8 vez isso no X. Em β = 0,85 o valor é o da face, sem salto.
+    /// </summary>
+    [Fact]
+    public void Diagonal_da_largura_do_banzo_usa_a_parede_lateral()
+    {
+        List<CalcStep> Trail(double b, bool crossed, double angle = Math.PI / 2, double h0 = 0.1) => RhsJointDesign.Check(h0, 0.1, 0.005, 0.0018, "MR250", 0,
+            [new RhsBrace(1, b, b, 0.005, false, angle, Math.Cos(angle), 100, 100, 0.005)], "MR250", crossed: crossed).All().ToList();
+        double Value(List<CalcStep> t, string title) => t.Single(x => x.Title.StartsWith(title, StringComparison.Ordinal)).Value;
+        Assert.Equal(284.1, Value(Trail(0.1, false), "Parede lateral do banzo, tração"), 1);
+        var tee = Value(Trail(0.1, false), "Parede lateral do banzo, compressão");
+        Assert.InRange(tee, 204, 207);
+        Assert.Equal(0.8 * tee, Value(Trail(0.1, true), "Parede lateral do banzo, compressão"), 6);
+        Assert.True(Trail(0.1, false).Single(x => x.Title == "Domínio de validade do nó").Verdict!.Ok);
+        Assert.Contains(Trail(0.1, false), x => x.Title == "Ruptura da diagonal (barra 1)");
+        Assert.Equal(Value(Trail(0.085, false), "Plastificação da face"), Value(Trail(0.0850001, false), "Parede lateral do banzo, tração"), 1);
+
+        // Nó X com cos 35° > h₁/h₀ = 0,5: o banzo cisalha entre os pés, 2·100·5·250/(√3·sen 35°)/1,10 = 228,8 kN.
+        const string shear = "Cisalhamento do banzo entre os pés do nó X";
+        var flat = 35 * Math.PI / 180;
+        Assert.Equal(228.8, Value(Trail(0.05, true, flat), shear), 1);
+        Assert.DoesNotContain(Trail(0.05, false, flat), x => x.Title.StartsWith(shear, StringComparison.Ordinal));
     }
 
     /// <summary>

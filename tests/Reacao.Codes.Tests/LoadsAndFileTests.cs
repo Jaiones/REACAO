@@ -246,7 +246,7 @@ public class LoadsAndFileTests
         Assert.Contains($"\"format\": {ModelFile.FormatVersion}", json);
         Assert.Contains("\"kind\": \"Steel\"", json);
         Assert.Contains("\"description\": \"Peso da estrutura e da cobertura\"", json);
-        Assert.DoesNotContain("99", json);
+        Assert.DoesNotMatch(@"\b99\b", json); // número inteiro: o nível das correções passou a ser 199
         var copy = ModelFile.FromJson(json, out var none);
         Assert.Null(none);
         Assert.Equal(json, ModelFile.ToJson(copy));
