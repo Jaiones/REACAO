@@ -17,13 +17,56 @@ public static class FoundationFigure
 
     private static string M(double v) => v.ToString("0.00", PtBr);
 
+    /// <summary>Corte da sapata corrida, com a parede, o aterro e as duas armaduras.</summary>
+    public static string Strip(StripFooting f, double width = 480)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        const double pad = 30;
+        var fill = f.FillHeight ?? 0;
+        var above = Math.Max(fill + 0.15, 0.4);
+        var scale = Math.Min((width - 2 * pad) / f.B, 240 / (f.H + above));
+        var (cx, top, height) = (width / 2, 10 + above * scale, 10 + (above + f.H) * scale + 48 + (f.Tie is null ? 0 : 14));
+        var s = new StringBuilder($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{F(width)}\" height=\"{F(height)}\" viewBox=\"0 0 {F(width)} {F(height)}\">");
+        void Box(double b, double y, double h, string fillColor, double at = 0) =>
+            s.Append($"<rect x=\"{F(cx + at - b * scale / 2)}\" y=\"{F(y)}\" width=\"{F(b * scale)}\" height=\"{F(h * scale)}\" fill=\"{fillColor}\" stroke=\"#333\" stroke-width=\"1\"/>");
+        void Text(double y, string text) => s.Append($"<text x=\"{F(cx)}\" y=\"{F(y)}\" font-size=\"10\" text-anchor=\"middle\">{System.Net.WebUtility.HtmlEncode(text)}</text>");
+        if (fill > 0)
+            Box(f.B, top - fill * scale, fill, "#efe6d4");
+        Box(f.WallThickness, 10, above, "#9a9a9a", -f.Offset * scale);
+        Box(f.B, top, f.H, "#e6e6e6");
+        var base0 = top + (f.H - f.Cover) * scale;
+        if (f.Main is { } main)
+        {
+            var (half, leg) = ((f.B / 2 - f.Cover) * scale, Math.Min(f.H - 2 * f.Cover, 11 * main.Diameter) * scale);
+            if (f.Tie is not null)
+                leg = (f.H - 2 * f.Cover) * scale;
+            s.Append($"<path d=\"M{F(cx - half)} {F(base0 - leg)}V{F(base0)}H{F(cx + half)}V{F(base0 - leg)}{(f.Tie is null ? "" : "Z")}\" fill=\"none\" stroke=\"#b00020\" stroke-width=\"2\"/>");
+        }
+
+        if (f.Distribution is { } along)
+        {
+            var n = (int)Math.Ceiling((f.B - 2 * f.Cover) / along.Spacing - 1e-6);
+            for (var i = 0; i <= n; i++)
+                foreach (var y in f.Tie is null ? [base0 - 4] : new[] { base0 - 4, top + f.Cover * scale + 4 }) // com travessas, também em cima
+                    s.Append($"<circle cx=\"{F(cx + ((f.B - 2 * f.Cover) * i / n - f.B / 2 + f.Cover) * scale)}\" cy=\"{F(y)}\" r=\"2.5\" fill=\"#0b4f9c\"/>");
+        }
+
+        var bottom = top + f.H * scale;
+        Text(bottom + 14, $"{M(f.B)} m × {M(f.H)} m, parede de {M(f.WallThickness)} m, cobrimento de {(f.Cover * 100).ToString("0.#", PtBr)} cm");
+        string Bar(StripBars? b) => b is null ? "sem barras gravadas" : $"φ {(b.Diameter * 1000).ToString("0.#", PtBr)} c/{(b.Spacing * 100).ToString("0.#", PtBr)}";
+        Text(bottom + 28, $"Principais (vermelho): {Bar(f.Main)}. Distribuição (azul): {Bar(f.Distribution)}.");
+        if (f.Tie is { } tie)
+            Text(bottom + 42, $"Travessas de {M(tie.Width)} × {M(tie.Height)} m a cada {M(tie.Spacing)} m, com {M(tie.Span)} m até a fundação interna.");
+        return s.Append("</svg>").ToString();
+    }
+
     /// <summary>Planta e corte da fundação; <paramref name="nodeXY"/> dá a posição em planta dos nós dos pilares e <paramref name="lever"/>, a elevação da viga alavanca da divisa ou da associada.</summary>
     public static string Svg(Foundation f, Func<int, (double X, double Y)?> nodeXY, double width = 480, LeverDrawing? lever = null)
     {
         const double pad = 26, gap = 40;
         var half = (width - 2 * pad - gap) / 2;
         // Mesma escala na planta e no corte; o corte tem o pilar acima da fundação (meia altura da base, no mínimo 0,3 m).
-        var columnHeight = Math.Max(0.3, f.H / 2);
+        var columnHeight = Math.Max(0.3, f.H / 2) + (f.Socket?.Embedment ?? 0);
         var scale = Math.Min(half / Math.Max(f.A, 1e-3), 220 / Math.Max(f.B, f.H + columnHeight));
         var height = 2 * pad + Math.Max(f.B, f.H + columnHeight) * scale + 14;
         // A viga alavanca leva uma faixa embaixo: elevação da divisa ao pilar interno e a seção ao lado.
@@ -50,6 +93,8 @@ public static class FoundationFigure
             var (dx, dy) = first is { } p0 && nodeXY(c.Node) is { } p ? (p.X - p0.X, p.Y - p0.Y) : (0, 0);
             var a = cos * (dx - f.OffsetX) + sin * (dy - f.OffsetY);
             var b = -sin * (dx - f.OffsetX) + cos * (dy - f.OffsetY);
+            if (f.Socket is not null && f.Outline(c) is var o)
+                s.Append($"<rect x=\"{F(cx + (a - o.Ap / 2) * scale)}\" y=\"{F(cy - (b + o.Bp / 2) * scale)}\" width=\"{F(o.Ap * scale)}\" height=\"{F(o.Bp * scale)}\" {concrete}/>");
             s.Append($"<rect x=\"{F(cx + (a - c.Ap / 2) * scale)}\" y=\"{F(cy - (b + c.Bp / 2) * scale)}\" width=\"{F(c.Ap * scale)}\" height=\"{F(c.Bp * scale)}\" {column}/>");
         }
 
@@ -77,6 +122,8 @@ public static class FoundationFigure
 
         // Na divisa e na associada o pilar não fica no centro do corte.
         var ax = ex - (f.IsSloped ? 0 : (cos * f.OffsetX + sin * f.OffsetY) * scale);
+        if (f.Socket is { } socket && f.Columns.Count > 0 && f.Outline(f.Columns[0]).Ap is var outer)
+            s.Append($"<rect x=\"{F(ax - outer / 2 * scale)}\" y=\"{F(top - socket.Embedment * scale)}\" width=\"{F(outer * scale)}\" height=\"{F(socket.Embedment * scale)}\" {concrete}/>");
         s.Append($"<rect x=\"{F(ax - ap / 2 * scale)}\" y=\"{F(top - columnHeight * scale)}\" width=\"{F(ap * scale)}\" height=\"{F(columnHeight * scale)}\" {column}/>");
         s.Append($"<line x1=\"{F(left - 10)}\" y1=\"{F(ground)}\" x2=\"{F(right + 10)}\" y2=\"{F(ground)}\" stroke=\"#333\" stroke-width=\"0.6\"/>");
         // Alturas na legenda, não ao lado: ao lado do corte batiam na planta.

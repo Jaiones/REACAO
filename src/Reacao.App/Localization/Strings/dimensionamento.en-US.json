@@ -42,6 +42,7 @@
   "design.applied": "Applied to {0} member(s).",
   "design.unchanged": "Nothing changed.",
   "design.error.number": "Invalid number in \"{0}\".",
+  "design.error.choice": "Value not in the list for \"{0}\".",
   "design.placement.noOutline": "Section without a catalog drawing: the crosses appear when the section has an outline.",
   "design.group.analysis": "Analysis",
   "design.group.roll": "Rotation angle",
@@ -111,6 +112,5 @@
   "design.section.norm": "Code",
   "design.norm.default": "default",
   "design.norm.note": "Fields of the material's code that apply only to the chosen members, over the type's criterion. Empty returns to the criterion value.",
-  "design.norm.unlinked": "Link the members to a criterion (Type tab) to change these fields.",
   "edit.memberOptions": "code fields on the member"
 }

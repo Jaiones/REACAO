@@ -266,6 +266,11 @@ public sealed class FoundationDetailView : Control
                 Shape(fill, (-width / 2, 0), (width / 2, 0), (width / 2, f.H), (-width / 2, f.H));
             foreach (var (at, size) in d.Columns.Select(column))
                 Shape(columnFill, (at - size / 2, f.H), (at + size / 2, f.H), (at + size / 2, f.H + above), (at - size / 2, f.H + above));
+            // Dentro do colarinho, as faces do cálice.
+            if (f.Socket is { } socket)
+                foreach (var (at, size) in d.Columns.Select(column))
+                    foreach (var side in new[] { -1, 1 })
+                        context.DrawLine(thin, S(at + side * (size / 2 - socket.Wall), f.H), S(at + side * (size / 2 - socket.Wall), f.H + above));
 
             using (context.PushClip(new Rect(0, floor - (f.H + above) * scale, Bounds.Width, (f.H + above + pile) * scale)))
             {
