@@ -275,11 +275,11 @@ public sealed partial class MemberChecksViewModel : Document
                     return;
                 FillRafts(rafts);
                 _slabStatus = [.. _slabStatus, .. RaftStatus(rafts)];
-                var (ultimate, cracking) = await Task.Run(() => (SlabChecks.PrestressedUltimate(model, set), SlabChecks.PrestressedCracking(model, set)));
+                var (ultimate, cracking, shear) = await Task.Run(() => (SlabChecks.PrestressedUltimate(model, set), SlabChecks.PrestressedCracking(model, set), SlabChecks.PrestressedShear(model, set)));
                 if (run != _run)
                     return;
-                FillPrestressDesign(ultimate, cracking);
-                _slabStatus = [.. _slabStatus, .. PrestressDesignStatus(ultimate, cracking)];
+                FillPrestressDesign(ultimate, cracking, shear);
+                _slabStatus = [.. _slabStatus, .. PrestressDesignStatus(ultimate, cracking, shear)];
             }
             PlateColors = PlateColorsOf([.. slabs.Select(x => (x.Plate, x.Name)), .. ribbed.Select(x => (x.Plate, x.Name)), .. deck.Select(x => (x.Plate, x.Name))]);
             IReadOnlyList<(string, MemberCheckResult)> foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set).Select(f => ($"F{f.Foundation.Id}", f.Result))

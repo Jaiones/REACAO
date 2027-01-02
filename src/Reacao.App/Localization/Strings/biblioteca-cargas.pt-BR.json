@@ -76,5 +76,12 @@
   "loadaudit.col.count": "Qtd.",
   "loadaudit.col.amount": "Área ou m",
   "loadaudit.col.total": "Total",
-  "loadaudit.col.status": "Situação"
+  "loadaudit.col.status": "Situação",
+  "loadaudit.filter.wind": "Vento: {0} (pressão em cada pano)",
+  "loadaudit.filter.seismic": "Sismo: {0} (forças nos nós)",
+  "loadaudit.summary.wind": "{0} pano(s) com vento · maior sucção {1} kN/m² · maior pressão {2} kN/m² (positivo no sentido do eixo z local do pano)",
+  "loadaudit.pressure": "Vento: pressão",
+  "loadaudit.suction": "Vento: sucção",
+  "loadaudit.bands": "média {0} ({1} a {2}) {3}",
+  "loadaudit.normal": "{0} kN normal"
 }

@@ -67,6 +67,9 @@ public static partial class AssistantReports
             .Concat(PrestressDesignSummary.Ultimate(SlabChecks.PrestressedUltimate(model, set)).Select(r => new PrestressedSlabInfo(r.Plate,
                 $"flexão no ELU, faixa {r.Strip}, face {(r.Top ? "superior" : "inferior")}", r.Combination, r.Direction.ToString(), null, r.Ok,
                 $"Md = {R(r.Md, 2)} kN·m em {R(r.Width, 2)} m, As = {Cm2(r.AsPerMeter)} cm²/m")))
+            .Concat(SlabChecks.PrestressedShear(model, set).Select(r => new PrestressedSlabInfo(r.Plate, $"força cortante sem estribos (19.4.1), faixa {r.Strip}", r.Combination,
+                r.Direction.ToString(), R(r.Utilization), r.Ok, $"VSd = {R(r.Vsd, 1)} e VRd1 = {R(r.Vrd1, 1)} kN/m"
+                    + (r.ThicknessOk ? "" : $"; espessura menor que {R(r.Thickness.Minimum * 100, 0)} cm (13.2.4.1)"))))
             .Concat(PrestressDesignSummary.Cracking(SlabChecks.PrestressedCracking(model, set)).Select(r => new PrestressedSlabInfo(r.Plate,
                 $"abertura de fissuras, faixa {r.Strip}, face {(r.Top ? "superior" : "inferior")}", r.Combination, r.Direction.ToString(),
                 R(r.WkLimit > 0 ? r.Wk / r.WkLimit : 0), r.Ok, $"wk = {R(r.Wk * 1000, 3)} mm, limite {R(r.WkLimit * 1000, 2)} mm")))

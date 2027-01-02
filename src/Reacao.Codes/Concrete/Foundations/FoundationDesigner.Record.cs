@@ -253,7 +253,7 @@ public static partial class FoundationDesigner
             case FoundationKind.Footing:
                 if (!Covers(f, real, -oa, -ob))
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "O pilar sai da sapata isolada: diminua o deslocamento do centro ou aumente a sapata.")]);
-                var footing = Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic, Sloped = f.IsSloped, ColumnA = -oa, ColumnB = -ob,
+                var footing = Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic, Sloped = f.IsSloped, ColumnA = -oa, ColumnB = -ob, Flanges = real.Flanges,
                     Faces = real.Equal is null ? (real.Ap, real.Bp) : (column.Ap, column.Bp), Ramp = (f.EdgeHeight ?? f.H, real.Ap + 2 * (f.TopMargin ?? DefaultTopMargin), real.Bp + 2 * (f.TopMargin ?? DefaultTopMargin)) }, loads);
                 if (Math.Abs(oa) + Math.Abs(ob) <= 1e-6 || loads.Count == 0)
                     return footing;

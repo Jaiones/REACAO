@@ -115,17 +115,17 @@ public static partial class FoundationDesigner
             if (result.Checks.Where(c => Of(c) > 0).MaxBy(Of) is not { } source)
                 continue;
             var need = Of(source);
-            var flap = result.Checks.Any(c => c.Id == "FLEXAO_FACE_SUPERIOR" && Of(c) > 0);
+            var flap = result.Checks.Any(c => c.Id is "FLEXAO_FACE_SUPERIOR" or "FLEXAO_ENTRE_MESAS" && Of(c) > 0);
             var have = (f.Bars ?? []).Where(b => CapBars.Is(b, position)).Sum(b => b.Count * Area(b.Diameter));
             if (have > 0)
             {
                 var u = need / have;
                 result = result with { Checks = [.. result.Checks, new MemberCheck(id, $"Barras de cima em {position[^1]}", Norm with { Item = "22.6.3" }, source.Combination, 0, u,
                     Step(id, $"Posição \"{position}\" gravada contra a armadura da face de cima", "As,nec ≤ As,adot", u,
-                        Sym("As,nec", need * 1e4, "cm²", "tirante do pilar tracionado ou flexão da aba que descola"), Sym("As,adot", have * 1e4, "cm²", "barras gravadas na posição")))] };
+                        Sym("As,nec", need * 1e4, "cm²", "tirante do pilar tracionado, flexão da aba que descola ou entre as mesas do U"), Sym("As,adot", have * 1e4, "cm²", "barras gravadas na posição")))] };
             }
             covered &= have > 0 || !flap;
-            if (have <= 0 && result.Checks.Where(c => c.Id != "FLEXAO_FACE_SUPERIOR" && Of(c) > 0).MaxBy(Of) is { } pulled && Of(pulled) * Nbr6118.Fyd(500_000) * (f.H - f.Cover - 0.01) / width > plain)
+            if (have <= 0 && result.Checks.Where(c => c.Id is not ("FLEXAO_FACE_SUPERIOR" or "FLEXAO_ENTRE_MESAS") && Of(c) > 0).MaxBy(Of) is { } pulled && Of(pulled) * Nbr6118.Fyd(500_000) * (f.H - f.Cover - 0.01) / width > plain)
                 result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "TIRANTE_DE_CIMA", string.Format(CultureInfo.GetCultureInfo("pt-BR"),
                     "Pilar tracionado em {0}: a face de cima da sapata pede {1:0.00} cm² na direção {2}; sugira ou digite a posição \"{3}\" no Detalhamento e grave.", pulled.Combination, Of(pulled) * 1e4, position[^1], position), Norm with { Item = "22.6.3" })] };
         }
