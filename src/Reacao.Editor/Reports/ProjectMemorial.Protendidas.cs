@@ -38,9 +38,23 @@ public static partial class ProjectMemorial
                 ["Laje", "Direção", "Faixa", "Estação (m)", "Face", "Combinação", "Md hiper. (kN·m)", "Miso (kN·m)", "σpd (MPa)", "As (cm²/m)", "x/d", "Situação"],
                 ultimate.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Direction.ToString(), Strip(r.Strip, r.From, r.To), N(r.Station), r.Top ? "superior" : "inferior",
                     r.Combination, N(r.Md), N(r.Miso), r.Ap > 0 ? N(r.Result.SigmaPd / 1000, "0") : "sem cabo", N(r.AsPerMeter * 1e4), N(r.Result.XOverD, "0.00"),
-                    r.Result.Error ?? (r.Ok ? "atende" : "NÃO ATENDE: a malha gravada é menor que a As")]).ToList())
+                    (r.Result.Error ?? (r.Ok ? "atende" : "NÃO ATENDE: a malha gravada é menor que a As"))
+                        + (r.GammaN > 1 + 1e-9 ? $"; Md com γn = {N(r.GammaN, "0.00")} de laje em balanço (Tabela 13.2)" : "")]).ToList())
             {
                 Failing = ultimate.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+            };
+        }
+
+        var shear = SlabChecks.PrestressedShear(document, set);
+        if (shear.Count > 0)
+        {
+            yield return new MemorialTable("Lajes protendidas: força cortante sem armadura transversal por faixa (19.4.1), estação que governa",
+                ["Laje", "Direção", "Faixa", "Estação (m)", "Combinação", "VSd (kN/m)", "σcp (MPa)", "VRd1 (kN/m)", "VSd/VRd1", "Situação"],
+                shear.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Direction.ToString(), Strip(r.Strip, r.From, r.To), N(r.Station), r.Combination,
+                    N(r.Vsd), N(r.SigmaCp / 1000), N(r.Vrd1), N(r.Utilization, "0.00"),
+                    r.Ok ? "atende" : "NÃO ATENDE" + (r.ThicknessOk ? "" : $": espessura menor que {N(r.Thickness.Minimum * 100, "0")} cm (13.2.4.1)")]).ToList())
+            {
+                Failing = shear.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
             };
         }
 
