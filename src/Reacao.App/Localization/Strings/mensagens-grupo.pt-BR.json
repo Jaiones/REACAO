@@ -1,4 +1,5 @@
 {
   "messages.group": "▸ {0} — em {1} casos ou combinações (clique para ver)",
+  "messages.repeated": "{0} (igual em {1} casos ou combinações)",
   "messages.group.open": "▾ {0} — em {1} casos ou combinações"
 }

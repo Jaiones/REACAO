@@ -5,8 +5,14 @@ namespace Reacao.OpenSees;
 /// <summary>Opções da execução do OpenSees.</summary>
 public sealed record RunOptions
 {
-    /// <summary>Tempo limite do processo; passado dele o OpenSees é interrompido. Padrão: 10 minutos.</summary>
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(10);
+    /// <summary>Tempo limite quando <see cref="Timeout"/> é nulo.</summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Tempo limite do processo; passado dele o OpenSees é interrompido. Nulo: 10 minutos, mais 1 minuto por mil nós em
+    /// cada análise de 2ª ordem quando a execução é pela <see cref="OpenSeesBridge"/>.
+    /// </summary>
+    public TimeSpan? Timeout { get; init; }
 
     /// <summary>
     /// Pasta em que o script e o arquivo de resultados são gravados e ficam guardados. Nulo = pasta temporária,
@@ -59,14 +65,14 @@ public static class OpenSeesRunner
                 installation.PythonCommand,
                 installation.PythonArguments.Append(scriptPath).Append(resultPath),
                 directory,
-                options.Timeout,
+                (options.Timeout ?? RunOptions.DefaultTimeout),
                 cancellationToken).ConfigureAwait(false);
             if (!output.Started && installation.IsExecutable)
             {
                 return new OpenSeesRunOutput(null, output, new[] { BridgeDiagnostics.Create(BridgeDiagnostics.ExecutableNotFound, ("caminho", installation.PythonCommand)) });
             }
 
-            return await InterpretAsync(output, resultPath, options.Timeout).ConfigureAwait(false);
+            return await InterpretAsync(output, resultPath, (options.Timeout ?? RunOptions.DefaultTimeout)).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

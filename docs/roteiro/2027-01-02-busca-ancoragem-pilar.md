@@ -1,0 +1,1 @@
+- [x] Busca da saída para pilar que não ancora em cerca de metade do tempo: as peças são repartidas entre os núcleos e o lance de cima é detalhado uma vez para todas as alturas testadas da fundação e das vigas do pé.

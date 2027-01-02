@@ -148,6 +148,14 @@ public sealed record AnalysisSettings
     /// </summary>
     public bool FlexibleWideColumns { get; init; }
 
+    /// <summary>
+    /// Rigidez lateral que a telha dá às terças, em kN/m por metro de terça: uma mola no eixo y local de cada terça (papel
+    /// <see cref="MemberRole.Purlin"/>), em cada nó dela, com a metade do comprimento das peças vizinhas. Nula = sem mola, o
+    /// padrão: nem toda telha trava a terça, e o valor vem do fabricante ou de ensaio (a rigidez ao cisalhamento do
+    /// diafragma). Gravada só quando informada.
+    /// </summary>
+    public double? SheetingLateralStiffness { get; init; }
+
     private static readonly PDeltaSettings DefaultPDelta = new();
     private static readonly ModalSettings DefaultModal = new();
     private static readonly BucklingSettings DefaultBuckling = new();
@@ -174,6 +182,11 @@ public sealed record AnalysisSettings
         if (MemberDivisions < 1)
         {
             errors.Add("As divisões por barra precisam ser 1 ou mais.");
+        }
+
+        if (SheetingLateralStiffness is { } k && !(k > 0 && double.IsFinite(k)))
+        {
+            errors.Add("Mola lateral da telha nas terças: informe uma rigidez maior que zero (kN/m por metro de terça).");
         }
 
         if (Modal.Modes < 1 || Buckling.Modes < 1)

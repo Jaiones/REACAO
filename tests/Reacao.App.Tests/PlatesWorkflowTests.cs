@@ -68,7 +68,10 @@ public sealed class PlatesWorkflowTests : IDisposable
         Assert.Equal([plate.Id], _s.Vm.Interaction.Selection.Plates.ToList());
         var p = _s.Vm.Dock.Properties;
         Assert.Equal($"Laje {plate.Id}", p.SelectionTitle);
-        Assert.Equal(mesh.Shells.ToString(), p.Fields.OfType<ReadOnlyField>().Single(f => f.Label == "Elementos no cálculo").Value);
+        // A contagem vem de fora da tela (a malha do prédio inteiro leva ~1 s num modelo grande): "…" até chegar.
+        var elements = p.Fields.OfType<ReadOnlyField>().Single(f => f.Label == "Elementos no cálculo");
+        Assert.True(SpinWait.SpinUntil(() => elements.Value != "…", TimeSpan.FromSeconds(30)));
+        Assert.Equal(mesh.Shells.ToString(), elements.Value);
 
         PanelLoadsField Loads() => p.Fields.OfType<PanelLoadsField>().Single();
         var add = Loads();

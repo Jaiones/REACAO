@@ -153,6 +153,34 @@ public sealed class IfcPlanCutTests
         Assert.Equal([(0.0, false), (1.5, true)], IfcPlanCut.Read(text).Walls.SelectMany(w => w.Openings).Select(o => (Math.Round(o.Bottom, 6), o.Cutout)).Order());
     }
 
+    /// <summary>
+    /// Parede aparada por um recorte booleano (IfcBooleanResult DIFFERENCE com um sólido, como o ArchiCAD faz no encontro de
+    /// paredes no Esplanades): o corte desconta o recorte e fecha a parede na face dele. O recorte é rente à face de baixo da
+    /// parede, que não pode sobrar solta além dele. O eixo continua o da extrusão.
+    /// </summary>
+    [Fact]
+    public void Boolean_difference_trims_the_wall_in_the_cut()
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Amostras", "arquitetura-2-pavimentos.ifc"))
+            .Replace("#34=IFCSHAPEREPRESENTATION(#4,'Body','SweptSolid',(#35));", "#34=IFCSHAPEREPRESENTATION(#4,'Body','Clipping',(#950));", StringComparison.Ordinal)
+            .Replace("ENDSEC;\nEND-ISO", """
+            #950=IFCBOOLEANRESULT(.DIFFERENCE.,#35,#951);
+            #951=IFCEXTRUDEDAREASOLID(#952,#6,#38,3000.);
+            #952=IFCRECTANGLEPROFILEDEF(.AREA.,$,#953,500.,300.);
+            #953=IFCAXIS2PLACEMENT2D(#954,$);
+            #954=IFCCARTESIANPOINT((3750.,150.));
+            ENDSEC;
+            END-ISO
+            """.Replace("\r", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        var plan = IfcPlanCut.Read(text);
+        var wall = plan.Lines.Where(l => l.Element == "0JzFYbS8D5bBUgb0aO1sgC").ToList();
+        Assert.NotEmpty(wall);
+        Assert.All(wall, l => Assert.True(Math.Max(l.X1, l.X2) <= 3.5 + 1e-6, $"{l.X1};{l.Y1} → {l.X2};{l.Y2}"));
+        // a face do recorte fecha a parede em x = 3,5, de 0 a 0,2 m
+        Assert.Contains(wall, l => Math.Abs(l.X1 - 3.5) < 1e-6 && Math.Abs(l.X2 - 3.5) < 1e-6 && Math.Abs(Math.Abs(l.Y2 - l.Y1) - 0.2) < 1e-6);
+        Assert.Equal(4.0, plan.Walls.Single(w => w.Storey == "Térreo").Length, 6);
+    }
+
     /// <summary>Pset_WallCommon da parede do térreo (LoadBearing e IsExternal) chega ao eixo; a de cima não diz nada.</summary>
     [Fact]
     public void Wall_axis_keeps_load_bearing_and_external_flags()

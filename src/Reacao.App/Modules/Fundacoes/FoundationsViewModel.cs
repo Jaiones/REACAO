@@ -541,7 +541,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         if (f.Kind == FoundationKind.EdgeFooting)
             (LeverBw, LeverH) = f.LeverBeam is { } beam ? (Num(beam.Width), Num(beam.Height)) : ("", "");
         if (f.Kind == FoundationKind.EdgeFooting)
-            Gap = Num(Math.Max(0, f.A / 2 - first.Ap / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY)));
+            Gap = Num(Math.Max(0, f.A / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY) - FoundationDesigner.OuterReach(f, Reacao.Editor.Results.FoundationChecks.Shaped(first, _document.Members.Values, f.Rotation))));
         AutoLoads();
         // Com as reações do cálculo na tabela, a fundação aberta já aparece verificada e desenhada.
         if (_loadsFrom is not null)
@@ -756,7 +756,8 @@ public sealed partial class FoundationsViewModel : ObservableObject
         f = f with { Rotation = Math.Atan2(dy, dx) };
         if (IsEdge)
         {
-            var e = v[0] / 2 - gap - v[3] / 2;
+            // O eixo a vai para o pilar interno: a face do lado da divisa é a de trás.
+            var e = v[0] / 2 - gap + Reacao.Editor.Results.FoundationChecks.Shaped(column, _document.Members.Values, f.Rotation).Ends(true).From;
             var (bw, hv) = (Optional(LeverBw, out var b8), Optional(LeverH, out var b9));
             if (b8 || b9 || (bw is null) != (hv is null) || bw is <= 0 || hv <= v[5])
             {

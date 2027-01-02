@@ -980,11 +980,12 @@ public class ConcreteMemberDesignerTests
         var check = Assert.Single(new ConcreteMemberDesigner().Check(model, new Overhang(Line(-90, 1.5 * tip), Line(-60, tip), 0.004))).Checks.Single(c => c.Id == "FLECHA");
 
         var c = new ConcreteDesignParameters(30);
-        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
-        var d = 0.50 - edge;
+        // Altura útil até o centro das barras gravadas, 3 φ 16 em cima e 2 φ 10 embaixo; a da folha de flexão, até uma barra de 20 mm.
+        var stirrup = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.005;
+        var (d, top, bottom) = (0.50 - stirrup - 0.010, 0.50 - stirrup - 0.008, 0.50 - stirrup - 0.005);
         var ecs = model.GetMember(1).Material.ElasticModulus;
-        var neg = BeamDeflection.Stiffness(0.2, 0.5, d, Area(3, 0.016), 60, c, ecs);
-        var pos = BeamDeflection.Stiffness(0.2, 0.5, d, Area(2, 0.010), tip, c, ecs);
+        var neg = BeamDeflection.Stiffness(0.2, 0.5, top, Area(3, 0.016), 60, c, ecs);
+        var pos = BeamDeflection.Stiffness(0.2, 0.5, bottom, Area(2, 0.010), tip, c, ecs);
         Assert.False(neg.Uncracked);
         var ei = (neg.EI * stretch + pos.EI * (3 - stretch)) / 3;
         var flexure = (180 - 1.5 * tip) / (ecs * neg.Ic);
@@ -1104,7 +1105,7 @@ public class ConcreteMemberDesignerTests
     {
         // NBR 6118:2023, Tabela 13.3 (ℓ/500 e 10 mm depois da parede de alvenaria) e 17.3.2.1, conta à mão sobre a viga
         // contínua 20 × 50 de 6 m do teste acima: flecha final menos a imediata do peso próprio (40 % da quase permanente).
-        MemberCheckResult Run(DeflectionLimit? active, double share = 0.4, bool wallInTheCase = false, double length = 6)
+        MemberCheckResult Run(DeflectionLimit? active, double share = 0.4, bool wallInTheCase = false, double length = 6, string? line = null)
         {
             var model = Model(0.20, 0.50, MemberRole.Beam, length);
             var old = model.GetMember(1);
@@ -1114,6 +1115,13 @@ public class ConcreteMemberDesignerTests
             if (wallInTheCase)
                 weight.Add(new NodalLoad(old.End, 0, 0, -1, 0, 0, 0));
             model.AddLoadCase(weight);
+            if (line is not null)
+            {
+                var carried = new LoadCase(line) { Nature = LoadNature.Permanent };
+                carried.Add(new MemberUniformLoad(model.GetMember(1), LoadDirection.GlobalZ, -5));
+                model.AddLoadCase(carried);
+            }
+
             model.AddCombination(new LoadCombination("QP", [(weight, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
             var mid = length / 2;
             return Assert.Single(new ConcreteMemberDesigner().Check(model, new WithSelfWeight(new WithDeflection(
@@ -1137,6 +1145,11 @@ public class ConcreteMemberDesignerTests
         // Sem o limite no critério, não há verificação; a flecha total não muda.
         Assert.DoesNotContain(Run(null).Checks, c => c.Id == "FLECHA_PAREDE");
         Assert.Equal(Total(Run(null)), Total(masonry), 12);
+        // A viga com carga de um caso de parede diz que o limite vazio não foi verificado; com o limite, ou sem parede, não há nota.
+        bool Warned(MemberCheckResult r) => r.Notes.Any(n => n.Id == "PAREDE_SEM_LIMITE");
+        Assert.True(Warned(Run(null, line: "G3 Alvenaria")));
+        Assert.False(Warned(Run(new DeflectionLimit(500), line: "G3 Alvenaria")));
+        Assert.False(Warned(Run(null, line: "G2 Revestimento")));
     }
 
     [Fact]
@@ -1297,8 +1310,8 @@ public class ConcreteMemberDesignerTests
         var steel = RectangularBeamFlexure.Design(0.20, 0.50, 0.455, 0.045, 120, c).As;
         var bars = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(steel, 0.20, 0.03, 0.005, 0.019);
         var (phi, area) = (bars.Diameter, bars.Area);
-        var sigma = BeamCracking.SteelStress(0.20, 0.455, area, 70);
-        var wk = BeamCracking.Width(phi, sigma, area / (0.20 * Math.Min(0.045 + 7.5 * phi, 0.25)), c).Wk;
+        var sigma = BeamCracking.SteelStress(0.20, 0.465 - phi / 2, area, 70);
+        var wk = BeamCracking.Width(phi, sigma, area / (0.20 * Math.Min(0.035 + 8 * phi, 0.25)), c).Wk;
         Assert.Equal(wk / 0.3e-3, check.Utilization, 9);
         // Sem a quase permanente, a flecha fica como pendência declarada (atende com pendência), nunca some.
         Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha"));
@@ -1345,6 +1358,40 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Crack_width_takes_the_saved_bars_at_the_centre_of_their_layers()
+    {
+        // 14 × 50, C30, gravada com 6 φ 16 embaixo em três camadas de duas, passo de 16 + 22,8 mm (1,2·dmáx), cobrimento de 3 cm e estribo φ 5:
+        // centro a 8,18 cm da face e a última camada a 12,06 cm. Conta de 17.3.3.2 à mão (NBR 6118:2023), σs no estádio II e Acr até 7,5φ dela.
+        var model = Model(0.14, 0.50, MemberRole.Beam);
+        model.AddCombination(new LoadCombination("FREQ", []) { Kind = CombinationKind.ServiceFrequent });
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new BarSet(6, 0.016), Top = new BarSet(2, 0.010), Stirrups = new StirrupSet(0.005, 0.10) }];
+        var check = Assert.Single(new ConcreteMemberDesigner().Check(model,
+            new Frequent([new(0, 0, 0, 90, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -90, 0, 0, 0)], [new(2.5, 0, 0, 0, 0, 90, 0)]))).Checks.Single(k => k.Id == "FISSURACAO");
+        var area = 6 * Math.PI * 0.016 * 0.016 / 4;
+        var sigma = BeamCracking.SteelStress(0.14, 0.50 - 0.0818, area, 90);
+        Assert.Equal(sigma, check.Trail.Symbols.Single(x => x.Name == "σs").Value, 6);
+        Assert.Equal(BeamCracking.Width(0.016, sigma, area / (0.14 * (0.1206 + 7.5 * 0.016)), new ConcreteDesignParameters(30)).Wk / 0.3e-3, check.Utilization, 9);
+    }
+
+    [Theory]
+    [InlineData(40, 100)] // M > N·(d − h/2): flexão em torno das barras mais a tração inteira nelas.
+    [InlineData(10, 150)] // Tração entre as duas armaduras: cada face leva N/2 e o binário do momento.
+    public void Crack_width_counts_the_tension_of_the_beam(double moment, double tension)
+    {
+        // NBR 6118:2023, 17.3.3.2: σs no estádio II da seção com momento e tração, pelo equilíbrio nas barras de 3 φ 16 a 4,3 cm da face.
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        model.AddCombination(new LoadCombination("FREQ", []) { Kind = CombinationKind.ServiceFrequent });
+        model.Reinforcements = [new MemberReinforcement(1) { Bottom = new BarSet(3, 0.016), Top = new BarSet(3, 0.016), Stirrups = new StirrupSet(0.005, 0.10) }];
+        var check = Assert.Single(new ConcreteMemberDesigner().Check(model, new Frequent(
+            [new(0, 100, 0, 50, 0, 0, 0), new(2.5, 100, 0, 0, 0, 60, 0), new(5, 100, 0, -50, 0, 0, 0)], [new(2.5, tension, 0, 0, 0, moment, 0)]))).Checks.Single(k => k.Id == "FISSURACAO");
+        var (d, area) = (0.457, 3 * Math.PI * 0.016 * 0.016 / 4);
+        var arm = d - 0.25;
+        var sigma = moment > tension * arm ? BeamCracking.SteelStress(0.20, d, area, moment - tension * arm) + tension / area : (tension / 2 + moment / (2 * arm)) / area;
+        Assert.Equal(sigma, check.Trail.Symbols.Single(x => x.Name == "σs").Value, 6);
+        Assert.True(sigma > 1.2 * BeamCracking.SteelStress(0.20, d, area, moment));
+    }
+
+    [Fact]
     public void BeamCrackWidthJustOverTheLimitRaisesTheBarsInsteadOfFailing()
     {
         // Viga 20 × 50, C30, ELU 150 kN·m, frequente 120 kN·m, limite de 0,2 mm (CAA III e IV, Tabela 13.4): as barras da
@@ -1354,17 +1401,24 @@ public class ConcreteMemberDesignerTests
         var criteria = ConcreteCriteria.Default;
         var steel = RectangularBeamFlexure.Design(0.20, 0.50, 0.455, 0.045, 150, c).As;
         var first = Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(steel, 0.20, 0.03, 0.005, 0.019);
-        double Wk(Reacao.Codes.Concrete.Detailing.ChosenBars b) =>
-            BeamCracking.Width(b.Diameter, BeamCracking.SteelStress(0.20, 0.455, b.Area, 120), b.Area / (0.20 * Math.Min(0.045 + 7.5 * b.Diameter, 0.25)), c).Wk;
+        // Cobrimento de 3 cm, estribo φ 5 e camadas a φ + 22,8 mm (1,2·dmáx) uma da outra, as de fora cheias.
+        double Wk(Reacao.Codes.Concrete.Detailing.ChosenBars b)
+        {
+            var (phi, perLayer) = (b.Diameter, (int)((0.13 + 0.0228) / (b.Diameter + Math.Max(0.0228, b.Diameter)) + 1e-9));
+            var layers = Enumerable.Range(0, b.Count).Select(i => 0.035 + phi / 2 + i / perLayer * (phi + 0.0228)).ToList();
+            return BeamCracking.Width(phi, BeamCracking.SteelStress(0.20, 0.50 - layers.Average(), b.Area, 120), b.Area / (0.20 * Math.Min(layers.Max() + 7.5 * phi, 0.25)), c).Wk;
+        }
+
+        var place = new ConcreteMemberDesigner.BarPlace(0.03, 0.005, 0, 0.019, 0);
         Assert.True(Wk(first) > 0.2e-3);
-        var raised = ConcreteMemberDesigner.CrackBars(steel, 120, 0.20, 0.20, 0.50, 0.455, 0.045, 0.03, criteria, c, 0.2e-3)!;
+        var raised = ConcreteMemberDesigner.CrackBars(steel, 120, 0, 0.20, 0.20, 0.50, place, criteria, c, 0.2e-3)!;
         Assert.True(Wk(raised) <= 0.2e-3);
         Assert.True(raised.Area >= steel && raised != first); // pode ser menos área que 3 φ 20 com bitola menor
         // Nenhuma combinação de menos área das bitolas do critério fecha (até 2 camadas).
         Assert.DoesNotContain(criteria.BarDiameters.SelectMany(phi => Enumerable.Range(2, 12).Select(n => new Reacao.Codes.Concrete.Detailing.ChosenBars(n, phi, 1))),
             b => b.Area >= steel && b.Area < raised.Area - 1e-12 && Wk(b) <= 0.2e-3
                 && Reacao.Codes.Concrete.Detailing.BarChoice.ForArea(b.Area * (1 - 1e-9), 0.20, 0.03, 0.005, 0.019, [b.Diameter]).Layers <= 2);
-        Assert.Null(ConcreteMemberDesigner.CrackBars(steel, 120, 0.20, 0.20, 0.50, 0.455, 0.045, 0.03, criteria, c, 0.02e-3));
+        Assert.Null(ConcreteMemberDesigner.CrackBars(steel, 120, 0, 0.20, 0.20, 0.50, place, criteria, c, 0.02e-3));
     }
 
     [Fact]

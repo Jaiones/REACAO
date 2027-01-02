@@ -213,10 +213,11 @@ public static class IfcPlanCut
             if (element is IfcFeatureElementSubtraction or IfcVirtualElement || element.Representation is null)
                 continue;
             var faces = new List<List<List<double[]>>>();
+            var cutters = new List<List<List<List<double[]>>>>();
             var place = IfcImporter.Placement(element.ObjectPlacement);
             foreach (var rep in element.Representation.Representations.Where(r => r.RepresentationIdentifier is "Body" or "Facetation" or null or ""))
                 foreach (var item in rep.Items)
-                    Collect(item, p => Down(Scale(place(p), length)), faces, skipped);
+                    Collect(item, p => Down(Scale(place(p), length)), faces, skipped, cutters);
             if (faces.Count == 0)
                 continue;
 
@@ -236,6 +237,10 @@ public static class IfcPlanCut
             // mas não tem eixo, para a proposta não pôr viga nem pilar sobre ela (no Duplex, pilar no meio da sala).
             var axis = element is IfcWall && zMin < floor + CutHeight ? Axis(segments) : null;
             var openings = new List<IfcPlanOpening>();
+            // Recortes booleanos da própria forma, depois do eixo (o eixo continua o da extrusão, até o encontro das paredes)
+            foreach (var cutter in cutters)
+                if (cutter.SelectMany(f => Cut(f, cut)).ToList() is { Count: > 0 } trim)
+                    segments = Trim(segments, trim);
 
             // Aberturas (porta, janela) cortadas no mesmo plano: a parede para no vão e fecha nos batentes.
             foreach (var opening in element.HasOpenings.Select(v => v.RelatedOpeningElement).Where(o => o?.Representation is not null))
@@ -385,7 +390,8 @@ public static class IfcPlanCut
     };
 
     /// <summary>Faces (laços de pontos já no sistema do projeto, em m) de um item da forma.</summary>
-    private static void Collect(IfcRepresentationItem item, Func<double[], double[]> place, List<List<List<double[]>>> faces, SortedDictionary<string, int> skipped)
+    private static void Collect(IfcRepresentationItem item, Func<double[], double[]> place, List<List<List<double[]>>> faces, SortedDictionary<string, int> skipped,
+        List<List<List<List<double[]>>>>? cutters = null)
     {
         switch (item)
         {
@@ -463,8 +469,19 @@ public static class IfcPlanCut
                 break;
 
             case IfcBooleanResult r when r.FirstOperand is IfcRepresentationItem first:
-                // Recortes (abertura, telhado): a peça sem o recorte, para não sumir com ela.
-                Collect(first, place, faces, skipped);
+                Collect(first, place, faces, skipped, cutters);
+                // Recorte por sólido (ArchiCAD apara a parede no encontro com outra por um B-rep ou uma extrusão): vai para o
+                // corte como uma abertura. Semiespaço (parede aparada pelo telhado) fica de fora: não é fechado, e no Duplex e na
+                // Clínica só apara acima do corte.
+                if (cutters is not null && r.Operator == IfcBooleanOperator.DIFFERENCE && r.SecondOperand is IfcRepresentationItem second
+                    and not IfcHalfSpaceSolid)
+                {
+                    var cutter = new List<List<List<double[]>>>();
+                    Collect(second, place, cutter, skipped, cutters);
+                    if (cutter.Count > 0)
+                        cutters.Add(cutter);
+                }
+
                 break;
 
             case IfcMappedItem m when m.MappingSource is { } source:
@@ -472,7 +489,7 @@ public static class IfcPlanCut
                 var origin = Inverse(source.MappingOrigin as IfcAxis2Placement3D);
                 var target = Operator(m.MappingTarget as IfcCartesianTransformationOperator3D);
                 foreach (var inner in source.MappedRepresentation.Items)
-                    Collect(inner, p => place(target(origin(p))), faces, skipped);
+                    Collect(inner, p => place(target(origin(p))), faces, skipped, cutters);
                 break;
             }
 
@@ -705,6 +722,56 @@ public static class IfcPlanCut
     /// </summary>
     internal static List<(double[] A, double[] B)> Subtract(List<(double[] A, double[] B)> solid, List<(double[] A, double[] B)> hole) =>
         [.. Clip(solid, hole, keepInside: false), .. Clip(hole, solid, keepInside: true)];
+
+    /// <summary>
+    /// Diferença booleana no plano (peça menos recorte): fica cada pedaço de borda, da peça ou do recorte, que tem de um lado
+    /// "dentro da peça e fora do recorte" e do outro não. Ao contrário de <see cref="Subtract"/>, face da peça rente à face do
+    /// recorte que a cobre sai (parede aparada no encontro com a outra).
+    /// </summary>
+    internal static List<(double[] A, double[] B)> Trim(List<(double[] A, double[] B)> solid, List<(double[] A, double[] B)> cutter)
+    {
+        var result = new List<(double[] A, double[] B)>();
+        bool Kept(double[] p) => Inside(p, solid) && !Inside(p, cutter);
+        void Pieces(List<(double[] A, double[] B)> lines, List<(double[] A, double[] B)> other, bool skipOnOther)
+        {
+            foreach (var (a, b) in lines)
+            {
+                var (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                var len2 = dx * dx + dy * dy;
+                if (len2 < 1e-18)
+                    continue;
+                var ts = new List<double> { 0, 1 };
+                foreach (var (c, d) in other)
+                {
+                    if (Cross(a, b, c, d) is { } t)
+                        ts.Add(t);
+                    // ponta do outro sobre este trecho (faces rentes, paralelas): também divide
+                    foreach (var q in (double[][])[c, d])
+                        if (OnEdge(q, [(a, b)]))
+                            ts.Add(((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / len2);
+                }
+
+                ts.Sort();
+                var len = Math.Sqrt(len2);
+                var (nx, ny) = (-dy / len * 1e-5, dx / len * 1e-5);
+                for (var i = 0; i + 1 < ts.Count; i++)
+                {
+                    if (ts[i + 1] - ts[i] < 1e-9)
+                        continue;
+                    double[] At(double t) => [a[0] + t * dx, a[1] + t * dy];
+                    var mid = At((ts[i] + ts[i + 1]) / 2);
+                    if (skipOnOther && OnEdge(mid, other))
+                        continue;
+                    if (Kept([mid[0] + nx, mid[1] + ny]) != Kept([mid[0] - nx, mid[1] - ny]))
+                        result.Add((At(ts[i]), At(ts[i + 1])));
+                }
+            }
+        }
+
+        Pieces(solid, cutter, skipOnOther: false);
+        Pieces(cutter, solid, skipOnOther: true);
+        return result;
+    }
 
     /// <summary>Partes dos trechos dentro (ou fora) da região fechada pelos trechos de <paramref name="region"/> (par-ímpar).</summary>
     private static IEnumerable<(double[] A, double[] B)> Clip(List<(double[] A, double[] B)> lines, List<(double[] A, double[] B)> region, bool keepInside)
