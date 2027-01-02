@@ -67,7 +67,18 @@ Abas do módulo:
   cada uma.
 - **Muros**: muro de arrimo (tombamento, deslizamento, tensão no solo, ponta e talão).
 - **Consolos, cálice e furos**: consolo curto e dente Gerber, com a força horizontal mínima do tipo de apoio, as barras e as medidas
-  mínimas que elas pedem; cálice de fundação com colarinho (NBR 9062, 7.7); e furo em viga.
+  mínimas que elas pedem; cálice de fundação com colarinho (NBR 9062, 7.7), com as barras e a punção da sapata; e furo em viga.
+
+Para um galpão pré-moldado lançado no modelo, o caminho é:
+
+1. Use um material "pré-moldado" da lista (C40 pré-moldado, por exemplo) nos pilares e nas vigas.
+2. Nas opções de norma da viga, preencha os campos **Consolo** (altura, distância da face ao apoio, comprimento e tipo do apoio).
+3. Com as vigas selecionadas, em **Liberações**, clique em **Apoiar em consolo**: as pontas ficam rotuladas no eixo do apoio, e o pilar
+   recebe o momento da excentricidade.
+4. Em **Fundações**, preencha o embutimento em **Cálice do pilar pré-moldado** antes de gerar as sapatas. A altura da sapata passa a ser a
+   espessura sob o pilar.
+
+O consolo sai na verificação da viga, e o cálice, na da fundação; os dois entram no memorial.
 
 ## Túnel virtual (OpenFOAM)
 

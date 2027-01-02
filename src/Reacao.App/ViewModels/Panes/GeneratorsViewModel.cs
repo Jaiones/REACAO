@@ -319,7 +319,7 @@ public sealed partial class GeneratorsViewModel : Document
     /// </summary>
     private bool ShedBeyondGallery() =>
         ShedInput is { } i && (i.Span > 20 + 1e-6 || i.Eave > 6 + 1e-6 || i.Bays.Max() > 6 + 1e-6)
-        && new[] { ColumnSection?.Name, BeamSection?.Name, PurlinSection?.Name }.Any(n => n is ShedFrame or MonoColumn or MonoRafter or ShedPurlin or TwinPurlin);
+        && new[] { ColumnSection?.Name, BeamSection?.Name, PurlinSection?.Name }.Any(n => n is ShedFrame or CraneColumn or MonoColumn or MonoRafter or ShedPurlin or TwinPurlin);
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate), nameof(Summary))] private Section? _purlinSection;
     [ObservableProperty] private Section? _sagRodSection;
     [ObservableProperty] private Section? _girtSection;
@@ -792,7 +792,7 @@ public sealed partial class GeneratorsViewModel : Document
     // Viga de rolamento da ponte da galeria (100 kN pendente, rodas de 60/20 kN a 2,5 m, módulo de 6 m, L/750): com o perfil do
     // pórtico reprovava a 829 %; W 410 x 53,0 a 158 % (FLT), W 360 x 79,0 a 124 % e W 410 x 75,0 a 102 % (flecha); o
     // W 460 x 74,0 atendia (96 %, flecha). Com a força transversal só na mesa superior (viga de rolamento), o W 460 x 74,0
-    // passou a 103 % na interação. Consolos e pilares já atendiam com os padrões do galpão.
+    // passou a 103 % na interação. Os consolos atendem com o perfil do pórtico.
     private const string ShedRunway = "W 460 x 82,0";
 
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no galpão ou sair dele.</summary>
@@ -848,12 +848,14 @@ public sealed partial class GeneratorsViewModel : Document
 
             if (ShedMonoSlope)
                 OnShedMonoSlopeChanged(true);
+            if (ShedCrane)
+                OnShedCraneChanged(true);
             return;
         }
 
-        if (ColumnSection?.Name is ShedFrame or MonoColumn)
+        if (ColumnSection?.Name is ShedFrame or CraneColumn or MonoColumn)
         {
-            if (GablePostSection?.Name is ShedFrame or MonoColumn)
+            if (GablePostSection?.Name is ShedFrame or CraneColumn or MonoColumn)
                 GablePostSection = DefaultSection();
             ColumnSection = DefaultSection();
         }

@@ -73,6 +73,8 @@ public static class ConnectionQuantities
                         case PlateOperation p:
                             pieces.Add((p.Thickness, p.Steel, Area(p.Outline)));
                             break;
+                        case StiffenerOperation s when CountedElsewhere(model, c, s):
+                            break;
                         case StiffenerOperation s:
                             pieces.AddRange(ConnectionGeometry.Stiffener(model, c, s).Select(x => (s.Thickness, s.Steel, Area(x.Outline))));
                             break;
@@ -110,6 +112,15 @@ public static class ConnectionQuantities
             skipped,
             [.. lines.OrderBy(l => l.Connection)]);
     }
+
+    /// <summary>
+    /// Chapa de continuidade comum a duas ligações do nó: entra uma vez, na ligação em que é mais grossa (na igualdade, na
+    /// de menor número).
+    /// </summary>
+    private static bool CountedElsewhere(StructuralModel model, GenericConnection c, StiffenerOperation s) =>
+        model.Connections.OfType<GenericConnection>().Where(o => o.Id != c.Id && o.Node == c.Node).Any(o => o.Operations.OfType<StiffenerOperation>()
+            .Any(x => x.Enabled && (x.BothSides || !s.BothSides) && ConnectionInterference.Same(c, s, o, x)
+                && (x.Thickness > s.Thickness || (x.Thickness == s.Thickness && o.Id < c.Id))));
 
     /// <summary>Área do polígono pela fórmula do laço (valor absoluto, qualquer sentido).</summary>
     private static double Area(IReadOnlyList<(double U, double V)> outline)

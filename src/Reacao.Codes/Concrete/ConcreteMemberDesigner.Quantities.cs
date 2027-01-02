@@ -169,7 +169,10 @@ public sealed partial class ConcreteMemberDesigner
             var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
             var detail = DetailColumn(model, m.Id, forces, saved?.Longitudinal is { } l ? new AdoptedBars(l.Count, l.Diameter) : null,
                 saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null);
-            return detail?.Checks.FirstOrDefault(c => c.Id == "ANCORAGEM_FUNDACAO")?.Required + MeshHeight(f) ?? 0;
+            // O pilar em L, T ou U não tem detalhe de barras: o comprimento vem da verificação dele.
+            var needed = detail?.Checks.FirstOrDefault(c => c.Id == "ANCORAGEM_FUNDACAO")?.Required ?? (CoreOf(m) is null ? null
+                : new ConcreteMemberDesigner().Check(model, forces, [m.Id]).FirstOrDefault()?.Checks.FirstOrDefault(c => c.Id == "ANCORAGEM_FUNDACAO")?.Trail.Symbols.First(s => s.Name == "limite").Value);
+            return needed + MeshHeight(f) ?? 0;
         }).DefaultIfEmpty(0).Max();
 
     /// <summary>Menor altura, de 5 em 5 cm, que ancora as barras do pilar com <paramref name="starters"/> (<see cref="StarterHeight"/>) acima do cobrimento, m.</summary>
@@ -290,14 +293,14 @@ public sealed partial class ConcreteMemberDesigner
 
     // Ancoragem das barras do pilar nas pontas: no topo do último lance e na fundação do primeiro.
     private static IEnumerable<DetailingCheck> ColumnAnchorage(StructuralModel model, Member m, bool circle, double b, double h, double cover, double stirrup,
-        AdoptedBars bars, double required, bool last)
+        AdoptedBars bars, double required, bool last, IReadOnlyList<CoreBar>? walls = null)
     {
         var asCalc = double.IsFinite(required) ? Math.Min(required, bars.Area) : bars.Area;
         // Último lance sob vigas: as barras sobem até a face de cima delas e dobram para dentro (9.4.2.1, 9.4.2.5); a
         // ancoragem conta da face de baixo da viga mais funda, onde a seção do pilar ainda pede o aço todo.
         if (last && !circle && Fck(m.Material) is { } fckTop)
         {
-            if (TopAnchor(model, m, b, h, cover, stirrup, bars, asCalc, new ConcreteDesignParameters(fckTop)) is var (t, lbNec, lbHook))
+            if (TopAnchor(model, m, b, h, cover, stirrup, bars, asCalc, new ConcreteDesignParameters(fckTop), walls) is var (t, lbNec, lbHook))
             {
                 yield return new DetailingCheck("ANCORAGEM_TOPO_PILAR", "Ancoragem das barras no topo do último lance (sobem pela viga ou pelo pilar ao lado dela e dobram para dentro)",
                     "9.4.2.1 e 9.4.2.5", lbNec, t.Far ? t.Leg : Math.Max(t.Straight + t.Leg, t.Straight * lbNec / lbHook), "m",
@@ -314,8 +317,8 @@ public sealed partial class ConcreteMemberDesigner
             var (offS, offE) = AxisOffsets(m);
             var origin = m.Start.Z <= m.End.Z ? m.StartPoint + offS : m.EndPoint + offE;
             var axes = m.LocalAxes();
-            var far = !circle && ColumnDetailing.Positions(b, h, cover, stirrup, bars.Diameter, 4).Any(p => rest.Far(origin
-                + new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]) * (p.Y - b / 2) + new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]) * (p.Z - h / 2)));
+            var far = !circle && (walls?.Select(p => (p.Y, p.Z)) ?? ColumnDetailing.Positions(b, h, cover, stirrup, bars.Diameter, 4).Select(p => (Y: p.Y - b / 2, Z: p.Z - h / 2))).Any(p => rest.Far(origin
+                + new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]) * p.Y + new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]) * p.Z));
             yield return new DetailingCheck("ANCORAGEM_PILAR_NA_VIGA", far
                     ? "Esperas do pilar na viga em que ele nasce: há barra fora da largura da viga, que não ancora nela"
                     : "Altura da viga em que o pilar nasce para ancorar as esperas (barras retas, da face de cima às barras de baixo)",
@@ -326,7 +329,15 @@ public sealed partial class ConcreteMemberDesigner
         // ancora reta (9.4.2.1), das malhas ao topo da fundação; o gancho do pé é de montagem. A compressão transversal
         // que a flexão da sapata dá às barras não é contada, a favor da segurança.
         var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
-        if (model.Foundations.FirstOrDefault(x => x.Columns.Any(c => c.Node == foot.Id)) is { } f)
+        var f = model.Foundations.FirstOrDefault(x => x.Columns.Any(c => c.Node == foot.Id));
+        if (f?.Socket is { } socket && Fck(m.Material) is { } own)
+        {
+            // Pilar no cálice: as próprias barras descem até o fundo, sem esperas.
+            var (need, room) = Foundations.FoundationDesigner.SocketAnchorage(socket, bars.Diameter, new ConcreteDesignParameters(own), asCalc, bars.Area);
+            yield return new DetailingCheck("ANCORAGEM_CALICE", (socket.Interface == SocketInterface.Keyed ? "Emenda das barras do pilar com as do colarinho, no embutimento do cálice" : "Ancoragem das barras do pilar na metade do embutimento do cálice")
+                    + (room >= need - 1e-9 ? "" : "; aumente o embutimento ou use barras mais finas"), "9.4.2.5 e NBR 9062, 7.7.2.4", need, room, "m", room >= need - 1e-9);
+        }
+        else if (f is not null)
         {
             var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), asCalc, bars.Area);
             var room = f.H - f.Cover - MeshHeight(f);
@@ -450,11 +461,13 @@ public sealed partial class ConcreteMemberDesigner
         Func<Vector3, Vector3, double, Vector3> LegAlong, double Bend, double? FarRise);
 
     // shortcut: estribo da viga de 5 mm e uma camada de barras de cima de até 25 mm acima da perna (mais 35 mm onde vigas se cruzam); vigas com o z local vertical.
-    private static (ColumnTop Top, double Needed, double Hooked)? TopAnchor(StructuralModel model, Member m, double b, double h, double cover, double stirrup, AdoptedBars bars, double asCalc, ConcreteDesignParameters concrete)
+    // walls: barras do pilar em L, T ou U, todas junto à face da lâmina (o gancho corre no plano dela). b e h são então a folga das pernas: o lado do retângulo que dá nelas.
+    private static (ColumnTop Top, double Needed, double Hooked)? TopAnchor(StructuralModel model, Member m, double b, double h, double cover, double stirrup, AdoptedBars bars, double asCalc, ConcreteDesignParameters concrete,
+        IReadOnlyList<CoreBar>? walls = null)
     {
         var phi = bars.Diameter;
         var lbNec = Anchorage.Necessary(phi, concrete, asCalc, bars.Area);
-        var lbHook = Anchorage.Necessary(phi, concrete, asCalc, bars.Area, AnchorageEnd.Hook, hookAlpha: Anchorage.HookAlpha(phi, cover + stirrup, bars.Count, 4));
+        var lbHook = Anchorage.Necessary(phi, concrete, asCalc, bars.Area, AnchorageEnd.Hook, hookAlpha: Anchorage.HookAlpha(phi, cover + stirrup, bars.Count, walls is null ? 4 : bars.Count));
         var top = m.End.Z >= m.Start.Z ? m.End : m.Start;
         var (offS, offE) = AxisOffsets(m);
         var topZ = (top == m.End ? m.EndPoint + offE : m.StartPoint + offS).Z;
@@ -499,15 +512,15 @@ public sealed partial class ConcreteMemberDesigner
         var (ey, ez) = (new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]), new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]));
         var at = top == m.End ? m.EndPoint + offE : m.StartPoint + offS;
         var inset = cover + stirrup + phi / 2;
-        var corners = m.Section.Bounds is { } r
+        var corners = walls is not null ? [.. walls.Select(q => (At: at + ey * q.Y + ez * q.Z, In: ey * q.SideY + ez * q.SideZ))]
+            : m.Section.Bounds is { } r
             ? new[] { (r.YMin + inset, r.ZMin + inset), (r.YMin + inset, r.ZMax - inset), (r.YMax - inset, r.ZMin + inset), (r.YMax - inset, r.ZMax - inset) }
-                .Select(q => at + ey * q.Item1 + ez * q.Item2).ToList()
+                .Select(q => at + ey * q.Item1 + ez * q.Item2).Select(q => (At: q, In: new Vector3(at.X - q.X, at.Y - q.Y, 0))).ToList()
             : [];
-        var outside = corners.Any(q => Shift(q).Length > MaxColumnBarOffset);
+        var outside = corners.Any(q => Shift(q.At).Length > MaxColumnBarOffset);
         // Perna ao longo da viga corre paralela às barras de cima dela: todas descem mais 25 mm para a folga de 18.3.2.2
         // (a perna para dentro só cruza essas barras).
-        if (corners.Any(q => new Vector3(at.X - q.X, at.Y - q.Y, 0) is var v && v.Length > 1e-9
-                && Vector3.Dot(LegAlong(q + Shift(q), v.Normalized(), core), v.Normalized()) < 1 - 1e-6))
+        if (corners.Any(q => q.In.Length > 1e-9 && Vector3.Dot(LegAlong(q.At + Shift(q.At), q.In.Normalized(), core), q.In.Normalized()) < 1 - 1e-6))
             tip -= 0.025;
         // Pela perna de baixo: as de lados opostos ficam um φ abaixo (ColumnRebars). Com o pino maior de 18.2.2 o trecho reto encurta, mas o
         // arco, que não entra na conta, cresce mais: vale o trecho com o pino do gancho.
@@ -665,7 +678,17 @@ public sealed partial class ConcreteMemberDesigner
                     marks = ScheduleOf(d);
             }
 
-            return new ConcreteMemberQuantity(m.Id, role, section * m.Length, formwork, marks);
+            var volume = section * m.Length;
+            if (role == MemberRole.Column)
+            {
+                // Consolos e o trecho dentro do cálice, que o comprimento entre nós não tem.
+                foreach (var k in CorbelPieces(model, m, forces))
+                    (volume, formwork) = (volume + k.Volume, formwork + k.Formwork);
+                if (model.Foundations.FirstOrDefault(f => f.Columns.Any(c => c.Node == (m.Start.Z <= m.End.Z ? m.Start : m.End).Id))?.Socket is { Embedment: var deep })
+                    (volume, formwork) = (volume + section * deep, formwork + (diameter is null ? 2 * (b + h) : Math.PI * b) * deep);
+            }
+
+            return new ConcreteMemberQuantity(m.Id, role, volume, formwork, marks);
         }
 
         List<ConcreteMemberQuantity> list;
