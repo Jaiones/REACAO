@@ -969,7 +969,7 @@ public static partial class ProjectMemorial
                 ribbed.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), r.Ribs == 0 ? "casca equivalente" : r.Ribs.ToString(PtBr),
                     Ways(r, w => N(w.MdPositive), N(r.MdPositive)), Ways(r, w => Cm2(w.AsPositive), Cm2(r.AsPositive)), Ways(r, w => N(w.MdNegative), N(r.MdNegative)),
                     Ways(r, w => Cm2(w.AsNegative), Cm2(r.AsNegative)), Ways(r, w => N(w.Vd), N(r.Vd)), N(r.ShearUtilization, "0.00") + (r.AswPerS is { } asw ? $"; Asw/s {Cm2(asw)} cm²/m" : ""),
-                    r.Flange is { } mesa ? $"{N(mesa.Md)}; {Cm2(mesa.As)}" : "",
+                    r.Flange is { } mesa ? $"{N(mesa.Md)}; {Cm2(mesa.As)}{(mesa.Point > 0 ? $"; força de {N(mesa.Point)} kN em 5 × 5 cm, punção {N(mesa.Punching, "0.00")}" : "")}" : "",
                     r.Error ?? (!r.GeometryOk ? "geometria fora de 13.2.4.2" : !r.Ok ? "NÃO ATENDE"
                         : r.Pending.Count > 0 ? "atende com pendência: " + string.Join(" ", r.Pending.Select(x => x.Message)) : "atende")]).ToList())
             {

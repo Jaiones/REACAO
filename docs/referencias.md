@@ -54,7 +54,7 @@ Citadas nos motores de dinâmica e de não linearidade (fórmulas clássicas, co
 - BATHE, K. J.; DVORKIN, E. N. A four-node plate bending element based on Mindlin/Reissner plate theory and a mixed interpolation. *IJNME*, 1985. Elemento MITC4.
 - TAYLOR, R. L.; BERESFORD, P. J.; WILSON, E. L. A non-conforming element for stress analysis. *IJNME*, 1976. Modos incompatíveis.
 - HUGHES, T. J. R.; BREZZI, F. On drilling degrees of freedom. *CMAME*, 1989.
-- TIMOSHENKO, S.; WOINOWSKY-KRIEGER, S. *Theory of Plates and Shells*. Coeficientes de placas retangulares.
+- TIMOSHENKO, S.; WOINOWSKY-KRIEGER, S. *Theory of Plates and Shells*. Coeficientes de placas retangulares; força concentrada na mesa da nervurada, arts. 35 (p. 143) e 51 (p. 225) e Tabela 37 (falta conferir a página da tabela no exemplar).
 - ZIENKIEWICZ, O. C.; ZHU, J. Z. The superconvergent patch recovery and a posteriori error estimates. *IJNME*, 1992. Recuperação de esforços nos nós.
 - GEORGE, A.; LIU, J. W. *Computer Solution of Large Sparse Positive Definite Systems*. Prentice-Hall, 1981. Perfil e Cuthill-McKee.
 - AMESTOY, P. R.; DAVIS, T. A.; DUFF, I. S. *An Approximate Minimum Degree Ordering Algorithm*. SIAM J. Matrix Anal. Appl., v. 17, n. 4, 1996. Ordem de eliminação.
