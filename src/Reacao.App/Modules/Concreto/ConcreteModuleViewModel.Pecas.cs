@@ -119,7 +119,9 @@ public sealed partial class ConcreteModuleViewModel
                 + "\n" + (layout is null ? _l["concreteModule.corbel.noLayout"] : _l.Format("concreteModule.corbel.layout", layout.Count, N(layout.Diameter * 1000, "0.#"),
                     layout.Layers, N(layout.Spacing * 100, "0.#"), layout.StitchCount, N(layout.StitchDiameter * 1000, "0.#"), N(layout.VerticalSteel * 1e4),
                     N(layout.EdgeDistance * 100, "0.#"), N(layout.Length * 100, "0"), N(layout.TipHeight * 100, "0")))
-                + (layout is { } own && own.EffectiveDepth < d - 0.0005 ? " " + _l.Format("concreteModule.corbel.depth", N(own.EffectiveDepth * 100, "0.#"), N(d * 100, "0.#")) : "");
+                + (layout is { } own && own.EffectiveDepth < d - 0.0005 ? " " + _l.Format("concreteModule.corbel.depth", N(own.EffectiveDepth * 100, "0.#"), N(d * 100, "0.#")) : "")
+                + (layout is null ? "" : "\n" + _l.Format(CorbelGerber ? "concreteModule.corbel.anchorageGerber" : "concreteModule.corbel.anchorage", N(layout.TieAnchorage(r, concrete, false) * 100, "0"),
+                    N(layout.TieAnchorage(r, concrete, true) * 100, "0"), N(layout.StitchPenetration(concrete) * 100, "0")));
         }
         catch (ArgumentException) when (Read(CorbelA) > Read(CorbelD))
         {

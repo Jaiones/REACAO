@@ -104,7 +104,7 @@ public static partial class AssistantReports
             checks.Add(new("Consolo muito curto: τwd contra τwu (NBR 9062, 7.3.4.2), aproveitamento", R(r.ShearStress / r.ShearLimit), r.ShearStress <= r.ShearLimit));
         var layout = CorbelLayout.Of(r, a, b, h, d, bearing, v("cobrimento", 0.03));
         checks.Add(new("Arranjo do tirante e da costura (NBR 9062, 7.3.3): altura útil com as barras, m", R(layout?.EffectiveDepth ?? 0), layout?.EffectiveDepth >= d - 0.0005));
-        var outside = new List<string> { "ancoragem do tirante (22.5.1.4.1 e 22.5.2.4.3)", "aparelho de apoio" };
+        var outside = new List<string> { "ancoragem do tirante (22.5.1.4.1 e 22.5.2.4.3): confira se o comprimento dado cabe no pilar ou na viga", "aparelho de apoio" };
         if (support is null && hd < Corbel.MinimumHorizontal(fd, CorbelSupport.Elastomer))
             outside.Insert(0, "Hd = 0 ou abaixo de 0,16·Fd: a força horizontal mínima no topo (NBR 9062, 7.3.9: 0,16·Fd no elastômero a 0,8·Fd na junta a seco) não foi considerada; informe tipo_apoio ou hd");
         if (gn < Corbel.AdditionalFactor)
@@ -115,7 +115,10 @@ public static partial class AssistantReports
              new("Hd usada, com γn (NBR 9062, 7.3.9)", R(r.Horizontal), "kN"),
              .. layout is null ? Array.Empty<ElementValue>() : [new($"Barras do tirante, φ {layout.Diameter * 1000:0.#} mm em alças horizontais", layout.Count, ""),
                 new($"Estribos horizontais de costura, φ {layout.StitchDiameter * 1000:0.#} mm", layout.StitchCount, ""), new("Estribos verticais (NBR 9062, 7.3.7.2)", Cm2(layout.VerticalSteel), "cm²"),
-                new("a2 mínimo, do aparelho à ponta (7.3.3.4)", R(layout.EdgeDistance), "m"), new("Comprimento mínimo do consolo", R(layout.Length), "m"), new("Altura mínima na ponta (7.3.3.1)", R(layout.TipHeight), "m")]],
+                new("a2 mínimo, do aparelho à ponta (7.3.3.4)", R(layout.EdgeDistance), "m"), new("Comprimento mínimo do consolo", R(layout.Length), "m"), new("Altura mínima na ponta (7.3.3.1)", R(layout.TipHeight), "m"),
+                new(gerber ? "Ancoragem do tirante na viga, reto, a partir de (dvig − d) depois do primeiro estribo de suspensão (7.4.4.2)" : "Ancoragem do tirante no pilar, reto, a partir da face", R(layout.TieAnchorage(r, c, false)), "m"),
+                new("A mesma ancoragem com gancho e cobrimento de 3φ ao lado dele", R(layout.TieAnchorage(r, c, true)), "m"),
+                .. gerber ? [new ElementValue("Entrada dos estribos horizontais na viga (7.4.5.1)", R(layout.StitchPenetration(c)), "m")] : Array.Empty<ElementValue>()]],
             outside);
     }
 

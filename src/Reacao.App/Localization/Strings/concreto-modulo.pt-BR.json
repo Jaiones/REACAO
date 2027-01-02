@@ -317,6 +317,8 @@
   "concreteModule.corbel.horizontal": "Hd usada, com γn: {0} kN.",
   "concreteModule.corbel.layout": "Barras (NBR 9062, 7.3.3): tirante {0} φ{1} em alças horizontais, {2} camada(s), a cada {3} cm; costura {4} estribos horizontais φ{5} em 2/3·d; estribos verticais {6} cm² (7.3.7.2). Medidas mínimas: a2 = {7} cm do aparelho à ponta, comprimento {8} cm e altura na ponta {9} cm.",
   "concreteModule.corbel.depth": "Com essas barras a altura útil é {0} cm, menor que a informada, {1} cm: refaça com ela.",
+  "concreteModule.corbel.anchorage": "Ancoragem do tirante no pilar, a partir da face: {0} cm reto ou {1} cm com gancho e cobrimento de 3φ ao lado dele (má aderência).",
+  "concreteModule.corbel.anchorageGerber": "Ancoragem do tirante na viga: {0} cm reto ou {1} cm com gancho, contados de (altura útil da viga − d) depois do primeiro estribo de suspensão (7.4.4.2). Os estribos horizontais entram {2} cm na viga (7.4.5.1).",
   "concreteModule.corbel.noLayout": "Nenhum arranjo em alças horizontais atende a 7.3.3 da NBR 9062 (φ, espaçamento, quinto da altura): aumente a largura ou a altura.",
   "concreteModule.corbel.gerber": "Dente Gerber (suspensão para a carga toda)",
   "concreteModule.corbel.indirect": "Consolo com carga indireta (pede suspensão)",

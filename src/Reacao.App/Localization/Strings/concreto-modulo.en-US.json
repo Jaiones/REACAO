@@ -317,6 +317,8 @@
   "concreteModule.corbel.horizontal": "Hd used, with γn: {0} kN.",
   "concreteModule.corbel.layout": "Bars (NBR 9062, 7.3.3): tie {0} φ{1} in horizontal loops, {2} layer(s), every {3} cm; {4} horizontal stitching stirrups φ{5} within 2/3·d; vertical stirrups {6} cm² (7.3.7.2). Minimum sizes: a2 = {7} cm from pad to tip, length {8} cm and tip height {9} cm.",
   "concreteModule.corbel.depth": "With these bars the effective depth is {0} cm, less than the one given, {1} cm: run again with it.",
+  "concreteModule.corbel.anchorage": "Tie anchorage in the column, from its face: {0} cm straight or {1} cm with a hook and 3φ side cover (poor bond).",
+  "concreteModule.corbel.anchorageGerber": "Tie anchorage in the beam: {0} cm straight or {1} cm with a hook, counted from (beam effective depth − d) past the first hanger stirrup (7.4.4.2). The horizontal stirrups go {2} cm into the beam (7.4.5.1).",
   "concreteModule.corbel.noLayout": "No layout with horizontal loops meets NBR 9062, 7.3.3 (φ, spacing, top fifth of the depth): increase the width or the depth.",
   "concreteModule.corbel.gerber": "Half joint (hanger steel for the whole load)",
   "concreteModule.corbel.indirect": "Corbel with indirect load (needs hanger steel)",

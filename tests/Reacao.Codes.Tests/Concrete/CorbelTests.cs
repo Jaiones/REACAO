@@ -134,6 +134,11 @@ public class CorbelTests
         Assert.Equal((0.008, 3), (l.StitchDiameter, l.StitchCount)); // 3 × 2 × 0,50 = 3,0 cm² em 30 cm, a cada 10 cm (7.3.3.12)
         Assert.Equal(0.0015 * 0.30 * 0.50, l.VerticalSteel, 12); // 7.3.7.2
 
+        // Ancoragem em má aderência (NBR 6118, 9.4.2): fbd = 2,25·0,7·0,7·0,3·30^(2/3)/1,4 = 2,281 MPa e ℓb = 12,5/4·434,8/2,281 = 59,6 cm.
+        Assert.Equal(0.596 * 7.0 / 7.363, l.TieAnchorage(r, C30, false), 0.001);
+        Assert.Equal(0.7 * 0.596 * 7.0 / 7.363, l.TieAnchorage(r, C30, true), 0.001);
+        Assert.Equal(1.5 * 0.596 * 8 / 12.5, l.StitchPenetration(C30), 0.001); // NBR 9062, 7.4.5.1
+
         // Alça com φ de 20 mm ou mais pede 5 φ (7.3.3.4 c); em 15 cm de largura o φ para em 1/8, 18,75 mm (7.3.3.6).
         Assert.Equal(0.03 + 5 * 0.020, CorbelLayout.Of(r with { TieSteel = 12.5e-4 }, 0.25, 0.20, 0.50, 0.45, 0.15, 0.03)!.EdgeDistance, 9);
         Assert.Null(CorbelLayout.Of(r with { TieSteel = 20e-4 }, 0.25, 0.15, 0.50, 0.45, 0.15, 0.03));

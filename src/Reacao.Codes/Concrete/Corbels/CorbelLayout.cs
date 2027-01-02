@@ -1,3 +1,5 @@
+using Reacao.Codes.Concrete.Detailing;
+
 namespace Reacao.Codes.Concrete.Corbels;
 
 /// <summary>
@@ -19,6 +21,17 @@ public sealed record CorbelLayout(double Diameter, int Count, int Layers, double
 {
     private static readonly double[] TieDiameters = [0.010, 0.0125, 0.016, 0.020, 0.025];
     private static readonly double[] StitchDiameters = [0.005, 0.0063, 0.008, 0.010, 0.0125, 0.016];
+
+    /// <summary>
+    /// Comprimento de ancoragem do tirante em má aderência (7.3.5.5 e 7.4.4.2): no pilar, a partir da face; na viga do dente, a
+    /// partir de (dvig − d) depois do primeiro estribo de suspensão.
+    /// </summary>
+    /// <param name="hook">Gancho com 3 φ de cobrimento ao lado dele (NBR 6118, 9.4.2.5).</param>
+    public double TieAnchorage(CorbelResult result, ConcreteDesignParameters concrete, bool hook) =>
+        Anchorage.Necessary(Diameter, concrete, result.TieSteel, Count * Area(Diameter), hook ? AnchorageEnd.Hook : AnchorageEnd.Straight, goodBond: false);
+
+    /// <summary>Quanto os estribos horizontais do dente entram na viga: 1,5 vez o comprimento de ancoragem (7.4.5.1).</summary>
+    public double StitchPenetration(ConcreteDesignParameters concrete) => 1.5 * Anchorage.Basic(StitchDiameter, concrete, goodBond: false);
 
     private static double Area(double phi) => Math.PI * phi * phi / 4;
 
