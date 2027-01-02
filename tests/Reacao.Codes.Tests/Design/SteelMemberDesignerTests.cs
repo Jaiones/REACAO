@@ -476,6 +476,35 @@ public class SteelMemberDesignerTests
     }
 
     [Fact]
+    public void Viga_principal_sem_carga_distribuida_fica_fora_da_vibracao_do_piso()
+    {
+        // NBR 8800:2024, Anexo I (modo das vigas secundárias): a viga que só recebe outras vigas nos nós não leva a laje; sem
+        // carga distribuída nela, a massa sairia só do peso próprio. Nem verificação nem nota de "não verificada".
+        var model = new StructuralModel();
+        var beam = model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.BeamSpacing] = "8", [CompositeBeamKeys.StudCount] = "20",
+                    [VibrationKeys.FloorWidth] = "27",
+                },
+            },
+        });
+        model.AddLoadCase(new LoadCase("G") { Nature = LoadNature.Permanent });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 50, 0, 0, 0), new(4.5, 0, 0, 0, 0, 100, 0), new(9, 0, 0, -50, 0, 0, 0)] },
+            new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        Assert.DoesNotContain(r.Checks, c => c.Id == "nbr8800.vibracao");
+        Assert.DoesNotContain(r.Notes, n => n.Id == "VIBRACAO_NAO_VERIFICADA");
+        _ = beam;
+    }
+
+    [Fact]
     public void Viga_mista_sem_distancia_entre_vigas_volta_com_o_campo_que_falta()
     {
         var model = new StructuralModel();
