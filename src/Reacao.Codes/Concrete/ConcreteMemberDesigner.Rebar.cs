@@ -50,6 +50,9 @@ public sealed record MemberRebars(int MemberId, double Cover, IReadOnlyList<Reba
 {
     /// <summary>Viga com emenda em que os estribos, ao passo de 3 cm, ainda não somam a força de uma barra (9.5.2.4).</summary>
     public bool ThinLaps { get; init; }
+
+    /// <summary>Barras que entram só na lista de ferros, sem lugar no desenho: as do consolo e as do colarinho do cálice.</summary>
+    public IReadOnlyList<BarMark> Listed { get; init; } = [];
 }
 
 public sealed partial class ConcreteMemberDesigner
@@ -215,6 +218,9 @@ public sealed partial class ConcreteMemberDesigner
         if (model.Members.Where(o => o.Id != m.Id && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column
                 && (o.Start.Id == foot.Id || o.End.Id == foot.Id)).FirstOrDefault(o => Above(model, o)?.Id == m.Id) is { } below)
             return ColumnFrame(model, below.Id, forces)?.Detail.Lap ?? 0;
+        // No cálice o pilar desce inteiro, sem emenda com esperas.
+        if (model.Foundations.Any(f => f.Socket is not null && f.Columns.Any(c => c.Node == foot.Id)))
+            return 0;
         return model.Foundations.Any(f => f.Columns.Any(c => c.Node == foot.Id)) || model.Supports.Any(s => s.Node.Id == foot.Id) || CarryingBeams(model, m).Count > 0
             ? UpperLap(model, frame, forces, frame.Detail.Bars.Diameter, 1, frame.Detail.Bars.Area) : 0;
     }
@@ -320,7 +326,7 @@ public sealed partial class ConcreteMemberDesigner
     /// estribos como conjunto. Null quando o pilar não se detalha (<see cref="DetailColumn"/>).
     /// </summary>
     public static MemberRebars? ColumnRebars(StructuralModel model, int memberId, IDesignForces forces) =>
-        ColumnCage(model, memberId, forces) is { } cage ? cage with { Bars = [.. cage.Bars, .. BeamStarterBars(model, memberId, forces, cage.Bars), .. OpeningCornerBars(model, memberId, forces, cage.Bars).Bars.SelectMany(x => x.Bars)] } : null;
+        ColumnCage(model, memberId, forces) is { } cage ? cage with { Bars = [.. cage.Bars, .. BeamStarterBars(model, memberId, forces, cage.Bars), .. OpeningCornerBars(model, memberId, forces, cage.Bars).Bars.SelectMany(x => x.Bars)], Listed = CorbelMarks(model, memberId, forces) } : null;
 
     // Pilar que nasce em viga: uma espera por barra, das barras de baixo da viga ao traspasse acima da face de cima dela. As vigas se
     // resolvem sem elas, e cada espera procura o lugar mais livre entre as barras das vigas, dentro da gaiola do pilar.
@@ -540,6 +546,15 @@ public sealed partial class ConcreteMemberDesigner
                 var (from, to) = alongZ ? (At(first, pa.Y, e), At(first, pa.Y, h - e)) : (At(first, e, pa.Z), At(first, b - e, pa.Z));
                 list.Add(new RebarPlacement("N3", RebarKind.Tie, t, [from, to], 135, hook, pin, count, stirrups.Spacing, ex));
             }
+        }
+
+        // No cálice, as barras e os estribos descem até o fundo, abaixo do nó, que fica no topo do colarinho.
+        if (model.Foundations.FirstOrDefault(f => f.Columns.Any(x => x.Node == (m.StartPoint.Z <= m.EndPoint.Z ? m.Start : m.End).Id))?.Socket is { } socket)
+        {
+            var below = (int)Math.Floor((socket.Embedment - c + Vector3.Dot(first - bottom, ex)) / stirrups.Spacing + 1e-9);
+            var transverse = below < 1 ? [] : list.Where(r => r.Mark == "N3" || ReferenceEquals(r, regular))
+                .Select(r => r with { Points = [.. r.Points.Select(v => v - ex * (below * stirrups.Spacing))], Count = below }).ToList();
+            list = [.. list.Select(r => r.Mark == "N1" ? r with { Points = [r.Points[0] - ex * (socket.Embedment - c), .. r.Points.Skip(1)] } : r), .. transverse];
         }
 
         return new MemberRebars(memberId, c, list);
@@ -1347,7 +1362,7 @@ public sealed partial class ConcreteMemberDesigner
     public static IReadOnlyList<BarMark> ScheduleOf(MemberRebars rebars) =>
         rebars.Bars.Select(b => (b.Mark, b.Diameter, Count: Math.Max(1, b.Count), Length: Math.Round(BarLength(b), 3)))
             .GroupBy(x => (x.Mark, x.Diameter, x.Length))
-            .Select(g => new BarMark(g.Key.Mark, g.Key.Diameter, g.Sum(x => x.Count), g.Key.Length)).ToList();
+            .Select(g => new BarMark(g.Key.Mark, g.Key.Diameter, g.Sum(x => x.Count), g.Key.Length)).Concat(rebars.Listed).ToList();
 
     /// <summary>Comprimento desenvolvido de uma barra do conjunto, m (ver <see cref="ScheduleOf"/>).</summary>
     public static double BarLength(RebarPlacement b)
@@ -1789,7 +1804,8 @@ public sealed partial class ConcreteMemberDesigner
         list.AddRange(CombinedRebars(model, f, center, wrap, c + phiA + phiB, aggregate));
         list.AddRange(LeverRebars(model, f, center.Z, c + phiA + phiB, aggregate));
 
-        if (hp > 0)
+        // shortcut: as barras do colarinho do cálice vão só para a lista (Listed); desenhá-las quando a prancha dele for pedida.
+        if (hp > 0 && f.Socket is null)
         {
             // Pilarete: barras verticais do topo da malha até o topo menos o cobrimento, pé com gancho de 90° para fora
             // (como as esperas), e estribos do topo da fundação até o topo do pilarete.
@@ -1826,7 +1842,7 @@ public sealed partial class ConcreteMemberDesigner
                 135, Math.Max(5 * p.StirrupDiameter, 0.05), BeamDetailing.StirrupMandrel(p.StirrupDiameter), count, pitch, up));
         }
 
-        if (forces is not null && starters)
+        if (forces is not null && starters && f.Socket is null)
         {
             var mesh = c + wrap + sideRise + (sideTies is not null ? 2 * Math.Max(meshA, Math.Max(phiA, phiB)) : phiA + phiB) + liftA + liftB;
             foreach (var column in f.Columns)
@@ -1891,7 +1907,7 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
-        return new MemberRebars(f.Id, c, list);
+        return new MemberRebars(f.Id, c, list) { Listed = forces?.FoundationLoads(model, f) is { } loads ? Foundations.FoundationDesigner.SocketMarks(f, loads) : [] };
 
         static bool Is(FoundationBars b, string name) => b.Position.Trim().Equals(name, StringComparison.OrdinalIgnoreCase);
     }
