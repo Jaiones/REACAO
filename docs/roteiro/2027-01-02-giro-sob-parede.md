@@ -1,0 +1,1 @@
+- Concreto: o giro da viga sob parede de alvenaria (0,0017 rad, NBR 6118, Tabela 13.3) deixa de reprovar e sai no aviso `GIRO_SOB_PAREDE`; a flecha depois da parede segue cobrada, com o giro na conta dela (#NNNN).

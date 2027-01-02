@@ -25,7 +25,7 @@
   "design.bracesBottom": "ou travamentos da inferior",
   "design.cb": "Cb",
   "design.section.deflection": "Flecha limite",
-  "design.deflection.note": "Relativa (denominador de L/n) e/ou absoluta; com as duas, vale a menor. Vazio = limite da norma ou do grupo de flecha. A ativa é a de depois da parede: só a viga de concreto a verifica (com n acima de 250, também a rotação de 0,0017 rad), e vazio = não verificada.",
+  "design.deflection.note": "Relativa (denominador de L/n) e/ou absoluta; com as duas, vale a menor. Vazio = limite da norma ou do grupo de flecha. A ativa é a de depois da parede: só a viga de concreto a verifica (com n acima de 250, avisa também do giro acima de 0,0017 rad), e vazio = não verificada.",
   "design.totalRatio": "Total: L /",
   "design.totalAbs": "Total: absoluta",
   "design.activeRatio": "Ativa: L /",

@@ -25,7 +25,7 @@
   "design.bracesBottom": "or bottom flange braces",
   "design.cb": "Cb",
   "design.section.deflection": "Deflection limit",
-  "design.deflection.note": "Relative (n of L/n) and/or absolute; with both, the smaller governs. Empty = code or deflection group limit. Active is the one after the wall is built: only concrete beams check it (with n above 250, also the 0.0017 rad rotation), and empty = not checked.",
+  "design.deflection.note": "Relative (n of L/n) and/or absolute; with both, the smaller governs. Empty = code or deflection group limit. Active is the one after the wall is built: only concrete beams check it (with n above 250, it also warns of a rotation above 0.0017 rad), and empty = not checked.",
   "design.totalRatio": "Total: L /",
   "design.totalAbs": "Total: absolute",
   "design.activeRatio": "Active: L /",
