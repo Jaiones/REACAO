@@ -112,6 +112,17 @@ Fatos que pesaram:
     do caso vira só lugar de trabalho e pode ser temporária. Isso substitui a decisão da F.5 de deixar o Cp fora do
     arquivo, como cache na pasta.
 
+16. **Tabela da NBR 6123 como piso por pano, opcional e ligada por padrão** (02/01/2027). Em malha média, o túnel deu
+    menos que a norma a jusante das quinas e no sotavento de prédio alto (RANS permanente, sem desprendimento de
+    vórtices; `docs/benchmarks.md`, 02/01/2027). Ao gerar os casos, cada pano de cada caso (direção e Cpi) fica com a
+    maior carga em módulo entre q·(Cp − Cpi) e q·(Ce − Cpi); no pano solto, o Cp líquido contra Ce − Cpi. Só entra o
+    pano que o aviso de carga menor já apontava. A descrição do caso lista os panos que ficaram com o Ce, a mensagem
+    CE_DA_TABELA troca o aviso CARGA_MENOR_QUE_A_TABELA, e o memorial mostra a origem por pano. Sem formato novo: a
+    opção fica só na tela. Vem desligada quando o projeto já tem casos do túnel gerados sem ela, para não mudar um
+    projeto gravado sem o usuário pedir. A norma não exige esse piso (Seção 1, Nota 4); é escolha conservadora do
+    programa. A escolha é pelo módulo: quando o túnel dá sinal oposto com carga maior, fica o túnel, e a carga de sinal
+    contrário da tabela não entra nesse caso.
+
 ## Fica para depois
 
 - LES e pico de pressão; vento dinâmico (5.1f) com CFD.

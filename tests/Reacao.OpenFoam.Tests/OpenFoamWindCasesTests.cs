@@ -72,6 +72,51 @@ public class OpenFoamWindCasesTests
     }
 
     /// <summary>
+    /// Com a tabela como piso, o pano 7 (barlavento a 0°, Ce = +0,7 da Tabela 6) com Cp = +0,5 recebe a carga do Ce nos
+    /// dois Cpi (0,5 &gt; 0,3 com Cpi +0,2; 1,0 &gt; 0,8 com −0,3), igual à do caso com Cp = Ce, e a descrição diz o pano.
+    /// Com Cp = +0,9 o túnel dá mais e fica. Pano acima da tabela não entra na lista.
+    /// </summary>
+    [Theory]
+    [InlineData(0.5, true)]
+    [InlineData(0.9, false)]
+    public void Table_floor_keeps_the_larger_load_per_panel(double cp7, bool fromTable)
+    {
+        var m = Model();
+        var ce = Nbr6123BenchmarkTests.NormCe(m, 0);
+        var g = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, p => p == 7 ? cp7 : ce[p])], [0.2, -0.3], tableFloor: true);
+        var atTable = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, p => ce[p])], [0.2, -0.3]);
+        var tunnelOnly = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, p => p == 7 ? cp7 : ce[p])], [0.2, -0.3]);
+        foreach (var (mine, reference) in g.Cases.Zip(fromTable ? atTable.Cases : tunnelOnly.Cases))
+        {
+            Assert.Equal(reference.Case.PanelLoads.Select(l => l.Value), mine.Case.PanelLoads.Select(l => l.Value));
+            Assert.Equal(fromTable, mine.Case.Description.EndsWith(":2023 no lugar do túnel nos panos: 7.", StringComparison.Ordinal));
+        }
+
+        Assert.DoesNotContain(g.Warnings, w => w.StartsWith("CARGA_MENOR", StringComparison.Ordinal));
+        Assert.Equal(fromTable ? 1 : 0, g.Warnings.Count(w => w.StartsWith("CE_DA_TABELA: vento 0°, pano 7:", StringComparison.Ordinal) && w.EndsWith("(Cpi +0.2, -0.3).", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Pano solto com a tabela como piso: o líquido do túnel (+0,3 no sentido da tabela) perde para Ce − Cpi (+0,6 e
+    /// +1,1), e a carga sai no sentido do contorno, qualquer que seja a ordem dos pontos.
+    /// </summary>
+    [Fact]
+    public void Table_floor_on_a_free_panel_follows_the_outline()
+    {
+        foreach (var reversed in new[] { false, true })
+        {
+            var m = GalpaoEdgeCaseModels.OpenSide(true);
+            m.Wind = new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.2, -0.3] };
+            if (reversed) m.SetLoadPanel(new LoadPanel(1, m.FindLoadPanel(1)!.Outline.Reverse().ToList()));
+            var d = Run(m, 90, p => p == 1 ? (reversed ? -0.3 : 0.3) : 0.0);
+            var toOutline = OpenFoamWindCases.AsTable(m, d.Case, 1, 1.0);
+            var g = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [d], [0.2, -0.3], _ => new Dictionary<int, double> { [1] = 0.8 }, tableFloor: true);
+            foreach (var w in g.Cases)
+                Assert.Equal(-g.DynamicPressure * (0.8 - w.Cpi) * toOutline, w.Case.PanelLoads.Single(l => l.Panel == 1).Value, 9);
+        }
+    }
+
+    /// <summary>
     /// Sinal trocado também é carga menor: parede de barlavento com sucção (galpão com frestas abertas no túnel deu
     /// Cp −1,28 contra Ce +0,70); em módulo passaria, mas a pressão da tabela some.
     /// </summary>
