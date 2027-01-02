@@ -254,4 +254,68 @@ public class WindEdgeCaseTests
         Assert.Equal(0.4 * q, Math.Abs(Load(at90, 6)), 3);
         Assert.Equal(1.2 * q, Math.Abs(Load(at90, 5)), 3);
     }
+
+    /// <summary>
+    /// Platibanda da mesma casa de 40 × 20 × 6 m dividida em 50 panos de 0,8 m × 1 m na face de barlavento. O ℓ da
+    /// Tabela 23 é o da platibanda inteira (ℓ/ha = 40: Cf = 1,2), não o do pano (ℓ/ha = 0,8, fora da tabela): cada pano
+    /// recebe 1,2·q com q no topo (7 m, q = 0,4344 kN/m², conta do teste acima). Antes cada pano ficava sem vento.
+    /// </summary>
+    [Fact]
+    public void Platibanda_em_panos_curtos_usa_o_comprimento_inteiro()
+    {
+        var m = new StructuralModel();
+        m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(40, 0, 0), P(40, 0, 6), P(0, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(2, [P(0, 20, 0), P(0, 20, 6), P(40, 20, 6), P(40, 20, 0)]));
+        m.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, 6), P(0, 20, 6), P(0, 20, 0)]));
+        m.SetLoadPanel(new LoadPanel(4, [P(40, 0, 0), P(40, 20, 0), P(40, 20, 6), P(40, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(5, [P(0, 0, 6), P(40, 0, 6), P(40, 20, 6), P(0, 20, 6)]));
+        for (var k = 0; k < 50; k++)
+            m.SetLoadPanel(new LoadPanel(10 + k, [P(0.8 * k, 0, 6), P(0.8 * (k + 1), 0, 6), P(0.8 * (k + 1), 0, 7), P(0.8 * k, 0, 7)]));
+        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.B, 3, [-0.3], directions: [90]);
+        var q7 = 0.613 * Math.Pow(30 * 0.94 * 0.98 * Math.Pow(0.7, 0.105), 2) / 1000;
+        var c = g.Cases.Single();
+        for (var k = 0; k < 50; k++) Assert.Equal(-1.2 * q7, Load(c, 10 + k), 4);
+        Assert.DoesNotContain(g.Warnings, w => w.Contains("sem vento"));
+    }
+
+    /// <summary>
+    /// Caixa d'água de 4 × 2 × 3 m (x de 8 a 12, y de 4 a 6, z de 6 a 9) sobre a laje plana de uma casa de 20 × 10 × 6 m.
+    /// A norma não cobre alturas diferentes; a caixa leva a Tabela 6 dela mesma (ADR 0120, decisão 24): h/b = 3/2 = 1,5 e
+    /// a/b = 2, linha 1/2 &lt; h/b ≤ 3/2 e 2 ≤ a/b ≤ 4. Vento em +Y (α = 90°, na face de 4 m): A = +0,7, B = −0,6 e, nas
+    /// faces de 2 m, C1/D1 = −0,9 até min(2h; b/2) = 1 m e C2/D2 = −0,5 no resto, média −0,7. Vento em +X (α = 0°): C = +0,7,
+    /// D = −0,3 e, nas faces de 4 m, A1/B1 = −0,9 até x = min(max(b/3; a/4); 2h) = 1 m, A2/B2 = −0,4 até a/2 = 2 m e
+    /// A3/B3 = −0,2 no resto (Nota 3, a/b ≥ 2), média (1·0,9 + 1·0,4 + 2·0,2)/4 = −0,425. q na cota (classe A, S3 = 1): média de 0,613·(30·0,94·(z/10)^0,10)² de 6 a 9 m ≈ 0,4598
+    /// kN/m². Cpi = 0. Antes a caixa era lanternim: sucção da cobertura nas duas faces e força nula.
+    /// </summary>
+    [Fact]
+    public void Caixa_dagua_sobre_a_laje_leva_a_Tabela_6_dela_mesma()
+    {
+        var m = new StructuralModel();
+        var id = 1;
+        void S(params Vector3[] v) => m.SetLoadPanel(new LoadPanel(id++, v));
+        S(P(0, 0, 0), P(20, 0, 0), P(20, 0, 6), P(0, 0, 6));
+        S(P(0, 10, 0), P(0, 10, 6), P(20, 10, 6), P(20, 10, 0));
+        S(P(0, 0, 0), P(0, 0, 6), P(0, 10, 6), P(0, 10, 0));
+        S(P(20, 0, 0), P(20, 10, 0), P(20, 10, 6), P(20, 0, 6));
+        S(P(0, 0, 6), P(20, 0, 6), P(20, 10, 6), P(0, 10, 6));           // 5: laje
+        S(P(8, 4, 6), P(12, 4, 6), P(12, 4, 9), P(8, 4, 9));             // 6: caixa, normal −Y
+        S(P(8, 6, 6), P(8, 6, 9), P(12, 6, 9), P(12, 6, 6));             // 7: +Y
+        S(P(8, 4, 6), P(8, 4, 9), P(8, 6, 9), P(8, 6, 6));               // 8: −X
+        S(P(12, 4, 6), P(12, 6, 6), P(12, 6, 9), P(12, 4, 9));           // 9: +X
+        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.A, 3, [0], directions: [90, 0]);
+        Assert.Contains(g.Warnings, w => w.StartsWith("Volume elevado de 4 × 2 m, 3 m acima"));
+        Assert.DoesNotContain(g.Warnings, w => w.StartsWith("Lanternim") || w.StartsWith("Platibanda"));
+        var qBar = Enumerable.Range(0, 300).Average(k => 0.613 * Math.Pow(30 * 0.94 * Math.Pow((6 + (k + 0.5) * 0.01) / 10, 0.10), 2) / 1000);
+        Assert.Equal(0.4598, qBar, 3);
+        var y = g.Cases.Single(c => c.Direction == 90);   // normais para fora: carga na normal = −Ce·q
+        Assert.Equal(-0.7 * qBar, Load(y, 6), 3);
+        Assert.Equal(0.6 * qBar, Load(y, 7), 3);
+        Assert.Equal(0.7 * qBar, Load(y, 8), 3);
+        Assert.Equal(0.7 * qBar, Load(y, 9), 3);
+        var x = g.Cases.Single(c => c.Direction == 0);
+        Assert.Equal(-0.7 * qBar, Load(x, 8), 3);
+        Assert.Equal(0.3 * qBar, Load(x, 9), 3);
+        Assert.Equal(0.425 * qBar, Load(x, 6), 3);
+        Assert.Equal(0.425 * qBar, Load(x, 7), 3);
+    }
 }
