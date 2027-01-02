@@ -214,10 +214,11 @@ public static class IfcPlanCut
                 continue;
             var faces = new List<List<List<double[]>>>();
             var cutters = new List<List<List<List<double[]>>>>();
+            var clips = new List<(List<List<List<double[]>>> Part, HalfSpace Space)>();
             var place = IfcImporter.Placement(element.ObjectPlacement);
             foreach (var rep in element.Representation.Representations.Where(r => r.RepresentationIdentifier is "Body" or "Facetation" or null or ""))
                 foreach (var item in rep.Items)
-                    Collect(item, p => Down(Scale(place(p), length)), faces, skipped, cutters);
+                    Collect(item, p => Down(Scale(place(p), length)), faces, skipped, cutters, clips);
             if (faces.Count == 0)
                 continue;
 
@@ -237,6 +238,11 @@ public static class IfcPlanCut
             // mas não tem eixo, para a proposta não pôr viga nem pilar sobre ela (no Duplex, pilar no meio da sala).
             var axis = element is IfcWall && zMin < floor + CutHeight ? Axis(segments) : null;
             var openings = new List<IfcPlanOpening>();
+            // Parede aparada pelo telhado (semiespaço): faces aparadas no 3D (no corte o semiespaço entra como recorte por sólido,
+            // abaixo); altura e eixo continuam os da extrusão, para a proposta não mudar.
+            if (clips.Count > 0)
+                faces = Apply(faces, clips);
+
             // Recortes booleanos da própria forma, depois do eixo (o eixo continua o da extrusão, até o encontro das paredes)
             foreach (var cutter in cutters)
                 if (cutter.SelectMany(f => Cut(f, cut)).ToList() is { Count: > 0 } trim)
@@ -389,9 +395,144 @@ public static class IfcPlanCut
         _ => 0x707070,
     };
 
+    /// <summary>
+    /// Semiespaço de um recorte, no sistema do projeto: plano pelo ponto <c>O</c> com a normal <c>N</c> virada para o material que sai;
+    /// no semiespaço limitado, só sai o que fica dentro do prisma do contorno <c>Boundary</c> ao longo de <c>Along</c>.
+    /// </summary>
+    internal sealed record HalfSpace(double[] O, double[] N, double[][]? Boundary = null, double[]? Along = null);
+
+    private static HalfSpace Space(IfcHalfSpaceSolid h, IfcPlane plane, Func<double[], double[]> place)
+    {
+        var at = Axis(plane.Position, place);
+        var o = at([0, 0, 0]);
+        var n = Unit(Sub(at([0, 0, 1]), o), [0, 0, 1]);
+        // AgreementFlag verdadeiro: a normal do plano aponta para fora do material do semiespaço
+        if (h.AgreementFlag)
+            n = Mul(n, -1);
+        if (h is not IfcPolygonalBoundedHalfSpace { PolygonalBoundary: { } boundary } b)
+            return new HalfSpace(o, n);
+        var frame = Axis(b.Position, place);
+        var origin = frame([0, 0, 0]);
+        return new HalfSpace(o, n, [.. Curve(boundary).Select(p => frame([p[0], p[1], 0]))], Unit(Sub(frame([0, 0, 1]), origin), [0, 0, 1]));
+    }
+
+    /// <summary>
+    /// O material do semiespaço como sólido fechado, para o corte da planta: prisma do contorno (no ilimitado, um quadrado de 2 km no
+    /// plano) do plano até 100 m para o lado do material. Prisma paralelo ao plano não dá sólido.
+    /// </summary>
+    private static List<List<List<double[]>>> Solid(HalfSpace h)
+    {
+        var (boundary, along) = (h.Boundary, h.Along);
+        if (boundary is not { Length: >= 3 } || along is null)
+        {
+            var ex = Unit(Cross(h.N, Math.Abs(h.N[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]), [1, 0, 0]);
+            var ey = Cross(h.N, ex);
+            const double Half = 1000;
+            boundary = [.. new[] { (-1, -1), (1, -1), (1, 1), (-1, 1) }.Select(k => new[]
+            {
+                h.O[0] + Half * (k.Item1 * ex[0] + k.Item2 * ey[0]), h.O[1] + Half * (k.Item1 * ex[1] + k.Item2 * ey[1]), h.O[2] + Half * (k.Item1 * ex[2] + k.Item2 * ey[2]),
+            })];
+            along = h.N;
+        }
+
+        var slope = Dot(along, h.N);
+        if (Math.Abs(slope) < 1e-6)
+            return [];
+        var near = boundary.Select(b => Sub(b, Mul(along, Dot(Sub(b, h.O), h.N) / slope))).ToList();
+        var far = near.Select(p => Sub(p, Mul(along, -100 * Math.Sign(slope)))).ToList();
+        var solid = new List<List<List<double[]>>> { new() { near }, new() { far } };
+        for (var i = 0; i < near.Count; i++)
+        {
+            var j = (i + 1) % near.Count;
+            solid.Add([[near[i], near[j], far[j], far[i]]]);
+        }
+
+        return solid;
+    }
+
+    /// <summary>Faces do elemento com os semiespaços aplicados às faces de cada operando (o recorte de dentro primeiro).</summary>
+    private static List<List<List<double[]>>> Apply(List<List<List<double[]>>> faces, List<(List<List<List<double[]>>> Part, HalfSpace Space)> clips)
+    {
+        var map = new Dictionary<List<List<double[]>>, List<List<List<double[]>>>>(ReferenceEqualityComparer.Instance);
+        IEnumerable<List<List<double[]>>> Now(List<List<double[]>> f) => map.TryGetValue(f, out var r) ? r.SelectMany(Now) : [f];
+        foreach (var (part, space) in clips)
+            foreach (var f in part.SelectMany(Now).ToList())
+                if (Clip(f, space) is var kept && !(kept.Count == 1 && ReferenceEquals(kept[0], f)))
+                    map[f] = kept;
+        return [.. faces.SelectMany(Now)];
+    }
+
+    /// <summary>
+    /// O que fica da face fora do semiespaço (a face inteira, a mesma lista, quando ele não a toca). A face não é fechada no plano do
+    /// recorte. shortcut: recorte de polígono por plano (Sutherland–Hodgman), certo em face convexa (lados e topo de parede reta);
+    /// face côncava cortada e furo de face no semiespaço limitado saem aproximados. Trocar por recorte de polígono geral se aparecer.
+    /// </summary>
+    internal static List<List<List<double[]>>> Clip(List<List<double[]>> face, HalfSpace h)
+    {
+        const double Eps = 1e-9;
+        if (face.Count == 0 || face[0].All(p => Dot(Sub(p, h.O), h.N) <= Eps))
+            return [face];
+        if (h.Boundary is not { Length: >= 3 } boundary || h.Along is not { } along)
+        {
+            var loops = face.Select(l => Side(l, h.O, h.N)).ToList();
+            return loops[0].Count >= 3 ? [[.. loops.Where(l => l.Count >= 3)]] : [];
+        }
+
+        // Limitado: o lado do material é repartido pelos planos dos lados do prisma; sai o pedaço com o centro dentro do contorno.
+        var kept = new List<List<List<double[]>>>();
+        if (Side(face[0], h.O, h.N) is { Count: >= 3 } below)
+            kept.Add([below]);
+        var pieces = new List<List<double[]>> { Side(face[0], h.O, Mul(h.N, -1)) };
+        for (var i = 0; i < boundary.Length; i++)
+        {
+            var (a, c) = (boundary[i], boundary[(i + 1) % boundary.Length]);
+            var m = Cross(along, Sub(c, a));
+            if (Dot(m, m) < 1e-18)
+                continue;
+            pieces = [.. pieces.SelectMany(p => new[] { Side(p, a, m), Side(p, a, Mul(m, -1)) }).Where(p => p.Count >= 3)];
+        }
+
+        var ex = Unit(Cross(along, Math.Abs(along[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]), [1, 0, 0]);
+        var ey = Cross(along, ex);
+        var ring = boundary.Select(p => (U: Dot(p, ex), V: Dot(p, ey))).ToList();
+        var removed = false;
+        foreach (var piece in pieces)
+        {
+            var c = Mul(piece.Aggregate(new double[3], (s, p) => [s[0] + p[0], s[1] + p[1], s[2] + p[2]]), 1.0 / piece.Count);
+            var (u, v) = (Dot(c, ex), Dot(c, ey));
+            var inside = false;
+            for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+                if ((ring[i].V > v) != (ring[j].V > v) && u < (ring[j].U - ring[i].U) * (v - ring[i].V) / (ring[j].V - ring[i].V) + ring[i].U)
+                    inside = !inside;
+            if (inside)
+                removed = true;
+            else
+                kept.Add([piece]);
+        }
+
+        return removed ? kept : [face];
+    }
+
+    /// <summary>Parte do laço do lado de trás do plano (distância com sinal ≤ 0 pela normal <paramref name="n"/>).</summary>
+    private static List<double[]> Side(List<double[]> loop, double[] o, double[] n)
+    {
+        var result = new List<double[]>();
+        for (var i = 0; i < loop.Count; i++)
+        {
+            var (a, b) = (loop[i], loop[(i + 1) % loop.Count]);
+            var (da, db) = (Dot(Sub(a, o), n), Dot(Sub(b, o), n));
+            if (da <= 0)
+                result.Add(a);
+            if ((da < 0 && db > 0) || (da > 0 && db < 0))
+                result.Add([.. a.Zip(b, (x, y) => x + (y - x) * da / (da - db))]);
+        }
+
+        return result;
+    }
+
     /// <summary>Faces (laços de pontos já no sistema do projeto, em m) de um item da forma.</summary>
     private static void Collect(IfcRepresentationItem item, Func<double[], double[]> place, List<List<List<double[]>>> faces, SortedDictionary<string, int> skipped,
-        List<List<List<List<double[]>>>>? cutters = null)
+        List<List<List<List<double[]>>>>? cutters = null, List<(List<List<List<double[]>>> Part, HalfSpace Space)>? clips = null)
     {
         switch (item)
         {
@@ -469,15 +610,26 @@ public static class IfcPlanCut
                 break;
 
             case IfcBooleanResult r when r.FirstOperand is IfcRepresentationItem first:
-                Collect(first, place, faces, skipped, cutters);
+                if (clips is not null && r.Operator == IfcBooleanOperator.DIFFERENCE && r.SecondOperand is IfcHalfSpaceSolid { BaseSurface: IfcPlane plane } h)
+                {
+                    var part = new List<List<List<double[]>>>();
+                    Collect(first, place, part, skipped, cutters, clips);
+                    faces.AddRange(part);
+                    var space = Space(h, plane, place);
+                    clips.Add((part, space));
+                    if (cutters is not null && Solid(space) is { Count: > 0 } solid)
+                        cutters.Add(solid);
+                    break;
+                }
+
+                Collect(first, place, faces, skipped, cutters, clips);
                 // Recorte por sólido (ArchiCAD apara a parede no encontro com outra por um B-rep ou uma extrusão): vai para o
-                // corte como uma abertura. Semiespaço (parede aparada pelo telhado) fica de fora: não é fechado, e no Duplex e na
-                // Clínica só apara acima do corte.
+                // corte como uma abertura. Semiespaço (parede aparada pelo telhado) apara as faces, acima.
                 if (cutters is not null && r.Operator == IfcBooleanOperator.DIFFERENCE && r.SecondOperand is IfcRepresentationItem second
                     and not IfcHalfSpaceSolid)
                 {
                     var cutter = new List<List<List<double[]>>>();
-                    Collect(second, place, cutter, skipped, cutters);
+                    Collect(second, place, cutter, skipped);
                     if (cutter.Count > 0)
                         cutters.Add(cutter);
                 }
@@ -489,7 +641,7 @@ public static class IfcPlanCut
                 var origin = Inverse(source.MappingOrigin as IfcAxis2Placement3D);
                 var target = Operator(m.MappingTarget as IfcCartesianTransformationOperator3D);
                 foreach (var inner in source.MappedRepresentation.Items)
-                    Collect(inner, p => place(target(origin(p))), faces, skipped, cutters);
+                    Collect(inner, p => place(target(origin(p))), faces, skipped, cutters, clips);
                 break;
             }
 
