@@ -872,6 +872,7 @@ public static class AnalysisRunner
         if (twist < TwistLimit)
             messages.Add(TwistWarning(twist.Value));
         messages.AddRange(PulledSlabs(model, combined));
+        messages.AddRange(SlabsAtOnce(model));
         factors.Clear();
         if (!pDelta && SwayWarning(model, combined, sway is not null, cancel) is { } warning)
             messages.Add(warning);
@@ -948,6 +949,13 @@ public static class AnalysisRunner
             $"O prédio é pouco rígido ao giro em planta: a 2ª ordem aumenta o giro em {1 / (1 - 1 / factor):0.00} vez(es), acima de 1,10."))
         + " O γz e o B2 só olham as direções X e Y e não mostram isso. Calcule com P-Delta ou afaste do centro os pilares-parede, os núcleos e os contraventamentos"
         + " (critério do programa, com o limite do γz da NBR 6118:2023, 15.5.3).", []);
+
+    /// <summary>Laje contínua com a sobrecarga em todos os vãos ao mesmo tempo, acima do limite da dispensa (NBR 6118:2023, 14.6.6.3).</summary>
+    private static IEnumerable<ResultMessage> SlabsAtOnce(StructuralModel model) =>
+        Reacao.Codes.Concrete.LiveLoadArrangements.SlabsAtOnce(model).GroupBy(x => x.Inside).Select(g => new ResultMessage(MessageSeverity.Warning, "LAJE_SEM_ALTERNANCIA",
+            $"{(g.Count() == 1 ? "Laje contínua" : $"{g.Count()} lajes contínuas")} com sobrecarga acima de 5 kN/m² ou de metade da carga total, aplicada em todos os vãos ao mesmo tempo: o momento positivo do vão pode estar abaixo do real (NBR 6118:2023, 14.6.6.3). "
+            + (g.Key ? "Os vãos são de uma placa só, e os casos alternados não a dividem: lance uma placa por vão e gere as combinações de novo." : "Gere as combinações de novo: os casos da sobrecarga alternada saem com elas."),
+            [.. g.Select(x => new EntityRef(EntityKind.Plate, x.Plate.Id))]));
 
     /// <summary>
     /// Lajes de concreto armado puxadas no próprio plano além de fctd na combinação última: transferência entre paredes de
