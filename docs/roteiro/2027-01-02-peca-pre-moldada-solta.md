@@ -1,2 +1,2 @@
-- [x] Saque, transporte e montagem da viga e do pilar pré-moldados (#PRNUM; NBR 9062:2017, 5.3.2): verificação PECA_SOLTA com as barras do detalhamento, distância das alças e f_ck do saque no critério.
-- [x] Ancoragem do tirante do consolo no pilar (#PRNUM; NBR 9062:2017, 7.3.5.5): verificação CONSOLO_ANCORAGEM, e o arranjo do tirante procura as barras que ancoram.
+- [x] Saque, transporte e montagem da viga e do pilar pré-moldados (#1875; NBR 9062:2017, 5.3.2): verificação PECA_SOLTA com as barras do detalhamento, distância das alças e f_ck do saque no critério.
+- [x] Ancoragem do tirante do consolo no pilar (#1875; NBR 9062:2017, 7.3.5.5): verificação CONSOLO_ANCORAGEM, e o arranjo do tirante procura as barras que ancoram.
