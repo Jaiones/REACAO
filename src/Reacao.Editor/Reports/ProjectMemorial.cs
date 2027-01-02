@@ -406,10 +406,12 @@ public static partial class ProjectMemorial
         // Uma fundação por vez levava ~10 s no prédio de 8 pavimentos (cada uma verifica todas as combinações); a ordem fica.
         var marks = model.Foundations.OrderBy(f => f.Id).AsParallel().AsOrdered()
             .SelectMany(f => ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars ? []
-                : rebars.Bars.Select(b => (Foundation: f.Id, Mark: new BarMark(b.Mark, b.Diameter, Math.Max(1, b.Count), ConcreteMemberDesigner.BarLength(b)))))
+                : rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, Math.Max(1, b.Count), ConcreteMemberDesigner.BarLength(b))).Concat(rebars.Listed).Select(b => (Foundation: f.Id, Mark: b)))
             // As esperas vêm uma barra por linha (8 linhas iguais "F1.E 1 × 1,28 m"): mesma posição, bitola e comprimento somam.
             .GroupBy(m => (m.Foundation, m.Mark.Mark, m.Mark.Diameter, Length: Math.Round(m.Mark.Length, 3)))
             .Select(g => (g.Key.Foundation, Mark: g.First().Mark with { Quantity = g.Sum(m => m.Mark.Quantity) }))
+            .Select(g => (Foundation: g.Foundation.ToString(PtBr), g.Mark)).AsEnumerable()
+            .Concat(model.StripFootings.OrderBy(f => f.Id).SelectMany(f => FoundationDesigner.StripSchedule(f.On(model)), (f, mark) => (Foundation: $"corrida {f.Id}", Mark: mark)))
             .ToList();
 
         if (marks.Count == 0)
@@ -419,7 +421,7 @@ public static partial class ProjectMemorial
             ["Posições das barras de cada fundação, com a armadura gravada ou, sem ela, a do detalhamento automático; massa pela massa linear nominal do aço (NBR 6118:2023, 8.3.3), sem perda de corte e dobra." + (marks.Any(m => ConcreteMemberDesigner.IsLeverMark(m.Mark.Mark)) ? " Na viga alavanca: AS em cima, AI embaixo, AP de pele, AE1 estribos na sapata e AE2 no vão." : "")],
             [
                 new MemorialTable("Lista de ferros", ["Fundação", "Posição", "φ (mm)", "Quant.", "Compr. unit. (m)", "Massa (kg)"],
-                    marks.Select(m => (IReadOnlyList<string>)[m.Foundation.ToString(PtBr), m.Mark.Mark, N(m.Mark.Diameter * 1000, "0.#"),
+                    marks.Select(m => (IReadOnlyList<string>)[m.Foundation, m.Mark.Mark, N(m.Mark.Diameter * 1000, "0.#"),
                         m.Mark.Quantity.ToString(PtBr), N(m.Mark.Length), N(m.Mark.Mass, "0.0")]).ToList()),
                 new MemorialTable($"Resumo por bitola (total {N(all.Sum(m => m.Mass), "0.0")} kg)", ["φ (mm)", "Comprimento (m)", "Massa (kg)"],
                     BarSchedule.Summary(all).Select(l => (IReadOnlyList<string>)[N(l.Diameter * 1000, "0.#"), N(l.Length, "0.0"), N(l.Mass, "0.0")]).ToList()),
@@ -436,7 +438,7 @@ public static partial class ProjectMemorial
     private static IEnumerable<ApostilaElement> Foundations(StructuralModel model, ResultSet set) =>
         FoundationChecks.Run(model, set).Select(r => ApostilaElement.From(r.Result) with
         {
-            Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m{(r.Foundation.LeverBeam is { } v ? $", viga alavanca {N(v.Width)} × {N(v.Height)} m" : "")})",
+            Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m{(r.Foundation.LeverBeam is { } v ? $", viga alavanca {N(v.Width)} × {N(v.Height)} m" : "")}{(r.Foundation.Socket is { } s ? $", cálice com embutimento de {N(s.Embedment)} m" : "")})",
             Group = FoundationGroup,
             Member = null,
             Node = r.Node,
@@ -450,6 +452,13 @@ public static partial class ProjectMemorial
             Group = FoundationGroup,
             Member = null,
             Node = r.Result.MemberId,
+        })).Concat(StripFootingChecks.Run(model, set).Select(r => ApostilaElement.From(r.Result) with
+        {
+            Name = $"Sapata corrida {r.Footing.Id} ({(r.Footing.Wall is { } wall ? $"parede {wall}" : $"parede de alvenaria, G = {N(r.Footing.Dead)} e Q = {N(r.Footing.Live)} kN/m")}, {N(r.Footing.B)} × {N(r.Footing.H)} m, {N(r.Footing.Length)} m de comprimento{(r.Footing.Edge == StripEdge.None ? "" : ", parede na borda")})",
+            Group = FoundationGroup,
+            Member = null,
+            Node = null,
+            Figure = FoundationFigure.Strip(r.Footing),
         }));
 
     /// <summary>Reação e recalque de cada estaca dos grupos (formato 44, ADR 0268), com os dados da interação.</summary>

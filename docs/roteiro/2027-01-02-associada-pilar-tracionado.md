@@ -1,0 +1,1 @@
+- [x] Sapata associada com pilar tracionado (02/01/2027, NBR 6118:2023, 22.6.3): barras transversais de cima calculadas na faixa do pilar, sugeridas, conferidas, desenhadas e na lista de ferros.

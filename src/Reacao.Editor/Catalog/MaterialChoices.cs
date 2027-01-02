@@ -28,6 +28,10 @@ public static class MaterialChoices
             Add(g.ToCoreMaterial());
         foreach (var fck in Fcks)
             Add(Concrete.FromFck(fck).ToCoreMaterial());
+        // O nome leva o tipo: a lista da tela é por nome, e o C30 moldado no local é outro material.
+        foreach (var fck in Fcks.Where(f => f >= 30))
+            if (list.All(m => (m.Kind, m.Name) != (MaterialKind.PrecastConcrete, $"C{fck}")))
+                Add(Concrete.FromFck(fck).ToCoreMaterial(precast: true) with { Name = $"C{fck} pré-moldado" });
         foreach (var t in TimberClasses.All)
             Add(t.ToCoreMaterial(t.ShearModulus));
         foreach (var a in AluminumAlloys.All)

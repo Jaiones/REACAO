@@ -356,4 +356,36 @@ public class WindEdgeCaseTests
             for (var panel = 1; panel <= 9; panel++) Assert.Equal(Load(b, panel), Load(a, panel), 9);
         }
     }
+
+    /// <summary>
+    /// Casa de 20 × 10 × 6 m com as duas fachadas de 20 m (±Y) esquecidas: o vento a 90°, contra a face maior, só tinha as
+    /// sucções das laterais e da laje, sem aviso. Agora o gerador acusa as fachadas; com elas lançadas, some. Com a fachada
+    /// +Y lançada só até 3 m (um andar), acusa o topo abaixo da laje em 6 m.
+    /// </summary>
+    [Fact]
+    public void Fachada_sem_pano_e_acusada()
+    {
+        WindGeneration Run(params Vector3[][] extra)
+        {
+            var m = new StructuralModel();
+            var id = 1;
+            foreach (var o in new[]
+            {
+                new[] { P(0, 0, 0), P(0, 0, 6), P(0, 10, 6), P(0, 10, 0) },
+                new[] { P(20, 0, 0), P(20, 10, 0), P(20, 10, 6), P(20, 0, 6) },
+                new[] { P(0, 0, 6), P(20, 0, 6), P(20, 10, 6), P(0, 10, 6) },
+            }.Concat(extra))
+                m.SetLoadPanel(new LoadPanel(id++, o));
+            return WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.A, 3, [0], directions: [0, 90]);
+        }
+        var front = new[] { P(0, 0, 0), P(20, 0, 0), P(20, 0, 6), P(0, 0, 6) };
+        var back = new[] { P(0, 10, 0), P(0, 10, 6), P(20, 10, 6), P(20, 10, 0) };
+        var missing = Run().Warnings.Where(w => w.StartsWith("Fachada")).ToList();
+        Assert.Equal(2, missing.Count);
+        Assert.Contains(missing, w => w.StartsWith("Fachada +Y sem pano de parede"));
+        Assert.Contains(missing, w => w.StartsWith("Fachada −Y sem pano de parede"));
+        Assert.DoesNotContain(Run(front, back).Warnings, w => w.StartsWith("Fachada"));
+        var low = new[] { P(0, 10, 0), P(0, 10, 3), P(20, 10, 3), P(20, 10, 0) };
+        Assert.Equal(["Fachada +Y com panos só até 3 m, abaixo da cobertura (6 m)"], Run(front, low).Warnings.Where(w => w.StartsWith("Fachada")).Select(w => w[..w.IndexOf(':')]));
+    }
 }

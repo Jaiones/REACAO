@@ -67,7 +67,7 @@ public sealed class FileRoundTripAuditTests
         var back = import.Model;
         int[] Counts(StructuralModel m) =>
         [
-            m.Foundations.Count, m.Stairs.Count, m.PileGroups.Count, m.Connections.Count, m.Reinforcements.Count, m.SlabReinforcements.Count,
+            m.Foundations.Count, m.StripFootings.Count, m.Stairs.Count, m.PileGroups.Count, m.Connections.Count, m.Reinforcements.Count, m.SlabReinforcements.Count,
             m.TimberBuiltUps.Count, m.TimberJoints.Count, m.MemberGroups.Count, m.Pieces.Count, m.DeflectionGroups.Count, m.BracingPairs.Count,
             m.LoadGroups.Count, m.SeismicCases.Count, m.LoadPanels.Count, m.LoadCases.Sum(c => c.PanelLoads.Count), m.LoadCases.Sum(c => c.StairLoads.Count),
         ];
@@ -120,6 +120,7 @@ public sealed class FileRoundTripAuditTests
         var column = m.Members.First(x => Math.Abs(x.Start.Z - x.End.Z) > 1 && x.Start.Z < 0.01);
         var top = column.End.Id;
         m.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(column.Start.Id, 0.2, 0.3)], 1.5, 1.5, 0.5, 0.05, 25000) { SoilPressure = 200, SoilFriction = 0.4, EdgeHeight = 0.25, TopMargin = 0.025 }];
+        m.StripFootings = [new StripFooting(1, 0.14, 12, 0.5, 0.25, 0.05, 25000, 150) { Dead = 30, Live = 5, FillHeight = 0.4, FillUnitWeight = 17, SoilFriction = 0.4, Main = new(0.008, 0.15), Distribution = new(0.0063, 0.2) }];
         m.PileGroups = [new PileGroup(1, m.Supports.Take(3).Select(s => s.Node.Id).ToList(), 0.4, 15, 0.8) { Capacity = 400 }];
         m.Reinforcements = [new MemberReinforcement(column.Id) { Longitudinal = new BarSet(4, 0.016) }];
         m.TimberBuiltUps = [new MemberTimberBuiltUp(column.Id, TimberBuiltUpKind.SpacedColumn, [new(0.06, 0.16)], new(TimberFastenerType.Bolt, 0.012, 400e3)) { Pieces = 2 }];

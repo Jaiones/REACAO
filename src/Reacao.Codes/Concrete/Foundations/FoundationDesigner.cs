@@ -297,7 +297,7 @@ public static partial class FoundationDesigner
         else if (standing.Count > 0 && flexible)
         {
             if (!f.Sloped && !offCenter)
-                foreach (var kind in standing.SelectMany(l => FlexibleFooting(f, l, Equivalent(l), concrete)).GroupBy(k => k.Id))
+                foreach (var kind in standing.SelectMany(l => FlexibleFooting(f, l, Equivalent(f, l), concrete)).GroupBy(k => k.Id))
                     checks.Add(Worst(kind));
         }
         else if (standing.Count > 0)
@@ -306,7 +306,7 @@ public static partial class FoundationDesigner
                 // Com momento, toma-se a pressão máxima em toda a base: Nd,eq = σmáx·a·b (a favor da segurança). O peso da
                 // sapata (0,9·W, favorável) segura a base no chão e desce direto ao solo: entra no equilíbrio e sai da
                 // pressão que chega às bielas. Sem ele, o pilar leve de galpão com vento "tombava" sempre.
-                var ndEq = Equivalent(l);
+                var ndEq = Equivalent(f, l);
                 var (tauSd, tauRd2) = SpreadFooting.ColumnFaceShear(ndEq * (aw / f.A) * (bw / f.B), aw, bw, f.Ap, f.Bp, f.D, concrete);
                 var ta = SpreadFooting.Tie(ndEq * (aw / f.A), aw, f.Ap, f.D);
                 var tb = SpreadFooting.Tie(ndEq * (bw / f.B), bw, f.Bp, f.D);
@@ -414,13 +414,6 @@ public static partial class FoundationDesigner
         if (f.SoilFriction is { } mu && Sliding(loads, f.Weight, mu) is { } sliding)
             checks.Add(sliding);
         return WithSliding(new(nodeId, null, checks, notes), loads);
-
-        double Equivalent(FoundationLoad l)
-        {
-            var (ma, mb) = l.AtBase(f.H);
-            var w = 0.9 * f.Weight;
-            return Math.Max(l.N, SpreadFooting.SoilPressureBiaxial(l.N + w, ma, mb, f.A, f.B)!.Value.Max * f.A * f.B - w);
-        }
     }
 
     /// <summary>
