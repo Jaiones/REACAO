@@ -1,0 +1,1 @@
+- [x] Lajes maciças e nervuradas em duas direções: parede ou força dentro da casca que encosta na viga conta inteira na cortante do lado dela, e a ancoragem das barras de baixo da nervurada em duas direções passa a vê-la.

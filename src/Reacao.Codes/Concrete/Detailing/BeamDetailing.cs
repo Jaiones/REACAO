@@ -9,6 +9,9 @@ namespace Reacao.Codes.Concrete.Detailing;
 /// <param name="TopPull">O mesmo nas barras de cima, sobre |MNegative|.</param>
 public sealed record BeamEnvelopePoint(double X, double MPositive, double MNegative, double V, double VPulled = 0, double Pull = 0, double BottomPull = 0, double TopPull = 0)
 {
+    /// <summary>Maior cortante que aperta a viga contra o apoio, se ele estiver no início (V &gt; 0) ou no fim dela (V &lt; 0), kN (≥ 0); nulo = <see cref="V"/>.</summary>
+    public (double Start, double End)? Bearing { get; init; }
+
     /// <summary>Momento que pede as barras de baixo, com a parte da tração normal.</summary>
     internal double Bottom => MPositive + BottomPull;
 
@@ -170,7 +173,9 @@ public static class BeamDetailing
         // Ancoragem nos apoios extremos (18.3.2.4-b e 18.3.2.4.1): Fsd = (a_ℓ/d)·Vd + Nd do próprio apoio mais a parte de Asl da
         // face, com gancho. Trecho reto dentro do pilar: da face de dentro até a ponta, a um cobrimento da face de fora.
         // Na face de dentro vale também a flexão com o diagrama decalado (18.3.2.3), que passa de a_ℓ/d·Vd no apoio curto.
-        double Tie((BeamEnvelopePoint At, EndSupport Support) e) => Math.Max(deepTie, Math.Max(shift * Math.Abs(e.At.V) + e.At.Pull * d, e.Support.Width <= 0 ? 0
+        // Só a cortante que aperta a viga contra o apoio: a que a levanta (a laje rígida no canto do pilar, ou o vento) começa a biela em
+        // cima, e quem ancora a_ℓ/d·Vd é a barra de cima, pelo diagrama decalado dela.
+        double Tie((BeamEnvelopePoint At, EndSupport Support) e) => Math.Max(deepTie, Math.Max(shift * Math.Abs((e.At == points[0] ? e.At.Bearing?.Start : e.At.Bearing?.End) ?? e.At.V) + e.At.Pull * d, e.Support.Width <= 0 ? 0
             : Shifted(points, e.At == points[0] ? e.Support.Inner : length - e.Support.Inner, shift, p => p.Bottom) / 0.9) / d / fyd) + torsion.Face;
         static double Least(double phi, ConcreteDesignParameters c) => Math.Max(Math.Max(Anchorage.Necessary(phi, c, 0, 1, AnchorageEnd.Hook), MandrelDiameter(phi) / 2 + 5.5 * phi), 0.060);
         double Room(EndSupport support) => support.Width - cover - bottom.Diameter / 2;
@@ -518,7 +523,7 @@ public static class BeamDetailing
         return combinations.SelectMany(c => c).GroupBy(f => Math.Round(f.X, 6))
             .Select(g => new BeamEnvelopePoint(g.Key, Math.Max(0, g.Max(f => f.My)), Math.Min(0, g.Min(f => f.My)), g.Max(f => Math.Abs(f.Vz)),
                 g.Where(f => pulled?.Invoke(f) == true).Select(f => Math.Abs(f.Vz)).DefaultIfEmpty(0).Max(),
-                Math.Max(0, g.Max(f => f.N)), Extra(g, 1), Extra(g, -1)))
+                Math.Max(0, g.Max(f => f.N)), Extra(g, 1), Extra(g, -1)) { Bearing = (Math.Max(0, g.Max(f => f.Vz)), Math.Max(0, -g.Min(f => f.Vz))) })
             .OrderBy(p => p.X).ToList();
 
         double Extra(IEnumerable<Design.SectionForces> at, int face) =>

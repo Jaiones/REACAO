@@ -19,6 +19,30 @@ public class BeamDetailingTests
     private static BeamDetailingResult Detail(AdoptedBars bottom, AdoptedStirrups? stirrups = null) =>
         BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), bottom, null, stirrups ?? new(0.005, 0.15), new ConcreteDesignParameters(30));
 
+    /// <summary>
+    /// NBR 6118:2023, 18.3.2.4: a_ℓ/d·Vd sai da biela que nasce embaixo, no apoio que empurra a viga para cima. Conta à mão no balancim com
+    /// V constante: apoiada no início, M(a_ℓ) = V·a_ℓ traciona embaixo; puxada para baixo ali, M(a_ℓ) = −V·a_ℓ traciona em cima.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void End_anchorage_takes_only_the_shear_that_presses_the_beam_on_the_support(int sign)
+    {
+        Reacao.Codes.Design.SectionForces At(double x) => new(x, 0, 0, sign * (x < L / 2 ? 250 : -250), 0, sign * 250 * Math.Min(x, L - x), 0);
+        var envelope = BeamDetailing.Envelope([[.. Enumerable.Range(0, 21).Select(i => At(i * L / 20))]]);
+        Assert.Equal(sign > 0 ? (250, 0) : (0, 250), envelope[0].Bearing);
+        Assert.Equal(sign > 0 ? (0, 250) : (250, 0), envelope[^1].Bearing);
+
+        var r = BeamDetailing.Detail(L, 0.20, 0.50, 0.03, envelope, new AdoptedBars(4, 0.016), new AdoptedBars(4, 0.016), new(0.005, 0.10), new ConcreteDesignParameters(30),
+            new EndSupport(0.20, 0.20), new EndSupport(0.20, 0.20));
+        var need = r.Checks.Single(c => c.Id == "ANCORAGEM_APOIO").Required;
+        var least = Math.Max(0.10, Math.Max(0.3 * Anchorage.Basic(0.016, new ConcreteDesignParameters(30)), 10 * 0.016)); // ℓb,mín, 9.4.2.5
+        if (sign > 0)
+            Assert.True(need > 1.3 * least, $"{need}");
+        else
+            Assert.Equal(least, need, 3);
+    }
+
     [Fact]
     public void Bottom_bars_run_uncut_when_asked()
     {

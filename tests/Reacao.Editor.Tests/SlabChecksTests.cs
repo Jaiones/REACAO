@@ -80,6 +80,49 @@ public sealed class SlabChecksTests
         Assert.InRange(moments.Max(x => x.Mx), 17.0, 20.0);
     }
 
+    // Painel de 4 × 4 m sobre vigas de 14 × 60, 5 kN/m² e uma parede de 20 kN/m a 0,30 m da viga, dentro da primeira casca da malha de 0,50 m: a
+    // cortante da casca é a média dos dois lados da parede, e do lado da viga soma-se P·(1 − t), pelo equilíbrio dela. Tem de dar ao menos a da malha
+    // de 0,125 m, com uma fileira inteira entre a parede e a viga. Antes, a maciça dava 0,23 contra 0,31, e a ancoragem da nervura não via a parede.
+    [Fact]
+    public void Wall_inside_the_first_shell_gives_the_shear_of_the_fine_mesh()
+    {
+        (StructuralModel Model, ResultSet Set) Solve(double mesh, double wall, bool ribbed)
+        {
+            var m = new StructuralModel();
+            Vector3[] outline = [new(0, 0, 0), new(4, 0, 0), new(4, 4, 0), new(0, 4, 0)];
+            m.SetPlate(new Plate(1, outline, ribbed ? 0.25 : 0.12, C30, mesh)
+            {
+                LocalAxisX = new Vector3(1, 0, 0),
+                System = ribbed ? new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.25, Topping = 0.05 } : null,
+            });
+            var nodes = new List<Node>();
+            foreach (var p in outline)
+            {
+                nodes.Add(m.AddNode(nodes.Count + 1, p.X, p.Y, 0));
+                m.AddSupport(new Support(nodes[^1], [true, true, true, false, false, false]));
+            }
+
+            for (var k = 0; k < 4; k++)
+                m.AddMember(new Member(k + 1, nodes[k], nodes[(k + 1) % 4], Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.14, 0.60)), C30) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            var q = new LoadCase("Q");
+            q.Add(new PlatePressure(1, -5));
+            q.Add(new PlateLineLoad(1, new Vector3(0.3, 0, 0), new Vector3(0.3, 4, 0), -wall));
+            m.AddLoadCase(q);
+            m.AddCombination("ELU", (q, 1.0));
+            return (m, Run(m));
+        }
+
+        double Solid(double mesh) => Solve(mesh, 20, false) is var (m, set) ? Assert.Single(SlabChecks.Flexure(m, set)).ShearUtilization : 0;
+        RibbedSlabRow Ribbed(double mesh, double wall) => Solve(mesh, wall, true) is var (m, set) ? Assert.Single(SlabChecks.Ribbed(m, set)) : null!;
+
+        Assert.InRange(Solid(0.5) / Solid(0.125), 1, 1.25);
+        var (coarse, fine) = (Ribbed(0.5, 20).Ways!.Value.X.EdgeVd, Ribbed(0.125, 20).Ways!.Value.X.EdgeVd);
+        Assert.True(fine > 7); // a uniforme sozinha dá uns 2,8 kN
+        Assert.InRange(coarse / fine, 0.95, 1.25);
+        Assert.DoesNotContain(Ribbed(0.5, 0.001).Pending, x => x.Code == "NERVURA_ANCORAGEM");
+        Assert.Contains(Ribbed(0.5, 80).Pending, x => x.Code == "NERVURA_ANCORAGEM" && x.Message.Contains("cm² ancorados", StringComparison.Ordinal));
+    }
+
     // Faixa biapoiada de 4 m com 10 kN/m² e uma linha de 80 kN/m a 0,50 m do apoio: V na borda = 80·3,5/4 + 10·(2 − 0,25) = 87,5 kN/m a 0,25 m do eixo
     // (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3). A barra de baixo ancora 1,5·V (18.3.2.4-b) no lado da força, e não só a parte da carga uniforme.
     [Theory]
