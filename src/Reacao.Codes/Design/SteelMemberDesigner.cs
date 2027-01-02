@@ -519,7 +519,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_EMPENAMENTO_LIMITE",
                 "Torção do I ou do U: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
             // T, cantoneira (simples ou em par) e chapa têm C_w desprezível (as paredes de cada peça se cruzam num ponto): Saint-Venant basta. Nas demais
-            // (I monossimétrico, compostas) o empenamento conta e fica por verificar: pendência, não "atende".
+            // (compostas) o empenamento conta e fica por verificar: pendência, não "atende".
             : profile.Section is CatalogTee or AngleSection || !composite && profile.Section is RectangleSection
                 ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SEM_EMPENAMENTO",
                     "Torção por Saint-Venant: neste perfil (T, cantoneira ou chapa) as paredes se cruzam num ponto e o empenamento é desprezível.", Nbr8800.Ref("5.5.2.3"))
