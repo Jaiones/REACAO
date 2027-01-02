@@ -123,6 +123,39 @@ public sealed class GeneratorPropertyTests(ITestOutputHelper output)
             }
     }
 
+    // O banzo inferior da tesoura só é preso fora do plano nos nós com escora e nos pilares (nós alternados): o comprimento de
+    // flambagem fora do plano gravado vai de uma contenção à outra (NBR 8800:2008, Anexo E, E.2, K = 1 entre pontos contidos).
+    // Antes valia o comprimento do painel, metade do real, contra a segurança na sucção do vento.
+    [Fact]
+    public void Banzo_inferior_flamba_fora_do_plano_entre_escoras()
+    {
+        for (var seed = First; seed < First + Seeds; seed++)
+        {
+            var (doc, _, _, _, text) = RoofTruss(seed);
+            var chord = S("Tubo 100 x 100 x 6,35");
+            // O banzo de cima tem terça nos nós; o de baixo, não.
+            var purlinNodes = doc.Members.Values.Where(m => m.Section == S("Ue 200 x 75 x 20 x 2,00")).SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
+            var bottom = doc.Members.Values.Where(m => m.Section == chord && m.Design?.Role == MemberRole.Beam
+                && !purlinNodes.Contains(m.Start.Id) && !purlinNodes.Contains(m.End.Id)).ToList();
+            Assert.True(bottom.Count > 0, text);
+            // Contido fora do plano: nó com barra ao longo de Y (escora, diagonal da ponta) ou no pilar.
+            var held = doc.Members.Values.Where(m => Math.Abs(m.Start.Y - m.End.Y) > 1e-3 || m.Section == S("W 310 x 38,7"))
+                .SelectMany(m => new[] { m.Start, m.End }).Select(P).ToHashSet();
+            static (long, long, long) P(Node n) => ((long)Math.Round(n.X * 1e3), (long)Math.Round(n.Y * 1e3), (long)Math.Round(n.Z * 1e3));
+            var model = ModelBridge.ToModel(doc);
+            foreach (var m in bottom)
+            {
+                var row = bottom.Where(o => Math.Abs(o.Start.Y - m.Start.Y) < 1e-6).ToList();
+                var stops = row.SelectMany(o => new[] { o.Start, o.End }).Where(n => held.Contains(P(n))).Select(n => n.X).ToList();
+                var (x0, x1) = (Math.Min(m.Start.X, m.End.X), Math.Max(m.Start.X, m.End.X));
+                var expected = (stops.Where(x => x >= x1 - 1e-6).Min() - stops.Where(x => x <= x0 + 1e-6).Max()) * m.Length / (x1 - x0);
+                var e = model.GetMember(m.Id).LocalAxes();
+                var axis = Math.Abs(e[1, 1]) >= Math.Abs(e[2, 1]) ? CriterionEdits.Effective(doc, m).BucklingZ : CriterionEdits.Effective(doc, m).BucklingY;
+                Assert.True(Math.Abs((axis?.Length ?? m.Length) - expected) < 1e-3, $"{text}: banzo {m.Id} com {axis?.Length ?? m.Length:0.###} m fora do plano, contenções a {expected:0.###} m");
+            }
+        }
+    }
+
     [Fact]
     public void Galpao_sorteado() => Each(Shed);
 

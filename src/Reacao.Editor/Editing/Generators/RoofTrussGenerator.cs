@@ -128,7 +128,7 @@ public static partial class GeneratorEdits
                 var strut = braces.Count == 0 ? chord : Strut(braces.Max(b => (b.To - b.From).Length), chord, web);
                 foreach (var (from, to) in braces)
                     d = DrawEdits.AddMember(from, to, strut, material, MemberKind.Truss, MemberRole.Brace).Apply(d);
-                return d;
+                return OutOfPlaneLength(d, chord, trussed, lines, stations, bottomZ, tol);
 
                 // Da tesoura da ponta ao pórtico vizinho de dentro; com uma tesoura só (dois módulos e pilaretes nos dois oitões), ao
                 // oitão. Para o oitão de pilaretes ela empurrava o banzo de cima dele e as terças do módulo da ponta (a 111 %).
@@ -140,6 +140,36 @@ public static partial class GeneratorEdits
                 }
             },
         };
+    }
+
+    /// <summary>
+    /// Fora do plano da tesoura o banzo inferior só fica preso nas escoras e nos pilares (nós alternados): o comprimento de
+    /// flambagem fora do plano de cada trecho vai de uma escora à outra, não só de nó a nó (NBR 8800:2008, Anexo E, E.2, K = 1 entre
+    /// pontos contidos). O eixo é o local (y ou z) que fica ao longo de Y global.
+    /// </summary>
+    internal static ModelDocument OutOfPlaneLength(ModelDocument d, Section chord, IReadOnlyList<double> trussed, IReadOnlyList<double> lines,
+        IReadOnlyList<double> stations, IReadOnlyDictionary<long, double> bottomZ, double tol)
+    {
+        var stops = lines.Concat(stations).Order().ToList();
+        var changes = new Dictionary<int, (MemberDesign, SectionPlacement)>();
+        foreach (var m in d.Members.Values.Where(m => m.Section == chord && trussed.Any(y => Math.Abs(m.Start.Y - y) < tol && Math.Abs(m.End.Y - y) < tol)))
+        {
+            var (x0, x1) = (Math.Min(m.Start.X, m.End.X), Math.Max(m.Start.X, m.End.X));
+            if (x1 - x0 < tol || !bottomZ.TryGetValue((long)Math.Round(x0 * 1e4), out var z0) || Math.Abs(m.Start.X < m.End.X ? m.Start.Z - z0 : m.End.Z - z0) > tol)
+                continue;
+            var from = stops.LastOrDefault(x => x <= x0 + tol);
+            var to = stops.FirstOrDefault(x => x >= x1 - tol);
+            var length = (to - from) * m.Length / (x1 - x0);
+            if (to - from <= x1 - x0 + tol)
+                continue;
+            var e = m.LocalAxes();
+            var design = CriterionEdits.Effective(d, m);
+            design = Math.Abs(e[1, 1]) >= Math.Abs(e[2, 1])
+                ? design with { BucklingZ = BucklingAxis.WithLength(length) }
+                : design with { BucklingY = BucklingAxis.WithLength(length) };
+            changes[m.Id] = (design, m.Placement ?? new SectionPlacement());
+        }
+        return changes.Count == 0 ? d : MemberDesignEdits.Set(changes).Apply(d);
     }
 
     /// <summary>
