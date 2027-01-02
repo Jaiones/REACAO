@@ -15,8 +15,10 @@ namespace Reacao.Codes.Concrete.Corbels;
 /// <param name="VeryShort">a ≤ 0,5·d: consolo muito curto, pelo atrito-cisalhamento da NBR 9062 (7.3.2.2 c, 7.3.4.2 e 7.3.5.4).</param>
 /// <param name="ShearStress">τwd = Fd/(b·d) no plano de ligação do consolo muito curto, kN/m² (0 nos demais).</param>
 /// <param name="ShearLimit">τwu da NBR 9062 (7.3.4.2), kN/m² (infinito fora do consolo muito curto).</param>
+/// <param name="Horizontal">Hd usada, com γn e o mínimo do tipo de apoio, kN.</param>
 public sealed record CorbelResult(double Tie, double Lever, double TanTheta, double StrutStress, double StrutLimit,
-    double TieSteel, double Stitching, double Suspension, bool VeryShort, double ShearStress = 0, double ShearLimit = double.PositiveInfinity)
+    double TieSteel, double Stitching, double Suspension, bool VeryShort, double ShearStress = 0, double ShearLimit = double.PositiveInfinity,
+    double Horizontal = 0)
 {
     public bool AngleOk => StrutAndTie.StrutAngleOk(TanTheta);
 
@@ -54,7 +56,7 @@ public enum CorbelSupport
 /// do tirante da NBR 6118. fyd ≤ 435 MPa nas armaduras.
 /// Fd e Hd são multiplicadas pelo coeficiente adicional γn, no mínimo 1,2 (NBR 6118, 22.2); a NBR 9062:2017 (7.3.1.1)
 /// admite 1,0 a 1,2 no pré-moldado.
-/// shortcut: geometria (a2, h1, φ do tirante) não é conferida.
+/// As barras e as medidas que elas pedem (a2, h1, comprimento) estão em <see cref="CorbelLayout"/>.
 /// </summary>
 public static class Corbel
 {
@@ -133,7 +135,7 @@ public static class Corbel
         var (tauWd, tauWu) = veryShort
             ? (fd / (b * d), Math.Min(Math.Min(3000 + 0.9 * steel / (b * d) * fyd, 0.27 * (1 - concrete.FckMPa / 250) * concrete.Fcd), 8000))
             : (0, double.PositiveInfinity);
-        return new CorbelResult(tie, z, tan, Math.Max(strut / (b * width), fd / (b * bearing)), fcd3, steel, stitching, indirect ? fd / fyd : 0, veryShort, tauWd, tauWu);
+        return new CorbelResult(tie, z, tan, Math.Max(strut / (b * width), fd / (b * bearing)), fcd3, steel, stitching, indirect ? fd / fyd : 0, veryShort, tauWd, tauWu, hd);
     }
 
     /// <summary>
@@ -143,13 +145,14 @@ public static class Corbel
     /// O limite a ≤ d vale para o balanço até a face; daí até a suspensão, quem limita é a inclinação da biela (22.3.1).
     /// </summary>
     /// <param name="hanger">Distância da face da viga ao eixo da armadura de suspensão, m.</param>
+    /// <param name="support">Tipo de apoio: Hd passa a ser no mínimo o de 7.3.9 da NBR 9062, que vale também no dente (7.4.2).</param>
     public static CorbelResult Gerber(double fd, double hd, double a, double hanger, double b, double h, double d, double bearing,
-        ConcreteDesignParameters concrete, double fyk = 500_000, double gammaN = AdditionalFactor)
+        ConcreteDesignParameters concrete, double fyk = 500_000, double gammaN = AdditionalFactor, CorbelSupport? support = null)
     {
         if (!(a > 0 && hanger > 0))
             throw new ArgumentException("O dente Gerber pede a distância da carga à face e a da face ao eixo da suspensão, maiores que zero.");
         if (a > d)
             throw new ArgumentException("a > d: não é dente Gerber, calcule como viga em balanço (22.5.1.1).");
-        return Solve(fd, hd, a + hanger, b, h, d, bearing, concrete, indirect: true, fyk, support: null, friction: 1.4, gammaN);
+        return Solve(fd, hd, a + hanger, b, h, d, bearing, concrete, indirect: true, fyk, support, friction: 1.4, gammaN);
     }
 }

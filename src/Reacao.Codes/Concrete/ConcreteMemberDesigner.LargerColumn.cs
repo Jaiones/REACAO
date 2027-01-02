@@ -19,11 +19,16 @@ public sealed partial class ConcreteMemberDesigner
     /// a automática. Nulo quando o pilar passa ou o problema não é da seção (deslocamento do prédio, ancoragem, dados que faltam).
     /// shortcut: os esforços são os do cálculo feito; a seção maior atrai mais momento, e a nota manda calcular de novo.
     /// </summary>
-    private static CriteriaIssue? LargerColumn(StructuralModel model, Member m, MemberCheckResult r, IDesignForces forces)
+    private static CriteriaIssue? LargerColumn(StructuralModel model, Member m, MemberCheckResult r, IDesignForces forces) =>
+        r.Checks.Any(c => c.Utilization > 1 && BySection(c.Id)) || r.Notes.Any(n => SectionRefusals.Contains(n.Id)) ? SearchSection(model, m, r, forces, false).Note : null;
+
+    /// <summary>A menor seção em que também as barras ancoram, para quem só reprova por isso; nulo sem nenhuma.</summary>
+    private static string? LargerSection(StructuralModel model, Member m, MemberCheckResult r, IDesignForces forces) => SearchSection(model, m, r, forces, true).Found;
+
+    private static (CriteriaIssue? Note, string? Found) SearchSection(StructuralModel model, Member m, MemberCheckResult r, IDesignForces forces, bool anchorage)
     {
-        if (!r.Checks.Any(c => c.Utilization > 1 && BySection(c.Id)) && !r.Notes.Any(n => SectionRefusals.Contains(n.Id))
-            || m.Section.Bounds is not { } box || !m.IsPrismatic || CoreOf(m) is not null)
-            return null;
+        if (m.Section.Bounds is not { } box || !m.IsPrismatic || CoreOf(m) is not null)
+            return default;
         var combinations = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         var circle = CircleOf(m) is not null;
         var (b, h) = (box.YMax - box.YMin, box.ZMax - box.ZMin);
@@ -37,7 +42,8 @@ public sealed partial class ConcreteMemberDesigner
         string Name(double y, double z) => Size(y, z)
             + (!circle && alongX is { } x && Math.Abs(y - z) > 1e-6 ? $", com {Cm(x ? y : z)} cm em X" : "");
 
-        bool Passes(double y, double z)
+        bool Passes(double y, double z) => PassesAs(y, z, anchorage);
+        bool PassesAs(double y, double z, bool anchored)
         {
             if (!wall && !circle && Math.Max(y, z) >= 5 * Math.Min(y, z) - 1e-9)
                 return false;
@@ -45,10 +51,10 @@ public sealed partial class ConcreteMemberDesigner
             var other = m.WithSection(new Section(Size(y, z), area, iy, iz, 0) { Bounds = new SectionBounds(-y / 2, y / 2, -z / 2, z / 2) });
             var trial = model.WithMember(other);
             return CheckMember(trial, other, forces, combinations).Status == CheckStatus.Ok
-                && ColumnFrame(trial, m.Id, forces)?.Detail.Checks.All(c => c.Ok || !BySection(c.Id)) != false;
+                && ColumnFrame(trial, m.Id, forces)?.Detail.Checks.All(c => c.Ok || !anchored && !BySection(c.Id)) != false;
         }
 
-        CriteriaIssue Note(string text) => new(CriteriaIssueKind.Note, "PILAR_SECAO_MINIMA", text);
+        (CriteriaIssue?, string?) Note(string text, string? least = null) => (new(CriteriaIssueKind.Note, "PILAR_SECAO_MINIMA", text), least);
         if (model.Reinforcements.Any(x => x.Member == m.Id) && Passes(b, h))
             return Note($"A seção de {Size(b, h)} atende com a armadura automática: o que não passa são as barras gravadas.");
 
@@ -72,11 +78,12 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         string found;
+        (double Y, double Z) chosen;
         if (circle)
         {
             if (Least(Sides(b), d => Passes(d, d)) is not { } d1)
                 return Note(None());
-            found = Name(d1, d1);
+            (found, chosen) = (Name(d1, d1), (d1, d1));
         }
         else
         {
@@ -97,6 +104,7 @@ public sealed partial class ConcreteMemberDesigner
                 return Note(None());
             if (Least([.. Sides(b).Where(y => wall || y < 5 * h - 1e-9)], y => Passes(y, h)) is { } y1)
                 keepH = (y1, h);
+            chosen = least;
             var others = new[] { keepB, keepH }.OfType<(double B, double H)>().Where(x => x != least).ToList();
             found = Name(least.B, least.H) + (others.Count == 0 ? "" : $"; mantendo um lado, {string.Join(" ou ", others.Select(x => Name(x.B, x.H)).Distinct())}");
         }
@@ -105,8 +113,8 @@ public sealed partial class ConcreteMemberDesigner
         var below = model.Members.Any(o => o.Id != m.Id && (o.Start.Id == foot.Id || o.End.Id == foot.Id) && Above(model, o)?.Id == m.Id && model.EffectiveDesign(o).Role == MemberRole.Column);
         return Note($"Este pilar de {Size(b, h)} não passa. Menor seção que atende com os mesmos esforços, de 5 em 5 cm: {found}. Troque a seção e calcule de novo, porque os esforços mudam com ela."
             + (below ? " Confira também o lance de baixo, que não deve ser menor." : "")
-            + (r.Checks.Any(c => c.Utilization > 1 && c.Id.StartsWith("ANCORAGEM_", StringComparison.Ordinal)) ? " A ancoragem, que também não passa, depende da viga ou da fundação e não entrou nesta busca." : "")
-            + (model.Foundations.Select(f => Lever(f, foot.Id)).FirstOrDefault(t => t is not null) is { } lever ? $" {lever}." : ""));
+            + (!r.Checks.Any(c => c.Utilization > 1 && c.Id.StartsWith("ANCORAGEM_", StringComparison.Ordinal)) ? ""
+                : PassesAs(chosen.Y, chosen.Z, true) ? " Com ela as barras também ancoram." : " Com ela as barras ainda não ancoram: falta altura na fundação ou na viga."), found);
 
         // A taxa no pé do lance de cima usa a seção dele: aumentar só este não a baixa.
         string None() => Above(model, m) is { } up && r.Checks.Where(c => c.Utilization > 1 && BySection(c.Id)).All(c => c.Id == "AS_MAXIMA_EMENDA")

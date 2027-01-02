@@ -93,6 +93,10 @@ public sealed partial class ConcreteMemberDesigner
         }
     }
 
+    // Barra em pé perto de uma barra da corrida: From e To são os y entre os quais ela pode custar alguma coisa àquela, e Plumb diz que o
+    // y dela é o mesmo em qualquer altura. São centenas por barra, quase todas longe: o y descarta sem a conta.
+    private readonly record struct Post(Vector3 Low, Vector3 High, double Phi, double From, double To, bool Plumb);
+
     private static readonly DetailTable<ConcurrentDictionary<DetailKey, Lazy<IReadOnlyDictionary<int, List<BeamBar>>>>> BeamRuns = new();
 
     // Por face, a armadura adotada e a pedida × d do detalhamento, só onde a adotada cobre a pedida (a que não cobre já reprova por si).
@@ -218,7 +222,8 @@ public sealed partial class ConcreteMemberDesigner
         RunBar? blocker = null; // a última barra que barrou uma posição em Cost
         var nearPost = Leg; // perna perto demais da barra do pilar; Even baixa
         var nudge = false; // a barra que entra pouco na do pilar custa na proporção; só para o par que não achou outro lugar
-        var beside = new Dictionary<RunBar, List<(Vector3 Low, Vector3 High, double Phi)>>(ReferenceEqualityComparer.Instance);
+        var (marks, mark) = (Array.Empty<int>(), 0); // Place
+        var beside = new Dictionary<RunBar, Post[]>(ReferenceEqualityComparer.Instance);
         var across = new Dictionary<RunBar, List<(Vector3 A, Vector3 B, double Phi, double Hit)>>(ReferenceEqualityComparer.Instance);
         var lying = new Dictionary<RunBar, List<(Vector3 A, Vector3 B, double Phi)>>(ReferenceEqualityComparer.Instance);
         foreach (var face in bars.GroupBy(r => r.Up).Select(g => Joined([.. g])).ToList())
@@ -282,7 +287,6 @@ public sealed partial class ConcreteMemberDesigner
         // Aqui as duas andam juntas pela largura, encostadas ou à folga uma da outra, e as vizinhas se acomodam; só fica se o total cai.
         void Spread(List<RunBar> all)
         {
-            double Total() => all.Sum(r => Cost(r, r.Bar.Y, r.Bar.Depth, all));
             foreach (var (one, other) in all.SelectMany(a => all.Where(b => Overlaps(a, b)).Select(b => (a, b))).ToList())
             {
                 if (!Overlaps(one, other))
@@ -292,7 +296,7 @@ public sealed partial class ConcreteMemberDesigner
                 double Away(RunBar o) => Math.Min(Math.Abs(o.Seat.Y - one.Seat.Y), Math.Abs(o.Seat.Y - other.Seat.Y));
                 var moved = all.Where(o => o != one && o != other && o.Up == one.Up && Overlap(one, o) > 0.1 && Away(o) < 1.5 * free).OrderBy(Away).ToList();
                 var still = all.Except(moved).ToList();
-                var best = (Cost: Total(), State: Snapshot([one, other, .. moved]));
+                var best = (Cost: Total(all), State: Snapshot([one, other, .. moved]));
                 foreach (var mine in Retreats(one))
                 foreach (var theirs in Retreats(other))
                 for (var y = one.Bar.Low; y <= one.Bar.High + 1e-9; y += 0.001)
@@ -302,14 +306,7 @@ public sealed partial class ConcreteMemberDesigner
                     Set(other, other.Side * (one.Seat.Y + gap - other.Y0), theirs);
                     if (other.Bar.Y < other.Bar.Low - 1e-9 || other.Bar.Y > other.Bar.High + 1e-9)
                         continue;
-                    var others = still.ToList();
-                    foreach (var bar in moved)
-                    {
-                        Place(bar, others);
-                        others.Add(bar);
-                    }
-
-                    if (Total() is var cost && cost < best.Cost - 1e-9)
+                    if (Refit(moved, still, best.Cost) && Total(all, best.Cost) is var cost && cost < best.Cost - 1e-9)
                         best = (cost, Snapshot([one, other, .. moved]));
                 }
 
@@ -337,7 +334,7 @@ public sealed partial class ConcreteMemberDesigner
                 var moved = all.Where(o => o != one && o != other && o.Up == one.Up && Overlap(one, o) > 0.1).OrderByDescending(o => o.Bar.Phi).ToList();
                 var still = all.Except(moved).ToList();
                 var rest = still.Where(o => o != one && o != other).ToList();
-                var best = (Cost: Total(), State: Snapshot([one, other, .. moved]));
+                var best = (Cost: Total(all), State: Snapshot([one, other, .. moved]));
                 var depths = Across(one).SelectMany(c => new[] { c.A.Z, c.B.Z }).Select(z => one.Up * (z - one.Z0) + (one.Bar.Phi + 0.008) / 2)
                     .Where(d => d > one.IdealDepth && d < one.IdealDepth + one.Bar.Pitch).Append(one.IdealDepth).Append(one.Bar.Depth).Append(other.Bar.Depth).DistinctBy(d => Math.Round(d, 3)).ToList();
                 var tries = new List<(double Cost, double Y, double Gap, double Depth, (double From, double To) Retreat)>();
@@ -372,14 +369,7 @@ public sealed partial class ConcreteMemberDesigner
                 foreach (var (_, y, gap, depth, retreat) in tries)
                 {
                     Set(y, gap, depth, retreat);
-                    var others = still.ToList();
-                    foreach (var bar in moved)
-                    {
-                        Place(bar, others);
-                        others.Add(bar);
-                    }
-
-                    if (Total() is var cost && cost < best.Cost - 1e-9)
+                    if (Refit(moved, still, best.Cost) && Total(all, best.Cost) is var cost && cost < best.Cost - 1e-9)
                         best = (cost, Snapshot([one, other, .. moved]));
                 }
 
@@ -397,7 +387,32 @@ public sealed partial class ConcreteMemberDesigner
             }
 
             nudge = false;
-            double Total() => all.Sum(r => Cost(r, r.Bar.Y, r.Bar.Depth, all));
+        }
+
+        // Recoloca as barras uma a uma. Desiste quando as já postas, só entre elas e contra o que é fixo, custam mais que o limite: as que
+        // faltam só somam. O braço e os cantos ficam fora dessa conta, porque uma barra a mais pode baixá-los.
+        bool Refit(List<RunBar> moved, List<RunBar> still, double limit)
+        {
+            var others = still.ToList();
+            foreach (var bar in moved)
+            {
+                if (Total(others, limit + 1e-6, floor: true) >= limit + 1e-6)
+                    return false;
+                Place(bar, others);
+                others.Add(bar);
+            }
+
+            return true;
+        }
+
+        // Nenhum custo é negativo: a soma que já passou do limite não volta, e as barras que faltam não mudam a resposta.
+        double Total(List<RunBar> all, double limit = double.MaxValue, bool floor = false)
+        {
+            var sum = 0.0;
+            foreach (var r in all)
+                if ((sum += Cost(r, r.Bar.Y, r.Bar.Depth, all, floor: floor)) >= limit)
+                    break;
+            return sum;
         }
 
         static bool Stacked(RunBar r, RunBar o) => r != o && Math.Abs(o.Seat.Z - r.Seat.Z) > 0.005 && SameRow(r, o);
@@ -656,10 +671,13 @@ public sealed partial class ConcreteMemberDesigner
                 Restore(best.State);
         }
 
-        List<(Vector3 Low, Vector3 High, double Phi)> Posts(RunBar r) => beside.TryGetValue(r, out var posts) ? posts
+        Post[] Posts(RunBar r) => beside.TryGetValue(r, out var posts) ? posts
             : beside[r] = columns.Where(c => Math.Max(c.Low.X, c.High.X) > r.S0 - 0.1 && Math.Min(c.Low.X, c.High.X) < r.S1 + 0.1
                 && c.High.Z > Math.Min(r.Z0, r.Z0 + 0.2 * r.Up) && c.Low.Z < Math.Max(r.Z0, r.Z0 + 0.2 * r.Up)
-                || r.Legs.Any(l => Math.Abs(c.Low.X - l.S) < 0.2 && c.High.Z > Math.Min(r.Z0, r.Z0 + r.Up * (l.Length + 0.2)) && c.Low.Z < Math.Max(r.Z0, r.Z0 + r.Up * (l.Length + 0.2)))).ToList();
+                || r.Legs.Any(l => Math.Abs(c.Low.X - l.S) < 0.2 && c.High.Z > Math.Min(r.Z0, r.Z0 + r.Up * (l.Length + 0.2)) && c.Low.Z < Math.Max(r.Z0, r.Z0 + r.Up * (l.Length + 0.2))))
+                .Select(c => (c.Low, c.High, c.Phi, Reach: (r.Bar.Phi + c.Phi) / 2 + ClearNeed(r.Bar.Phi, c.Phi, vertical: false, aggregate) + 1e-6))
+                .Select(c => new Post(c.Low, c.High, c.Phi, Math.Min(c.Low.Y, c.High.Y) - c.Reach, Math.Max(c.Low.Y, c.High.Y) + c.Reach,
+                    Math.Abs(c.High.Y - c.Low.Y) < 1e-6 * (c.High.Z - c.Low.Z))).ToArray();
 
         List<(Vector3 A, Vector3 B, double Phi)> Flats(RunBar r) => lying.TryGetValue(r, out var flats) ? flats
             : lying[r] = topBends.Where(c => Math.Max(c.A.X, c.B.X) > r.S0 - 0.1 && Math.Min(c.A.X, c.B.X) < r.S1 + 0.1).ToList();
@@ -711,7 +729,12 @@ public sealed partial class ConcreteMemberDesigner
             depths.AddRange(Across(r).SelectMany(c => new[] { c.A.Z, c.B.Z }.Select(cz => r.Up * (cz - r.Z0) + (bar.Phi + c.Phi) / 2)).Where(d => d > r.IdealDepth && d < r.IdealDepth + 2 * bar.Pitch));
             depths = [.. depths.DistinctBy(d => Math.Round(d, 4)).Order()];
             var best = (Cost: double.MaxValue, Y: bar.Y, Depth: bar.Depth, Retreat: (0.0, 0.0));
-            var ys = new List<double>();
+            var ys = new List<(double Away, int Order, double Y)>();
+            // Posições já na lista, de centésimo em centésimo de milímetro: a marca da vez, para não limpar a tabela a cada altura.
+            var lowest = (int)Math.Round(bar.Low * 1e5) - 1;
+            if ((int)Math.Round(bar.High * 1e5) - lowest + 2 is var size && size > marks.Length)
+                marks = new int[size];
+            var (left, right) = (Math.Min(r.At(bar.Low, 0).Y, r.At(bar.High, 0).Y) - 1e-3, Math.Max(r.At(bar.Low, 0).Y, r.At(bar.High, 0).Y) + 1e-3);
             blocker = null;
             foreach (var retreat in Retreats(r))
             foreach (var depth in depths)
@@ -722,13 +745,18 @@ public sealed partial class ConcreteMemberDesigner
                 // O custo só muda de rumo na posição da grade, nas laterais e onde a barra encosta em outra ou fica à folga dela.
                 var z = r.At(0, depth).Z;
                 ys.Clear();
+                mark++;
                 Try(r.IdealY);
                 Try(bar.Low);
                 Try(bar.High);
                 void Try(double y)
                 {
-                    if (y >= bar.Low - 1e-9 && y <= bar.High + 1e-9)
-                        ys.Add(y);
+                    if (!(y >= bar.Low - 1e-9 && y <= bar.High + 1e-9))
+                        return;
+                    ref var last = ref marks[(int)Math.Round(y * 1e5) - lowest];
+                    if (last != mark)
+                        ys.Add((Math.Abs(y - r.IdealY), ys.Count, y));
+                    last = mark;
                 }
 
                 void Beside(double y, double phi, double away)
@@ -761,8 +789,10 @@ public sealed partial class ConcreteMemberDesigner
                         Beside(free[^1], SideBar, 0);
                     }
 
-                foreach (var c in Posts(r))
+                foreach (ref readonly var c in Posts(r).AsSpan())
                 {
+                    if (c.Plumb && (c.From > right || c.To < left))
+                        continue;
                     Beside(Along(c.Low, c.High, z).Y, c.Phi, 0);
                     foreach (var (s, length) in r.Legs)
                         if (Along(c.Low, c.High, z + r.Up * length / 2) is var q)
@@ -776,7 +806,8 @@ public sealed partial class ConcreteMemberDesigner
                         Beside(c.A.Y, c.Phi, 0);
                 }
 
-                foreach (var y in ys.DistinctBy(y => Math.Round(y, 5)).OrderBy(y => Math.Abs(y - r.IdealY)))
+                ys.Sort(); // da mais perto da grade para a mais longe; no empate, a que entrou antes
+                foreach (var (_, _, y) in ys)
                 {
                     if (Leaving(r, y, depth) >= best.Cost)
                         break;
@@ -839,8 +870,10 @@ public sealed partial class ConcreteMemberDesigner
                         cost += Tight;
             }
 
-            foreach (var c in Posts(r))
+            foreach (ref readonly var c in Posts(r).AsSpan())
             {
+                if (at.Y < c.From || at.Y > c.To)
+                    continue;
                 if (cost >= limit)
                     return cost;
                 var reach = (r.Bar.Phi + c.Phi) / 2;
@@ -877,6 +910,8 @@ public sealed partial class ConcreteMemberDesigner
             // O par igual fica na mesma camada: uma sobre a outra, as duas saíam do canto, que ia para a barra avulsa.
             if (Math.Abs(dz) > 0.005 && SameRow(r, o))
                 cost += Leg;
+            if (Math.Abs(dy) >= reach + need)
+                return cost; // longe na largura: nem lado a lado nem pelas pernas uma alcança a outra
             if (overlap > 1e-6)
             {
                 var d = Math.Sqrt(dy * dy + dz * dz);

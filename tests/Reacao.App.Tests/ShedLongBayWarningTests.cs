@@ -34,6 +34,48 @@ public sealed class ShedLongBayWarningTests : IDisposable
         Assert.True(warned == g.Summary.Contains(warning), g.Summary);
     }
 
+    // Módulo de 8 m: nenhuma Ue do catálogo atende como terça (a mais pesada, Ue 300 x 85 x 25 x 6,30, a 128 % na flecha,
+    // galpão da galeria com vento de 30 m/s). O gerador propõe terça e longarina laminadas, W 150 x 22,5, a que a troca pelo
+    // mais leve escolhe; voltando a 7,5 m, volta a Ue. A escolha do usuário fica.
+    [Fact]
+    public void Long_bay_swaps_the_default_purlin_for_a_rolled_one()
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        var (purlin, girt) = (g.PurlinSection!.Name, g.GirtSection!.Name);
+        g.ShedBaysText = "4x8";
+        Assert.Equal(("W 150 x 22,5", "W 150 x 22,5"), (g.PurlinSection!.Name, g.GirtSection!.Name));
+        g.ShedBaysText = "4x7,5";
+        Assert.Equal((purlin, girt), (g.PurlinSection!.Name, g.GirtSection!.Name));
+
+        g.PurlinSection = ProfileCatalogs.FindAll("Ue 300 x 100 x 25 x 4,75").First(p => p.Designation == "Ue 300 x 100 x 25 x 4,75").ToCoreSection();
+        g.ShedBaysText = "4x8";
+        Assert.Equal("Ue 300 x 100 x 25 x 4,75", g.PurlinSection!.Name);
+    }
+
+    [Fact]
+    public async Task Shed_with_8_m_bays_passes_every_check()
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        g.ShedBaysText = "4x8";
+        Assert.True(g.Generate(), g.Summary);
+        Assert.True(vm.Registry.Run("loads.wind"));
+        vm.Wind!.V0 = "30";
+        vm.Wind.GenerateCommand.Execute(null);
+        await vm.RunAnalysisAsync();
+        await vm.OpenMemberChecksAsync();
+        var failing = vm.MemberChecks!.Rows.Where(r => r.Result.Status != Reacao.Codes.Design.CheckStatus.Ok)
+            .Select(r => $"{r.Section} {r.Result.Status} {r.Governing} {r.Result.Utilization:P0}").Distinct().ToList();
+        Assert.True(failing.Count == 0, string.Join(" · ", failing));
+    }
+
     // Terças a até 2,55 m e longarinas a até 2,2 m, como no galpão da galeria, e duas linhas de corrente acima de 6,5 m de
     // módulo, enquanto o usuário não mexe na contagem. Vão de 30 m (água de 15,07 m): 6 trechos; pé-direito de 12 m: 6.
     [Fact]

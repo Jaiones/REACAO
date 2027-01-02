@@ -36,6 +36,26 @@ public sealed class WindHelpTests : IDisposable
     [InlineData(-30.0, -10.0, null)] // Atlântico
     public void Map_finds_the_state_of_a_point(double lon, double lat, string? uf) => Assert.Equal(uf, BrazilMap.StateAt(lon, lat));
 
+    // Prédio montado pela tela (02/01/2027): o V0 chega vazio e o usuário precisa saber onde clicar. A lista de capitais
+    // marca o ponto e lê o V0 como o clique; toda capital cai dentro das isopletas (o contorno dos estados, grosseiro no
+    // litoral, deixa Belém, Salvador, Rio e outras fora: o nome vem da lista).
+    [Fact]
+    public void Every_capital_marks_its_state_and_reads_v0()
+    {
+        var w = Open();
+        Assert.Equal("", w.V0 ?? "");
+        Assert.Equal(27, w.Capitals.Count);
+        foreach (var c in w.Capitals)
+        {
+            w.Capital = c;
+            Assert.Equal(c.Value, w.MapMarker);
+            Assert.StartsWith(c.Label + ", latitude", w.MapPlace, StringComparison.Ordinal);
+            var v0 = Nbr6123.Edition2023.BasicSpeedAt(c.Value.Lon, c.Value.Lat);
+            Assert.True(v0 is not null, c.Label);
+            Assert.Equal(v0!.Value.ToString("0.#", _s.L.Culture), w.V0);
+        }
+    }
+
     [Fact]
     public void Click_on_the_map_marks_the_place()
     {

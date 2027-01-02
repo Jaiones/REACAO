@@ -46,7 +46,20 @@ public sealed class ResultDesignForces : IDesignForces
     public ResultSet Set { get; }
 
     /// <inheritdoc/>
-    public object Analysis => Set;
+    public object Analysis => _levers is null ? Set : this;
+
+    // Pórtico das vigas alavanca experimentado no lugar do calculado.
+    private LeverFrames? _levers;
+
+    /// <inheritdoc/>
+    public IDesignForces? WithLeverHeight(int foundation, double height)
+    {
+        if (LeverFrames.Of(Set).WithHeight(Set, foundation, height) is not { } levers)
+            return null;
+        var copy = (ResultDesignForces)MemberwiseClone();
+        (copy._levers, copy._stations, copy._stored) = (levers, new(), 0);
+        return copy;
+    }
 
     /// <inheritdoc/>
     public bool? SecondOrder => Set.SecondOrder;
@@ -194,7 +207,7 @@ public sealed class ResultDesignForces : IDesignForces
         var (piece, at) = result.Locate(memberId, x);
         var f = result.State!.InternalForcesAt(piece, at);
         if (combination is not null)
-            f = LeverFrames.Of(Set).Add(f, combination, piece, at);
+            f = (_levers ?? LeverFrames.Of(Set)).Add(f, combination, piece, at);
         var n = f.N;
         // Redução linear por cima da combinação: em P-Delta a parcela tirada é a de 1ª ordem do caso.
         if (combination is not null && _reduction.TryGetValue(piece, out var cuts) && _factors.TryGetValue(combination, out var factors))

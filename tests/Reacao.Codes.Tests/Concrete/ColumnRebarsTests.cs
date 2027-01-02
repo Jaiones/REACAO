@@ -230,6 +230,43 @@ public class ColumnRebarsTests
         Assert.All(edge, x => Assert.InRange(x.Points[0].X, 1 + 0.875 - 1.0, 1 + 0.875 + 1.0));
     }
 
+    // Pilar 20 × 20 com momento no pé; com a viga alavanca mais alta, o momento cai com o cubo da altura (0,35 m no modelo).
+    private sealed class LeverForces(double moment) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            [new SectionForces(0, -160, 0, 0, 0, moment, 0), new SectionForces(1.5, -160, 0, 0, 0, 0, 0), new SectionForces(3, -160, 0, 0, 0, 0, 0)];
+        public IDesignForces? WithLeverHeight(int foundation, double height) => foundation == 1 ? new LeverForces(moment * Math.Pow(0.35 / height, 3)) : null;
+    }
+
+    [Fact]
+    public void Column_that_does_not_anchor_gets_the_least_footing_or_lever_height_that_solves_it()
+    {
+        MemberCheckResult Run(double height, LeverSection? lever, double leverHeight = 0.35, Reacao.Codes.Concrete.Detailing.AdoptedBars? saved = null)
+        {
+            var model = Model(new RectangleSection(0.20, 0.20).ToCoreSection());
+            model.Foundations = [new Foundation(1, lever is null ? FoundationKind.Footing : FoundationKind.EdgeFooting, [new FoundationColumn(1, 0.2, 0.2)], 1.0, 1.0, height, 0.05, 25_000) { SoilPressure = 300, LeverBeam = lever }];
+            if (saved is { } bars)
+                model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(bars.Count, bars.Diameter) }];
+            var forces = new LeverForces(24).WithLeverHeight(1, leverHeight)!;
+            return ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, forces), model, forces, []).Single();
+        }
+
+        static bool Anchors(MemberCheckResult r) => r.Checks.All(c => c.Id != "ANCORAGEM_FUNDACAO");
+        static string? Way(MemberCheckResult r) => r.Notes.SingleOrDefault(n => n.Id == "PILAR_ANCORAGEM")?.Message;
+
+        // A força bruta, de 5 em 5 cm, dá as alturas que a nota tem de dizer.
+        var footing = Enumerable.Range(6, 20).Select(i => 0.05 * i).First(h => Anchors(Run(h, null)));
+        var lever = Enumerable.Range(8, 20).Select(i => 0.05 * i).First(h => Anchors(Run(0.25, new(0.20, 0.35), h)));
+        Assert.Contains($"fundação 1 com {100 * footing:0} cm de altura (hoje 25). Mude a peça", Way(Run(0.25, null)));
+        var both = Way(Run(0.25, new(0.20, 0.35)))!;
+        Assert.Contains($"fundação 1 com {100 * footing:0} cm de altura (hoje 25); ou viga alavanca da fundação 1 com {100 * lever:0} cm de altura (hoje 35)", both);
+        Assert.Contains("o gancho do pé não conta", both);
+        Assert.Null(Way(Run(footing, null)));
+        // Barras gravadas grossas numa sapata em que as automáticas ancoram: a saída é apagá-las.
+        Assert.Contains("apague as barras gravadas", Way(Run(footing, null, saved: new(4, 0.020))));
+    }
+
     [Theory]
     [InlineData(0.25, false)]
     [InlineData(0.60, true)]
@@ -249,12 +286,6 @@ public class ColumnRebarsTests
         Assert.Equal(height - 0.0725, check.Provided, 9);
         Assert.Equal(ok, check.Ok);
         Assert.Equal(!ok, check.Title.Contains($"com estas barras ancora com {100 * ConcreteMemberDesigner.HeightToAnchor(model.Foundations[0], check.Required + 0.0225):0} cm", StringComparison.Ordinal));
-        // Na divisa com viga alavanca, o aviso diz também que ela, mais alta, alivia o pilar; sem ela, não.
-        Assert.DoesNotContain("viga alavanca", check.Title);
-        model.Foundations = [model.Foundations[0] with { Kind = FoundationKind.EdgeFooting, LeverBeam = new(0.25, 0.35) }];
-        Assert.Equal(!ok, ConcreteMemberDesigner.DetailColumn(model, 1, new Forces(), new Reacao.Codes.Concrete.Detailing.AdoptedBars(6, 0.012))!.Checks
-            .Single(x => x.Id == "ANCORAGEM_FUNDACAO").Title.Contains("vem da viga alavanca (25 × 35 cm): uma viga mais alta", StringComparison.Ordinal));
-        model.Foundations = [model.Foundations[0] with { Kind = FoundationKind.Footing, LeverBeam = null }];
         // O ajuste automático parte da altura que ancora: a menor de 5 em 5 cm a partir da gravada.
         model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012) }];
         var starters = ConcreteMemberDesigner.StarterHeight(model, model.Foundations[0], new Forces());
