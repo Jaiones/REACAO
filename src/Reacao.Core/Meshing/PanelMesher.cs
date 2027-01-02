@@ -372,7 +372,8 @@ public static class PanelMesher
         PanelProperties properties,
         IReadOnlyList<IReadOnlyList<Vector3>>? openings = null,
         IReadOnlyList<Vector3>? through = null,
-        double tolerance = 1e-6)
+        double tolerance = 1e-6,
+        IReadOnlyList<Vector3>? refine = null)
     {
         if (outline.Count < 3)
         {
@@ -535,6 +536,37 @@ public static class PanelMesher
 
         var fixedCount = points.Count;
 
+        // Anéis de nós em volta de cada ponto de refino (pilar): a meia malha, um quarto, ... até 12,5 cm, oito nós por anel.
+        // A grade regular fica longe deles, e o nó que cairia fora da placa ou colado ao contorno é dispensado.
+        var centers = (refine ?? Array.Empty<Vector3>()).Select(Flat).Where(c => InDomain(c.U, c.V) || DistanceToBoundary(c.U, c.V) <= tolerance).ToList();
+        var radii = new List<double> { maxSize / 2 };
+        while (radii[^1] / 2 >= 0.125 - 1e-9)
+        {
+            radii.Add(radii[^1] / 2);
+        }
+
+        foreach (var (cu, cv) in centers)
+        {
+            for (var ring = 0; ring < radii.Count; ring++)
+            {
+                var r = radii[ring];
+                for (var k = 0; k < 8; k++)
+                {
+                    // Anéis alternados meio passo girados: os triângulos entre eles ficam mais perto do equilátero.
+                    // Raio alternado 6 % para fora e para dentro: oito pontos num círculo deixavam o Delaunay escolher a diagonal
+                    // pelo arredondamento, e a cópia girada da laje saía com outra malha.
+                    var angle = (k + (ring % 2) * 0.5) * Math.PI / 4;
+                    var radius = r * (k % 2 == 0 ? 1.06 : 0.94);
+                    var (pu, pv) = (cu + radius * Math.Cos(angle), cv + radius * Math.Sin(angle));
+                    if (InDomain(pu, pv) && DistanceToBoundary(pu, pv) > 0.35 * r
+                        && points.All(q => Math.Abs(q.U - pu) + Math.Abs(q.V - pv) > 0.35 * r))
+                    {
+                        points.Add((pu, pv));
+                    }
+                }
+            }
+        }
+
         // Interior: arranjo triangular (linhas alternadas deslocadas de meio passo).
         double minU = loops[0].Min(q => q.U), maxU = loops[0].Max(q => q.U), minV = loops[0].Min(q => q.V), maxV = loops[0].Max(q => q.V);
         var rowHeight = maxSize * Math.Sqrt(3) / 2;
@@ -556,6 +588,11 @@ public static class PanelMesher
                 for (var i = boundaryCount; i < fixedCount && !close; i++)
                 {
                     close = Math.Sqrt(Math.Pow(points[i].U - pu, 2) + Math.Pow(points[i].V - pv, 2)) < 0.5 * maxSize;
+                }
+
+                foreach (var (cu, cv) in centers)
+                {
+                    close |= Math.Sqrt(Math.Pow(cu - pu, 2) + Math.Pow(cv - pv, 2)) < 0.75 * maxSize;
                 }
 
                 if (!close)
