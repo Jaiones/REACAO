@@ -13,21 +13,23 @@ public sealed partial class SectionReviewRowViewModel(SectionReviewRow row) : Ob
     public SectionReviewRow Row { get; } = row;
 
     [ObservableProperty]
-    private bool _include = row.Ok && row.Before != row.After;
+    private bool _include = row.Ok && (row.Before != row.After || row.Torsion is not null);
 
-    public bool CanInclude => Row.Before != Row.After;
+    public bool CanInclude => Row.Before != Row.After || Row.Torsion is not null;
 
     public string Name => Localizer.Instance.Format(Row.Column ? "secreview.column" : "secreview.beam", Row.Member);
 
     public string Before => Row.Before;
 
-    public string After => Row.After;
+    public string After => Row.Torsion is null ? Row.After : Localizer.Instance.Format("secreview.torsionNeglected", Row.After);
 
     public string UtilizationBefore => Row.UtilizationBefore.ToString("0.00", Localizer.Instance.Culture) + (Row.GoverningBefore is { } g ? $" ({g})" : "");
 
     public string UtilizationAfter => (Row.UtilizationAfter?.ToString("0.00", Localizer.Instance.Culture) ?? "—") + (!Row.Ok && Row.GoverningAfter is { } g ? $" ({g})" : "");
 
-    public string Status => Localizer.Instance[Row.Ok ? "secreview.status.ok" : Row.Before == Row.After ? "secreview.status.none" : "secreview.status.still"];
+    public string Status => Localizer.Instance[Row.Ok ? (Row.Torsion is null ? "secreview.status.ok" : "secreview.status.compatibility")
+        : Row.Equilibrium ? "secreview.status.equilibrium"
+        : Row.Before == Row.After ? "secreview.status.none" : "secreview.status.still"];
 }
 
 /// <summary>
