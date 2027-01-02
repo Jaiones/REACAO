@@ -192,6 +192,18 @@ public static class ConcreteCriteriaKeys
     /// <summary>Largura do contato entre a viga pré-moldada e a capa, em m, de 0,05 a 3; ausente = a largura da alma.</summary>
     public const string InterfaceWidth = "concrete.beam.interfaceWidth";
 
+    /// <summary>Altura do consolo do pilar que recebe a ponta rotulada da viga, em m, de 0,15 a 2; ausente = sem consolo.</summary>
+    public const string CorbelHeight = "concrete.beam.corbelHeight";
+
+    /// <summary>Da face do pilar ao eixo do aparelho de apoio no consolo, em m, de 0,05 a 1; ausente = 0,10.</summary>
+    public const string CorbelDistance = "concrete.beam.corbelDistance";
+
+    /// <summary>Comprimento do aparelho de apoio na direção da viga, em m, de 0,05 a 0,5; ausente = 0,10.</summary>
+    public const string CorbelBearing = "concrete.beam.corbelBearing";
+
+    /// <summary>Tipo de apoio sobre o consolo, de 1 a 6, na ordem de <see cref="Corbels.CorbelSupport"/>; ausente = 3, elastômero.</summary>
+    public const string CorbelSupport = "concrete.beam.corbelSupport";
+
     /// <summary>δ do momento negativo das vigas nos pilares internos, de 0,75 a 1 (14.6.4.3); ausente = 1, sem redistribuição.</summary>
     public const string Redistribution = "concrete.redistribution";
 
@@ -390,6 +402,18 @@ public static class ConcreteCriteriaFields
             Precast(ConcreteCriteriaKeys.InterfaceWidth, "Viga com capa: largura do contato", "Composite beam: contact width", "m",
                 "Largura em que a capa encosta na peça pré-moldada. Menor que a da viga quando as lajes prontas se apoiam em cima dela. Vazio: a largura da alma.",
                 "Width over which the topping touches the precast part. Less than the beam width when precast slabs sit on it. Empty: the web width.", "6.3.3", "Tabela 10"),
+            Precast(ConcreteCriteriaKeys.CorbelHeight, "Consolo: altura na face do pilar", "Corbel: height at the column face", "m",
+                "Altura do consolo do pilar em que a viga se apoia, com a largura da viga. Verifica o consolo com a reação da ponta rotulada da viga e escolhe as barras dele. Vazio: sem consolo.",
+                "Height of the column corbel the beam sits on, as wide as the beam. Checks the corbel with the reaction of the hinged beam end and picks its bars. Empty: no corbel.", "7.3"),
+            Precast(ConcreteCriteriaKeys.CorbelDistance, "Consolo: da face do pilar ao eixo do apoio", "Corbel: column face to bearing axis", "m",
+                "Distância da carga à face do pilar. \"Apoiar em consolo\", na janela Liberações, leva a rótula da viga até ela, para a reação dar momento no pilar. Vazio: 0,10 m.",
+                "Distance from the load to the column face. \"Seat on corbel\", in the Releases window, moves the beam hinge there, so the reaction bends the column. Empty: 0.10 m.", "7.3.2"),
+            Precast(ConcreteCriteriaKeys.CorbelBearing, "Consolo: comprimento do aparelho de apoio", "Corbel: bearing length", "m",
+                "Comprimento do aparelho na direção da viga, para a pressão no consolo e o comprimento dele. Vazio: 0,10 m.",
+                "Bearing length along the beam, for the pressure on the corbel and its length. Empty: 0.10 m.", "7.3.3"),
+            Precast(ConcreteCriteriaKeys.CorbelSupport, "Consolo: tipo de apoio (1 a 6)", "Corbel: support type (1 to 6)", "tipo",
+                "1 junta a seco, 2 argamassa, 3 elastômero, 4 PTFE, 5 chapa com chapa, 6 concreto com chapa. Dá a força horizontal mínima no consolo. Vazio: 3.",
+                "1 dry joint, 2 mortar, 3 elastomer, 4 PTFE, 5 steel on steel, 6 concrete on steel. Sets the least horizontal force on the corbel. Empty: 3.", "7.3.9"),
         ];
 
         var windSoil = new CriteriaField(

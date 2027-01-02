@@ -111,6 +111,5 @@
   "design.section.norm": "Norma",
   "design.norm.default": "padrão",
   "design.norm.note": "Campos da norma do material que valem só para as barras escolhidas, por cima do critério do tipo. Vazio volta ao valor do critério.",
-  "design.norm.unlinked": "Ligue as barras a um critério (aba Tipo) para mudar estes campos.",
   "edit.memberOptions": "campos da norma na barra"
 }
