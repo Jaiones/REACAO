@@ -139,27 +139,39 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             if (result.Code == SteelDesignCode.Nbr8800 && Profile(member.Section) is var (shapeOf, _)
                 && shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.MonosymmetricI or ProfileShape.TaperedFlangeI or ProfileShape.TaperedFlangeChannel)
             {
-                // Forças localizadas (5.7) nos nós das pontas: só o I de mesas paralelas em pé, simples.
-                if (shapeOf.Shape == ProfileShape.ParallelFlangeI && member.Section.AxisOnLocalY != SectionAxis.Y && member.Section.Profile?.Arrangement is null
-                    && SteelGrades.Of(member.Material) is { } grade && LocalI(member.Section) is { } li)
+                // Forças localizadas (5.7) nos nós das pontas e no vão: o I simples em pé. No U e no I monossimétrico a mesma
+                // busca só diz se alguma mesa recebe força: sem nenhuma, não há o que verificar nem pendência.
+                var verified = shapeOf.Shape is ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeI;
+                var reached = true;
+                if (member.Section.AxisOnLocalY != SectionAxis.Y && SteelGrades.Of(member.Material) is { } grade && (LocalI(member.Section) ?? Silhouette(member.Section)) is { } li)
                 {
                     var bearing = model.EffectiveDesignOptions(member).TryGetValue(ColdFormedKeys.BearingLength, out var bl)
                         && double.TryParse(bl, NumberStyles.Float, CultureInfo.InvariantCulture, out var bv) && bv > 0 ? bv : 0;
                     var (lc, ln) = LocalForcesAtNodes.Check(model, member, li, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus),
                         slack ? new TensionOnlyForces(forces) : forces, ultimate, bearing, LocalI);
-                    local.AddRange(lc);
-                    notes.AddRange(ln);
+                    reached = lc.Count > 0 || ln.Count > 0;
+                    if (verified)
+                    {
+                        local.AddRange(lc);
+                        notes.AddRange(ln);
+                    }
+
                     if (LocalForcesAtNodes.InSpan(model, member, li, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus), forces, ultimate) is var (sc, sn))
                     {
-                        local.AddRange(sc);
-                        notes.AddRange(sn);
+                        reached |= sc.Count > 0;
+                        if (verified)
+                        {
+                            local.AddRange(sc);
+                            notes.AddRange(sn);
+                        }
+
                         spanChecked = true;
                     }
                 }
 
                 if (!spanChecked && model.LoadCases.Any(lc => lc.PointLoads.Any(l => l.Member.Id == member.Id)))
                     notes.Add(new(CriteriaIssueKind.Note, PendingChecks.LocalForcesUnchecked, "Forças localizadas na alma e na mesa (5.7) das cargas concentradas no meio da barra não verificadas: a barra verifica só as dos nós das pontas (apoio, pilar, terça, joelho).", Nbr8800.Ref("5.7")));
-                else if (local.Count == 0 && !(shapeOf.Shape == ProfileShape.ParallelFlangeI && member.Section.AxisOnLocalY != SectionAxis.Y && member.Section.Profile?.Arrangement is null))
+                else if (reached && !(verified && member.Section.AxisOnLocalY != SectionAxis.Y && member.Section.Profile?.Arrangement is null))
                     notes.Add(new(CriteriaIssueKind.Note, PendingChecks.LocalForcesUnchecked, "Forças localizadas na alma e na mesa (5.7) não verificadas neste perfil: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
             }
 
@@ -2565,11 +2577,37 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         return mass > 0 ? mass : null;
     }
 
-    /// <summary>Perfil I de mesas paralelas do catálogo nas cotas da NBR 8800 (h entre os raios); nulo nas demais seções.</summary>
-    private static ISection? LocalI(Section section) =>
-        Profile(section) is ({ Shape: ProfileShape.ParallelFlangeI, Section: CatalogI ci } p, var f) && section.Profile?.Arrangement is null
-            ? new ISection(ci.D, ci.Bf, ci.Tf, ci.Tw, ci.D - 2 * ci.Tf - 2 * ci.R, p.Properties.Area, p.Properties.Ix, p.Properties.Iy, p.Properties.J, p.Properties.Wx, p.Properties.Zx, f.Fabrication == Fabrication.Welded)
-            : null;
+    /// <summary>
+    /// Perfil I do catálogo nas cotas da NBR 8800 (h entre os raios; mesa inclinada com a espessura média, a t_f das tabelas);
+    /// nulo nas demais seções.
+    /// </summary>
+    private static ISection? LocalI(Section section)
+    {
+        if (section.Profile?.Arrangement is not null || Profile(section) is not var (p, f))
+            return null;
+        ISection Of(double d, double bf, double tf, double tw, double r) => new(d, bf, tf, tw, d - 2 * tf - 2 * r, p.Properties.Area, p.Properties.Ix, p.Properties.Iy,
+            p.Properties.J, p.Properties.Wx, p.Properties.Zx, f.Fabrication == Fabrication.Welded);
+        return p.Section switch
+        {
+            CatalogI i when p.Shape == ProfileShape.ParallelFlangeI => Of(i.D, i.Bf, i.Tf, i.Tw, i.R),
+            TaperedISection t => Of(t.D, t.Bf, t.Tf, t.Tw, t.RootRadius),
+            _ => null,
+        };
+    }
+
+    /// <summary>U e I monossimétrico como um I de mesmas cotas, só para achar as forças nas mesas: as resistências de 5.7 não valem para eles.</summary>
+    private static ISection? Silhouette(Section section)
+    {
+        if (section.Profile?.Arrangement is not null || Profile(section) is not var (p, _))
+            return null;
+        ISection Of(double d, double bf, double tf, double tw) => new(d, bf, tf, tw, d - 2 * tf, p.Properties.Area, p.Properties.Ix, p.Properties.Iy, p.Properties.J, p.Properties.Wx, p.Properties.Zx);
+        return p.Section switch
+        {
+            TaperedChannelSection u => Of(u.D, u.Bf, u.Tf, u.Tw),
+            MonosymmetricISection m => Of(m.D, Math.Min(m.Bfs, m.Bfi), Math.Min(m.Tfs, m.Tfi), m.Tw),
+            _ => null,
+        };
+    }
 
     /// <summary>A norma que verifica a barra de aço desta seção; nula sem perfil de catálogo.</summary>
     public static SteelDesignCode? CodeOf(Section section) =>
