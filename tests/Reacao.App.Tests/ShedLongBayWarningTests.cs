@@ -34,6 +34,43 @@ public sealed class ShedLongBayWarningTests : IDisposable
         Assert.True(warned == g.Summary.Contains(warning), g.Summary);
     }
 
+    // Terças a até 2,55 m e longarinas a até 2,2 m, como no galpão da galeria, e duas linhas de corrente acima de 6,5 m de
+    // módulo, enquanto o usuário não mexe na contagem. Vão de 30 m (água de 15,07 m): 6 trechos; pé-direito de 12 m: 6.
+    [Fact]
+    public void Purlin_girt_and_sag_rod_counts_follow_the_size_until_edited()
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.Equal(("4", "3", "1"), (g.ShedPurlinsText, g.ShedGirtsText, g.ShedSagRodsText));
+        g.ShedSpanText = "30";
+        g.ShedEaveText = "12";
+        g.ShedRidgeText = "13,5";
+        g.ShedBaysText = "4x8";
+        Assert.Equal(("6", "6", "2"), (g.ShedPurlinsText, g.ShedGirtsText, g.ShedSagRodsText));
+        Assert.Contains(_s.L["gen.shed.warn.defaults"], g.Summary, StringComparison.Ordinal);
+        g.ShedPurlinsText = "5";
+        g.ShedSpanText = "20";
+        Assert.Equal("5", g.ShedPurlinsText);
+    }
+
+    [Fact]
+    public void Default_sections_beyond_the_gallery_sizes_are_flagged()
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.DoesNotContain(_s.L["gen.shed.warn.defaults"], g.Summary, StringComparison.Ordinal);
+        g.Kind = g.Kinds.Single(k => k.Key == "space");
+        Assert.DoesNotContain(_s.L["gen.warn.defaults"], g.Summary, StringComparison.Ordinal);
+        g.SpansText = "3x9";
+        Assert.Contains(_s.L["gen.warn.defaults"], g.Summary, StringComparison.Ordinal);
+    }
+
     // NBR 6120:2019, 6.4: a partir de 5 % de inclinação o empoçamento do Anexo D está dispensado. Vão de 20 m.
     [Theory]
     [InlineData("6,4", false, true)]  // 4 % em duas águas
