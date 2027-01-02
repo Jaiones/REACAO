@@ -187,10 +187,12 @@ public static partial class OpenSeesExporter
     /// </summary>
     private const int ReacaoFoundationSegments = 32;
 
-    /// <param name="Springs">Molas da base elástica: uma por par de nós (i ≤ j), na ordem de <see cref="ShellPairs"/>; vazio sem base.</param>
+    /// <param name="Springs">Molas da base elástica: uma por par de nós (i ≤ j), na ordem de <see cref="PairsOf"/>; vazio sem base.</param>
     private sealed record ShellPlan(ShellElement Shell, int Tag, int Section, int[] Springs);
 
     private static readonly (int I, int J)[] ShellPairs = { (0, 0), (1, 1), (2, 2), (3, 3), (0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3) };
+
+    private static (int I, int J)[] PairsOf(ShellElement s) => ShellPairs.Where(p => p.J < s.Nodes.Count).ToArray();
 
     private sealed record SolidPlan(SolidElement Solid, int Tag, int Material);
 
@@ -1218,19 +1220,14 @@ public static partial class OpenSeesExporter
                     Block("casca triangular com torção reduzida", "No triângulo do Reação o fator de torção quase não vale (aviso NERVURADA_EM_TRIANGULOS) e no do OpenSees vale: a diferença seria do elemento.", me);
                 }
 
-                if (s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both)
-                {
-                    Block("casca sobre base elástica de um só sentido", "O Reação descola o elemento inteiro pelo deslocamento médio; a ponte exporta só a base que age nos dois sentidos.", me);
-                }
-
                 if (s.ThinPlate)
                 {
                     Block("casca de placa fina (Kirchhoff)", "Os elementos de placa fina do OpenSees (ShellDKGQ, ShellDKGT) têm outra membrana; a ponte exporta só a casca de Mindlin.", me);
                 }
 
-                if (s.IsTriangle && (_analyses.Any(a => a is BucklingRequest) || s.FoundationModulus > 0))
+                if (s.IsTriangle && _analyses.Any(a => a is BucklingRequest))
                 {
-                    Block("casca triangular na flambagem ou sobre base elástica", "A rigidez geométrica e a base que a ponte monta são do quadrilátero; o triângulo (ASDShellT3) passa nas outras análises.", me);
+                    Block("casca triangular na flambagem", "A rigidez geométrica que a ponte monta é do quadrilátero; o triângulo (ASDShellT3) passa nas outras análises.", me);
                 }
 
                 if (BlockCount != before)
@@ -1254,7 +1251,7 @@ public static partial class OpenSeesExporter
                 var springs = Array.Empty<int>();
                 if (s.FoundationModulus > 0)
                 {
-                    springs = ShellPairs.Select(_ => _nextElementTag++).ToArray();
+                    springs = PairsOf(s).Select(_ => _nextElementTag++).ToArray();
                     foreach (var n in s.Nodes.Where(n => !_shellGround.ContainsKey(n.Id)))
                     {
                         _shellGround[n.Id] = _nextNodeTag++;

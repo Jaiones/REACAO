@@ -870,9 +870,12 @@ public static partial class ProjectMemorial
 
         if (SlabChecks.RaftSoil(model, set) is { Count: > 0 } rafts)
         {
-            tables.Add(new MemorialTable("Radier: tensão no solo nas combinações de serviço, com base de Winkler que só empurra, e área comprimida de pelo menos 2/3 da base (ABNT NBR 6122:2019, 7.6.2)",
-                ["Laje", "k (kN/m³)", "Combinação", "σmáx (kN/m²)", "σadm (kN/m²)", "Ponto x; y (m)", "Recalque (mm)", "Área comprimida", "Situação"],
-                rafts.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(model.Plates.First(p => p.Id == r.Plate).FoundationModulus!.Value, "0.#"), r.Combination,
+            Plate Raft(RaftSoilRow r) => model.Plates.First(p => p.Id == r.Plate);
+            tables.Add(new MemorialTable("Radier: tensão no solo nas combinações de serviço, com base de Winkler que só empurra, e área comprimida de pelo menos 2/3 da base (ABNT NBR 6122:2019, 7.6.2)"
+                + (rafts.Any(r => SlabChecks.SoilModulusOrigin(Raft(r)).Contains("tabela", StringComparison.Ordinal)) ? $"; k pela {SoilSubgrade.ModulusSource}" : "")
+                + (rafts.Any(r => SlabChecks.SoilFromBorings(model.Foundations, Raft(r)) is { } b && Math.Abs(b.Allowable - (Raft(r).SoilPressure ?? 0)) < 0.5) ? $"; σadm pela sondagem, {SoilSubgrade.SptSource}" : ""),
+                ["Laje", "k (kN/m³)", "Origem de k", "Combinação", "σmáx (kN/m²)", "σadm (kN/m²)", "Ponto x; y (m)", "Recalque (mm)", "Área comprimida", "Situação"],
+                rafts.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(Raft(r).FoundationModulus!.Value, "0.#"), SlabChecks.SoilModulusOrigin(Raft(r)), r.Combination,
                     N(r.Pressure, "0.0"), r.Limit > 0 ? N(r.Limit, "0.0") : "—", $"{N(r.X)}; {N(r.Y)}", N(r.Settlement * 1000, "0.0"), $"{N(r.Contact * 100, "0")} %",
                     r.Error ?? (r.Ok ? "atende" : "NÃO ATENDE")]).ToList())
             {
@@ -971,7 +974,7 @@ public static partial class ProjectMemorial
             tables.Add(new MemorialTable("Punção nos pilares sem viga no nó",
                 ["Pilar", "Laje", "Posição", "Combinação", "FSd (kN)", "τSd / τRd2 em C (MPa)", "τSd / τRd1 em C' (MPa)", "Asw por contorno (cm²)", "Conectores", "Situação"],
                 punching.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [r.Column.ToString(PtBr), r.Plate.ToString(PtBr), "", "", "", "", "", "", "", e] :
-                    [r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),
+                    [r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, N(r.Fsd, "0.#") + (r.PileRelief > 0 ? $" − {N(r.PileRelief, "0.#")} (estacas)" : "") + (r.SoilRelief > 0 ? $" − {N(r.SoilRelief, "0.#")} (solo)" : ""),
                     $"{N(r.Result.TauSdC / 1000, "0.00")} / {N(r.Result.TauRd2 / 1000, "0.00")}",
                     $"{N(r.Result.TauSdC1 / 1000, "0.00")} / {N(r.Result.TauRd1 / 1000, "0.00")}",
                     r.Result.NeedsReinforcement ? Cm2(r.Result.AswRequired) : "—",
