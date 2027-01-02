@@ -13,11 +13,10 @@ public sealed partial class ConcreteMemberDesigner
     private static bool BySection(string id) => !id.StartsWith("DESLOCAMENTO_", StringComparison.Ordinal) && !id.StartsWith("ANCORAGEM_", StringComparison.Ordinal);
 
     /// <summary>
-    /// Nota do pilar retangular ou circular que não passa: a menor seção, de 5 em 5 cm, que atende às mesmas verificações com os mesmos
-    /// esforços e armadura automática, e a menor que mantém um dos lados. Entram também os limites do
+    /// Nota do pilar retangular ou circular que não passa: a menor seção, de 5 em 5 cm, que atende às mesmas verificações com armadura
+    /// automática e o momento que ela atrai (<see cref="StifferColumnForces"/>), e a menor que mantém um dos lados. Entram também os limites do
     /// detalhamento (bitola, armadura máxima e emenda); a ancoragem, não. Com armadura gravada, primeiro diz se a seção de hoje atende com
     /// a automática. Nulo quando o pilar passa ou o problema não é da seção (deslocamento do prédio, ancoragem, dados que faltam).
-    /// shortcut: os esforços são os do cálculo feito; a seção maior atrai mais momento, e a nota manda calcular de novo.
     /// </summary>
     private static CriteriaIssue? LargerColumn(StructuralModel model, Member m, MemberCheckResult r, IDesignForces forces) =>
         r.Checks.Any(c => c.Utilization > 1 && BySection(c.Id)) || r.Notes.Any(n => SectionRefusals.Contains(n.Id)) ? SearchSection(model, m, r, forces, false).Note : null;
@@ -50,8 +49,10 @@ public sealed partial class ConcreteMemberDesigner
             var (area, iy, iz) = circle ? (Math.PI * y * y / 4, Math.PI * Math.Pow(y, 4) / 64, Math.PI * Math.Pow(y, 4) / 64) : (y * z, y * z * z * z / 12, z * y * y * y / 12);
             var other = m.WithSection(new Section(Size(y, z), area, iy, iz, 0) { Bounds = new SectionBounds(-y / 2, y / 2, -z / 2, z / 2) });
             var trial = model.WithMember(other);
-            return CheckMember(trial, other, forces, combinations).Status == CheckStatus.Ok
-                && ColumnFrame(trial, m.Id, forces)?.Detail.Checks.All(c => c.Ok || !anchored && !BySection(c.Id)) != false;
+            // Na seção de hoje os esforços são os do cálculo.
+            var moments = Math.Abs(y - b) < 1e-9 && Math.Abs(z - h) < 1e-9 ? forces : new StifferColumnForces(model, m, other.Section, forces);
+            return CheckMember(trial, other, moments, combinations).Status == CheckStatus.Ok
+                && ColumnFrame(trial, m.Id, moments)?.Detail.Checks.All(c => c.Ok || !anchored && !BySection(c.Id)) != false;
         }
 
         (CriteriaIssue?, string?) Note(string text, string? least = null) => (new(CriteriaIssueKind.Note, "PILAR_SECAO_MINIMA", text), least);
@@ -61,21 +62,8 @@ public sealed partial class ConcreteMemberDesigner
         // O lado de hoje e os múltiplos de 5 cm acima dele, até o dobro do maior lado (60 cm no mínimo).
         var top = Math.Max(2 * Math.Max(b, h), 0.60);
         double[] Sides(double from) => [from, .. Enumerable.Range(1, (int)Math.Round(top / 0.05)).Select(i => i * 0.05).Where(v => v > from + 1e-6)];
-        // Menor lado da lista que passa, por bissecção: a seção maior resiste mais com os mesmos esforços.
-        static double? Least(double[] sides, Func<double, bool> passes)
-        {
-            var (from, to) = (0, sides.Length);
-            while (from < to)
-            {
-                var middle = (from + to) / 2;
-                if (passes(sides[middle]))
-                    to = middle;
-                else
-                    from = middle + 1;
-            }
-
-            return from < sides.Length ? sides[from] : null;
-        }
+        // Menor lado da lista que passa, um a um: a seção maior resiste mais, mas também atrai mais momento, e uma que passa pode vir antes de outra que não passa.
+        static double? Least(double[] sides, Func<double, bool> passes) => sides.Cast<double?>().FirstOrDefault(v => passes(v!.Value));
 
         string found;
         (double Y, double Z) chosen;
@@ -111,7 +99,7 @@ public sealed partial class ConcreteMemberDesigner
 
         var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
         var below = model.Members.Any(o => o.Id != m.Id && (o.Start.Id == foot.Id || o.End.Id == foot.Id) && Above(model, o)?.Id == m.Id && model.EffectiveDesign(o).Role == MemberRole.Column);
-        return Note($"Este pilar de {Size(b, h)} não passa. Menor seção que atende com os mesmos esforços, de 5 em 5 cm: {found}. Troque a seção e calcule de novo, porque os esforços mudam com ela."
+        return Note($"Este pilar de {Size(b, h)} não passa. Menor seção que atende, de 5 em 5 cm, já com o momento a mais que um pilar mais rígido atrai (estimado): {found}. Troque a seção e calcule de novo para confirmar."
             + (below ? " Confira também o lance de baixo, que não deve ser menor." : "")
             + (!r.Checks.Any(c => c.Utilization > 1 && c.Id.StartsWith("ANCORAGEM_", StringComparison.Ordinal)) ? ""
                 : PassesAs(chosen.Y, chosen.Z, true) ? " Com ela as barras também ancoram." : " Com ela as barras ainda não ancoram: falta altura na fundação ou na viga."), found);
@@ -119,6 +107,6 @@ public sealed partial class ConcreteMemberDesigner
         // A taxa no pé do lance de cima usa a seção dele: aumentar só este não a baixa.
         string None() => Above(model, m) is { } up && r.Checks.Where(c => c.Utilization > 1 && BySection(c.Id)).All(c => c.Id == "AS_MAXIMA_EMENDA")
             ? $"O excesso de armadura na emenda é no pé do lance de cima (barra {up.Id}), e aumentar só este pilar de {Size(b, h)} não resolve: aumente o lance de cima, e este junto, e calcule de novo."
-            : $"Este pilar de {Size(b, h)} não passa, e nenhuma seção com lados até {Cm(top)} cm resolve com os mesmos esforços: reveja o travamento do pilar, as cargas e as peças que chegam nele.";
+            : $"Este pilar de {Size(b, h)} não passa, e nenhuma seção com lados até {Cm(top)} cm resolve, porque o pilar mais rígido também atrai mais momento: reveja o travamento do pilar, as cargas e as peças que chegam nele.";
     }
 }

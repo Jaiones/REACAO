@@ -61,6 +61,9 @@ public sealed class ResultDesignForces : IDesignForces
         return copy;
     }
 
+    public IReadOnlyList<Codes.Concrete.Foundations.FoundationLoad> FoundationLoads(StructuralModel model, Foundation foundation) =>
+        FoundationChecks.Loads(model, foundation, Set, this)(foundation.Columns[0].Node);
+
     /// <inheritdoc/>
     public bool? SecondOrder => Set.SecondOrder;
 
@@ -292,6 +295,9 @@ public sealed class ResultDesignForces : IDesignForces
     /// entre as pontas do grupo (ou da peça, ADR 00197): deslocamento menos o da corda no mesmo ponto, sem a parcela ao longo da corda.
     /// Amostra a linha elástica em L/20 de cada barra.
     /// </summary>
+    public CrackedDeflection? CrackedDeflection(StructuralModel document, int memberId, string combination) =>
+        CrackedGrid.Deflection(document, Set, memberId, combination);
+
     public double? Deflection(int memberId, string combination) => Measure(memberId, _states.GetValueOrDefault(combination).Result)?.Total;
 
     /// <summary>A flecha de <see cref="Deflection"/> projetada nos eixos locais z e y da barra (maior de cada um).</summary>

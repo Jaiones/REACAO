@@ -68,7 +68,7 @@ public sealed class PedestalTests
     public void Pedestal_bars_take_the_column_minimum_and_the_anchor_tension()
     {
         // 0,4 % de 55 × 43 cm = 9,46 cm²: 8 φ 12,5 (9,82 cm²) é o arranjo de menor área (12 φ 10 = 9,42 não chega).
-        var (bars, minimum, ta, tb, _) = FoundationDesigner.PedestalBars(0.55, 0.43, 0.05, [new("U", true, -41)]);
+        var (bars, minimum, ta, tb, _) = FoundationDesigner.PedestalBars(0.55, 0.43, 0.05, 25_000, 0.6, [new("U", true, -41)]);
         Assert.Equal(9.46e-4, minimum, 6);
         Assert.Equal((0.0125, 8), (bars.Diameter, bars.Count));
         // Só tração (chumbadores): metade em cada face, 20,5 kN.
@@ -77,7 +77,7 @@ public sealed class PedestalTests
         // φt 5 mm, s = min(20 cm, 43 cm, 12·1,25 = 15 cm).
         Assert.Equal((0.005, 0.15), (bars.StirrupDiameter, bars.StirrupSpacing));
         // Momento grande: a face pede mais que a mínima (T = 60/z com z = 0,55 − 2·(0,05 + 0,005) − φ).
-        var (big, _, tBig, _, _) = FoundationDesigner.PedestalBars(0.55, 0.43, 0.05, [new("U", true, 0, Ma: 60)]);
+        var (big, _, tBig, _, _) = FoundationDesigner.PedestalBars(0.55, 0.43, 0.05, 25_000, 0.6, [new("U", true, 0, Ma: 60)]);
         var one = Math.PI * big.Diameter * big.Diameter / 4;
         Assert.True((2 + big.AlongB) * one * 500e3 / 1.15 >= tBig);
         Assert.Equal(60 / (0.55 - 0.11 - big.Diameter), tBig, 6);
@@ -99,6 +99,63 @@ public sealed class PedestalTests
         Assert.Equal(0.3 * lb, check.Trail.Symbols.Single(x => x.Name == "ℓb,nec").Value, 6);
         Assert.Equal(0.3 * lb / 0.33, check.Utilization, 6);
         Assert.True(check.Ok);
+    }
+
+    [Fact]
+    public void Pedestal_section_takes_the_moment_with_the_normal_force()
+    {
+        // Seção de 40 × 40 em C25 com 4 φ 16 nos cantos (a mínima, 6,4 cm², dá 4 φ 16 ou 6 φ 12,5) e Nd = 1000 kN: conta fechada do retângulo de tensões (NBR 6118:2023, 17.2.2).
+        // x = N/(0,85·fcd·0,8·b) = 0,206 m: as duas camadas escoam, e MRd = N·(h/2 − 0,4·x) + As,face·fyd·(h − 2·d'). hp = 0,60 m: λ = 10, sem 2ª ordem.
+        var f = Model(0.4, 0.4).Foundations[0] with { A = 3, B = 3, H = 0.9 };
+        var r = FoundationDesigner.Check(f, _ => [new("S", false, 0), new("U", true, 1000, Ma: 120)], _ => (0, 0), pedestal: (0.6, false));
+        var bars = FoundationDesigner.PedestalBars(f, 0.6, [new("U", true, 1000, Ma: 120)]);
+        var (n, edge, one) = (1000 + 25 * 0.16 * 0.6 / 1.2, 0.05 + bars.StirrupDiameter + bars.Diameter / 2, Math.PI * bars.Diameter * bars.Diameter / 4);
+        var x = n / (0.85 * 25_000 / 1.4 * 0.8 * 0.4);
+        var resistance = n * (0.2 - 0.4 * x) + (2 + bars.AlongB) * one * 500e3 / 1.15 * (0.4 - 2 * edge);
+        var check = r.Checks.Single(c => c.Id == "FLEXAO_PILARETE");
+        Assert.InRange(check.Utilization, 0.97 * 120 / resistance, 1.03 * 120 / resistance);
+    }
+
+    [Fact]
+    public void Moments_in_both_directions_ask_for_more_bars_than_each_one_alone()
+    {
+        // 30 × 30 com 600 kN e 60 kN·m: por face, T = M/z − N/2 quase não puxa, e com o momento nas duas direções saía a mesma mínima.
+        // A flexão oblíqua da seção é a dos pilares (17.2.2), conferida com ábacos nos testes de RectangularColumnSection.
+        PedestalRebar Bars(double ma, double mb) => FoundationDesigner.PedestalBars(0.3, 0.3, 0.05, 25_000, 0.6, [new("U", true, 600, ma, mb)]).Bars;
+        Assert.True(Bars(60, 60).Area > 2 * Bars(60, 0).Area);
+    }
+
+    [Fact]
+    public void Shear_beyond_the_concrete_closes_the_pedestal_stirrups()
+    {
+        // 30 × 30 em C25 com H = 100 kN: Vc = 0,6·fctd·b·d (17.4.2.2), e os estribos levam o resto com Asw/s = (V − Vc)/(0,9·d·435).
+        var f = Model(0.3, 0.3).Foundations[0] with { A = 3, B = 3, H = 0.9 };
+        IReadOnlyList<FoundationLoad> loads = [new("S", false, 0), new("U", true, 300, Ha: 100)];
+        var check = FoundationDesigner.Check(f, _ => loads, _ => (0, 0), pedestal: (0.6, false)).Checks.Single(c => c.Id == "CORTANTE_PILARETE");
+        var bars = FoundationDesigner.PedestalBars(f, 0.6, loads);
+        var d = 0.3 - 0.05 - bars.StirrupDiameter - bars.Diameter / 2;
+        var vc = 0.6 * 0.7 * 0.3 * Math.Pow(25, 2.0 / 3) * 1000 / 1.4 * 0.3 * d;
+        var needed = (100 - vc) / (0.9 * d * 435_000);
+        Assert.Equal(needed * 1e4, check.Trail.Symbols.Single(s => s.Name == "Asw/s").Value, 2);
+        Assert.True(check.Ok && Math.PI * bars.StirrupDiameter * bars.StirrupDiameter / 2 / bars.StirrupSpacing >= needed - 1e-9);
+    }
+
+    [Fact]
+    public void Drawn_pedestal_bars_are_the_checked_ones()
+    {
+        var model = Model(0.55, 0.43);
+        FoundationLoad[] loads = [new("U", true, 0, Ma: 150)];
+        var bars = FoundationDesigner.PedestalBars(model.Foundations[0], 0.6, loads);
+        var drawn = ConcreteMemberDesigner.FoundationRebars(model, 1, new Reactions(loads))!.Bars.Where(b => b.Mark == "F1.P").ToList();
+        Assert.True(bars.Area > FoundationDesigner.PedestalBars(model.Foundations[0], 0.6, []).Area);
+        Assert.Equal((bars.Count, bars.Diameter), (drawn.Count, drawn[0].Diameter));
+    }
+
+    private sealed class Reactions(IReadOnlyList<FoundationLoad> loads) : Reacao.Codes.Design.IDesignForces
+    {
+        public IReadOnlyList<Reacao.Codes.Design.DesignCombination> Combinations => [];
+        public IReadOnlyList<Reacao.Codes.Design.SectionForces> Stations(int memberId, string combination) => [];
+        public IReadOnlyList<FoundationLoad> FoundationLoads(StructuralModel model, Foundation foundation) => loads;
     }
 
     [Fact]

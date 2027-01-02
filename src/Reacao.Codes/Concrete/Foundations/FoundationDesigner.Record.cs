@@ -71,7 +71,7 @@ public static partial class FoundationDesigner
         if (result.Checks.Count > 0 && f.Columns.Count > 0 && WindIncrease(loadsAt(f.Columns[0].Node)) is { } wind)
             result = result with { Notes = [.. result.Notes, wind] };
         if (f.Columns.Count > 0)
-            result = WithPedestal(f, result, pedestal, [.. centered(f.Columns[0].Node).Select(l => l with { Ma = l.Ma + oa * l.N, Mb = l.Mb + ob * l.N })]);
+            result = WithPedestal(f, result, pedestal, centered(f.Columns[0].Node));
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, OnBase(f, loadsAt)) : result, criteria ?? ConcreteCriteria.Default);
     }
 

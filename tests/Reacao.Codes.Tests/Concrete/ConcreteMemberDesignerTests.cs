@@ -1447,9 +1447,49 @@ public class ConcreteMemberDesignerTests
             where y >= b - 1e-9 && z >= h - 1e-9 && Math.Max(y, z) < 5 * Math.Min(y, z) - 1e-9 && Check(y, z).Status == CheckStatus.Ok
             select (y, z)).ToList();
         var area = passing.Min(x => x.y * x.z);
-        Assert.Contains(passing.Where(x => x.y * x.z <= area + 1e-9), x => note.Contains($"5 em 5 cm: {100 * Math.Min(x.y, x.z):0} × {100 * Math.Max(x.y, x.z):0} cm"));
+        Assert.Contains(passing.Where(x => x.y * x.z <= area + 1e-9), x => note.Contains($"(estimado): {100 * Math.Min(x.y, x.z):0} × {100 * Math.Max(x.y, x.z):0} cm"));
         // A seção que passa não leva a nota.
         Assert.DoesNotContain(Check(passing[^1].y, passing[^1].z).Notes, x => x.Id == "PILAR_SECAO_MINIMA");
+    }
+
+    [Theory]
+    [InlineData(0.15, 0.35)]
+    [InlineData(0.20, 0.30)]
+    [InlineData(0.20, 0.45)]
+    public void LargerColumnAttractsTheMomentOfTheClosedSolution(double b, double h)
+    {
+        // Um nó só (processo de Cross; Süssekind, Curso de Análise Estrutural, v. 3): viga de 5 m engastada na outra ponta, q = 20 kN/m, M = q·ℓ²/12,
+        // que se reparte por 4EI/L entre a viga e o pilar; metade do momento do pilar vai ao pé engastado, com o sinal trocado no diagrama.
+        StructuralModel Frame(double y, double z)
+        {
+            var m = Model(y, z, MemberRole.Column, 3);
+            m.AddNode(3, 5, 0, 3);
+            m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), new RectangleSection(0.15, 0.40).ToCoreSection(), m.Members.First().Material) { Modifiers = StiffnessModifiers.Bending(0.4) });
+            m.AddSupport(Support.Fixed(m.GetNode(1)));
+            m.AddSupport(Support.Fixed(m.GetNode(3)));
+            return m;
+        }
+
+        double Top(double y, double z)
+        {
+            var (column, beam) = (Frame(y, z).GetMember(1).Section, 0.4 * 0.15 * Math.Pow(0.40, 3) / 12 / 5);
+            var k = (Math.Abs(Frame(y, z).GetMember(1).LocalAxes()[1, 1]) > 0.999 ? column.InertiaY : column.InertiaZ) / 3;
+            return 20 * 25 / 12.0 * k / (k + beam);
+        }
+
+        var model = Frame(0.15, 0.30);
+        var aboutY = Math.Abs(model.GetMember(1).LocalAxes()[1, 1]) > 0.999;
+        SectionForces At(double x, double m, double v) => new(x, -300, aboutY ? 0 : v, aboutY ? v : 0, 0, aboutY ? m : 0, aboutY ? 0 : m);
+        var now = Top(0.15, 0.30);
+        var grown = new StifferColumnForces(model, model.GetMember(1), new RectangleSection(b, h).ToCoreSection(),
+            new Forces([At(0, -now / 2, now / 2), At(1.5, now / 4, now / 2), At(3, now, now / 2)])).Stations(1, "ELU");
+        var then = Top(b, h);
+        double Moment(SectionForces f) => aboutY ? f.My : f.Mz;
+        Assert.Equal(-then / 2, Moment(grown[0]), 9);
+        Assert.Equal(then / 4, Moment(grown[1]), 9);
+        Assert.Equal(then, Moment(grown[2]), 9);
+        Assert.Equal(then / 2, aboutY ? grown[2].Vz : grown[2].Vy, 9);
+        Assert.Equal(-300, grown[2].N);
     }
 
     [Fact]
