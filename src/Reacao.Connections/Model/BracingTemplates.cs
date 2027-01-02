@@ -2122,7 +2122,9 @@ public static partial class BracingTemplates
                     // shortcut: contato = menor lado da terça (a terça deitada com a altura na vertical); ler o giro da seção se houver terça de lado.
                     var contact = ConnectionChecks.Dimension(roundChord, "bf") ?? Math.Min(ps.Width, ps.Depth);
                     var force = forces is null ? 0 : group.Select(x => PurlinDesign.Governing(forces, x, node.Id)).Sum(f => Math.Sqrt(f.N * f.N + f.VWeb * f.VWeb + f.VLat * f.VLat));
-                    var layout = new TubePurlinLayout(contact, TubePurlinDesign.WeldLeg(contact, ps.Thickness, force));
+                    var layout = new TubePurlinLayout(contact, TubePurlinDesign.WeldLeg(ConnectionChecks.Dimension(roundChord, "tf") is { } tf
+                        ? TubePurlinDesign.FlangeContact(contact, ConnectionChecks.Dimension(roundChord, "tw") ?? 0, tf, ConnectionMaterials.Steel(roundChord.Material).Fy, ps.Thickness, ConnectionMaterials.Steel(p.Material).Fy)
+                        : contact, ps.Thickness, force));
                     created.Add(TubePurlin(model, next, node.Id, roundChord.Id, group.Select(x => x.Id).ToList(), layout));
                     keys[next++] = $"terca-tubo|{p.Section.Name}|{roundChord.Section.Name}|{layout}";
                     foreach (var x in group)

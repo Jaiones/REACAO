@@ -98,8 +98,8 @@ public sealed partial class ConcreteModuleViewModel
 
         public IReadOnlyList<SlabFlexureRow> Flexure { get; } = set.HasResults ? Reacao.Editor.Results.SlabChecks.Flexure(model, set) : [];
 
-        public IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)> Ribbed { get; } =
-            set.HasResults ? Reacao.Editor.Results.SlabChecks.RibbedSteel(model, set) : new Dictionary<int, (double, double, double, double, (double, double)?)>();
+        public IReadOnlyDictionary<int, RibSteelNeed> Ribbed { get; } =
+            set.HasResults ? Reacao.Editor.Results.SlabChecks.RibbedSteel(model, set) : new Dictionary<int, RibSteelNeed>();
 
         public IReadOnlyDictionary<int, IReadOnlyList<BarMark>> Studs { get; } = set.HasResults
             ? Reacao.Editor.Results.SlabChecks.Studs(Reacao.Editor.Results.SlabChecks.PunchingChecks(model, set)) : new Dictionary<int, IReadOnlyList<BarMark>>();

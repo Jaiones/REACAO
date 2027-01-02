@@ -76,6 +76,15 @@ public static class MinimumForce
         return (name, tension * k, compression * k);
     }
 
+    /// <summary>
+    /// As cargas da malha com a força mínima: N e as cortantes da barra crescem juntas até a maior força dela (com o binário
+    /// M/d das mesas, <see cref="SpliceDesign.LargestForce"/>) chegar à mínima; o momento fica o da análise. A base de pilar não entra.
+    /// </summary>
+    internal static IReadOnlyList<MemberLoad> Raise(StructuralModel model, IDesignForces forces, SteelConnection c, IReadOnlyList<MemberLoad> loads) =>
+        c.SupportingMember == 0 ? loads
+        : [.. loads.Select(l => model.Members.FirstOrDefault(m => m.Id == l.Member) is { } m && Scale(model, forces, m, SpliceDesign.LargestForce(model, forces, c, m)) is > 1 and var k
+            ? l with { Force = l.Force * k } : l)];
+
     /// <summary>Aviso na trilha, sem veredito: a força da análise é menor que a mínima e a conta usou a mínima.</summary>
     internal static CalcStep Step(int member, double force, Rule? rule = null)
     {

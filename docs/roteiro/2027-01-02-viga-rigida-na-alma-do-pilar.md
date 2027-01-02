@@ -1,0 +1,1 @@
+- [x] Viga contínua na alma do pilar (#1854): ligação rígida por chapas de continuidade, oferecida na janela de Ligações, no gerador e na proposta do projeto. No pórtico espacial da galeria sem steel deck, as 40 pontas que ficavam sem ligação recebem uma, e as 103 ligações do modelo atendem.

@@ -24,7 +24,7 @@ public static partial class Punching
             var gapX = Math.Max(0, Math.Max(o.MinX - c1 / 2, -c1 / 2 - o.MaxX));
             var gapY = Math.Max(0, Math.Max(o.MinY - c2 / 2, -c2 / 2 - o.MaxY));
             if (Math.Sqrt(gapX * gapX + gapY * gapY) >= 8 * d) continue;
-            if (gapX == 0 && gapY == 0) throw new ArgumentException("Abertura encosta no pilar.");
+            if (o.MinX <= 0 && o.MaxX >= 0 && o.MinY <= 0 && o.MaxY >= 0) throw new ArgumentException("O centro do pilar cai dentro da abertura.");
 
             var reference = Math.Atan2((o.MinY + o.MaxY) / 2, (o.MinX + o.MaxX) / 2);
             double Dev((double X, double Y) p) => Math.IEEERemainder(Math.Atan2(p.Y, p.X) - reference, 2 * Math.PI);
@@ -53,6 +53,16 @@ public static partial class Punching
         return lost;
     }
 
+    // Perímetro que sobra num contorno de comprimento length a r da face. No contorno C (r = 0) só contam as aberturas encostadas no
+    // pilar; quase tudo perdido deixa 1 %, e a tensão reprova em vez de mudar de sinal.
+    private static double Left(double length, double c1, double c2, double d, double r, SlabOpening[]? openings)
+    {
+        if (openings is not { Length: > 0 })
+            return length;
+        var near = r > 0 ? openings : [.. openings.Where(o => o.MinX < c1 / 2 + 0.01 && o.MaxX > -c1 / 2 - 0.01 && o.MinY < c2 / 2 + 0.01 && o.MaxY > -c2 / 2 - 0.01)];
+        return Math.Max(length - LostToOpenings(c1, c2, d, r, near), 0.01 * length);
+    }
+
     /// <summary>
     /// Pilar interno com aberturas próximas (19.5.2.6): como <see cref="Interior"/>, com τSd em C' pelo perímetro reduzido.
     /// shortcut: o Wp do momento fica o do contorno inteiro.
@@ -64,10 +74,10 @@ public static partial class Punching
         // Com abertura próxima não vale o acréscimo de 20 % do τRd2 (19.5.3.1).
         var full = Interior(c1, c2, dx, dy, rhoX, rhoY, fsd, concrete, msd1, msd2, slabThickness, studs, false, sigmaCp);
         var d = (dx + dy) / 2;
-        double Reduced(double r) => Perimeter(c1, c2, r) - LostToOpenings(c1, c2, d, r, openings);
+        double Reduced(double r) => Left(Perimeter(c1, c2, r), c1, c2, d, r, openings);
         // A parcela dos momentos é a do contorno inteiro: (FSd = 0) + a da força no perímetro reduzido.
         double At(double r) => InteriorTau(c1, c2, d, 0, msd1, msd2, r) + Math.Abs(fsd) / (Reduced(r) * d);
-        return Reinforce(full with { TauSdC1 = At(2 * d), AswRequired = 0, Steel = null }, Reduced(2 * d), fsd, d, rhoX, rhoY, concrete,
+        return Reinforce(full with { TauSdC = At(0), TauSdC1 = At(2 * d), AswRequired = 0, Steel = null }, Reduced(2 * d), fsd, d, rhoX, rhoY, concrete,
             slabThickness, studs, sigmaCp, settings, At, r => Perimeter(c1, c2, r));
     }
 

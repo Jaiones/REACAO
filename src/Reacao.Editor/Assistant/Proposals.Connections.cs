@@ -160,6 +160,7 @@ public sealed record ConnectionTemplateOp(string Modelo, int? Ligacao = null, in
         ["assento_enrijecido"] = nameof(ClassicKind.StiffenedSeat),
         ["te_assento"] = nameof(ClassicKind.SeatTee),
         ["te"] = nameof(ClassicKind.Tee),
+        ["rigida_alma"] = nameof(ClassicKind.WebContinuity),
         ["joelho"] = nameof(ClassicKind.HaunchedKnee),
     };
 
