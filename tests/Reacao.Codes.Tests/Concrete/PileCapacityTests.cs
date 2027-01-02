@@ -114,18 +114,37 @@ public class PileCapacityTests
         Assert.Null(rigid.Displacement);
     }
 
+    /// <summary>AASHTO LRFD, 2020, Tabela 10.7.2.4-1: 0,8, 0,4 e 0,3 a 3 diâmetros; 1,0, 0,85 e 0,7 a 5.</summary>
+    [Fact]
+    public void FrontPileTakesMoreOfTheForce()
+    {
+        static double P(double m) => Math.Pow(m, 0.6);
+        (double, double)[] Grid(double s) => [.. from x in new[] { 0, s, 2 * s } from y in new[] { 0, s } select (x, y)];
+        var (share, pm) = PileLateral.Front(Grid(1.2), 0.4, 10, 0);
+        Assert.Equal(P(0.8) / (2 * (P(0.8) + P(0.4) + P(0.3))), share, 9);
+        Assert.Equal(0.8, pm, 9);
+        Assert.Equal(1 / (2 * (1 + P(0.85) + P(0.7))), PileLateral.Front(Grid(2), 0.4, -10, 0).Share, 9);
+        // Na outra direção são duas filas de três; longe umas das outras, partes iguais.
+        Assert.Equal(P(0.8) / (3 * (P(0.8) + P(0.4))), PileLateral.Front(Grid(1.2), 0.4, 0, 10).Share, 9);
+        Assert.Equal(1.0 / 6, PileLateral.Front(Grid(4), 0.4, 10, 0).Share, 9);
+    }
+
     [Fact]
     public void HorizontalForceBendsThePiles()
     {
         var pile = Pile(PileType.Bored, 15, Log);
         FoundationLoad[] loads = [new("ELS", false, 700, Ha: 50), new("ELU", true, 980, Ha: 70)];
         var r = Check(Cap(pile), loads);
-        // Argila com N > 2: nh = 0,8 MN/m³, C25, duas estacas.
-        var t = Math.Pow(Reacao.Catalogs.Materials.Concrete.FromFck(25).SecantModulus * Math.PI * Math.Pow(0.4, 4) / 64 / 800, 0.2);
-        Assert.Equal(0.93 * 35 * t, Value(r, "FLEXAO_ESTACA", "Md"), 6);
+        // Argila com N > 2: nh = 0,8 MN/m³, C25; duas estacas a 3 diâmetros na direção da força: 0,8 na da frente e 0,4 na de trás.
+        var (front, back) = (Math.Pow(0.8, 0.6), Math.Pow(0.4, 0.6));
+        var t = Math.Pow(Reacao.Catalogs.Materials.Concrete.FromFck(25).SecantModulus * Math.PI * Math.Pow(0.4, 4) / 64 / (0.8 * 800), 0.2);
+        Assert.Equal(0.93 * 70 * front / (front + back) * t, Value(r, "FLEXAO_ESTACA", "Md"), 6);
         Assert.InRange(Value(r, "FLEXAO_ESTACA", "As"), Value(r, "FUSTE_ESTACA", "As,c") + 0.1, Value(r, "FLEXAO_ESTACA", "As,máx"));
         Assert.DoesNotContain(r.Notes, n => n.Id == "DESLIZAMENTO");
         Assert.Contains("já está somado", r.Notes.Single(n => n.Id == "ARMADURA_FUSTE").Message);
+
+        Assert.DoesNotContain(r.Notes, n => n.Id == "ESTACAS_PROXIMAS");
+        Assert.Contains(Check(Cap(pile) with { Piles = [new(-0.5, 0), new(0.5, 0)] }, loads).Notes, n => n.Id == "ESTACAS_PROXIMAS");
 
         // Força que nem a taxa máxima leva reprova; a pré-moldada recebe o momento para a curva do fabricante; sem sondagem fica a nota antiga.
         Assert.True(Check(Cap(pile), loads[0], loads[1] with { Ha = 2000 }).Checks.Single(c => c.Id == "FLEXAO_ESTACA").Utilization > 1);

@@ -82,13 +82,13 @@ public static partial class FoundationDesigner
             var (need, length) = (Math.Max(Math.Max(steel, tension), double.IsFinite(lateralSteel) ? lateralSteel : 0), plain && pull <= 1e-3 && lateralSteel <= steel && double.IsFinite(shaft.BarLength)
                 ? string.Format(ptBr, "nos {0:0.#} m de cima ao menos, contando a ligação com o bloco", Math.Min(shaft.BarLength, pile.Length)) : "até onde a carga pedir, a estaca toda se não houver conta");
             notes.Add(new(CriteriaIssueKind.Note, "ARMADURA_FUSTE", string.Format(ptBr,
-                "Armadura longitudinal da estaca: {0:0.##} cm², {1}.{2} {3}lambagem em solo mole e o efeito de grupo não entram nesta conta.", need * 1e4, length,
+                "Armadura longitudinal da estaca: {0:0.##} cm², {1}.{2} {3}lambagem em solo mole e o efeito de grupo na carga vertical não entram nesta conta.", need * 1e4, length,
                 pull > 1e-3 ? " Com tração, verifique a fissuração ou escolha as barras com 2 mm a menos no diâmetro (8.6.2)." : "", lateral is null ? "F" : "O momento da força horizontal já está somado. F"), Geotechnical with { Item = "8.6.3 e Tabela 4" }));
         }
 
         return result with { Checks = checks, Notes = notes };
 
-        // Força horizontal repartida por igual entre as estacas verticais, todas iguais e presas no bloco; sem o empuxo passivo no bloco.
+        // Força horizontal entre as estacas verticais, todas iguais e presas no bloco, na da fila da frente; sem o empuxo passivo no bloco.
         (MemberCheck? Check, CriteriaIssue? Note, double Steel) Lateral()
         {
             static double H(FoundationLoad l) => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb);
@@ -100,28 +100,37 @@ public static partial class FoundationDesigner
             var near = pile.Spt.Skip(first - 1).Take((int)Math.Ceiling(10 * diameter) + 1).ToList();
             if (near.Count == 0)
                 return (null, new(CriteriaIssueKind.Error, "ESTACA_HORIZONTAL", string.Format(ptBr, "Força horizontal de até {0:0.#} kN no bloco: a sondagem não chega ao topo das estacas, e o momento delas não foi calculado.", most), Geotechnical), 0);
-            var (rate, count) = (near.Min(PileLateral.SubgradeRate), at.Length);
+            var rate = near.Min(PileLateral.SubgradeRate);
             var shaft = PileSoilCapacity.Shaft(pile.Type, criteria.Exposure);
             var concrete = new ConcreteDesignParameters(shaft?.Fck ?? 40) { GammaC = shaft?.GammaC ?? 1.4 };
             var stiffness = Reacao.Catalogs.Materials.Concrete.FromFck(concrete.FckMPa).SecantModulus * Math.PI * Math.Pow(diameter, 4) / 64;
-            var worst = ultimate.MaxBy(x => H(x.Load));
-            var (t, moment, _) = PileLateral.Fixed(H(worst.Load) / count, pile.Length, stiffness, rate);
-            var moved = service.Count > 0 ? PileLateral.Fixed(service.Max(x => H(x.Load)) / count, pile.Length, stiffness, rate).Displacement : null;
+            (double H, double T, double Moment, double? Displacement, double Multiplier) Front(FoundationLoad l)
+            {
+                var (share, pm) = PileLateral.Front(at, diameter, l.Ha, l.Hb);
+                var (t, m, y) = PileLateral.Fixed(H(l) * share, pile.Length, stiffness, rate * pm);
+                return (H(l) * share, t, m, y, pm);
+            }
+
+            var worst = ultimate.MaxBy(x => Front(x.Load).Moment);
+            var (hd, t, moment, _, pm) = Front(worst.Load);
+            var moved = service.Select(x => Front(x.Load).Displacement).Max();
+            if (at.SelectMany((p, i) => at.Skip(i + 1).Select(q => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)))).DefaultIfEmpty(double.MaxValue).Min() < 3 * diameter - 1e-6)
+                notes.Add(new(CriteriaIssueKind.Note, "ESTACAS_PROXIMAS", "Estacas a menos de 3 diâmetros entre eixos: as de trás perdem mais apoio lateral do solo que na conta da força horizontal, que usa os fatores de 3 diâmetros. Afaste-as ou confira o momento com folga.", Geotechnical));
             if (shaft is not { } s)
                 return (null, new(CriteriaIssueKind.Note, "ESTACA_HORIZONTAL", string.Format(ptBr,
-                    "Força horizontal: Hd = {0:0.#} kN por estaca e Md = {1:0.#} kN·m no topo dela, pela sondagem. Confira na curva do fabricante, com Nd de {2:0} a {3:0} kN.",
-                    H(worst.Load) / count, moment, favorable.Min(x => x.Min), ultimate.Max(x => x.Max)), Geotechnical with { Item = "8.6.5" }), 0);
+                    "Força horizontal: Hd = {0:0.#} kN na estaca da frente e Md = {1:0.#} kN·m no topo dela, pela sondagem. Confira na curva do fabricante, com Nd de {2:0} a {3:0} kN.",
+                    hd, moment, favorable.Min(x => x.Min), ultimate.Max(x => x.Max)), Geotechnical with { Item = "8.6.5" }), 0);
             // Centro das barras a 8 cm da face, ou a um quarto do diâmetro nas estacas finas.
             var edge = Math.Min(0.08, diameter / 4);
-            var forces = ultimate.Concat(favorable).SelectMany(x => new[] { x.Max, x.Min }.Select(n => (n, PileLateral.Fixed(H(x.Load) / count, pile.Length, stiffness, rate).Moment))).Distinct().ToList();
+            var forces = ultimate.Concat(favorable).SelectMany(x => new[] { x.Max, x.Min }.Select(n => (n, Front(x.Load).Moment))).Distinct().ToList();
             var highest = s.MaxRatio * area;
             var steel = PileLateral.Steel(diameter, edge, concrete, forces, 0.004 * area, highest);
             var u = steel / highest;
             // Estribos sem a parcela do concreto, com z = 0,9·d e d até o centro das barras tracionadas do círculo.
-            var ties = H(worst.Load) / count / (0.9 * (diameter / 2 + 2 * (diameter / 2 - edge) / Math.PI) * 435_000);
+            var ties = hd / (0.9 * (diameter / 2 + 2 * (diameter / 2 - edge) / Math.PI) * 435_000);
             return (new("FLEXAO_ESTACA", "Força horizontal nas estacas: flexão composta do fuste", Geotechnical with { Item = "8.6.3 e Tabela 4" }, worst.Load.Combination, 0, u,
-                Step("FLEXAO_ESTACA", "Armadura do fuste com o momento no topo, contra a taxa máxima", "As ≤ As,máx, com Md = 0,93·Hd·T e T = (E·I/nh)^(1/5)", u,
-                    Sym("Hd", H(worst.Load) / count, "kN", "força horizontal de cálculo por estaca"), Sym("nh", rate, "kN/m³", "menor valor da sondagem até dez diâmetros abaixo do topo"),
+                Step("FLEXAO_ESTACA", "Armadura do fuste com o momento no topo, contra a taxa máxima", "As ≤ As,máx, com Md = 0,93·Hd·T e T = (E·I/(Pm·nh))^(1/5)", u,
+                    Sym("Hd", hd, "kN", "força horizontal de cálculo na estaca da fila da frente, a que mais recebe"), Sym("Pm", pm, "", "redução da reação do solo nela pela proximidade das outras (AASHTO LRFD, 2020, 10.7.2.4)"), Sym("nh", rate, "kN/m³", "menor valor da sondagem até dez diâmetros abaixo do topo"),
                     Sym("T", t, "m", "comprimento elástico (Matlock e Reese)"), Sym("L", pile.Length, "m", "comprimento da estaca; abaixo de 4T, Md até 2·Hd·L/3"),
                     Sym("Md", moment, "kN·m", "momento no topo, com o giro preso no bloco"), Sym("yk", (moved ?? double.NaN) * 1000, "mm", "deslocamento do topo em serviço"),
                     Sym("c'", edge * 100, "cm", "da face ao centro das barras"), Sym("As", steel * 1e4, "cm²", "armadura longitudinal com a pior normal"),
