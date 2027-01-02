@@ -254,6 +254,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - P-Delta com muitas combinações: cada uma parte da soma dos casos e corrige só a 2ª ordem, sem montar a estrutura de novo (casa com lajes treliçadas, 1.484 combinações: de 75 para 13 s e um terço da memória), sem mudar os números.
 - Verificação de vigas, pilares, nervuras e espaçamento de barras com muitas combinações: só as que podem ser a pior pagam a conta inteira da flexão oblíqua, e os núcleos não esperam uns pelos outros (a mesma casa: de 155 para uns 33 s), com as mesmas verificações.
 - Verificar prédios de concreto com muitas lajes ficou duas vezes mais rápido (8 pavimentos: calcular e verificar de 98 para 49 s), e as ligações de galpões com centenas de combinações também, com os mesmos resultados.
+- Corrigido: depois de fechar ou calcular outros projetos na mesma sessão, um cálculo grande podia ser recusado por falta de memória mesmo cabendo, porque a memória já solta ainda contava como ocupada.
 - Memorial de casas e prédios de concreto com lajes quase duas vezes mais rápido (casa com 1.484 combinações: de 22 para 12 s, com um quarto a menos de memória), porque a flexão das lajes e a verificação das vigas saem uma vez por cálculo; prédios de aço com contraventos calculam com um quarto a menos de memória. Os resultados não mudam.
 - Verificar pilares de concreto esbeltos (λ acima de 90) ficou duas vezes mais rápido, com os mesmos resultados: numa casa com 1.484 combinações, calcular e verificar caiu de 100 para 62 s.
 - Detalhar e verificar vigas de concreto largas ficou bem mais rápido, com as mesmas barras: numa loja com vigas-faixa de 1,60 m, o espaçamento das barras caiu de 100 para 45 s.
@@ -387,6 +388,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Sapatas vizinhas com as bases em cotas diferentes: aviso com o ângulo entre os bordos e a distância que resolve (NBR 6122:2019, 7.7.4).
 - Sapata com a base descolada no ELU: quando o concreto simples não basta (sismo ou fck acima de 40 MPa), a malha de cima é sugerida, desenhada e conferida nas mesmas posições; antes ficava só uma nota.
 - Blocos de 3 e de 5 ou mais estacas: os ganchos dos tirantes de um lado sobem entre as barras do lado vizinho; onde não cabem, sai a nota GANCHOS_NO_VIZINHO.
+- Bloco sobre estacas com a sondagem gravada: a força horizontal passa a dar momento, deslocamento, armadura do fuste e estribos da estaca da fila da frente, a mais solicitada (Matlock e Reese, 1960; AASHTO LRFD, 2020, 10.7.2.4); antes saía só um aviso de que não era verificada. A estaca que precisa de mais aço que a taxa máxima reprova.
 
 ### Concreto (NBR 6118:2023)
 
