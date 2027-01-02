@@ -47,35 +47,9 @@ public static class CompositeReferences
     }
 
     /// <summary>Dados da disposição a partir do que foi gravado (nomes desconhecidos ficam de fora).</summary>
-    public static CompositeData DataFrom(IReadOnlyDictionary<string, double>? values)
-    {
-        var data = new CompositeData();
-        foreach (var p in DataProperties)
-        {
-            if (values is not null && values.TryGetValue(p.Name, out var v))
-                p.SetValue(data, p.PropertyType == typeof(bool) ? v != 0 : v);
-        }
-
-        return data;
-    }
+    public static CompositeData DataFrom(IReadOnlyDictionary<string, double>? values) => CompositeSection.DataFrom(values);
 
     /// <summary>Reabre a composta gravada; nulo se a seção não é composta ou o perfil-base (ou o segundo perfil) sumiu dos catálogos.</summary>
-    public static CompositeSection? Build(CatalogReference? reference, UserProfileRegistry? registry = null)
-    {
-        if (reference is not { Arrangement: { } a, Connection: { } c }
-            || !Enum.TryParse<CompositeArrangement>(a, out var arrangement) || !Enum.TryParse<CompositeConnection>(c, out var connection))
-            return null;
-        var profile = registry?.Find(reference.Designation) ?? ProfileCatalogs.FindAll(reference.Designation).FirstOrDefault();
-        var second = reference.Second is { } d ? registry?.Find(d) ?? ProfileCatalogs.FindAll(d).FirstOrDefault() : null;
-        if (profile is null || (reference.Second is not null && second is null))
-            return null;
-        try
-        {
-            return new CompositeSection(profile, arrangement, connection, DataFrom(reference.Data), second);
-        }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
-        {
-            return null;
-        }
-    }
+    public static CompositeSection? Build(CatalogReference? reference, UserProfileRegistry? registry = null) =>
+        CompositeSection.From(reference, d => registry?.Find(d) ?? ProfileCatalogs.FindAll(d).FirstOrDefault());
 }

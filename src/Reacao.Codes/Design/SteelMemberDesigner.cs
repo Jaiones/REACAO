@@ -394,9 +394,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// <summary>
     /// Torção (5.5.2): sem ela a barra saía "atende" com qualquer T. Tubos pelo momento resistente de 5.5.2.1 e a
     /// interação de 5.5.2.2 (com os aproveitamentos já calculados, a favor da segurança); perfis abertos laminados por
-    /// tensões (5.5.2.3), com τ de Saint-Venant na chapa mais grossa, τ = T·t_máx/J, e σ = |N|/A + |M_x|/W_x + |M_y|/W_y.
-    /// Compostas de peças iguais pelas tensões com J, A e módulos da seção composta. O resto (NBR 14762, segundo perfil,
-    /// seções sem espessura conhecida) volta não verificado, com o motivo.
+    /// tensões (5.5.2.3), com τ de Saint-Venant na chapa mais grossa, τ = T·t_máx/J, somado ao da força cortante, e
+    /// σ = |N|/A + |M_x|/W_x + |M_y|/W_y + σ_w. Compostas com as peças trabalhando juntas pela seção de parede fina única
+    /// (Bredt nas células, área setorial nas abertas); com presilhas, pela soma das peças. O resto (NBR 14762, seções sem
+    /// espessura conhecida) volta não verificado, com o motivo.
     /// </summary>
     private static MemberCheckResult WithTorsion(Member m, MemberCheckResult result, IDesignForces forces, IReadOnlyList<string> combinations, double length)
     {
@@ -436,13 +437,15 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (Profile(m.Section) is not var (profile, _) || SteelGrades.Of(m.Material) is not { } grade)
             return Unchecked("seção ou aço sem dados para a torção.");
         var composite = m.Section.Profile is { Arrangement: not null };
-        if (composite && (m.Section.Profile!.Second is { } second && second != m.Section.Profile.Designation || m.Section.Profile.Arrangement == nameof(CompositeArrangement.CompositeSlab)
+        // Peças que trabalham juntas: τ e ω_n da seção montada, e não da peça (na célula fechada T·t/J dava uma fração da τ de Bredt).
+        var built = composite && CompositeSection.From(m.Section.Profile, d => ProfileCatalogs.WithUser.SelectMany(c => c.Profiles).FirstOrDefault(x => x.Designation == d)) is { ShearPerTorque: > 0 } whole ? whole : null;
+        if (composite && (built is null && m.Section.Profile!.Second is { } second && second != m.Section.Profile.Designation || m.Section.Profile!.Arrangement == nameof(CompositeArrangement.CompositeSlab)
             || m.Section.Bounds is null || !(m.Section.TorsionConstant > 0)))
             return Unchecked("a fachada só verifica torção em compostas de peças iguais com a seção completa gravada.");
         var steel = new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus);
         var p = profile.Properties;
         double U(Func<MemberCheck, bool> pick) => result.Checks.Where(pick).Select(c => c.Utilization).DefaultIfEmpty(0).Max();
-        CalcStep? tube = profile.Section switch
+        CalcStep? tube = composite ? null : profile.Section switch
         {
             CircularTubeSection c => Nbr8800Torsion.CircularTube(c.D, c.T, length, steel, Math.Abs(peak.F.T)),
             RectangularTubeSection r => Nbr8800Torsion.RectangularTube(r.B, r.H, r.T, steel, torque: Math.Abs(peak.F.T)),
@@ -478,6 +481,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         {
             CatalogI i => Math.Max(i.Tf, i.Tw),
             TaperedISection ti => Math.Max(ti.Tf, ti.Tw),
+            MonosymmetricISection mi => Math.Max(Math.Max(mi.Tfs, mi.Tfi), mi.Tw),
             TaperedChannelSection u => Math.Max(u.Tf, u.Tw),
             CatalogTee t => Math.Max(t.Tf, t.Tw),
             AngleSection a => a.T,
@@ -491,6 +495,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var (j, area, wx, wy) = composite
             ? (m.Section.TorsionConstant, m.Section.Area, m.Section.InertiaY / Math.Max(-b!.ZMin, b.ZMax), m.Section.InertiaZ / Math.Max(-b.YMin, b.YMax))
             : (p.J, p.Area, p.Wx, p.Wy);
+        if (built is not null)
+            tmax = built.ShearPerTorque * j;
         if (tmax is not { } tm || !(j > 0) || !(wx > 0) || !(wy > 0))
             return Unchecked("a fachada não tem a espessura das chapas desta seção para a tensão de torção.");
         // No I duplamente simétrico e no U, o empenamento aparece mesmo com as pontas livres quando o torque varia no vão. Sem o
@@ -505,15 +511,34 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         {
             CatalogI wi => (wi.D - wi.Tf) * wi.Bf / 4,
             TaperedISection ti => (ti.D - ti.Tf) * ti.Bf / 4,
+            // Monossimétrico: a ponta da mesa mais longe do centro de cisalhamento, que fica mais perto da mesa de maior inércia.
+            MonosymmetricISection mi when mi.Tfs * Math.Pow(mi.Bfs, 3) is var ms && mi.Tfi * Math.Pow(mi.Bfi, 3) is var mb =>
+                (mi.D - (mi.Tfs + mi.Tfi) / 2) / (2 * (ms + mb)) * Math.Max(mb * mi.Bfs, ms * mi.Bfi),
             TaperedChannelSection u when u.Bf - u.Tw / 2 is var ub && u.D - u.Tf is var uh => uh / 2 * (3 * ub * ub * u.Tf / (6 * ub * u.Tf + uh * u.Tw) is var ue ? Math.Max(ub - ue, ue) : 0),
             _ => null,
         };
-        double warping(string c) => !composite && normalized is { } wn && p.Cw is > 0 and var cw
-            ? tmaxBy[c] * wn / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
+        var cwOf = p.Cw;
+        if (composite)
+        {
+            (normalized, cwOf) = (built?.WarpingOrdinate, built?.Properties.Cw);
+            // Paredes que se cruzam quase num ponto (dupla cantoneira em T): C_w de arredondamento, e ω_n/√C_w não tende a zero.
+            // O I mais esbelto dos catálogos fica perto de 0,01 neste quociente.
+            if (cwOf < 1e-3 * (m.Section.InertiaY + m.Section.InertiaZ) * Math.Pow(Math.Max(b!.ZMax - b.ZMin, b.YMax - b.YMin), 2))
+                cwOf = 0;
+        }
+        double warping(string c) => normalized is { } wn && cwOf is > 0 and var cw
+            ? tmaxBy[c] * wn / (Math.Sqrt(steel.G * j / (steel.E * cw)) * cw)
             : 0;
+        // τ da força cortante, somada à da torção (as duas correm na mesma parede): o aproveitamento do cortante da barra, na
+        // proporção da cortante da estação. A primeira verificação de cortante é a de V_z, quando há V_z.
+        var (vzMax, vyMax) = (all.Max(t => Math.Abs(t.F.Vz)), all.Max(t => Math.Abs(t.F.Vy)));
+        var shears = result.Checks.Where(c => c.Id.StartsWith("nbr8800.cortante", StringComparison.Ordinal)).Select(c => c.Utilization).ToList();
+        var uz = vzMax > 0 ? shears.FirstOrDefault() / vzMax : 0;
+        var uy = vyMax > 0 ? shears.Skip(vzMax > 0 ? 1 : 0).FirstOrDefault() / vyMax : 0;
+        double ShearStress(SectionForces f) => Math.Max(uz * Math.Abs(f.Vz), uy * Math.Abs(f.Vy)) * 0.6 * steel.Fy / Nbr8800.GammaA1;
         // A trilha é montada só para a pior seção.
         (double Sigma, double Tau) StressesAt((string C, SectionForces F) t) =>
-            (Math.Abs(t.F.N) / area + Math.Abs(t.F.My) / wx + Math.Abs(t.F.Mz) / wy + warping(t.C), Math.Abs(t.F.T) * tm / j);
+            (Math.Abs(t.F.N) / area + Math.Abs(t.F.My) / wx + Math.Abs(t.F.Mz) / wy + warping(t.C), Math.Abs(t.F.T) * tm / j + ShearStress(t.F));
         double Ratio((string C, SectionForces F) t)
         {
             var (sigma, shear) = StressesAt(t);
@@ -549,18 +574,26 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         var governing = StressesAt(worstAt);
         var worst = (At: worstAt, Step: Nbr8800Torsion.Stresses(governing.Sigma, governing.Tau, steel), governing.Tau);
         var sw = warping(worst.At.C);
-        worst.Step.Comment = $"τ_T = T·t_máx/J = {worst.Tau / 1000:0.#} MPa (Saint-Venant, t_máx = {tm * 1000:0.#} mm); σ pela soma dos valores absolutos"
+        var tauV = ShearStress(worst.At.F);
+        worst.Step.Comment = (built is { IsClosed: true }
+                ? $"τ_T = {(worst.Tau - tauV) / 1000:0.#} MPa (Bredt, fluxo da célula sobre a espessura da parede)"
+                : $"τ_T = T·t_máx/J = {(worst.Tau - tauV) / 1000:0.#} MPa (Saint-Venant, t_máx = {tm * 1000:0.#} mm)")
+            + $", mais τ_V = {tauV / 1000:0.#} MPa da força cortante; σ pela soma dos valores absolutos"
             + (sw > 0 ? $", com σ_w ≤ T_máx·W_n/(λ·C_w) = {sw / 1000:0.#} MPa do empenamento (limite superior)." : ".");
         return With("nbr8800.torcao", "Torção (tensões)", worst.At, worst.Step, sw > 0
             ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_EMPENAMENTO_LIMITE",
-                "Torção do I ou do U: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
+                "Torção de perfil aberto: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
             // T, cantoneira (simples ou em par) e chapa têm C_w desprezível (as paredes de cada peça se cruzam num ponto): Saint-Venant basta. Nas demais
-            // (compostas) o empenamento conta e fica por verificar: pendência, não "atende".
+            // (peças ligadas por presilhas ou solda intermitente) o empenamento conta e fica por verificar: pendência, não "atende".
+            : built is not null
+                ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SEM_EMPENAMENTO", built.IsClosed
+                    ? "Torção por Bredt: na seção fechada o empenamento é desprezível."
+                    : "Torção por Saint-Venant: nesta composta as paredes se cruzam quase num ponto e o empenamento é desprezível.", Nbr8800.Ref("5.5.2.3"))
             : profile.Section is CatalogTee or AngleSection || !composite && profile.Section is RectangleSection
                 ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SEM_EMPENAMENTO",
                     "Torção por Saint-Venant: neste perfil (T, cantoneira ou chapa) as paredes se cruzam num ponto e o empenamento é desprezível.", Nbr8800.Ref("5.5.2.3"))
                 : new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.TorsionWarpingUnchecked,
-                    "Torção do perfil aberto só por Saint-Venant: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram e ficam por verificar. Use o empenamento por Vlasov à parte.", Nbr8800.Ref("5.5.2.3")));
+                    "Torção só por Saint-Venant, com as peças separadas: as tensões normais de empenamento (que aparecem com a ponta impedida e também com as pontas livres quando o torque varia no vão) não entram e ficam por verificar. Use o empenamento por Vlasov à parte.", Nbr8800.Ref("5.5.2.3")));
     }
 
     /// <summary>

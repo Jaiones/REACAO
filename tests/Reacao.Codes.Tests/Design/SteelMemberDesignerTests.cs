@@ -978,24 +978,53 @@ public class SteelMemberDesignerTests
         Assert.Contains(Assert.Single(new SteelMemberDesigner().Check(bare, forces)).Notes, n => n.Id == "ACO_SEM_FY");
     }
 
-    [Fact]
-    public void Torcao_de_dois_U_so_por_Saint_Venant_fica_pendente()
+    /// <summary>
+    /// Torção das compostas soldadas, contra as fórmulas de parede fina: no I de dois U, ω_n = h_o·b/4 e
+    /// σ_w ≤ T·ω_n/(λ·C_w); no caixão de dois I, τ = T/(2·A_m·t) (Bredt; Timoshenko e Goodier, Teoria da Elasticidade,
+    /// 3. ed., cap. 10). Com presilhas as peças trabalham separadas e a pendência continua.
+    /// </summary>
+    [Theory]
+    [InlineData("U 152 x 12,2", CompositeArrangement.DoubleI, Reacao.Catalogs.Profiles.CompositeConnection.Welded)]
+    [InlineData("U 152 x 12,2", CompositeArrangement.DoubleI, Reacao.Catalogs.Profiles.CompositeConnection.BattenPlates)]
+    [InlineData("W 200 x 26,6", CompositeArrangement.DoubleBox, Reacao.Catalogs.Profiles.CompositeConnection.Welded)]
+    public void Torcao_das_compostas_pela_secao_montada(string name, CompositeArrangement arrangement, Reacao.Catalogs.Profiles.CompositeConnection connection)
     {
-        // Dois U soldados em I com torque: o empenamento conta e a fachada só faz Saint-Venant na composta (5.5.2.3), então a
-        // barra não sai "atende" sem a pendência. O U sozinho já soma o empenamento (TorsionInMemberDesignTests).
-        var u = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(x => x.Designation == "U 152 x 12,2");
-        var twin = new CompositeSection(u, CompositeArrangement.DoubleI, Reacao.Catalogs.Profiles.CompositeConnection.Welded, new CompositeData()).ToCoreSection() with
+        var piece = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(x => x.Designation == name);
+        var data = connection == Reacao.Catalogs.Profiles.CompositeConnection.BattenPlates ? new Dictionary<string, double> { ["BattenSpacing"] = 500, ["BattenHeight"] = 100, ["BattenThickness"] = 8 } : null;
+        var built = new CompositeSection(piece, arrangement, connection, CompositeSection.DataFrom(data));
+        var section = built.ToCoreSection() with
         {
-            Profile = new CatalogReference(ProfileCatalogs.All.First(c => c.Profiles.Contains(u)).Name, u.Designation) { Arrangement = nameof(CompositeArrangement.DoubleI), Connection = nameof(Reacao.Catalogs.Profiles.CompositeConnection.Welded) },
+            Profile = new CatalogReference(ProfileCatalogs.All.First(c => c.Profiles.Contains(piece)).Name, name) { Arrangement = arrangement.ToString(), Connection = connection.ToString(), Data = data },
         };
         var model = new StructuralModel();
-        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), twin, SteelGrades.MR250.ToCoreMaterial())
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), section, SteelGrades.MR250.ToCoreMaterial())
         {
             Design = new MemberDesign { LateralBuckling = new() { Top = new() { UnbracedLength = 1 }, Bottom = new() { UnbracedLength = 1 } } },
         });
-        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0.05, 0, 0), new(6, 0, 0, 0, 0.05, 0, 0)] }, new DesignCombination("ELU", true));
+        const double t = 0.5;
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, t, 0, 0), new(6, 0, 0, 0, t, 0, 0)] }, new DesignCombination("ELU", true));
         var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
-        Assert.Contains(r.Checks, c => c.Id == "nbr8800.torcao");
-        Assert.Contains(r.Pending(), n => n.Id == PendingChecks.TorsionWarpingUnchecked);
+        var step = r.Checks.Single(c => c.Id == "nbr8800.torcao").Trail!;
+        double Of(string symbol) => step.Symbols.Single(x => x.Name == symbol).Value;
+        var separate = connection == Reacao.Catalogs.Profiles.CompositeConnection.BattenPlates;
+        Assert.Equal(separate, r.Pending().Any(n => n.Id == PendingChecks.TorsionWarpingUnchecked));
+        if (separate)
+            return;
+        if (arrangement == CompositeArrangement.DoubleBox)
+        {
+            // Células dos dois I: por simetria o fluxo interno das almas do meio não conta; a célula entre as almas tem A_m = b_f·h_o.
+            var i = (Reacao.Catalogs.Sections.ISection)piece.Section;
+            Assert.Equal(t / (2 * i.Bf * (i.D - i.Tf) * Math.Min(i.Tf, i.Tw)), Of("τ_Sd"), t / (2 * i.Bf * (i.D - i.Tf) * Math.Min(i.Tf, i.Tw)) * 0.02);
+            Assert.Equal(0, Of("σ_Sd"), 9);
+            return;
+        }
+
+        var u = (Reacao.Catalogs.Sections.TaperedChannelSection)piece.Section;
+        var (ho, bf) = (u.D - u.Tf, 2 * u.Bf);
+        var (j, cw) = (section.TorsionConstant, u.Tf * Math.Pow(bf, 3) / 12 * ho * ho / 2);
+        // A alma dupla soldada pelas costas trabalha com 2·t_w.
+        Assert.Equal(t * Math.Max(2 * u.Tw, u.Tf) / j, Of("τ_Sd"), t * 0.02 / j * u.Tw);
+        var expected = t * ho * bf / 4 * Math.Sqrt(200e6 / (77e6 * j * cw));
+        Assert.Equal(expected, Of("σ_Sd"), 0.05 * expected);
     }
 }
