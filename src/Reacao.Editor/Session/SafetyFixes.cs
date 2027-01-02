@@ -1,3 +1,4 @@
+using System.Reflection;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
@@ -15,15 +16,22 @@ namespace Reacao.Editor.Session;
 /// <remarks>Cada correção leva o formato do arquivo no dia em que entrou no main. Arquivo de formato menor foi gravado antes
 /// dela com certeza. No mesmo formato não dá para saber (o formato só muda com o arquivo): vai num aviso mais brando
 /// ("pode ter sido gravado antes"). Desde o formato 50 o arquivo grava o nível (Core.Model.SafetyFixLevel; abrir e
-/// salvar não o sobe): o nível N quer dizer "tem as N primeiras correções desta lista". Ao pôr uma correção aqui, suba
-/// SafetyFixLevel.Current junto.</remarks>
-public static class SafetyFixes
+/// salvar não o sobe): o nível N quer dizer "tem as N primeiras correções desta lista".
+/// A lista numerada está fechada: correção nova é um arquivo em Session/Correcoes, com o nome Correcao + PR (e uma letra se o
+/// PR tem mais de uma), como o LEIAME de lá mostra. Assim dois PRs não disputam o mesmo número (ADR 0291).</remarks>
+public static partial class SafetyFixes
 {
     /// <summary>Uma correção: PR, formato do arquivo quando entrou, os elementos do modelo que ela toca e o que refazer.</summary>
     public sealed record Fix(int Pr, int Format, Func<StructuralModel, IEnumerable<EntityRef>> Targets, string Redo)
     {
-        /// <summary>Posição na lista (ordem de entrada na lista).</summary>
+        /// <summary>Posição na lista numerada; 0 nas que têm arquivo próprio.</summary>
         public int Level { get; init; }
+
+        /// <summary>Nome: o número na lista numerada ou o do arquivo próprio, sem "Correcao".</summary>
+        public string Name { get; init; } = "";
+
+        /// <summary>O projeto já foi conferido com esta correção.</summary>
+        public bool In(SafetyFixLevel saved) => Level > 0 ? Level <= saved.Level : saved.LaterNames.Contains(Name);
 
         /// <summary>O modelo tem algo que a correção toca.</summary>
         public bool Applies(StructuralModel model) => Targets(model).Any();
@@ -295,7 +303,12 @@ public static class SafetyFixes
         new(1765, 64, WarpedHeatedShells, "cascas empenadas (quatro nós fora de um plano) com temperatura: calcule e verifique de novo (a carga térmica ficava no plano médio sem o momento do desvio e não se equilibrava: numa placa livre de 2 × 2 m com 0,4 m de desnível e 30 °C, a quina subia 12,7 mm no lugar de 0,12 mm; a retração das etapas construtivas tinha o mesmo erro)"),
         new(1796, 67, m => m.Members.Where(x => Is(x.Material, MaterialKind.Steel) && m.EffectiveDesignOptions(x).ContainsKey(Reacao.Codes.Design.DeflectionKeys.HorizontalRatio)).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas de rolamento: verifique de novo (a força transversal da ponte age no topo do trilho e o modelo não tem essa torção; o momento em y ia para a seção inteira, e agora só a mesa superior o leva: a viga da galeria passou de 96 % a 103 % e foi trocada)"),
         new(1796, 67, m => m.Members.Where(x => Is(x.Material, MaterialKind.Timber) && x.Material.Fck is > 0 and var f && Reacao.Codes.Timber.TimberMemberDesigner.ClassOf(x.Material with { Fck = null }) is { } c && f < c.Fc0k - 1).Select(x => new EntityRef(EntityKind.Member, x.Id)), "barras de madeira com f_c0,k no material abaixo do da classe: verifique de novo (a cortante, a flambagem e a flecha usavam f_v0,k, E_0 e G da classe; agora caem com o f_c0,k, NBR 7190-1:2022)"),
-    }.Select((f, i) => f with { Level = i + 1 }).ToArray();
+    }.Select((f, i) => f with { Level = i + 1, Name = $"{i + 1}" }).Concat(Later()).ToArray();
+
+    // As de arquivo próprio, pela ordem dos PRs.
+    private static IEnumerable<Fix> Later() => typeof(SafetyFixes).GetProperties(BindingFlags.NonPublic | BindingFlags.Static)
+        .Where(p => p.PropertyType == typeof(Fix)).Select(p => (Fix)p.GetValue(null)! with { Name = p.Name["Correcao".Length..] })
+        .OrderBy(f => f.Pr).ThenBy(f => f.Name, StringComparer.Ordinal);
     // Cobertura isolada de uma água: a descrição do caso gerado cita a Tabela 24.
     private static IEnumerable<EntityRef> IsolatedOneSlope(StructuralModel m) => m.LoadCases
         .Where(c => c.Description is { } d && d.Contains("cobertura isolada", StringComparison.Ordinal) && d.Contains("(Tabela 24)", StringComparison.Ordinal))
@@ -560,10 +573,10 @@ public static class SafetyFixes
     private static bool TypedLengths(MemberDesign d) => d.BucklingY?.Length is not null || d.BucklingZ?.Length is not null
         || new[] { d.LateralBuckling?.Top, d.LateralBuckling?.Bottom }.Any(f => f?.UnbracedLength is not null || f?.BracePositions is { Count: > 0 });
 
-    /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
+    /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as que o projeto não tem;
     /// sem ele, as que entraram num formato posterior ao do arquivo (gravado antes delas com certeza).</summary>
     public static IReadOnlyList<Fix> Missing(int fileFormat, StructuralModel model) =>
-        All.Where(f => (model.SavedFixLevel is { } level ? f.Level > level : fileFormat < f.Format) && f.Applies(model)).ToList();
+        All.Where(f => (model.SavedFixLevel is { } saved ? !f.In(saved) : fileFormat < f.Format) && f.Applies(model)).ToList();
 
     /// <summary>Sem o nível gravado, as correções do mesmo formato do arquivo: ele pode ter sido gravado antes ou depois
     /// delas (aviso mais brando). Arquivo antigo aberto e salvo no formato 50 continua sem nível: aí todas ficam em dúvida.</summary>
