@@ -65,6 +65,14 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
         var crane = entries.Where(e => e.Kind == CombinationKind.UltimateNormal).SelectMany(e => e.Terms).Where(t => t.CaseKey == cases[0].Key).ToList();
         Assert.NotEmpty(crane);
         Assert.All(crane, t => Assert.Equal(1.5, t.Factor, 9));
+        // A troca pelo mais leve não afina a mesa do consolo além do que os parafusos do assento pedem (W 310 x 23,8, b_f = 101 mm,
+        // deixava 20 encontros sem ligação: 6.3.11).
+        var set = PropertyEdits.ReplaceGenerated(entries).Apply(few);
+        var swap = Assert.Single(GroupOptimizer.Run(set, [new OptimizeGroup("consolos", [.. brackets.Select(b => b.Id)])], maxAnalyses: 3,
+            cancellationToken: TestContext.Current.CancellationToken).Groups);
+        Assert.True(swap.Ok, swap.Reason);
+        output.WriteLine(swap.After);
+        Assert.True(ProfileCatalogs.FindAll(swap.After).First(p => p.Designation == swap.After).Dimensions["bf"] >= 124);
         // Vertical de cada caso: (1 + 0,10)·2·(55 + 20) = 165 kN, só nas vigas de rolamento.
         var ids = runways.Select(r => r.Id).ToHashSet();
         Assert.All(cases, c =>

@@ -1,0 +1,1 @@
+- [x] Troca pelo mais leve: o consolo da ponte rolante guarda a mesa que os parafusos do assento da viga de rolamento pedem (20 encontros ficavam sem ligação no galpão de 20 m).
