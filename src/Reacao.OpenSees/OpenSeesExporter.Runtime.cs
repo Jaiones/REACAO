@@ -37,6 +37,20 @@ def _vetor6(valores):
     return valores + [0.0] * (6 - len(valores))
 
 
+def _preso(no, preso, deformada):
+    # Força do nó preso levada ao nó do apoio, com o momento r x F do braço (na posição deformada em grandes deslocamentos).
+    # Diafragma e igualdade de graus: (nó, graus ligados, tem braço), e só esses graus passam.
+    preso, graus, braco = preso if isinstance(preso, tuple) else (preso, [1] * 6, True)
+    f = [g * v for g, v in zip(graus, _vetor6(ops.nodeReaction(preso)))]
+    if not braco:
+        return f
+    r = [b - a for a, b in zip(ops.nodeCoord(no), ops.nodeCoord(preso))]
+    if deformada:
+        r = [c + b - a for c, a, b in zip(r, ops.nodeDisp(no), ops.nodeDisp(preso))]
+    momento = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]]
+    return f[0:3] + [f[3 + i] + graus[3 + i] * momento[i] for i in range(3)]
+
+
 def _ponta(forca, momento, eixos, trecho):
     # Esforços de uma ponta na convenção do Reação: força e momento que o nó aplica na barra (eixos globais, do
     # globalForce), levados do nó ao fim do trecho rígido e projetados nos eixos locais da barra indeformada.
@@ -101,7 +115,7 @@ def _engaste(indice, barra, fator):
     return engaste if engaste is None or fator is None else [fator * v for v in engaste]
 
 
-def _coleta(indice, fator=None):
+def _coleta(indice, fator=None, deformada=False):
     # Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação. fator: no histórico no
     # tempo, o valor da função da carga no instante, que multiplica as forças de engastamento; nele nenhuma barra fica
     # frouxa (análise linear).
@@ -115,7 +129,7 @@ def _coleta(indice, fator=None):
             continue
         soma = _vetor6(ops.nodeReaction(t))
         for p in presos:
-            soma = [a + b for a, b in zip(soma, _vetor6(ops.nodeReaction(p)))]
+            soma = [a + b for a, b in zip(soma, _preso(t, p, deformada))]
         soma = [r if f else 0.0 for r, f in zip(soma, fixos)]
         if terreno is not None:
             soma = [a + b for a, b in zip(soma, _vetor6(ops.nodeReaction(terreno)))]
@@ -129,7 +143,7 @@ def _coleta(indice, fator=None):
         for n, t, presos, e in inclinados:
             soma = _vetor6(ops.nodeReaction(t))
             for p in presos:
-                soma = [a + b for a, b in zip(soma, _vetor6(ops.nodeReaction(p)))]
+                soma = [a + b for a, b in zip(soma, _preso(t, p, deformada))]
             reacoes[str(n)] = soma
     barras = {}
     for b, (t, tipo, eixos, inicio, fim) in BARRAS.items():
@@ -235,7 +249,7 @@ def _grandes(indice, nome, passos, carga, soltos):
             retorno = ops.analyze(1)
         if retorno != 0:
             raise RuntimeError('analyze devolveu %d (sem convergência ou mecanismo)' % retorno)
-    nos, reacoes, _ = _coleta(indice)
+    nos, reacoes, _ = _coleta(indice, deformada=True)
     if not all(_finito(v) for v in nos.values()):
         raise RuntimeError('deslocamento não finito')
     barras = {}
@@ -521,6 +535,26 @@ proc soma6 {a b} {
     return $r
 }
 
+# Força do nó preso levada ao nó do apoio, com o momento r x F (ver o script Python).
+proc preso {no outro deformada} {
+    lassign $outro outro graus braco
+    if {$graus eq ""} { set graus {1 1 1 1 1 1}; set braco 1 }
+    set f {}
+    foreach g $graus v [vetor6 [nodeReaction $outro]] { lappend f [expr {$g * $v}] }
+    if {!$braco} { return $f }
+    set r {}
+    foreach a [nodeCoord $no] b [nodeCoord $outro] { lappend r [expr {$b - $a}] }
+    if {$deformada} {
+        set novo {}
+        foreach c $r a [lrange [nodeDisp $no] 0 2] b [lrange [nodeDisp $outro] 0 2] { lappend novo [expr {$c + $b - $a}] }
+        set r $novo
+    }
+    lassign $f fx fy fz mx my mz
+    lassign $r rx ry rz
+    lassign $graus g1 g2 g3 g4 g5 g6
+    return [list $fx $fy $fz [expr {$mx + $g4*($ry*$fz - $rz*$fy)}] [expr {$my + $g5*($rz*$fx - $rx*$fz)}] [expr {$mz + $g6*($rx*$fy - $ry*$fx)}]]
+}
+
 proc vetor6 {valores} {
     while {[llength $valores] < 6} { lappend valores 0.0 }
     return $valores
@@ -567,7 +601,7 @@ proc engaste {indice barra fator} {
 }
 
 # Deslocamentos, reações e esforços nas pontas do estado atual, nas convenções do Reação (ver o script Python).
-proc coleta {indice {fator ""}} {
+proc coleta {indice {fator ""} {deformada 0}} {
     global NOS APOIOS BARRAS ENGASTAMENTO
     reactions
     set nos {}
@@ -583,7 +617,7 @@ proc coleta {indice {fator ""}} {
         lassign $info t fixos terreno presos inclinado
         if {$inclinado >= 0} { lappend inclinados [list $n $t $presos $inclinado]; continue }
         set soma [vetor6 [nodeReaction $t]]
-        foreach p $presos { set soma [soma6 $soma [vetor6 [nodeReaction $p]]] }
+        foreach p $presos { set soma [soma6 $soma [preso $t $p $deformada]] }
         set fixado {}
         foreach r $soma f $fixos { lappend fixado [expr {$f ? $r : 0.0}] }
         set soma $fixado
@@ -596,7 +630,7 @@ proc coleta {indice {fator ""}} {
         foreach i $inclinados {
             lassign $i n t presos e
             set soma [vetor6 [nodeReaction $t]]
-            foreach p $presos { set soma [soma6 $soma [vetor6 [nodeReaction $p]]] }
+            foreach p $presos { set soma [soma6 $soma [preso $t $p $deformada]] }
             dict set reacoes $n $soma
         }
     }
@@ -768,7 +802,7 @@ proc grandes {indice nome passos carga soltos} {
         }
         if {$retorno != 0} { error "analyze devolveu $retorno (sem convergência ou mecanismo)" }
     }
-    lassign [coleta $indice] nos reacoes
+    lassign [coleta $indice "" 1] nos reacoes
     set barras {}
     dict for {b info} $BARRAS {
         lassign $info t tipo
