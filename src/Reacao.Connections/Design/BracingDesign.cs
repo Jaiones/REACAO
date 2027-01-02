@@ -885,6 +885,81 @@ public static class BracingDesign
     }
 
     /// <summary>
+    /// Seção da chapa de nó que passa a força de uma barra para a que segue do outro lado (emenda do banzo, diagonal do X
+    /// cortada no cruzamento): no nó, perpendicular à barra, com as forças das barras de um lado do corte. Os eixos se
+    /// cruzam no nó e a chapa nem sempre fica centrada nele, então a normal leva também M = N·e. Escoamento da seção bruta
+    /// com N e M somados (NBR 8800:2024, 5.2.2 e 5.4.2) e cortante 0,6·f_y·A (5.4.3). Nula sem duas barras em linha.
+    /// </summary>
+    // shortcut: a flambagem da chapa no vão entre as pontas não é vista aqui; cada barra confere a sua no trecho de Whitmore.
+    internal static CalcStep? PlateSection(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> bars)
+    {
+        if (c.Operations.OfType<PlateOperation>().FirstOrDefault(o => o.Enabled && o.Outline is { Count: > 2 }) is not { } plate)
+        {
+            return null;
+        }
+
+        var f = ConnectionGeometry.Frame(model, c.Node, plate.At);
+        var fy = ConnectionMaterials.Steel(plate.Steel).Fy;
+        var origin = model.Nodes.First(n => n.Id == c.Node) is var o ? new Vector3(o.X, o.Y, o.Z) - f.Origin : default;
+        var (ou, ov) = (Vector3.Dot(origin, f.U), Vector3.Dot(origin, f.V));
+        (double Ratio, string Name, int Bar, double Height, double E, double N, double M, double V)? worst = null;
+        foreach (var bar in bars.Where(b => bars.Any(x => x != b && BracingTemplates.Cos(x, b, c.Node) < -Math.Cos(BracingTemplates.Kink))))
+        {
+            var d = BracingTemplates.Direction(bar, c.Node);
+            var (nu, nv) = (Vector3.Dot(d, f.U), Vector3.Dot(d, f.V));
+            // Cruzamentos do contorno (convexo) com a reta do corte, medidos ao longo dela a partir do nó.
+            var side = plate.Outline!.Select(p => (S: (p.U - ou) * nu + (p.V - ov) * nv, T: -(p.U - ou) * nv + (p.V - ov) * nu)).ToList();
+            var cut = side.Zip(side.Skip(1).Append(side[0])).Where(x => x.First.S * x.Second.S < 0)
+                .Select(x => x.First.T + (x.Second.T - x.First.T) * x.First.S / (x.First.S - x.Second.S)).Concat(side.Where(x => Math.Abs(x.S) < 1e-9).Select(x => x.T)).ToList();
+            if (cut.Count < 2)
+            {
+                continue;
+            }
+
+            var (h, e) = (cut.Max() - cut.Min(), Math.Abs(cut.Max() + cut.Min()) / 2);
+            var near = bars.Select(b => (Bar: b, Dir: BracingTemplates.Direction(b, c.Node))).Where(x => Vector3.Dot(x.Dir, d) > 0.05)
+                .Select(x => (x.Bar, Along: Vector3.Dot(x.Dir, d), Across: -Vector3.Dot(x.Dir, f.U) * nv + Vector3.Dot(x.Dir, f.V) * nu,
+                    Scale: GoverningAxial(forces, x.Bar, c.Node) is var g ? MinimumForce.Scale(model, forces, x.Bar, Math.Max(g.Tension, g.Compression)) : 1)).ToList();
+            foreach (var k in forces.Combinations.Where(k => k.Ultimate))
+            {
+                var (n, v) = (0.0, 0.0);
+                foreach (var x in near)
+                {
+                    if (forces.Stations(x.Bar.Id, k.Name) is { Count: > 0 } s)
+                    {
+                        var axial = x.Scale * (x.Bar.Start.Id == c.Node ? s[0] : s[^1]).N;
+                        (n, v) = (n + axial * x.Along, v + axial * x.Across);
+                    }
+                }
+
+                (n, v) = (Math.Abs(n), Math.Abs(v));
+                var area = h * plate.Thickness;
+                var ratio = Math.Max(n / (area * fy / Nbr8800.GammaA1) + n * e / (area * h / 4 * fy / Nbr8800.GammaA1), v / (0.6 * fy * area / Nbr8800.GammaA1));
+                if (worst is null || ratio > worst.Value.Ratio)
+                {
+                    worst = (ratio, k.Name, bar.Id, h, e, n, n * e, v);
+                }
+            }
+        }
+
+        return worst is not { } w ? null : new CalcStep
+        {
+            Id = Prefix + ".chapa-no",
+            Title = $"Seção da chapa de nó entre as barras em linha (barra {w.Bar})",
+            Formula = "máx(N_Sd/(h·t·f_y/γ_a1) + N_Sd·e/(t·h²/4·f_y/γ_a1); V_Sd/(0,6·h·t·f_y/γ_a1)) ≤ 1",
+            Symbols =
+            [
+                new TrailSymbol("h", w.Height, "m", "chapa no nó, perpendicular à barra"), new TrailSymbol("t", plate.Thickness, "m", "chapa"),
+                new TrailSymbol("e", w.E, "m", "eixo da barra ao meio da seção"), new TrailSymbol("N_Sd", w.N, "kN", w.Name),
+                new TrailSymbol("M_Sd", w.M, "kN·m", "N_Sd·e"), new TrailSymbol("V_Sd", w.V, "kN", "barras do mesmo lado do corte"),
+            ],
+            Value = w.Ratio,
+            Norm = Nbr8800.Ref("5.2.2"),
+            Verdict = new TrailVerdict(w.Ratio <= 1, w.Ratio),
+        };
+    }
+
+    /// <summary>
     /// Perna de cantoneira da torre com a chapa de nó: a chapa fica na face interna da aba, fora do centroide, e a soma das
     /// forças das barras ao longo da perna dá na perna o momento M = F_∥·e. Interação da NBR 8800:2024, 5.5.1.2: na
     /// compressão com a N_c,Rd da verificação da barra (flambagem entre nós), na tração com A_n·f_y/γ_a1 (um furo), e
@@ -1313,6 +1388,20 @@ public static class BracingDesign
             return trail;
         }
 
+        // Nó com os eixos afastados: o momento da excentricidade no banzo comprimido, com a e que a verificação do nó adotou.
+        CalcStep Eccentric(CalcStep trail)
+        {
+            var depth = cs.Width;
+            var ratio = trail.Steps.SelectMany(x => x.Symbols).FirstOrDefault(x => x.Name.StartsWith("e/", StringComparison.Ordinal))?.Value ?? 0;
+            if (Math.Abs(ratio) > 1e-9 && ChordEccentricity(model, forces, c, chord, braces.Select(x => x.Brace).ToList(), cs, Math.Abs(ratio) * depth) is { } step)
+            {
+                trail.Add(step);
+                return Parts.Close(trail);
+            }
+
+            return trail;
+        }
+
         // Maior compressão nos dois lados do banzo (as barras do nó com a seção do banzo), com o momento dele (σ = N/A + M/W).
         var chordCompression = ChordCompression(model, forces, chord, c.Node, cs, BracingTemplates.Kink);
         var webs = braces.Select(b => (Brace: b, F: MinimumForce.Axial(model, forces, b.Brace, c.Node))).ToList();
@@ -1327,10 +1416,10 @@ public static class BracingDesign
                     x.F.Tension, x.F.Compression, x.Brace.WeldLeg)
                 : null).ToList();
             var planes = webs.Select(x => Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace, rectangular: true)).ToList();
-            return (name.Length > 0 ? name : null, Spliced(WithMultiplanar(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material, chordCompression,
+            return (name.Length > 0 ? name : null, Spliced(Eccentric(WithMultiplanar(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material, chordCompression,
                 rhs!, braces[0].Brace.Material, c.Id, ChordGap(model, forces, chord, c.Node, group),
                 braces.Count == 1 && Crossed(model, c.Node, chord, braces[0].Brace)), planes.Min(p => p.Mu), planes.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: true,
-                planes.Select(p => p.Calibrated).FirstOrDefault(o => o is not null))));
+                planes.Select(p => p.Calibrated).FirstOrDefault(o => o is not null)))));
         }
 
         var circular = webs.Select(x => Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace)).ToList();
@@ -1342,10 +1431,112 @@ public static class BracingDesign
                 Crossed = braces.Count == 1 && Crossed(model, c.Node, chord, x.Brace.Brace),
                 Multiplanar = Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace).Mu,
             }).ToList();
-        return (name.Length > 0 ? name : null, Spliced(WithMultiplanar(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
+        return (name.Length > 0 ? name : null, Spliced(Eccentric(WithMultiplanar(TubeJointDesign.Check(cs.Width, cs.Thickness, cs.Area, chord.Material, chordCompression, tubes,
             braces[0].Brace.Material, c.Id), 1, circular.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: false,
-            circular.Select(p => p.Calibrated).FirstOrDefault(o => o is not null))));
+            circular.Select(p => p.Calibrated).FirstOrDefault(o => o is not null)))));
     }
+
+    /// <summary>
+    /// Banzo comprimido com o momento da excentricidade do nó, M = ΣN_i·cos θ_i·e, que a EN 1993-1-8:2005, 5.1.5, manda
+    /// incluir no banzo comprimido mesmo com −0,55·d₀ ≤ e ≤ 0,25·d₀ (no tracionado e nas diagonais não). O momento se reparte
+    /// pelos lados do banzo na razão de I/L (mesma seção: 1/L) e soma com o momento da análise na ponta. Interação da
+    /// NBR 8800:2024, 5.5.1.2, por combinação, com a N_c,Rd da verificação da barra. Nula se nenhum lado comprime.
+    /// </summary>
+    internal static CalcStep? ChordEccentricity(StructuralModel model, IDesignForces forces, GenericConnection c, Member chord,
+        IReadOnlyList<Member> braces, BraceSection cs, double e)
+    {
+        SectionForces? At(Member m, string combination) => forces.Stations(m.Id, combination) is { Count: > 0 } s ? m.Start.Id == c.Node ? s[0] : s[^1] : null;
+        var axis = BracingTemplates.Direction(chord, c.Node);
+        var sides = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && (m.Id == chord.Id || BracingTemplates.SameChord(m, chord, c.Node))).ToList();
+        var stiffness = sides.Sum(m => 1 / m.Length);
+        (double Ratio, Member Side, string Name, double N, double NRd, double MEcc, double M, double MRd)? worst = null;
+        foreach (var m in sides)
+        {
+            var compressed = forces.Combinations.Where(k => k.Ultimate).Select(k => (k.Name, F: At(m, k.Name))).Where(x => x.F is { N: < -1e-6 }).ToList();
+            if (compressed.Count == 0)
+            {
+                continue;
+            }
+
+            var grade = ConnectionMaterials.Steel(m.Material);
+            // shortcut: o momento da análise soma |M_y| + |M_z| sobre o menor M_Rd; ler o eixo no plano da treliça se reprovar à toa.
+            var (mrd, least) = TubeMoment(cs, grade, m.Length);
+            var nrd = ChordCompressionResistance(model, forces, m, cs);
+            foreach (var (name, f) in compressed)
+            {
+                var jump = Math.Abs(braces.Sum(b => (At(b, name)?.N ?? 0) * Vector3.Dot(BracingTemplates.Direction(b, c.Node), axis)));
+                var ecc = jump * e / m.Length / stiffness;
+                var n = -f!.N;
+                var bending = ecc / mrd + (Math.Abs(f.My) + Math.Abs(f.Mz)) / least;
+                var ratio = double.IsNaN(nrd) ? double.NaN : n / nrd >= 0.2 ? n / nrd + 8.0 / 9 * bending : n / (2 * nrd) + bending;
+                if (worst is null || ratio > worst.Value.Ratio)
+                {
+                    worst = (ratio, m, name, n, nrd, ecc, Math.Abs(f.My) + Math.Abs(f.Mz), mrd);
+                }
+            }
+        }
+
+        if (worst is not { } w)
+        {
+            return null;
+        }
+
+        var known = !double.IsNaN(w.Ratio);
+        return new CalcStep
+        {
+            Id = Prefix + ".no-tubo.excentricidade",
+            Title = known ? $"Banzo comprimido (barra {w.Side.Id}) com o momento da excentricidade do nó" : $"Banzo comprimido (barra {w.Side.Id}): momento da excentricidade do nó não verificado",
+            Formula = w.N / w.NRd >= 0.2 ? "N_Sd/N_c,Rd + 8/9·(M_e + M_Sd)/M_Rd ≤ 1" : "N_Sd/(2·N_c,Rd) + (M_e + M_Sd)/M_Rd ≤ 1",
+            Symbols =
+            [
+                new TrailSymbol("e", e, "m", "eixos das diagonais ao eixo do banzo"), new TrailSymbol("M_e", w.MEcc, "kN·m", "parte de ΣN_i·cos θ_i·e neste lado"),
+                new TrailSymbol("M_Sd", w.M, "kN·m", "da análise, na ponta"), new TrailSymbol("M_Rd", w.MRd, "kN·m", "no plano da treliça"),
+                new TrailSymbol("N_Sd", w.N, "kN", w.Name), new TrailSymbol("N_c,Rd", w.NRd, "kN", "com flambagem (verificação da barra)"),
+            ],
+            Value = w.Ratio,
+            Norm = Nbr8800.Ref("5.5.1.2"),
+            Comment = known ? "O momento da excentricidade entra no banzo comprimido pela EN 1993-1-8, 5.1.5, repartido pelos dois lados do nó na razão da rigidez; no banzo tracionado e nas diagonais a norma o dispensa."
+                : "A verificação da barra não deu a força de compressão resistente do banzo.",
+            Verdict = known ? new TrailVerdict(w.Ratio <= 1, w.Ratio) : new TrailVerdict(false, 99),
+        };
+    }
+
+    /// <summary>M_Rd do tubo com a altura no plano da treliça e o menor entre os dois eixos.</summary>
+    private static (double InPlane, double Least) TubeMoment(BraceSection s, Codes.Nbr.SteelGrade grade, double length)
+    {
+        if (s.Shape == BraceShape.CircularTube)
+        {
+            var round = Nbr8800FlexureShapes.CircularTube(s.Width, s.Thickness, grade).Resistance;
+            return (round, round);
+        }
+
+        double Box(double b, double h) => Nbr8800FlexureShapes.Box(BoxSection.RectangularTube(b, h, s.Thickness), grade, length).Resistance;
+        var own = Box(s.Depth, s.Width);
+        return (own, Math.Min(own, Box(s.Width, s.Depth)));
+    }
+
+    /// <summary>
+    /// N_c,Rd do banzo na verificação da barra; com outra parede (saída "banzo mais espesso"), na razão da menor entre a área e a
+    /// inércia, que limita a curva de flambagem dos dois lados.
+    /// </summary>
+    private static double ChordCompressionResistance(StructuralModel model, IDesignForces forces, Member m, BraceSection cs)
+    {
+        var own = ChordResistances.GetValue(forces, _ => []).GetOrAdd((m.Id, m.Section.Name), _ => new SteelMemberDesigner().Check(model, forces, [m.Id])
+            .SelectMany(r => r.Checks).Where(k => k.Id == "nbr8800.compressao").Select(k => k.Trail.Value).DefaultIfEmpty(double.NaN).Min());
+        if (Section(m) is not { } s || Math.Abs(s.Thickness - cs.Thickness) < 1e-9)
+        {
+            return own;
+        }
+
+        static double Inertia(BraceSection x) => x.Shape == BraceShape.CircularTube
+            ? Math.Pow(x.Width, 4) - Math.Pow(x.Width - 2 * x.Thickness, 4)
+            : Math.Min(x.Depth * Math.Pow(x.Width, 3) - (x.Depth - 2 * x.Thickness) * Math.Pow(x.Width - 2 * x.Thickness, 3),
+                x.Width * Math.Pow(x.Depth, 3) - (x.Width - 2 * x.Thickness) * Math.Pow(x.Depth - 2 * x.Thickness, 3));
+        return own * Math.Min(cs.Area / s.Area, Inertia(cs) / Inertia(s));
+    }
+
+    // Por fonte de esforços: o mesmo banzo passa por muitos nós, e a verificação da barra percorre as combinações todas.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IDesignForces, System.Collections.Concurrent.ConcurrentDictionary<(int Member, string Section), double>> ChordResistances = [];
 
     /// <summary>
     /// Nó em vários planos (multiplano) de tubo, pela EN 1993-1-8:2005, 7.4.3 e tabela 7.9 (banzo circular) e 7.5.3 e
@@ -2393,6 +2584,11 @@ public static class BracingDesign
                 {
                     root.Add(Nbr8800Connections.FilletWeld(weld.Weld.Leg, Nbr8800Connections.FilletEffectiveLength(weld.Weld.Length, weld.Weld.Leg), Fw,
                         force: checks.Sum(x => x.Force) / 2).Trail.Titled("Solda da cartela no apoio, todas as diagonais, por cordão"));
+                }
+
+                if (braces.Any(b => b.Brace.Id == c.SupportingMember) && PlateSection(model, forces, c, braces.Select(b => b.Brace).ToList()) is { } cut)
+                {
+                    root.Add(cut);
                 }
 
                 foreach (var extra in new[] { wall, wallFix }.OfType<CalcStep>())

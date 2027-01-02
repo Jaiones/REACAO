@@ -2037,7 +2037,9 @@ public static partial class BracingTemplates
                     .ToList() is [var rafter, _])
             {
                 var start = ConnectionDefaults.ShearPlate(model, next, node.Id, rafter.Id, post.Id);
-                var top = forces is null ? start : ConnectionSizing.Size(model, [start], ConnectionChecks.GoverningShear(model, forces, start, post).V);
+                // Cortante e normal da ponta, com a força mínima, como a verificação: só com o cortante ela saía reprovando.
+                var (shear, axial, _) = forces is null ? (0, 0, 1) : ConnectionChecks.ShearAndAxial(model, forces, start, post);
+                var top = forces is null ? start : ConnectionSizing.Size(model, [start], shear, axial);
                 created.Add(top);
                 keys[next++] = $"pilarete|{post.Section.Name}|{rafter.Section.Name}|{(top as ShearPlateConnection)?.Plate}|{(top as ShearPlateConnection)?.Bolts}";
                 existing.Add((node.Id, post.Id));
@@ -2376,6 +2378,7 @@ public static partial class BracingTemplates
             {
                 var ids = braces.Select(b => b.Id).ToList();
                 var x = braces.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
+                x = ThickerPlate(model, forces, next, node.Id, x);
                 created.Add(Crossing(model, next, node.Id, x));
                 keys[next++] = $"cruzamento|{string.Join("|", braces.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
                 continue;
@@ -2394,6 +2397,7 @@ public static partial class BracingTemplates
             {
                 var ids = plate.Select(b => b.Id).ToList();
                 var x = plate.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
+                x = ThickerPlate(model, forces, next, node.Id, x);
                 created.Add(Crossing(model, next, node.Id, x));
                 keys[next++] = $"chapa-no|{string.Join("|", plate.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
                 if (plate.Count == braces.Count)
@@ -2623,6 +2627,31 @@ public static partial class BracingTemplates
 
         // Nenhuma passa: fica a mais longa, que deixa a saída proposta (reforço, tubo mais grosso) mais leve.
         return longest;
+    }
+
+    /// <summary>
+    /// Chapa de nó sem apoio cuja seção entre as barras em linha não passa (<see cref="BracingDesign.PlateSection"/>): engrossa
+    /// até 25 mm; se nem assim, fica a de partida, e a verificação mostra a falha.
+    /// </summary>
+    private static List<(int Id, BraceLayout Layout)> ThickerPlate(StructuralModel model, IDesignForces? forces, int id, int node, List<(int Id, BraceLayout Layout)> bars)
+    {
+        if (forces is null)
+        {
+            return bars;
+        }
+
+        var members = bars.Select(b => model.Members.First(m => m.Id == b.Id)).ToList();
+        var t0 = bars.Max(b => b.Layout.Gusset);
+        foreach (var t in new[] { t0, 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025 }.Where(t => t >= t0).Distinct())
+        {
+            var trial = bars.Select(b => (b.Id, b.Layout with { Gusset = t })).ToList();
+            if (BracingDesign.PlateSection(model, forces, Crossing(model, id, node, trial), members) is not { Verdict.Ok: false })
+            {
+                return t == t0 ? bars : trial;
+            }
+        }
+
+        return bars;
     }
 
     /// <summary>

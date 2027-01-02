@@ -688,6 +688,44 @@ public class TubeTrussTests
         Assert.Equal(100 + 4 * cs.Area / w, BracingDesign.ChordCompression(m, new Bent(), a, 1, cs, BracingTemplates.Kink), 6);
     }
 
+    /// <summary>
+    /// Momento da excentricidade do nó no banzo comprimido (EN 1993-1-8:2005, 5.1.5; interação da NBR 8800:2024, 5.5.1.2).
+    /// Banzo Ø 114,3 × 4,75 e diagonais Ø 76,1 a 53,13° com ±60 kN: os pés só se afastam com e &gt; 0, e
+    /// M = ΣN·cos θ·e = 2·60·0,6·e se divide ao meio entre os dois trechos iguais do banzo, comprimidos a 120 kN. Com o banzo
+    /// tracionado (e as diagonais iguais) a norma dispensa o momento. M_Rd = Z·f_y/1,10, Z = (d³ − (d − 2t)³)/6.
+    /// </summary>
+    [Fact]
+    public void Momento_da_excentricidade_entra_no_banzo_comprimido()
+    {
+        var (model, forces) = KNode("Tubo Ø 114,30 x 4,75", "Tubo Ø 76,10 x 2,65", 60);
+        var trail = Assert.Single(TubeJoints.Check(model, forces, remedies: false)).Trail;
+        var step = trail.All().Single(x => x.Id == "ligacao.contraventamento.no-tubo.excentricidade");
+        var e = step.Symbols!.Single(x => x.Name == "e").Value;
+        Assert.InRange(e, 0.005, 0.25 * 0.1143);
+        Assert.Equal(2 * 60 * 0.6 * e / 2, step.Symbols!.Single(x => x.Name == "M_e").Value, 9);
+
+        var nrd = new SteelMemberDesigner().Check(model, forces, [1], cancellationToken: TestContext.Current.CancellationToken).SelectMany(r => r.Checks).Single(k => k.Id == "nbr8800.compressao").Trail.Value;
+        var (d, t) = (0.1143, 0.00475);
+        var mrd = (Math.Pow(d, 3) - Math.Pow(d - 2 * t, 3)) / 6 * 250e3 / 1.10;
+        Assert.InRange(120 / nrd, 0.2, 1);
+        Assert.Equal(120 / nrd + 8.0 / 9 * 2 * 60 * 0.6 * e / 2 / mrd, step.Verdict!.Utilization, 6);
+
+        var pulled = new Pulled(60);
+        var without = Assert.Single(TubeJoints.Check(model, pulled, remedies: false)).Trail;
+        Assert.DoesNotContain(without.All(), x => x.Id == step.Id);
+    }
+
+    private sealed class Pulled(double f) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            var n = memberId switch { 3 => f, 4 => -f, _ => 2 * f };
+            return [new SectionForces(0, n, 0, 0, 0, 0, 0), new SectionForces(1, n, 0, 0, 0, 0, 0)];
+        }
+    }
+
     private sealed class Bent : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU", true)];
