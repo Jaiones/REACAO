@@ -519,10 +519,10 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Consolo e dente Gerber: força horizontal mínima pelo tipo de apoio (NBR 9062, 7.3.9), barras do tirante e da costura e as medidas mínimas da peça. (#1826)
 - Viga pré-moldada: aviso quando a peça solta é esbelta demais para o saque, o transporte e a montagem (NBR 9062, 6.1.6). (#1826)
 - Cálice de fundação com colarinho: embutimento, pressões e armaduras pela NBR 9062 (7.7), na janela Concreto e no assistente. (#1826)
-- Cálice gravado na sapata ou no bloco, verificado com as reações do cálculo, com as barras do colarinho e a punção da sapata, na tela, no assistente e no memorial. (#PRNUM)
-- Consolo nas opções de norma da viga pré-moldada, verificado com a reação do cálculo, e o botão Apoiar em consolo em Liberações, que leva o momento da excentricidade ao pilar. (#PRNUM)
-- Concreto pré-moldado (C30 a C50) na lista de materiais. (#PRNUM)
-- As opções de norma digitadas para barras de concreto ou madeira sem tipo de barra passam a valer: antes o botão ficava desligado. (#PRNUM)
+- Cálice gravado na sapata ou no bloco, verificado com as reações do cálculo, com as barras do colarinho e a punção da sapata, na tela, no assistente e no memorial. (#1845)
+- Consolo nas opções de norma da viga pré-moldada, verificado com a reação do cálculo, e o botão Apoiar em consolo em Liberações, que leva o momento da excentricidade ao pilar. (#1845)
+- Concreto pré-moldado (C30 a C50) na lista de materiais. (#1845)
+- As opções de norma digitadas para barras de concreto ou madeira sem tipo de barra passam a valer: antes o botão ficava desligado. (#1845)
 - Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1716)
 
 ### Assistente de IA
