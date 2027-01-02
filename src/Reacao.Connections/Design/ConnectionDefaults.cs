@@ -36,7 +36,11 @@ public static class ConnectionDefaults
 
         // Viga esconsa: a chapa cresce o que a ponta da viga recua, de 5 em 5 mm.
         var square = Make(0.090, 1);
-        return BeamSkew.Of(model, square) is { } skew && skew.Angle <= BeamSkew.Limit + 1e-6 ? Make(0.090 + Math.Ceiling(skew.Extra / 0.005 - 1e-6) * 0.005, skew.Throat) : square;
+        var skew = BeamSkew.Of(model, square) is { } turned && turned.Angle <= BeamSkew.Limit + 1e-6 ? turned : null;
+        // Viga inclinada: também o que a ponta recua na fila de parafusos mais perto do apoio, depois de 10 mm (o furo fica a 35 mm da ponta).
+        var gap = skew?.Gap ?? ConnectionTemplates.Gap;
+        var extra = gap - ConnectionTemplates.Gap + Math.Max(0, (BeamSlope.Of(model, square)?.Retreat(bolts, gap) ?? gap) - gap - 0.010);
+        return extra > 1e-9 ? Make(0.090 + Math.Ceiling(extra / 0.005 - 1e-6) * 0.005, skew?.Throat ?? 1) : square;
     }
 
     /// <summary>

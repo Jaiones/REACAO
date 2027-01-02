@@ -903,17 +903,21 @@ public static class ConnectionChecks
             .Select(n => n.Id).ToHashSet();
         Vector3 Away(Member m) => (near.Contains(m.Start.Id) ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
         var others = model.Members.Where(m => near.Contains(m.Start.Id) != near.Contains(m.End.Id) && Math.Abs(Vector3.Dot(Away(m), along)) < 0.99)
-            .Select(m => (Member: m, Lever: Vector3.Dot(Away(m), normal))).Where(t => Math.Abs(t.Lever) > 1e-3).ToList();
+            .Where(m => Math.Abs(Vector3.Dot(Away(m), normal)) > 1e-3).ToList();
         var (steel, h) = (ConnectionMaterials.Steel(support.Material), d - 2 * tf);
         var lying = support.Section.AxisOnLocalY == SectionAxis.Y;
         double Compression(SectionForces f) => -f.N / support.Section.Area + Math.Abs(lying ? f.Mz : f.My) * h / 2 / Math.Max(support.Section.InertiaY, support.Section.InertiaZ);
         // Tensão dos dois lados do nó; apoio que passa sem terminar ali entra com a maior do comprimento.
         var column = model.Members.Where(m => m == support || (near.Contains(m.Start.Id) != near.Contains(m.End.Id) && Math.Abs(Vector3.Dot(Away(m), along)) >= 0.99)).ToList();
+        // Normal e, na viga inclinada, também a cortante.
+        double Pull(Member m, string combination, IReadOnlyList<SectionForces> f) => near.Contains(m.Start.Id)
+            ? Vector3.Dot(ConnectionFem.At(model, m.Start.Id, new MemberEndForces(m.Id, combination, f[0])).Force, normal)
+            : Vector3.Dot(ConnectionFem.At(model, m.End.Id, new MemberEndForces(m.Id, combination, f[^1])).Force, normal);
         double U(string combination) => Math.Clamp(column.SelectMany(m => forces.Stations(m.Id, combination) is not { Count: > 0 } f ? []
                 : near.Contains(m.Start.Id) ? [f[0]] : near.Contains(m.End.Id) ? [f[^1]] : f)
             .Select(Compression).DefaultIfEmpty(0).Max() / steel.Fy, 0, 1);
         var worst = forces.Combinations.Where(x => x.Ultimate)
-            .Select(x => (x.Name, Force: scale * Math.Abs(others.Sum(t => forces.Stations(t.Member.Id, x.Name) is { Count: > 0 } f ? (near.Contains(t.Member.Start.Id) ? f[0] : f[^1]).N * t.Lever : 0)), U: U(x.Name)))
+            .Select(x => (x.Name, Force: scale * Math.Abs(others.Sum(m => forces.Stations(m.Id, x.Name) is { Count: > 0 } f ? Pull(m, x.Name, f) : 0)), U: U(x.Name)))
             .Where(x => x.Force > 0.5).Select(x => (x.Name, x.Force, x.U, Qf: Math.Max(Math.Sqrt(1 - x.U * x.U), 1e-3)))
             .DefaultIfEmpty().MaxBy(x => x.Force / x.Qf);
         var force = worst.Force;
@@ -1114,13 +1118,15 @@ public static class ConnectionChecks
         // Viga recortada para passar pelas mesas da principal: a alma vale na altura que sobra, e a ponta ganha as contas do recorte.
         var notch = BeamNotch.Of(model, c);
         var skew = BeamSkew.Of(model, c);
+        var slope = BeamSlope.Of(model, c);
         var depth = shape.Depth;
         var web = depth - (notch?.Top ?? 0) - (notch?.Bottom ?? 0);
         CalcStep Notched(CalcStep root, BoltGroup bolts, double leg)
         {
             if (notch is null)
                 return root;
-            var end = leg - bolts.EndDistance - (bolts.Columns - 1) * bolts.Gauge - (skew?.Gap ?? ConnectionTemplates.Gap);
+            var clear = skew?.Gap ?? ConnectionTemplates.Gap;
+            var end = leg - bolts.EndDistance - (bolts.Columns - 1) * bolts.Gauge - (slope?.Retreat(bolts, clear) ?? clear);
             notch.Add(root, depth, shape.Flange, shape.FlangeThickness, tw, ConnectionMaterials.Steel(beam.Material), bolts with { EndDistance = end }, shear, skew?.Gap ?? ConnectionTemplates.Gap, shape.Thin);
             return Parts.Close(root);
         }
@@ -1130,7 +1136,7 @@ public static class ConnectionChecks
             return c switch
             {
                 DoubleAngleConnection a => (Notched(DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear, web), a.BeamBolts, a.Angles.LegOnBeam), null),
-                ShearPlateConnection p => (Notched(ShearPlateDesign.Check(p, tw, beam.Material, shear, web, ts, support.Material, axial, tube is not null, skew, shape.Thin), p.Bolts, p.Plate.Width), null),
+                ShearPlateConnection p => (Notched(ShearPlateDesign.Check(p, tw, beam.Material, shear, web, ts, support.Material, axial, tube is not null, skew, shape.Thin, slope), p.Bolts, p.Plate.Width), null),
                 EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material, ts, support.Material, shear), null),
                 GenericConnection g => (null, $"Ligação {c.Id}: {g.Template ?? "a genérica"} se verifica pelos elementos finitos, com os esforços da combinação (Run ou a análise da janela de Ligações)."),
                 _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),

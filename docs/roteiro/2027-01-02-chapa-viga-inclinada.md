@@ -1,0 +1,1 @@
+- [x] Chapa de cisalhamento em viga inclinada: borda da chapa e ponta da viga no plano do apoio, distância do furo até o corte a prumo e força inteira na alma do apoio; banzo de escada em perfil U ou Ue ligado por ela.

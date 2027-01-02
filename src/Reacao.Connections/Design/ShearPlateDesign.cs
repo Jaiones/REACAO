@@ -124,9 +124,10 @@ public static class ShearPlateDesign
     /// (SCI P358, amarração da chapa de cisalhamento).</param>
     /// <param name="tube">O apoio é a parede de um pilar tubular, que leva as contas da alma (SCI P358, Check 10).</param>
     /// <param name="skew">Viga esconsa: a ponta recua mais que a folga e a garganta do filete diminui.</param>
+    /// <param name="slope">Viga inclinada: a ponta fica mais perto de uma das filas de parafusos, e o apoio leva a parcela vertical da normal.</param>
     /// <param name="thin">Alma formada a frio até 4,75 mm: os furos dela vão pela NBR 14762:2010 (10.3.4, 10.3.5 e 10.4).</param>
     public static CalcStep Check(ShearPlateConnection c, double beamWeb, ConnectionSteel beamSteel, double shear, double beamDepth = 0,
-        double supportThickness = 0, ConnectionSteel? supportSteel = null, double axial = 0, bool tube = false, BeamSkew? skew = null, bool thin = false)
+        double supportThickness = 0, ConnectionSteel? supportSteel = null, double axial = 0, bool tube = false, BeamSkew? skew = null, bool thin = false, BeamSlope? slope = null)
     {
         ArgumentNullException.ThrowIfNull(c);
         if (!(beamWeb > 0) || !(shear >= 0))
@@ -169,7 +170,8 @@ public static class ShearPlateDesign
         root.Add(Parts.Bearing(b, p.Thickness, plate, force, "Pressão de contato na chapa", edge: true));
         // O momento do grupo empurra o parafuso para a ponta da viga, que fica na folga além da face do apoio (SCI P358,
         // Check 2, apoio da alma da viga na horizontal).
-        var beamEnd = p.Width - b.EndDistance - (b.Columns - 1) * b.Gauge - (skew?.Gap ?? ConnectionTemplates.Gap);
+        var gap = skew?.Gap ?? ConnectionTemplates.Gap;
+        var beamEnd = p.Width - b.EndDistance - (b.Columns - 1) * b.Gauge - (slope?.Retreat(b, gap) ?? gap);
         if (!(beamEnd > Nbr8800Connections.Hole(b.Diameter, HoleKind.Standard).Width / 2))
         {
             throw new ArgumentException("a chapa é curta: a ponta da viga não alcança os parafusos; refaça a ligação.");
@@ -268,7 +270,7 @@ public static class ShearPlateDesign
 
         if (supportThickness > 0 && (tube || c.Face != SupportFace.ColumnFlange))
         {
-            SupportWall(root, p.Height, p.Thickness, plate, supportThickness, ConnectionMaterials.Steel(supportSteel ?? beamSteel), shear, tube);
+            SupportWall(root, p.Height, p.Thickness, plate, supportThickness, ConnectionMaterials.Steel(supportSteel ?? beamSteel), slope?.Along(shear, axial) ?? shear, tube);
         }
 
         return Parts.Close(root);

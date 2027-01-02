@@ -81,8 +81,11 @@ public static class ConnectionTemplates
             (face, gap) = (face / Math.Cos(angled.Angle), angled.Gap);
         }
 
+        var slope = BeamSlope.Of(model, c);
+        face /= Math.Cos(slope?.Angle ?? 0);
         IReadOnlyList<ConnectionOperation> ops = c switch
         {
+            ShearPlateConnection p when slope is not null => Sloped(p, slope, b, s, face, gap, shape is { Channel: true } w ? w.Back : -tw / 2, shape is { Channel: true }),
             ShearPlateConnection p => new ConnectionOperation[]
             {
                 // Alma da principal U além do eixo dela: a viga passa do nó.
@@ -129,6 +132,24 @@ public static class ConnectionTemplates
         }
 
         return CoverColumnTop(model, new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, ops));
+    }
+
+    /// <summary>
+    /// Chapa de cisalhamento de viga inclinada: a borda soldada fica no plano da face do apoio, as outras seguem a viga, e a ponta da viga é
+    /// cortada paralela à face.
+    /// </summary>
+    private static ConnectionOperation[] Sloped(ShearPlateConnection p, BeamSlope slope, int beam, int support, double face, double gap, double web, bool channel)
+    {
+        var (half, tan, end) = (p.Plate.Height / 2, Math.Tan(slope.Angle), face + p.Plate.Width);
+        IReadOnlyList<(double U, double V)> outline = [(face - half * tan, -half), (end, -half), (end, half), (face + half * tan, half)];
+        return
+        [
+            new ReferencePlaneOperation(1, new PartPlacement(beam, face + gap / Math.Cos(slope.Angle), 0, 0, PartPlane.YZ) { Tilt = slope.Angle }) { Name = "Ponta da viga, paralela ao apoio" },
+            new PlateOperation(2, outline, p.Plate.Thickness, p.Plate.Steel, new PartPlacement(beam, 0, web > 0 ? web + p.Plate.Thickness : web, 0, PartPlane.XZ)) { Shape = PlateShape.Polygon },
+            new BoltOperation(3, p.Bolts, new PartPlacement(beam, end - p.Bolts.EndDistance - (p.Bolts.Columns - 1) * p.Bolts.Gauge / 2, channel ? web : 0, 0, PartPlane.XZ), new[] { 2, -beam }),
+            new WeldOperation(4, 2, support, true, p.Weld),
+            new CutOperation(5, beam, 0) { Part = 1 },
+        ];
     }
 
     /// <summary>
