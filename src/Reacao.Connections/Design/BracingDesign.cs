@@ -31,6 +31,9 @@ public enum BraceShape
 
     /// <summary>Duas cantoneiras costas com costas (2L em T), com a cartela entre elas: ligação centrada, parafusos em corte duplo.</summary>
     DoubleAngle,
+
+    /// <summary>Barra redonda (só marcada como contraventamento ou tirante), deitada na cartela e soldada nela dos dois lados.</summary>
+    RoundBar,
 }
 
 /// <summary>A seção da diagonal como a ligação a vê (m, m²).</summary>
@@ -46,6 +49,9 @@ public sealed record BraceSection(BraceShape Shape, double Area, double Width, d
 {
     /// <summary>Parede ligada pela NBR 14762 (formado a frio até 4,75 mm, 10.3.1); senão pela NBR 8800.</summary>
     public bool ThinWall => ColdFormed && Thickness <= 0.00475 + 1e-12;
+
+    /// <summary>U com enrijecedores de borda: eles fecham as abas, e ele não entra como barra de alma no nó soldado de U.</summary>
+    public bool Lipped { get; init; }
 
     /// <summary>Tubo: entra na cartela por um rasgo.</summary>
     public bool Tube => Shape is BraceShape.CircularTube or BraceShape.RectangularTube;
@@ -247,6 +253,15 @@ public static class BracingDesign
                 return new(BraceShape.Channel, area, d, tw, ec, bf, ColdFormed: cold);
             }
 
+            // U enrijecido (terça usada como escora entre pilares): pela alma, como o U simples.
+            case ProfileShape.ColdFormedLippedChannel when m.Design?.Role is MemberRole.Brace or MemberRole.Tie:
+            {
+                var (d, bf, lip, t) = (D("bw"), D("bf"), D("D"), D("t"));
+                var (flanges, lips) = (2 * (bf - t) * t, 2 * (lip - t) * t);
+                var ec = (d * t * t / 2 + flanges * (t + (bf - t) / 2) + lips * (bf - t / 2)) / (d * t + flanges + lips);
+                return new(BraceShape.Channel, area, d, t, ec, bf, ColdFormed: true) { Lipped = true };
+            }
+
             case ProfileShape.ParallelFlangeI or ProfileShape.TaperedFlangeI when m.Design?.Role is MemberRole.Brace or MemberRole.Tie:
             {
                 var (d, bf, tw, tf) = (D("d"), D("bf"), D("tw"), D("tf"));
@@ -258,6 +273,8 @@ public static class BracingDesign
 
             case ProfileShape.FlatBar:
                 return new(BraceShape.Flat, area, D("b"), D("t"), D("t") / 2, D("t"));
+            case ProfileShape.RoundBar when m.Design?.Role is MemberRole.Brace or MemberRole.Tie:
+                return new(BraceShape.RoundBar, area, D("d"), D("d"), D("d") / 2, D("d"));
             case ProfileShape.CircularTube:
                 return new(BraceShape.CircularTube, area, D("d"), D("t"), D("d") / Math.PI, D("d"));
             case ProfileShape.RectangularTube:
@@ -293,6 +310,11 @@ public static class BracingDesign
             throw new ArgumentException("Tração e compressão entram como valores positivos.");
         }
 
+        if (s.Shape == BraceShape.RoundBar && !l.Welded)
+        {
+            throw new ArgumentException("Barra redonda: só a ligação soldada na cartela.");
+        }
+
         if (s.Vertex && !l.Welded)
         {
             throw new ArgumentException("2L pelos vértices: só a ligação soldada na cartela.");
@@ -325,7 +347,7 @@ public static class BracingDesign
         var lc = l.Welded || s.Tube ? l.WeldLength : (l.Bolts - 1) * l.Pitch;
         var ct = s.Shape switch
         {
-            BraceShape.Flat => l.Welded ? Nbr8800Tension.CtPlate(lc, s.Width, s.Thickness) : 1,
+            BraceShape.Flat or BraceShape.RoundBar => l.Welded ? Nbr8800Tension.CtPlate(lc, s.Width, s.Thickness) : 1,
             BraceShape.CircularTube or BraceShape.RectangularTube => Nbr8800Tension.CtTube(s.Eccentricity, lc),
             _ => Nbr8800Tension.CtOpenSection(s.Eccentricity, lc, legs * s.Width * s.Thickness, s.Area),
         };
@@ -456,7 +478,10 @@ public static class BracingDesign
                 });
             }
 
-            root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, Nbr8800Connections.FilletEffectiveLength(l.WeldLength, l.WeldLeg), Fw, force: cord).Trail.Titled(what));
+            // Barra redonda na chapa: a garganta do chanfro natural entre as duas é 5/16 do raio (AISC 360-22, Tabela J2.2), por maior
+            // que seja o filete por cima; entra como a perna de mesma garganta.
+            var legUsed = s.Shape == BraceShape.RoundBar ? Math.Min(l.WeldLeg, 5.0 / 16 * s.Width / 2 * Math.Sqrt(2)) : l.WeldLeg;
+            root.Add(Nbr8800Connections.FilletWeld(legUsed, Nbr8800Connections.FilletEffectiveLength(l.WeldLength, l.WeldLeg), Fw, force: cord).Trail.Titled(what));
             if (s.Tube)
             {
                 var wall = cords * l.WeldLength * s.Thickness;
@@ -1303,7 +1328,8 @@ public static class BracingDesign
                 : null).ToList();
             var planes = webs.Select(x => Multiplanar(model, forces, c.Node, chord, group, x.Brace.Brace, rectangular: true)).ToList();
             return (name.Length > 0 ? name : null, Spliced(WithMultiplanar(RhsJointDesign.Check(cs.Width, cs.Depth, cs.Thickness, cs.Area, chord.Material, chordCompression,
-                rhs!, braces[0].Brace.Material, c.Id), planes.Min(p => p.Mu), planes.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: true,
+                rhs!, braces[0].Brace.Material, c.Id, ChordGap(model, forces, chord, c.Node, group),
+                braces.Count == 1 && Crossed(model, c.Node, chord, braces[0].Brace)), planes.Min(p => p.Mu), planes.Select(p => p.Outside).FirstOrDefault(o => o is not null), rectangular: true,
                 planes.Select(p => p.Calibrated).FirstOrDefault(o => o is not null))));
         }
 
@@ -1344,51 +1370,19 @@ public static class BracingDesign
 
         var own = Side(brace);
         var others = model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && m.Id != chord.Id && !BracingTemplates.SameChord(m, chord, node) && !group.Any(g => g.Id == m.Id)
-            && m.Design?.Role != MemberRole.Purlin && Section(m) is { Tube: true } && Side(m) is var s && s != default && Math.Abs(Vector3.Dot(s, own)) < 0.99).ToList();
+            && m.Design?.Role != MemberRole.Purlin && Section(m) is { Tube: true } && Side(m) is var s && s != default && Math.Abs(Vector3.Dot(s, own)) < 0.99
+            && !model.Connections.Any(x => x.Node == node && x is GenericConnection { Template: nameof(BracingTemplates.Gusset) } plated
+                && (plated.SupportedMember == m.Id || plated.OtherMembers?.Contains(m.Id) == true))).ToList();
         if (others.Count == 0 || own == default)
         {
             return (1, null, null);
         }
 
-        // Banzo circular: o pé de cada barra na parede, como elipse em (posição ao longo do eixo, ângulo em volta): centro onde o
-        // eixo da barra fura a parede, x = d₀/(2·tg θ), meio comprimento d/(2·sen θ) e meio ângulo asen(d/d₀). Pés de planos
-        // diferentes que se cruzam não formam nó em vários planos de tabela nenhuma (achado da ponte OpenSees, 26/12).
-        // shortcut: só no banzo circular; no retangular os planos caem em faces diferentes, conferir os cantos se aparecer caso.
-        if (!rectangular && Section(chord) is { Shape: BraceShape.CircularTube } cs)
+        if (!rectangular && others.FirstOrDefault(o => FeetCross(model, node, chord, brace, o) is not null) is { } other && FeetCross(model, node, chord, brace, other) is var (a0, a1, dpsi))
         {
-            var across = Vector3.Cross(axis, own);
-            (double X, double Psi, double L, double A)? Foot(Member m)
-            {
-                if (Section(m) is not { } bs)
-                {
-                    return null;
-                }
-
-                var d = BracingTemplates.Direction(m, node);
-                var c = Vector3.Dot(d, axis);
-                var sin = Math.Sqrt(Math.Max(1e-9, 1 - c * c));
-                var side = Side(m);
-                return (cs.Width / 2 * c / sin, Math.Atan2(Vector3.Dot(side, across), Vector3.Dot(side, own)), bs.Width / (2 * sin), Math.Asin(Math.Min(1, bs.Width / cs.Width)));
-            }
-
-            if (Foot(brace) is { } f0)
-            {
-                foreach (var o in others)
-                {
-                    if (Foot(o) is not { } f)
-                    {
-                        continue;
-                    }
-
-                    var dpsi = Math.Abs(Math.IEEERemainder(f.Psi - f0.Psi, 2 * Math.PI));
-                    if (Math.Pow((f.X - f0.X) / (f.L + f0.L), 2) + Math.Pow(dpsi / (f.A + f0.A), 2) < 1)
-                    {
-                        return (1, $"Pés das barras {brace.Id} e {o.Id}, em planos diferentes, se cruzam na parede do banzo (meio ângulo dos pés "
-                            + $"{f0.A * 180 / Math.PI:0.0}° e {f.A * 180 / Math.PI:0.0}°, {dpsi * 180 / Math.PI:0}° entre os planos): nenhuma tabela da EN 1993-1-8 "
-                            + "cobre esse nó, que fica pendente (afaste as barras, use cartela ou chapa de nó).", null);
-                    }
-                }
-            }
+            return (1, $"Pés das barras {brace.Id} e {other.Id}, em planos diferentes, se cruzam na parede do banzo (meio ângulo dos pés "
+                + $"{a0:0.0}° e {a1:0.0}°, {dpsi:0}° entre os planos): nenhuma tabela da EN 1993-1-8 "
+                + "cobre esse nó, que fica pendente (afaste as barras, use cartela ou chapa de nó).", null);
         }
 
         var crossed = group.Count == 1 && Crossed(model, node, chord, brace);
@@ -1426,6 +1420,35 @@ public static class BracingDesign
         }
 
         return (type == "K" ? 0.9 : factor, null, null);
+    }
+
+    /// <summary>
+    /// Os pés de duas barras de tubo de planos diferentes se cruzam na parede do banzo circular? Cada pé é uma elipse em
+    /// (posição ao longo do eixo, ângulo em volta): centro onde o eixo da barra fura a parede, x = d₀/(2·tg θ), meio
+    /// comprimento d/(2·sen θ) e meio ângulo asen(d/d₀). Pés que se cruzam não formam nó em vários planos de tabela nenhuma
+    /// (achado da ponte OpenSees, 26/12). Devolve os meios ângulos e o ângulo entre os planos (graus); nulo se não se cruzam.
+    /// </summary>
+    // shortcut: só no banzo circular; no retangular os planos caem em faces diferentes, conferir os cantos se aparecer caso.
+    internal static (double First, double Second, double Between)? FeetCross(StructuralModel model, int node, Member chord, Member a, Member b)
+    {
+        if (Section(chord) is not { Shape: BraceShape.CircularTube } cs || Section(a) is not { } sa || Section(b) is not { } sb)
+        {
+            return null;
+        }
+
+        var axis = BracingTemplates.Direction(chord, node);
+        (double X, Vector3 Side, double L, double A) Foot(Member m, BraceSection s)
+        {
+            var d = BracingTemplates.Direction(m, node);
+            var c = Vector3.Dot(d, axis);
+            var sin = Math.Sqrt(Math.Max(1e-9, 1 - c * c));
+            return (cs.Width / 2 * c / sin, (d - axis * c) * (1 / sin), s.Width / (2 * sin), Math.Asin(Math.Min(1, s.Width / cs.Width)));
+        }
+
+        var (f, g) = (Foot(a, sa), Foot(b, sb));
+        var between = Math.Acos(Math.Clamp(Vector3.Dot(f.Side, g.Side), -1, 1));
+        const double deg = 180 / Math.PI;
+        return Math.Pow((g.X - f.X) / (g.L + f.L), 2) + Math.Pow(between / (g.A + f.A), 2) < 1 ? (f.A * deg, g.A * deg, between * deg) : null;
     }
 
     /// <summary>
@@ -1500,6 +1523,16 @@ public static class BracingDesign
             && m.Design?.Role != MemberRole.Purlin && Section(m) is { Tube: true } && Vector3.Dot(Side(m), own) < -0.99);
     }
 
+    /// <summary>O perfil I da barra para as forças localizadas de 5.7; nulo se não for I.</summary>
+    private static ISection? Shape(Member m) =>
+        (ConnectionChecks.Dimension(m, "d"), ConnectionChecks.Dimension(m, "bf"), ConnectionChecks.Dimension(m, "tf"), ConnectionChecks.Dimension(m, "tw"))
+            is ({ } d, { } bf, { } tf, { } tw)
+            ? new ISection(d, bf, tf, tw, d - 2 * tf, m.Section.Area, m.Section.InertiaY, m.Section.InertiaZ, m.Section.TorsionConstant, 0, 0) : null;
+
+    /// <summary>A barra segue do outro lado do nó com o mesmo perfil, em linha.</summary>
+    private static bool Continues(StructuralModel model, Member m, int node) => model.Members.Any(o => o != m && (o.Start.Id == node || o.End.Id == node)
+        && Vector3.Dot(BracingTemplates.Away(o, node), BracingTemplates.Away(m, node)) < -0.99 && o.Section.Name == m.Section.Name);
+
     /// <summary>
     /// Alma do perfil I de apoio sob a cartela soldada na mesa, no plano da alma: a soma das componentes das diagonais
     /// normais à mesa, espalhada no comprimento da solda (ℓ_n), pela NBR 8800:2024 5.7.3 (escoamento local da alma) e,
@@ -1510,8 +1543,7 @@ public static class BracingDesign
     internal static CalcStep? SupportWeb(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> braces)
     {
         if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support || braces.Any(b => b.Id == support.Id)
-            || (ConnectionChecks.Dimension(support, "d"), ConnectionChecks.Dimension(support, "bf"), ConnectionChecks.Dimension(support, "tf"),
-                ConnectionChecks.Dimension(support, "tw")) is not ({ } d, { } bf, { } tf, { } tw)
+            || Shape(support) is not { } section
             || c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == support.Id) is not { } weld)
         {
             return null;
@@ -1534,13 +1566,10 @@ public static class BracingDesign
             (tension, compression) = (tension + t * across.Length, compression + k * across.Length);
         }
 
-        var through = model.Members.Any(m => m != support && (m.Start.Id == c.Node || m.End.Id == c.Node)
-            && Vector3.Dot(BracingTemplates.Away(m, c.Node), axis) < -0.99 && m.Section.Name == support.Section.Name);
-        var end = through ? double.PositiveInfinity : 0;
-        var section = new ISection(d, bf, tf, tw, d - 2 * tf, support.Section.Area, support.Section.InertiaY, support.Section.InertiaZ, support.Section.TorsionConstant, 0, 0);
+        var end = Continues(model, support, c.Node) ? double.PositiveInfinity : 0;
         var g = ConnectionMaterials.Steel(support.Material);
         var root = new CalcStep { Id = Prefix + ".alma-apoio", Title = $"Alma da barra {support.Id} sob a cartela" };
-        var k0 = tf + (ConnectionChecks.Dimension(support, "r") ?? 0);
+        var k0 = section.Tf + (ConnectionChecks.Dimension(support, "r") ?? 0);
         root.Add(Nbr8800LocalForces.WebYielding(section, g, weld.Weld.Length, end, k0, Math.Max(tension, compression)));
         if (compression > 0)
         {
@@ -1785,6 +1814,30 @@ public static class BracingDesign
         return worst;
     }
 
+    /// <summary>
+    /// Maior normal do banzo no afastamento do nó K, em módulo: por combinação, o lado do banzo com a componente das diagonais que
+    /// chegam por esse lado (os dois lados dão o mesmo valor; com carga no nó, fica o maior).
+    /// </summary>
+    internal static double ChordGap(StructuralModel model, IDesignForces forces, Member chord, int node, IReadOnlyList<Member> braces)
+    {
+        double? N(Member m, string combination) => forces.Stations(m.Id, combination) is { Count: > 0 } s ? (m.Start.Id == node ? s[0] : s[^1]).N : null;
+        var worst = 0.0;
+        foreach (var m in model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && (m.Id == chord.Id || BracingTemplates.SameChord(m, chord, node))))
+        {
+            var axis = BracingTemplates.Direction(m, node);
+            var near = braces.Select(b => (Brace: b, Cos: Vector3.Dot(BracingTemplates.Direction(b, node), axis))).Where(b => b.Cos > 1e-6).ToList();
+            foreach (var k in forces.Combinations.Where(k => k.Ultimate))
+            {
+                if (N(m, k.Name) is { } n)
+                {
+                    worst = Math.Max(worst, Math.Abs(n + near.Sum(b => (N(b.Brace, k.Name) ?? 0) * b.Cos)));
+                }
+            }
+        }
+
+        return worst;
+    }
+
     public static (string Combination, double Tension, double Compression) GoverningAxial(IDesignForces forces, Member m, int node)
     {
         ArgumentNullException.ThrowIfNull(forces);
@@ -1862,7 +1915,7 @@ public static class BracingDesign
         ArgumentNullException.ThrowIfNull(s);
         // 2L pelos vértices: só soldada. Parafusada pediria uma linha em cada aba (uma de cada lado do eixo), com dois furos
         // na seção da cartela e dois blocos de rasgamento, que a conta da 2L costas com costas não cobre.
-        welded |= s.Vertex;
+        welded |= s.Vertex || s.Shape == BraceShape.RoundBar;
         // Rasgo do tubo com cerca de 1,3·D (C_t de 5.2.5 perto de 1); chapa no rasgo da espessura da cartela.
         var slot = Math.Ceiling(1.3 * s.Width / 0.01) * 0.01;
         if (s.Shape == BraceShape.ISection)
@@ -1885,7 +1938,7 @@ public static class BracingDesign
 
         if (welded)
         {
-            var maxLeg = s.Tube ? double.MaxValue : Nbr8800Connections.MaxFilletLeg(s.Thickness);
+            var maxLeg = s.Tube || s.Shape == BraceShape.RoundBar ? double.MaxValue : Nbr8800Connections.MaxFilletLeg(s.Thickness);
             foreach (var t in Thicknesses)
             {
                 foreach (var length in s.Tube ? new[] { slot, slot + 0.05, slot + 0.1 } : new[] { 0.10, 0.15, 0.20, 0.25, 0.30, 0.40 })
@@ -2148,7 +2201,8 @@ public static class BracingDesign
             {
                 var f = flat.Purlins.Select(p => PurlinDesign.Governing(forces, p, c.Node)).ToList();
                 return (f.OrderByDescending(x => x.VWeb).First().Combination is { Length: > 0 } name ? name : null,
-                    TubePurlinDesign.CheckOnFlange(flat.Layout, f.Sum(x => x.VWeb), f.Max(x => x.N), f.Sum(x => x.VLat), c.Id), null);
+                    TubePurlinDesign.CheckOnFlange(flat.Layout, f.Sum(x => x.VWeb), f.Max(x => x.N), f.Sum(x => x.VLat), c.Id, Shape(flat.Chord), ConnectionMaterials.Steel(flat.Chord.Material),
+                        Continues(model, flat.Chord, c.Node) ? double.PositiveInfinity : 0), null);
             }
 
             if (BracingTemplates.ReadTubePurlin(model, c) is { } tp)

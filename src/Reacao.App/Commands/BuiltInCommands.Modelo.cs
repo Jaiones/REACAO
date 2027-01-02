@@ -46,6 +46,7 @@ public static partial class BuiltInCommands
         Ready(r, "model.joinPiece", RibbonTab.Model, "edit", "beam", shell.JoinPiece, small: true, canExecute: () => shell.HasMemberSelection);
         Ready(r, "model.numberPieces", RibbonTab.Model, "edit", "layers", shell.NumberPieces, small: true);
         Ready(r, "model.splitPiece", RibbonTab.Model, "edit", "split", shell.SplitPiece, small: true, canExecute: () => shell.HasPieceSelection);
+        Ready(r, "model.alignBeams", RibbonTab.Model, "edit", "beam", shell.OpenAlignBeams, small: true);
         Ready(r, "edit.move", RibbonTab.Model, "edit", "move", () => shell.StartTool(ViewModels.ToolMode.Move), small: true,
             canExecute: () => shell.HasSelection);
         Ready(r, "edit.copy", RibbonTab.Model, "edit", "copy", () => shell.StartTool(ViewModels.ToolMode.Copy), small: true,

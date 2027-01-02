@@ -66,7 +66,7 @@ public static class ConnectionGroups
                 {
                     d = ConnectionChoices.Transplant(c, d!)! switch
                     {
-                        ColumnBaseConnection b => SpliceBaseSizing.Size(model, forces, b),
+                        ColumnBaseConnection b => SpliceBaseSizing.Size(model, new Reserve(forces), b),
                         SpliceConnection s => SpliceBaseSizing.Size(model, forces, s),
                         var x => x,
                     };

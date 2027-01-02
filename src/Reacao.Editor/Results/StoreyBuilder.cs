@@ -76,6 +76,9 @@ public static class StoreyBuilder
     // Força que passa pelo corte para o que está acima dele; nulo com resultado de outro motor.
     private static Resultant? Through(IResultState state, Section section, double z)
     {
+        // As forças do estado de 1ª ordem são as da combinação.
+        if (state is FirstOrderState first)
+            state = first.Combined;
         Resultant r;
         try
         {
@@ -194,15 +197,20 @@ public static class StoreyBuilder
         StoreyInput? Combination(IResultState state)
         {
             var cuts = new List<(double N, double H, bool Frame)>();
+            var across = 0.0;
             for (var i = 0; i < levels.Count; i++)
             {
                 if (Through(state, sections[i], below[i]) is not { } r)
                     return null;
                 cuts.Add((r.Fz, axis == 0 ? -r.Fx : -r.Fy, sections[i].Frame));
+                if (i == 0)
+                    across = axis == 0 ? r.Fy : r.Fx;
             }
 
-            // Força horizontal que é só resíduo numérico da soma (combinação sem vento nessa direção) não conta.
-            var sign = Math.Abs(cuts[0].H) > 1e-8 * Math.Max(1, Math.Abs(cuts[0].N)) ? Math.Sign(cuts[0].H) : 0;
+            // Força horizontal que é só resíduo numérico da soma (combinação sem vento nessa direção) não conta: perto da
+            // carga vertical ou da força na outra direção (o vento por faixas a 0° deixava 3·10⁻⁴ kN em Y contra 51 kN em X,
+            // e o B2 recusava o andar "contra a força" pelo deslocamento de 3 μm).
+            var sign = Math.Abs(cuts[0].H) > Math.Max(1e-8 * Math.Max(1, Math.Abs(cuts[0].N)), 1e-4 * Math.Abs(across)) ? Math.Sign(cuts[0].H) : 0;
             if (sign == 0)
                 return null;
             double Level(double z) => !Rigid(z) && tops[z].Count > 0
@@ -346,6 +354,87 @@ public static class StoreyBuilder
                 return new StoreyInput(governing.Storeys, drifts, levels[^1] - z0, governing.Top, cuts[0].N, sign * cuts[0].H);
             return new StoreyInput(storeys, drifts, levels[^1] - z0, u[^1], cuts[0].N, sign * cuts[0].H);
         }
+    }
+
+    /// <summary>
+    /// Como <see cref="For(StructuralModel, int)"/>, para as combinações de um resultado, pelo nome e pelo estado. Com P-Delta
+    /// (<see cref="ResultSet.SecondOrder"/>) o deslocamento da combinação já é de 2ª ordem, e o γz (NBR 6118, 15.5.3), o α e
+    /// o B2 (NBR 8800, C.2.3) pedem o de 1ª: pavimentos e andares saem da soma dos casos lineares com os fatores da
+    /// combinação (as forças seguem as da combinação), e cada andar leva também o deslocamento de 2ª ordem, para a razão
+    /// u₂/u₁ medida (4.10.4.8). Sem algum caso nos resultados, fica como antes.
+    /// </summary>
+    public static Func<string, IResultState, StoreyInput?> For(ResultSet set, int axis)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        if (set.Model is not { } model)
+            return (_, _) => null;
+        var build = For(model, axis);
+        if (set.SecondOrder != true)
+            return (_, state) => build(state);
+        var cases = FirstOrderCases.GetValue(set, s => new(s));
+        var combinations = model.Combinations.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First());
+        return (name, state) =>
+        {
+            var second = build(state);
+            if (second is null || !combinations.TryGetValue(name, out var c) || c.Terms.Select(t => cases.Of(model, t.Case)).ToList() is var terms && terms.Any(t => t is null))
+                return second;
+            var first = build(new FirstOrderState(state, [.. terms.Zip(c.Terms, (r, t) => (r!, t.Factor))]));
+            // As forças são as mesmas, e os andares também: a contagem diferente só viria de um estado sem forças.
+            if (first is null || first.Drifts.Count != second.Drifts.Count)
+                return second;
+            return first with { Drifts = [.. first.Drifts.Zip(second.Drifts, (a, b) => a with { SecondOrderDrift = b.Drift })] };
+        };
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ResultSet, CaseStates> FirstOrderCases = new();
+
+    // Estado linear de cada caso do resultado, pelo nome. Os casos que só existem dentro das combinações (as forças nocionais
+    // da imperfeição, "Imperfeição X (...)") são resolvidos uma vez por resultado, com uma fatoração só.
+    // shortcut: com efeito construtivo, vale o caso guardado (o das etapas), não a diferença que o P-Delta soma.
+    private sealed class CaseStates(ResultSet set)
+    {
+        private readonly Dictionary<string, IResultState> _stored = set.States.Where(s => s.Kind == ResultKind.Case && s.State is not null)
+            .GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First().State!);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<LoadCase, Lazy<IResultState?>> _solved = new(ReferenceEqualityComparer.Instance);
+        private readonly LinearStaticAnalysis.FactorCache _factors = new();
+
+        public IResultState? Of(StructuralModel model, LoadCase loadCase) =>
+            _stored.TryGetValue(loadCase.Name, out var s) ? s
+            : _solved.GetOrAdd(loadCase, lc => new(() =>
+            {
+                try
+                {
+                    return LinearStaticAnalysis.Run(model, lc, _factors);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    return null;
+                }
+            })).Value;
+    }
+
+    // Deslocamentos de 1ª ordem (soma dos casos com os fatores) e forças do estado da combinação.
+    private sealed class FirstOrderState(IResultState combined, (IResultState State, double Factor)[] terms) : IResultState
+    {
+        public IResultState Combined => combined;
+
+        public NodeDisplacement Displacement(int nodeId)
+        {
+            double ux = 0, uy = 0, uz = 0, rx = 0, ry = 0, rz = 0;
+            foreach (var (state, f) in terms)
+            {
+                var d = state.Displacement(nodeId);
+                (ux, uy, uz, rx, ry, rz) = (ux + f * d.Ux, uy + f * d.Uy, uz + f * d.Uz, rx + f * d.Rx, ry + f * d.Ry, rz + f * d.Rz);
+            }
+
+            return new NodeDisplacement(nodeId, ux, uy, uz, rx, ry, rz);
+        }
+
+        public SupportReaction Reaction(int nodeId) => combined.Reaction(nodeId);
+
+        public InternalForces InternalForcesAt(int memberId, double x) => combined.InternalForcesAt(memberId, x);
+
+        public ShellForces Shell(int shellId) => combined.Shell(shellId);
     }
 
     /// <summary>

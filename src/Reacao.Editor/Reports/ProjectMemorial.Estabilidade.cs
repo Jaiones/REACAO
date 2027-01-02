@@ -31,10 +31,10 @@ public static partial class ProjectMemorial
         static double Value(string b2, string gz) =>
             double.TryParse(b2 == "—" ? gz : b2, System.Globalization.NumberStyles.Float, PtBr, out var v) ? v : double.NaN;
         // Os pavimentos de cada combinação e direção saem em paralelo (uma por vez levava ~4 s no prédio de 8 pavimentos).
-        var storeys = new[] { StoreyBuilder.For(model, 0), StoreyBuilder.For(model, 1) };
+        var storeys = new[] { StoreyBuilder.For(set, 0), StoreyBuilder.For(set, 1) };
         var built = forces.Combinations.Where(c => c.Ultimate && states.ContainsKey(c.Name))
             .SelectMany(c => new[] { 0, 1 }.Select(axis => (c, axis))).AsParallel().AsOrdered()
-            .Select(p => (p.c, p.axis, Input: storeys[p.axis](states[p.c.Name]))).ToList();
+            .Select(p => (p.c, p.axis, Input: storeys[p.axis](p.c.Name, states[p.c.Name]))).ToList();
         foreach (var group in built.GroupBy(b => b.c))
         {
             var c = group.Key;
@@ -70,6 +70,8 @@ public static partial class ProjectMemorial
                     if (drifts.Count > 0)
                     {
                         var r = GlobalStability.Sway(drifts, set.Sway is not null);
+                        if (drifts.Any(d => d.SecondOrderDrift is not null))
+                            notes.Add("B2: razão u₂/u₁ medida entre a P-Delta e a 1ª ordem (NBR 8800, 4.10.4.8).");
                         (b2, sway) = (N(r.B2.Max(), "0.000"), r.Class switch
                         {
                             SwayClass.Small => "pequena",
@@ -135,7 +137,7 @@ public static partial class ProjectMemorial
                 .. repeated.Count == 0 ? Array.Empty<string>()
                     : [$"Mais {repeated.Count} combinação(ões) com a mesma observação de uma linha do quadro: {string.Join(", ", repeated.Take(12).Select(i => $"{rowsAll[i][0]} ({rowsAll[i][1]})"))}{(repeated.Count > 12 ? $" e mais {repeated.Count - 12}" : "")}."], // a lista inteira ocupava meia página
             ],
-            [new MemorialTable($"γz e B2: a pior combinação em cada direção (de {computed} calculadas)", ["Combinação", "Direção", "γz", "Classificação (NBR 6118)", "B2", "Deslocabilidade (NBR 8800)", "Observação"], rows) { Failing = failing }])
+            [new MemorialTable(StabilityTitle(computed, failing.Count), ["Combinação", "Direção", "γz", "Classificação (NBR 6118)", "B2", "Deslocabilidade (NBR 8800)", "Observação"], rows) { Failing = failing }])
         {
             Norms = [new NormReference("ABNT NBR 6118", "2023", "15.5.3"), new NormReference("ABNT NBR 8800", "2024", "Anexo C")],
         };
@@ -146,6 +148,10 @@ public static partial class ProjectMemorial
     /// 1,1 e 1,3 os esforços teriam de sair majorados por 0,95·γz (15.7.2), o que o cálculo não faz; acima de 1,3 só a 2ª
     /// ordem. Os efeitos locais dos pilares (15.8) seguem na verificação de cada pilar em qualquer caso.
     /// </summary>
+    // O quadro guarda também as que não passam: o título dizia só "a pior em cada direção" sobre 186 linhas (Beachlife, 01/01/2027).
+    internal static string StabilityTitle(int computed, int failing) =>
+        $"γz e B2: a pior combinação em cada direção{(failing > 0 ? " e as que não passam" : "")} (de {computed} calculadas)";
+
     internal static string? Order(StructuralModel document, ResultSet set, double maxGammaZ)
     {
         if (double.IsNaN(maxGammaZ) || set.SecondOrder is null

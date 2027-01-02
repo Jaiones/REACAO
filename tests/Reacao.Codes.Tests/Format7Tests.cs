@@ -530,7 +530,7 @@ public class Format7Tests
 
         var json = ModelFile.ToJson(model);
         Assert.Contains($"\"format\": {ModelFile.FormatVersion}", json);
-        Assert.DoesNotContain("99", json);
+        Assert.DoesNotMatch(@"\b99\b", json); // número inteiro: o nível das correções passou a ser 199
         var copy = ModelFile.FromJson(json, out var none);
         Assert.Null(none);
         Assert.Equal(json, ModelFile.ToJson(copy));

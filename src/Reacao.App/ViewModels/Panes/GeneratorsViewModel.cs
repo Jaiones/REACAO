@@ -339,8 +339,8 @@ public sealed partial class GeneratorsViewModel : Document
 
     // Galpão geminado da galeria (2 naves, vento de 30 m/s): o X da fila do meio em Redondo 15,88 reprovava a 138 % na tração
     // rosqueada (achado dos Contraventamentos, 26/12), e em 19,05 ainda a 100 %; as terças do vale (Ue 300 x 100 x 25 x 2,65)
-    // a 111 % na interação.
-    private const string TwinBrace = "Redondo 22,22", TwinPurlin = "Ue 300 x 100 x 25 x 3,00";
+    // a 111 % na interação, e na de 3,00 a 100,2 % depois de geradas as ligações, com a rigidez delas.
+    private const string TwinBrace = "Redondo 22,22", TwinPurlin = "Ue 300 x 100 x 25 x 3,35";
 
     partial void OnShedNavesTextChanged(string value)
     {
@@ -761,8 +761,9 @@ public sealed partial class GeneratorsViewModel : Document
 
     // Viga de rolamento da ponte da galeria (100 kN pendente, rodas de 60/20 kN a 2,5 m, módulo de 6 m, L/750): com o perfil do
     // pórtico reprovava a 829 %; W 410 x 53,0 a 158 % (FLT), W 360 x 79,0 a 124 % e W 410 x 75,0 a 102 % (flecha); o
-    // W 460 x 74,0 atende (96 %, flecha). Consolos e pilares já atendiam com os padrões do galpão.
-    private const string ShedRunway = "W 460 x 74,0";
+    // W 460 x 74,0 atendia (96 %, flecha). Com a força transversal só na mesa superior (viga de rolamento), o W 460 x 74,0
+    // passou a 103 % na interação. Consolos e pilares já atendiam com os padrões do galpão.
+    private const string ShedRunway = "W 460 x 82,0";
 
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no galpão ou sair dele.</summary>
     /// <summary>
@@ -914,7 +915,7 @@ public sealed partial class GeneratorsViewModel : Document
     // Prédio de aço com laje mista: perfis que atendem com os valores da galeria (vãos 3×6 8 por 2×5, pavimentos 4,5 e 3,5,
     // sobrecarga de escritório e vento V0 30 m/s), achados pela troca pelo mais leve (GalleryBuildingDefaultsTests). A
     // secundária é I (a viga mista pede I; o U laminado reprovava a 424 %) e o X é de barra redonda só de tração.
-    private const string SteelColumn = "W 360 x 32,9", SteelGirder = "W 360 x 44,6", SteelSecondary = "W 200 x 15,0", SteelBrace = "Redondo 22,22";
+    private const string SteelColumn = "W 360 x 32,9", SteelGirder = "W 360 x 44,6", SteelSecondary = "W 200 x 15,0", SteelBrace = "Redondo 25,40";
     private bool _steelDefaults;
 
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no prédio de aço ou sair dele.</summary>
@@ -967,23 +968,37 @@ public sealed partial class GeneratorsViewModel : Document
     }
 
     /// <summary>
-    /// Sobrecarga de 0,25 kN/m² nos panos novos da cobertura (mínimo para coberturas comuns da ABNT NBR 8800:2008, Anexo B,
-    /// B.5.1), no primeiro caso variável ainda vazio que não é de vento; sem caso assim, nada muda. Teste do galpão 10 × 20 m:
-    /// o caso "Sobrecarga de uso" saía vazio e o cálculo rodava só com o peso próprio.
+    /// Sobrecarga de cobertura nos panos novos do telhado (ABNT NBR 6120:2019, 6.4, acesso só para manutenção): 0,5 kN/m² até 2 %
+    /// de inclinação, 0,25 kN/m² de 3 % em diante e linear entre eles (<see cref="Nbr6120Rules.RoofLiveLoad"/>; abaixo do mínimo de
+    /// 1 % da norma vale o 0,5). Vai no primeiro caso variável ainda vazio que não é de vento; sem caso assim, nada muda. Antes
+    /// eram 0,25 kN/m² fixos (mínimo da NBR 8800, Anexo B), metade da carga num telhado quase plano. <paramref name="applied"/>
+    /// lista os valores postos, em kN/m².
     /// </summary>
     private static Reacao.Editor.Document.ModelDocument RoofLiveLoad(Reacao.Editor.Document.ModelDocument before,
-        Reacao.Editor.Document.ModelDocument after, out bool applied)
+        Reacao.Editor.Document.ModelDocument after, out IReadOnlyList<double> applied)
     {
-        applied = false;
-        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline)).Select(p => p.Id).ToList();
+        applied = [];
+        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline)).ToList();
         if (roof.Count == 0
             || after.LoadCases.FirstOrDefault(c => c.Nature == LoadNature.Variable && c.WindOrigin is null && c.Loads.IsEmpty) is not { } live)
             return after;
-        applied = true;
-        return Reacao.Editor.Editing.PanelEdits.SetLoad(roof, live.Key, -0.25).Apply(after);
+        var rules = Nbr6120.Edition2019.Rules;
+        var byLoad = roof.GroupBy(p => rules.RoofLiveLoad(Math.Max(Slope(p.Outline), 1.0)).Distributed).OrderByDescending(g => g.Key).ToList();
+        applied = [.. byLoad.Select(g => g.Key)];
+        foreach (var g in byLoad)
+            after = Reacao.Editor.Editing.PanelEdits.SetLoad(g.Select(p => p.Id).ToList(), live.Key, -g.Key).Apply(after);
+        return after;
 
         static bool Vertical(IReadOnlyList<Vector3> o) =>
             o.Count < 3 || Math.Abs(Vector3.Cross(o[1] - o[0], o[2] - o[0]).Normalized().Z) < 1e-6;
+
+        // Inclinação do pano em %: 100·tan do ângulo da normal com a vertical.
+        static double Slope(IReadOnlyList<Vector3> o)
+        {
+            var n = Vector3.Cross(o[1] - o[0], o[2] - o[0]).Normalized();
+            var z = Math.Abs(n.Z);
+            return 100 * Math.Sqrt(Math.Max(0, 1 - z * z)) / z;
+        }
     }
 
     /// <summary>
@@ -1068,7 +1083,7 @@ public sealed partial class GeneratorsViewModel : Document
             {
                 var n = 0;
                 var shed = ShedCommand();
-                var roofLoad = false;
+                IReadOnlyList<double> roofLoad = [];
                 var done = _execute(shed with { Apply = d =>
                 {
                     var after = shed.Apply(d);
@@ -1076,7 +1091,7 @@ public sealed partial class GeneratorsViewModel : Document
                     n = after.Members.Count - d.Members.Count;
                     return RoofLiveLoad(d, after, out roofLoad);
                 } });
-                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n) + (roofLoad ? " " + L["gen.shed.roofLive"] : ""), false) : ("", false);
+                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n) + (roofLoad.Count > 0 ? " " + L.Format("gen.shed.roofLive", string.Join(" e ", roofLoad.Select(q => q.ToString("0.##", L.Culture)))) : ""), false) : ("", false);
                 return done;
             }
 

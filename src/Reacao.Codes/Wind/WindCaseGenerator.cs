@@ -760,6 +760,7 @@ public static class WindCaseGenerator
                 var fv = near.Count > 0 ? "; com fv (6.4.4)" : "";
                 if (!isWall && multi is null && nonRectangular) fv += "; planta não retangular: zonas de sucção com a maior sucção da tabela";
                 if (!isWall && longShed && !roofAlpha0) fv += "; galpão comprido (a/b ≥ 4): Ce no mínimo do túnel virtual, não o da tabela (decisão de 26/12)";
+                if (!isWall && multi is not null && multi.ShedRaised(t.Centroid, t.Outward, w)) fv += "; shed com vento pelas costas das faces verticais: água de barlavento e água do último tramo no mínimo do túnel virtual (−0,65 e −0,30), não o da tabela (decisão de 01/01/2027)";
                 if (zonesOf[k]!.Contains("beiral")) fv += "; no beiral, Ce menos o Ce da parede abaixo e sem Cpi (Nota 1 da Tabela 7)";
                 var q0 = isWall ? t.S2 : qTop;
                 trace.Add(new WindPanelTrace(direction, t.Panel.Id, kind, $"{code.Designation}:{code.Edition}, {table}, α = {(alpha0 ? 0 : 90)}°{fv}",
@@ -961,11 +962,29 @@ public static class WindCaseGenerator
             var k = Math.Clamp((int)Math.Floor((Vector3.Dot(point, u) - lo) / ((hi - lo) / Spans)), 0, Spans - 1);
             var (first, second) = k == 0 ? ("a*", "b*") : k == Spans - 1 ? ("x*", "z*") : k == 1 ? ("c*", "d*") : ("m*", "n*");
             var table = Code.Coefficients.MultiSpan(Type, Theta, alpha).Ce;
-            var ce = table[Vector3.Dot(outward, u) < 0 ? first : second];
+            var label = Vector3.Dot(outward, u) < 0 ? first : second;
+            var ce = table[label];
+            // Shed com vento pelas costas das faces verticais (α = 180°): o túnel virtual (malha média, 10H) deu −0,64 na água de
+            // barlavento (z*) e −0,26 na água do último tramo (b*), contra −0,2 e −0,1 da Tabela 12 (decisão do João em 01/01/2027, ADR 0120).
+            if (ShedRaised(label, alpha)) return Math.Min(ce, label == "z*" ? ShedFirst : ShedSecond);
             // Túnel virtual (duas naves simétricas, θ ≈ 11°): a água de barlavento das naves seguintes deu −0,48 a −0,53
             // contra −0,28 da tabela; leva ao menos o Ce de b* (a favor da segurança, ADR 0120).
             return Type == MultiSpanRoof.Symmetric && k > 0 && Vector3.Dot(outward, u) < 0 ? Math.Min(ce, table["b*"]) : ce;
         }
+
+        public const double ShedFirst = -0.65, ShedSecond = -0.30;
+
+        /// <summary>Verdadeiro quando o pano leva o Ce do túnel do shed (vento pelas costas das faces verticais, z* ou b*).</summary>
+        public bool ShedRaised(Vector3 point, Vector3 outward, Vector3 wind)
+        {
+            if (Type != MultiSpanRoof.VerticalFace || Math.Abs(Vector3.Dot(wind, Across)) < 0.5 || Vector3.Dot(wind, Across) > 0) return false;
+            var (lo, hi) = Range(Across);
+            var k = Math.Clamp((int)Math.Floor((Vector3.Dot(point, Across) - lo) / ((hi - lo) / Spans)), 0, Spans - 1);
+            var inclined = Vector3.Dot(outward, Across) >= 0;
+            return inclined && (k == 0 || k == Spans - 1);
+        }
+
+        private bool ShedRaised(string label, double alpha) => Type == MultiSpanRoof.VerticalFace && alpha == 180 && label is "z*" or "b*";
 
         private (double Min, double Max) Range(Vector3 u)
         {
@@ -1159,8 +1178,19 @@ public static class WindCaseGenerator
                 load.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}°, carregamento {loading} (Tabela {(oneSlope ? "24" : "25")}), q = {q:0.###} kN/m².");
                 foreach (var (panel, normal, _) in roofs)
                 {
+                    var sgn = Math.Sign(Vector3.Dot(normal, Up(normal)));
                     var pushDown = AreaAverage(panel.Outline, p => q * down(panel, normal, p));
-                    load.Add(new PanelLoad(panel.Id, -pushDown * Math.Sign(Vector3.Dot(normal, Up(normal))), LoadDirection.LocalZ));
+                    // Tabela 24: variação linear de barlavento a sotavento em oito faixas (formato 65), para a terça da borda não
+                    // ficar com a média do pano.
+                    PanelLoadBands? bands = null;
+                    if (oneSlope && Bands(panel.Outline, w, start, Enumerable.Range(1, 7).Select(i => depth * i / 8),
+                            p => (q * down(panel, normal, p), 0, 0)) is { } parts)
+                    {
+                        pushDown = parts.Sum(x => x.Avg.S0 * x.Area) / parts.Sum(x => x.Area);
+                        if (pushDown != 0)
+                            bands = new PanelLoadBands(w, parts.Select(x => new PanelLoadBand(start + x.From, -x.Avg.S0 * sgn)).ToList(), -pushDown * sgn);
+                    }
+                    load.Add(new PanelLoad(panel.Id, -pushDown * sgn, LoadDirection.LocalZ) { Bands = bands });
                     trace.Add(new WindPanelTrace(direction, panel.Id, "cobertura isolada", $"Tabela {(oneSlope ? "24" : "25")}", $"carregamento {loading}", pushDown / q, q));
                 }
                 cases.Add(new WindCase(load, direction, 0));

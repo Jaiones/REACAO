@@ -36,7 +36,7 @@ public static partial class SlabChecks
 
     private static SlabFireRow FireOf(StructuralModel document, Plate plate, ConcreteCriteria criteria, int minutes, SlabFlexureRow? flexure, RibbedSlabRow? ribbed)
     {
-        var name = plate.Name ?? "";
+        var name = NameOf(document, plate);
         SlabFireRow Fail(string error) => new(plate.Id, name, minutes, "", 0, 0, null, null, 0, 0, error);
         var system = plate.System;
         if (system?.Type is SlabType.PrestressedJoist or SlabType.HollowCore or SlabType.SteelDeck)

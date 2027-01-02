@@ -28,9 +28,9 @@ public class ConnectionStiffnessTests
         return model;
     }
 
-    private static EndPlateConnection Flush(double height = 0.300) => new(
+    private static EndPlateConnection Flush(double height = 0.300, double thickness = 0.015) => new(
         1, 1, 1, 2, SupportFace.ColumnFlange,
-        new ConnectionPlate(0.015, 0.150, height, "ASTM A36"),
+        new ConnectionPlate(thickness, 0.150, height, "ASTM A36"),
         new BoltGroup(0.020, "ASTM F3125 A325", 2, 2, 0.150, 0.090, 0.075, 0.030),
         new FilletWeld(0.008, 0.150, 485e3),
         new FilletWeld(0.005, 0.250, 485e3));
@@ -76,5 +76,28 @@ public class ConnectionStiffnessTests
         var angles = ConnectionDefaults.DoubleAngle(model, 2, 1, 1, 2);
         Assert.Equal(ConnectionStiffness.Flexible, ConnectionStiffness.Initial(model, angles).Problem);
         Assert.Null(ConnectionStiffness.Initial(model, angles).Initial);
+    }
+
+    /// <summary>
+    /// Ponta rotulada com chapa que escoa antes do parafuso (EN 1993-1-8:2005, 6.4.2(2)): t ≤ 0,36·d·√(f_ub/f_y) =
+    /// 0,36·20·√(825/250) = 13,08 mm. A de 12,5 mm gira como rótula; a de 15 mm, ou a viga engastada, continua com a mola.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0125, true, true)]
+    [InlineData(0.015, true, false)]
+    [InlineData(0.0125, false, false)]
+    public void Chapa_rente_ductil_em_ponta_rotulada_nao_vira_mola(double thickness, bool pinned, bool flexible)
+    {
+        var c = Flush(thickness: thickness);
+        var model = Model(c);
+        if (pinned)
+        {
+            var b = model.GetMember(2);
+            model.ReplaceMember(new Member(2, b.Start, b.End, b.Section, b.Material) { ConnectionAtStart = new EndConnection(My: 0, Mz: 0) });
+        }
+
+        var (s, problem) = ConnectionStiffness.Initial(model, c);
+        Assert.Equal(flexible, s is null);
+        Assert.Equal(flexible ? ConnectionStiffness.Flexible : null, problem);
     }
 }

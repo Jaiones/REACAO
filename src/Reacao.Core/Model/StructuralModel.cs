@@ -22,7 +22,7 @@ public enum ModelSpace
 public sealed class StructuralModel
 {
     private readonly Dictionary<int, Node> _nodes = new();
-    private readonly Dictionary<int, Member> _members = new();
+    private Dictionary<int, Member> _members = new();
     private readonly Dictionary<int, Support> _supports = new();
     private readonly List<LoadCase> _loadCases = new();
     private readonly Dictionary<int, SolidElement> _solids = new();
@@ -85,6 +85,18 @@ public sealed class StructuralModel
         return copy;
     }
 
+    /// <summary>
+    /// Cópia rasa com a barra de mesmo número trocada e sem a armadura gravada dela, para verificar outra seção sem gravá-la.
+    /// O resto são os mesmos objetos, inclusive as cargas, que seguem na barra original: não edite a cópia.
+    /// </summary>
+    public StructuralModel WithMember(Member member)
+    {
+        var copy = (StructuralModel)MemberwiseClone();
+        copy._members = new(_members) { [member.Id] = member };
+        copy.Reinforcements = [.. Reinforcements.Where(r => r.Member != member.Id)];
+        return copy;
+    }
+
     /// <summary>Cópia rasa com outras fundações, como <see cref="WithConnections"/>: não edite a cópia.</summary>
     public StructuralModel WithFoundations(IReadOnlyList<Foundation> foundations)
     {
@@ -130,11 +142,11 @@ public sealed class StructuralModel
     public IReadOnlyList<LoadReductionFloor> LoadReductionFloors { get; set; } = Array.Empty<LoadReductionFloor>();
 
     /// <summary>
-    /// Nível das correções contra a segurança com que o projeto foi conferido (formato 50, ADR 0274; <see cref="SafetyFixLevel"/>);
+    /// Nível das correções contra a segurança com que o projeto foi conferido (formato 68, ADR 0291; <see cref="SafetyFixLevel"/>);
     /// nulo nos arquivos de antes; modelo montado no programa nasce no nível atual. Gravar não muda o valor: só quem refaz a
     /// conferência (ou dispensa o aviso) o sobe.
     /// </summary>
-    public int? SavedFixLevel { get; set; } = SafetyFixLevel.Current;
+    public SafetyFixLevel? SavedFixLevel { get; set; } = SafetyFixLevel.Current;
 
     /// <summary>Critérios de projeto (norma de ações, nível do perfil, opções e desvios); nulo = sem norma escolhida.</summary>
     public ProjectCriteria? Criteria { get; set; }
