@@ -106,6 +106,9 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 |---|---|---|
 | ELU de flexão com cabos | 17.2.4 | verificado (`PrestressedUltimate`) |
 | Tensões em serviço e ELS-F/ELS-W | 17.2.4.3, 13.4.2 | verificado (média da faixa, #1028) |
+| Força cortante | 19.4.1 | verificado por faixa (`PrestressedShear`), com a compressão da protensão e o alívio do cabo inclinado **(corrigido)**: não era verificada nem avisada |
+| Espessura mínima | 13.2.4.1 | verificado: 15 cm sobre vigas, 16 na lisa (14 com capitel); ℓ/42 e ℓ/50 não são conferidos |
+| Laje em balanço | Tabela 13.2 | verificado: γn no momento e na cortante **(corrigido)**: saíam sem ele |
 | Flecha | 17.3.2.1 | verificado (elástica × (1 + φ); fissurada por Branson) |
 | Punção com cabos | 19.5.5 | verificado |
 | Perdas de protensão | 9.6 | verificado no Motor (atrito e encunhamento); progressivas pelo critério |

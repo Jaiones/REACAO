@@ -257,6 +257,7 @@ public sealed class BandBeamSlabTests
         m.AddLoadCase(dead);
         foreach (var (name, kind) in new[] { ("ELU", CombinationKind.UltimateNormal), ("QP", CombinationKind.ServiceQuasiPermanent), ("FREQ", CombinationKind.ServiceFrequent) })
             m.AddCombination(new LoadCombination(name, [(dead, kind == CombinationKind.UltimateNormal ? 1.4 : 1)]) { Kind = kind });
+        Assert.Equal(overhang < 1, SlabChecks.Overhangs(m, m.Plates.Single(p => p.Id == 1)).Count > 0); // γn da Tabela 13.2, também com as vigas nas pontas curtas
         var row = SlabChecks.Serviceability(m, Run(m)).Single(r => r.Plate == 1);
         if (limit is { } expected)
         {

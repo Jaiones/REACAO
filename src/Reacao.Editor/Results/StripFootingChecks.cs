@@ -74,7 +74,7 @@ public static class StripFootingChecks
             if (Plan(model, g) is { } other && Meets(mine.Base, mine.Top, other.Base, other.Top)
                 && !new[] { mine.Line.From, mine.Line.To }.Any(p => new[] { other.Line.From, other.Line.To }.Any(q => (p - q).Length < 0.02) && Math.Abs(Vector3.Dot((mine.Line.To - mine.Line.From).Normalized(), (other.Line.To - other.Line.From).Normalized())) < 0.999))
                 found.Add(($"a sapata corrida {g.Id}", Common(mine.Corners, other.Corners) / 2));
-        foreach (var box in FoundationChecks.Boxes(model))
+        foreach (var box in FoundationChecks.Boxes(model, model.Foundations))
             if (model.Foundations.First(x => x.Id == box.Id) is var pad && Meets(mine.Base, mine.Top, box.Base, box.Base + pad.H))
                 found.Add(($"a fundação {box.Id}", Common(mine.Corners, box.Corners)));
         found.RemoveAll(x => x.Area < 1e-3);

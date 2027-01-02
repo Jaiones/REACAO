@@ -1,0 +1,2 @@
+- [x] Sapatas vizinhas que se invadem (02/01/2027): "Otimizar as sapatas", a geração e o assistente estreitam as isoladas na direção da vizinha e alongam na outra; a geração e o assistente também olham as fundações já gravadas, e o par que não cabe é avisado antes de gravar.
+- [x] Sapata isolada fora do centro do pilar (02/01/2027): "Otimizar as sapatas" passa a dimensioná-la, com o lado da divisa mantido.
