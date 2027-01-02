@@ -98,6 +98,16 @@ public sealed class AssistantProposalTests
     }
 
     [Fact]
+    public void Mostrar_na_vista_seleciona_o_no_do_apoio_mudado()
+    {
+        var s = Galpao();
+        var d = s.Document;
+        var node = d.Nodes.Values.First(n => !d.Supports.ContainsKey(n.Id));
+        var p = Proposal.Create(d, "Claude", "apoio no nó", [new SetSupportOp([[node.X, node.Y, node.Z]], "rotula")]);
+        Assert.Equal([node.Id], ProposalSelection.Touched(p.Base, p.Preview, d).Nodes);
+    }
+
+    [Fact]
     public void Edicao_do_usuario_continua_marcada_como_do_usuario()
     {
         var s = Galpao();

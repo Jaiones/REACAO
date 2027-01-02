@@ -717,7 +717,7 @@ public static partial class SlabChecks
                 ? [("NERVURA_ESTRIBOS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Com este entre-eixo as nervuras são vigas no cortante (13.2.4.2) e pedem estribos de {asw * 1e4:0.00} cm²/m por nervura, que não cabem com bitola até bw/10 (18.3.3.2) a cada 7 cm ou mais: alargue a nervura ou aumente a altura da laje."))] : Array.Empty<(string, string)>(),
             .. RibAnchorage(document, plate, row) is { } loose ? [("NERVURA_ANCORAGEM", loose)] : Array.Empty<(string, string)>(),
             .. CutRibs(document, plate) is > 0 and var cut
-                ? [("NERVURA_ABERTURA", $"{cut} {(cut == 1 ? "ponta" : "pontas")} de nervura ou vigota {(cut == 1 ? "para" : "param")} numa abertura sem viga na borda: no cálculo, só a capa passa a carga às vizinhas, e ela não é verificada nisso. Lance uma viga em cada borda da abertura que corta as nervuras.")] : Array.Empty<(string, string)>(),
+                ? [("NERVURA_ABERTURA", $"{cut} {(cut == 1 ? "ponta" : "pontas")} de nervura ou vigota {(cut == 1 ? "para" : "param")} numa abertura sem viga na borda: {(plate.System!.IsOneWay ? "no cálculo, só a capa passa a carga às vizinhas, e ela não é verificada nisso" : "a carga delas vai às vizinhas por uma nervura de borda, que não é dimensionada nem entra nas barras")}. Lance uma viga {(plate.System!.IsOneWay ? "" : "ou uma região maciça ")}em cada borda da abertura que corta as nervuras.")] : Array.Empty<(string, string)>(),
             .. row.CoarseSolid is { } side
                 ? [("MACICO_MALHA_GROSSA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"A malha da região maciça chega a {side:0.00} m, mais que a altura útil ({row.D:0.00} m): a cortante junto aos pilares sai abaixo da real, até a metade. Calcule de novo com a malha desta laje em até {Math.Floor(row.D * 20) / 20:0.00} m."))] : Array.Empty<(string, string)>(),
             .. LooseFlangeNodes(document, plate) is { Count: > 0 } points
@@ -736,34 +736,40 @@ public static partial class SlabChecks
             Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab), (asw, row.ShearUtilization), ConcreteMemberDesigner.RibBars(document, plate, a).N).Fits);
 
     /// <summary>
-    /// Pontas de nervura da laje em uma direção que param numa abertura sem viga nem parede embaixo a até 30 cm da borda dela. As
-    /// nervuras são as do cálculo: a primeira a meio entre-eixo do contorno.
+    /// Pontas de nervura que param numa abertura sem viga nem parede embaixo a até 30 cm da borda dela, nem região maciça na borda. As
+    /// nervuras são as do cálculo: a primeira a meio entre-eixo do contorno, nas duas direções na nervurada bidirecional.
     /// </summary>
     internal static int CutRibs(StructuralModel document, Plate plate)
     {
-        if (plate.System is not { IsOneWay: true, RibSpacing: > 0 and var s } system || plate.Openings is not { Count: > 0 } openings)
+        if (plate.System is not { RibSpacing: > 0 and var s } system || plate.Openings is not { Count: > 0 } openings)
             return 0;
         const double Reach = 0.30;
         var normal = PlaneGeometry.Normal(plate.Outline);
         var origin = plate.Outline[0];
         var d = system.Direction ?? plate.Outline[1] - origin;
-        var along = (d - normal * Vector3.Dot(d, normal)).Normalized();
-        var across = Vector3.Cross(normal, along);
-        (double U, double V) To(Vector3 p) => (Vector3.Dot(p - origin, along), Vector3.Dot(p - origin, across));
-        bool InPlane(Vector3 p) => Math.Abs(Vector3.Dot(p - origin, normal)) < 0.01;
-        var supports = document.Members.Select(m => (A: new Vector3(m.Start.X, m.Start.Y, m.Start.Z), B: new Vector3(m.End.X, m.End.Y, m.End.Z)))
-            .Concat(WallsUnder(document, plate).SelectMany(w => w.Outline.Select((p, i) => (A: p, B: w.Outline[(i + 1) % w.Outline.Count]))))
-            .Where(x => InPlane(x.A) && InPlane(x.B)).Select(x => (A: To(x.A), B: To(x.B))).Where(x => Math.Abs(x.A.V - x.B.V) > 0.01).ToList();
-        var (v0, v1) = (plate.Outline.Min(p => To(p).V), plate.Outline.Max(p => To(p).V));
-        var cut = 0;
-        foreach (var o in openings.Select(o => o.Select(To).ToList()))
-            for (var c = v0 + s / 2; c < v1 - 1e-6; c += s)
-                if (c > o.Min(p => p.V) && c < o.Max(p => p.V))
-                    foreach (var (edge, sign) in new[] { (o.Min(p => p.U), -1), (o.Max(p => p.U), 1) })
-                        if (Inside(plate.Outline, origin + along * (edge + sign * 0.05) + across * c, normal) && !supports.Any(x => c > Math.Min(x.A.V, x.B.V) - 0.01 && c < Math.Max(x.A.V, x.B.V) + 0.01
-                            && sign * (x.A.U + (x.B.U - x.A.U) * (c - x.A.V) / (x.B.V - x.A.V) - edge) is > -0.01 and < Reach))
-                            cut++;
-        return cut;
+        var first = (d - normal * Vector3.Dot(d, normal)).Normalized();
+        return (system.IsOneWay ? [first] : new[] { first, Vector3.Cross(normal, first) }).Sum(Cut);
+
+        int Cut(Vector3 along)
+        {
+            var across = Vector3.Cross(normal, along);
+            (double U, double V) To(Vector3 p) => (Vector3.Dot(p - origin, along), Vector3.Dot(p - origin, across));
+            bool InPlane(Vector3 p) => Math.Abs(Vector3.Dot(p - origin, normal)) < 0.01;
+            var supports = document.Members.Select(m => (A: new Vector3(m.Start.X, m.Start.Y, m.Start.Z), B: new Vector3(m.End.X, m.End.Y, m.End.Z)))
+                .Concat(WallsUnder(document, plate).SelectMany(w => w.Outline.Select((p, i) => (A: p, B: w.Outline[(i + 1) % w.Outline.Count]))))
+                .Where(x => InPlane(x.A) && InPlane(x.B)).Select(x => (A: To(x.A), B: To(x.B))).Where(x => Math.Abs(x.A.V - x.B.V) > 0.01).ToList();
+            var (v0, v1) = (plate.Outline.Min(p => To(p).V), plate.Outline.Max(p => To(p).V));
+            var cut = 0;
+            foreach (var o in openings.Select(o => o.Select(To).ToList()))
+                for (var c = v0 + s / 2; c < v1 - 1e-6; c += s)
+                    if (c > o.Min(p => p.V) && c < o.Max(p => p.V))
+                        foreach (var (edge, sign) in new[] { (o.Min(p => p.U), -1), (o.Max(p => p.U), 1) })
+                            if (origin + along * (edge + sign * 0.05) + across * c is var beside && Inside(plate.Outline, beside, normal)
+                                && !(plate.Regions ?? []).Any(r => r.Kind == SlabRegionKind.Solid && Inside(r.Outline, beside, normal)) && !supports.Any(x => c > Math.Min(x.A.V, x.B.V) - 0.01 && c < Math.Max(x.A.V, x.B.V) + 0.01
+                                && sign * (x.A.U + (x.B.U - x.A.U) * (c - x.A.V) / (x.B.V - x.A.V) - edge) is > -0.01 and < Reach))
+                                cut++;
+            return cut;
+        }
     }
 
     // Barra de baixo na viga de borda (18.3.2.4): FSd = 1,5·VSd contra o que ancora entre as faces da viga. A cortante é a maior da

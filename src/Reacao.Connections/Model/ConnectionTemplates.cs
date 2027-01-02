@@ -56,7 +56,8 @@ public static class ConnectionTemplates
             ?? throw new ArgumentException($"Ligação {c.Id}: barra {c.SupportedMember} fora do modelo.");
         var support = model.Members.FirstOrDefault(m => m.Id == c.SupportingMember)
             ?? throw new ArgumentException($"Ligação {c.Id}: barra {c.SupportingMember} fora do modelo.");
-        var face = (c.Face == SupportFace.ColumnFlange ? ConnectionChecks.Dimension(support, "d") : ConnectionChecks.Dimension(support, "tw")) / 2 ?? 0;
+        var face = ConnectionChecks.TubeColumn(support) is { } tube ? ConnectionChecks.TubeFace(support, tube, ConnectionGeometry.Frame(model, c.Node, new PartPlacement(beam.Id, 0, 0, 0, PartPlane.XY)).U)
+            : (c.Face == SupportFace.ColumnFlange ? ConnectionChecks.Dimension(support, "d") : ConnectionChecks.Dimension(support, "tw")) / 2 ?? 0;
         var tw = ConnectionChecks.Dimension(beam, "tw") ?? 0;
         var b = beam.Id;
         var s = support.Id;

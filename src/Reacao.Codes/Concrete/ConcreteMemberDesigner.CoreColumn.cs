@@ -127,6 +127,21 @@ public sealed partial class ConcreteMemberDesigner
     public static double CompositeGap(Member m) => CoreOf(m) is { } core && core.Walls.Where(w => w.Flange).ToList() is [var one, _]
         ? (one.AlongY ? core.Height : core.Width) - 2 * one.Thickness : 0;
 
+    /// <summary>As mesas do pilar em U nos eixos de uma base girada de <paramref name="rotation"/> (<see cref="Reacao.Core.Model.FoundationColumn.Flanges"/>).</summary>
+    public static (bool AlongA, double First, double Second, double Thickness)? CompositeFlanges(Member m, double rotation)
+    {
+        ArgumentNullException.ThrowIfNull(m);
+        if (CoreOf(m) is not { } core || core.Walls.Where(w => w.Flange).ToList() is not [var one, var two])
+            return null;
+        // A normal das mesas é o eixo local em que elas são finas.
+        var (axes, row) = (m.LocalAxes(), one.AlongY ? 2 : 1);
+        var (a, b) = (axes[row, 0] * Math.Cos(rotation) + axes[row, 1] * Math.Sin(rotation), axes[row, 1] * Math.Cos(rotation) - axes[row, 0] * Math.Sin(rotation));
+        if (Math.Min(Math.Abs(a), Math.Abs(b)) > 1e-3)
+            return null;
+        double At(CoreWall w) => (one.AlongY ? w.Z0 + w.Z1 : w.Y0 + w.Y1) / 2 * (Math.Abs(a) > Math.Abs(b) ? a : b);
+        return (Math.Abs(a) > Math.Abs(b), Math.Min(At(one), At(two)), Math.Max(At(one), At(two)), one.Thickness);
+    }
+
     /// <summary>Ponto em planta, a (x, y) do eixo do pilar em L, T ou U, dentro da caixa da seção e fora do concreto dela.</summary>
     public static bool InCompositeNotch(Member m, double x, double y)
     {

@@ -1,0 +1,1 @@
+- [x] Viga I em pilar tubular: o gerador e a proposta do projeto criam a chapa de cisalhamento na parede do tubo (circular ou retangular) e verificam a parede ao corte, à punção e à força normal; antes todas as vigas desses pilares ficavam sem ligação.

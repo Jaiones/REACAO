@@ -135,6 +135,9 @@ public static class ConnectionGenerator
         {
             // A ponta da viga no cálculo decide (João, 22/12): contínua → rígida, liberada → articulada.
             var rigid = Rigid(beam, node, preference.Rigid);
+            var tube = ConnectionChecks.TubeColumn(support) is not null;
+            if (rigid && tube)
+                return null;
             var sloped = Math.Abs(Direction(beam, node).Z) > Math.Sin(Math.PI / 180);
             // Rígida soldada na mesa do pilar contínuo: viga soldada direto, com o filete dimensionado pelos elementos finitos.
             // Também quando a chapa estendida cruzaria uma barra de nó vizinho (banzo da tesoura logo acima da viga, galpão IBLab).
@@ -185,7 +188,7 @@ public static class ConnectionGenerator
             if (candidates.Count == 0)
             {
                 // Nada cabe na alma da viga (viga baixa): articulada parafusada na mesa do pilar vira cantoneira de assento.
-                if (preference.Welded || rigid || top || face != SupportFace.ColumnFlange)
+                if (preference.Welded || rigid || tube || top || face != SupportFace.ColumnFlange)
                 {
                     return null;
                 }
@@ -212,7 +215,7 @@ public static class ConnectionGenerator
                 return plate;
             }
 
-            return preference.Welded && c is ShearPlateConnection p && !top ? ConnectionSizing.Welded(model, p) : c;
+            return preference.Welded && c is ShearPlateConnection p && !top && !tube ? ConnectionSizing.Welded(model, p) : c;
         }, created =>
         {
             Dictionary<int, int> rungs;
@@ -562,6 +565,17 @@ public static class ConnectionGenerator
                     // chapa dele sai em BracingTemplates.Generate. Não se corta a viga para ligá-la no pilarete.
                     if (top && PostUnder(support, beams, node.Id))
                         continue;
+                    if (ConnectionChecks.TubeColumn(support) is { } tube)
+                    {
+                        // Parede do tubo: chapa de cisalhamento, também no topo, com o tubo prolongado até cobri-la.
+                        top = false;
+                        if (TubeProblem(support, tube, beam, beams, node.Id) is { } why)
+                        {
+                            skipped?.Invoke(new(node.Id, beam.Id, why));
+                            continue;
+                        }
+                    }
+
                     if (top && face != SupportFace.ColumnFlange)
                     {
                         // Na alma vai a ligação de nó intermediário, e o pilar sobe até cobri-la (ConnectionTemplates.CoverColumnTop). Com
@@ -608,10 +622,10 @@ public static class ConnectionGenerator
                     }
                 }
 
-                if (support is null || !Classic(support) || !anyWidth && !Fits(beam, support, face))
+                if (support is null || !Classic(support) && ConnectionChecks.TubeColumn(support) is null || !anyWidth && !Fits(beam, support, face))
                 {
                     if (support is not null)
-                        skipped?.Invoke(new(node.Id, beam.Id, !Classic(support) ? $"o apoio {support.Id} não é perfil I de catálogo" : $"a viga {beam.Section.Name} não cabe no apoio {support.Section.Name}"));
+                        skipped?.Invoke(new(node.Id, beam.Id, !Classic(support) ? $"o apoio {support.Id} não é perfil I nem pilar tubular de catálogo" : $"a viga {beam.Section.Name} não cabe no apoio {support.Section.Name}"));
                     continue;
                 }
 
@@ -889,8 +903,25 @@ public static class ConnectionGenerator
         return Math.Abs(support.End.Z - support.Start.Z) >= 0.9 * support.Length ? Face(support, Direction(beam, node)) : SupportFace.GirderWeb;
     }
 
+    /// <summary>Por que a viga não liga no pilar tubular: fora do esquadro com a face plana, ou mesas de duas vigas que se encontram na quina.</summary>
+    private static string? TubeProblem(Member column, BraceSection tube, Member beam, IEnumerable<Member> beams, int node)
+    {
+        static Vector3 V((double X, double Y, double Z) d) => new(d.X, d.Y, d.Z);
+        var d = V(Direction(beam, node));
+        var (w, h) = ConnectionChecks.TubeSide(column, d);
+        if (tube.Shape == BraceShape.RectangularTube && Math.Min(w, h) > Math.Sin(10 * Math.PI / 180))
+            return $"viga fora do esquadro com a face do pilar tubular {column.Section.Name}; gire o pilar ou modele a ligação";
+        double Free(Member m) => ConnectionChecks.TubeFace(column, tube, V(Direction(m, node))) + ConnectionTemplates.Gap;
+        double Half(Member m) => (ConnectionChecks.Dimension(m, "bf") ?? 0) / 2;
+        return beams.FirstOrDefault(b => b != beam && Classic(b) && Math.Abs(Vector3.Dot(d, V(Direction(b, node)))) < 0.9 && Half(beam) > Free(b) && Half(b) > Free(beam)) is { } other
+            ? $"as mesas das vigas {beam.Section.Name} e {other.Section.Name} se encontram na quina do pilar tubular {column.Section.Name}; use pilar mais largo ou modele a ligação"
+            : null;
+    }
+
     private static SupportFace Face(Member column, (double X, double Y, double Z) beam)
     {
+        if (ConnectionChecks.TubeColumn(column) is not null)
+            return SupportFace.ColumnFlange;
         var r = column.LocalAxes();
         var y = Math.Abs(beam.X * r[1, 0] + beam.Y * r[1, 1] + beam.Z * r[1, 2]);
         var z = Math.Abs(beam.X * r[2, 0] + beam.Y * r[2, 1] + beam.Z * r[2, 2]);

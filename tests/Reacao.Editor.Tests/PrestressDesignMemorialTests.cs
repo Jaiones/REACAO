@@ -65,4 +65,30 @@ public sealed class PrestressDesignMemorialTests
         Assert.Equal(governing.Count, Assert.Single(tables, t => t.Title.StartsWith("Lajes protendidas: flexão no ELU", StringComparison.Ordinal)).Rows.Count);
         Assert.Equal(cracking.Count, Assert.Single(tables, t => t.Title.Contains("ELS-W", StringComparison.Ordinal)).Rows.Count);
     }
+
+    // A faixa biapoiada acima, com 1,4·10 = 14 kN/m² e o cabo de 150 kN × 1,2 em parábola de flecha f: o cabo empurra para cima w = 8·P·f/L² (carga
+    // equivalente; Hibbeler, cabo parabólico). VSd = (14 − w)·(L/2 − x), lida no meio das duas primeiras filas de cascas, e σcp = P/(b·h).
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.05)]
+    public void Prestressed_slab_shear_follows_statics_with_the_tendon_relief(double sag)
+    {
+        var m = Slab();
+        double[] at = [.. Enumerable.Range(0, 17).Select(i => i * L / 16)];
+        m.SetPlate(m.Plates.Single() with
+        {
+            Tendons = [.. new[] { 0.5, 1.5 }.Select(y => new SlabTendon($"C{y}", [.. at.Select(x => new Vector3(x, y, 0))], [.. at.Select(x => -4 * sag * x / L * (1 - x / L))], 150, "P") { Area = 1.4e-4 })],
+        });
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+        Assert.True(Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Pr == 1931 && f.Redo.StartsWith("lajes protendidas", StringComparison.Ordinal)).Applies(m)); // aviso ao abrir
+        var row = SlabChecks.PrestressedShear(m, set).Single(r => r.Direction == 'x');
+        Assert.Equal(L / 2 - 0.25, Math.Abs(L / 2 - row.Station), 6);
+        var force = 1.2 * 2 * 150 / B;
+        Assert.Equal((14 - 8 * force * sag / (L * L)) * Math.Abs(L / 2 - row.Station), row.Vsd, 0.05);
+        Assert.Equal(force / 0.16, row.SigmaCp, 0.01 * force / 0.16);
+        Assert.Equal("LAJE", row.Strip.ToUpperInvariant());
+        Assert.True(row.Ok);
+        m.SetPlate(m.Plates.Single() with { Thickness = 0.14 });
+        Assert.False(SlabChecks.PrestressedShear(m, set).First().Ok); // 13.2.4.1 f: 15 cm
+    }
 }

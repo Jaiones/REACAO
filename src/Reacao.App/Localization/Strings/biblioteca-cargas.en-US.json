@@ -76,5 +76,12 @@
   "loadaudit.col.count": "Qty",
   "loadaudit.col.amount": "Area or m",
   "loadaudit.col.total": "Total",
-  "loadaudit.col.status": "Status"
+  "loadaudit.col.status": "Status",
+  "loadaudit.filter.wind": "Wind: {0} (pressure on each panel)",
+  "loadaudit.filter.seismic": "Seismic: {0} (nodal forces)",
+  "loadaudit.summary.wind": "{0} panel(s) with wind · largest suction {1} kN/m² · largest pressure {2} kN/m² (positive along the panel's local z axis)",
+  "loadaudit.pressure": "Wind: pressure",
+  "loadaudit.suction": "Wind: suction",
+  "loadaudit.bands": "mean {0} ({1} to {2}) {3}",
+  "loadaudit.normal": "{0} kN normal"
 }

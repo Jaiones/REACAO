@@ -34,6 +34,12 @@ public static class ConnectionLibrary
                 continue;
             }
 
+            if (kind != ConnectionKind.ShearPlate && model.Members.FirstOrDefault(m => m.Id == supportingMember) is { } column && ConnectionChecks.TubeColumn(column) is not null)
+            {
+                options.Add(new(kind, false, "no pilar tubular só a chapa de cisalhamento", null, null));
+                continue;
+            }
+
             SteelConnection c = kind switch
             {
                 ConnectionKind.DoubleAngle => ConnectionDefaults.DoubleAngle(model, id, node, supportingMember, supportedMember, face),

@@ -1847,13 +1847,14 @@ public static class BracingDesign
     /// 0,85·f_y0·t₀²·[7,2·(1 + 0,7·η) + 10,2·(1 + 0,6·η)]·Q_f, para 20 ≤ d₀/t₀ ≤ 46 e 0,2 ≤ η ≤ 2,5. η sem os cordões e o momento
     /// como binário em h₁/2, a favor da segurança; Q_f tem a mesma expressão de k_p.
     /// </summary>
+    /// <param name="scale">Fator dos esforços (força mínima da ligação) já conhecido por quem chama; nulo = o de cada diagonal.</param>
     /// <param name="tubeAs">O tubo de apoio conferido com esta seção (mesmo aço e esforços): a saída "tubo de parede mais grossa".</param>
     /// <param name="plate">
     /// Chapa de reforço soldada na face do tubo retangular, desta espessura (m), sob a cartela: a tabela 7.12 com t_p,
     /// b_p = b₀ − 2·t₀ e f_yp no lugar de t₀, b₀ e f_y0, como a tabela 7.14 faz no nó reforçado. Ignorada no tubo circular.
     /// </param>
     internal static CalcStep? ChordWall(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> braces,
-        BraceSection? tubeAs = null, double plate = 0, double plateLength = 0)
+        BraceSection? tubeAs = null, double plate = 0, double plateLength = 0, double? scale = null)
     {
         if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || (tubeAs ?? Section(chord)) is not { Tube: true } cs
             || braces.Any(b => b.Id == chord.Id)
@@ -1909,7 +1910,7 @@ public static class BracingDesign
         }
 
         var (u, nSd, mSd, combination) = (0.0, 0.0, 0.0, "");
-        var minimum = braces.Select(b => GoverningAxial(forces, b, c.Node) is var g ? MinimumForce.Scale(model, forces, b, Math.Max(g.Tension, g.Compression)) : 1).ToList();
+        var minimum = braces.Select(b => scale ?? (GoverningAxial(forces, b, c.Node) is var g ? MinimumForce.Scale(model, forces, b, Math.Max(g.Tension, g.Compression)) : 1)).ToList();
         foreach (var k in forces.Combinations.Where(k => k.Ultimate))
         {
             var (normal, moment) = (0.0, 0.0);
@@ -1936,7 +1937,7 @@ public static class BracingDesign
         return new CalcStep
         {
             Id = Prefix + ".parede-banzo",
-            Title = $"Parede do tubo sob a cartela{(through ? " passante" : "")} (barra {chord.Id})" + (reinforced ? $", com chapa de reforço de {plate * 1000:0.#} mm" : ""),
+            Title = $"Parede do tubo sob a {(scale is null ? "cartela" : "chapa da viga")}{(through ? " passante" : "")} (barra {chord.Id})" + (reinforced ? $", com chapa de reforço de {plate * 1000:0.#} mm" : ""),
             Formula = (through ? "N_Rd = 0,85·f_y0·t₀²·[7,2·(1 + 0,7·η) + 10,2·(1 + 0,6·η)]·Q_f; M_Rd = h₁/2·N_Rd(h₁/2)" : circular ? "N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1; M_ip,Rd = h₁·N_Rd" : "N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1")
                 + "; N_⊥/N_Rd + M/M_Rd ≤ 1",
             Symbols = new[]

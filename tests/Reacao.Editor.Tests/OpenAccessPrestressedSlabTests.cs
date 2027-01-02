@@ -170,15 +170,25 @@ public sealed class OpenAccessPrestressedSlabTests
         // O dimensionamento por faixas usa estes mesmos momentos: Md da linha = Md somado aqui, na estação que governa.
         var rows = SlabChecks.PrestressedUltimate(m, set);
         Assert.NotEmpty(rows);
-        Assert.All(rows, r => Assert.Equal(r.Top ? -r.Md : r.Md, Row(r.Direction, r.Station, r.From, r.To).Md, 1e-6 * r.Md + 1e-6));
-
-        // O negativo da face interna do 1º pilar sai menor que o publicado, mas o dimensionamento percorre todas as fileiras de
-        // cascas: a que fica sobre cada pilar passa do maior negativo publicado nas faces dele, nas quatro faixas.
-        foreach (var (direction, a, b, first, second) in new[] { ('x', 0.0, 6.2, 277, 352), ('x', 6.2, 14.2, 333, 424), ('y', 0.0, 6.2, 290, 373), ('y', 6.2, 14.2, 344, 447) })
-        foreach (var (line, published) in new[] { (2.2, first), (10.2, second) })
+        // Nas faces dos pilares, a reta pelas duas filas do vão mais perto dela.
+        double Design(char direction, double station, double a, double b)
         {
-            var stations = set.Model!.Shells.Select(s => Math.Round(s.Nodes.Average(k => direction == 'x' ? k.X : k.Y), 5)).Distinct().Where(s => Math.Abs(s - line) < 0.3);
-            Assert.InRange(stations.Max(s => -Row(direction, s, a, b).Md), published, 1.4 * published);
+            if (lines.SelectMany(l => new[] { (At: l - 0.3, Side: -1), (At: l + 0.3, Side: 1) }).FirstOrDefault(f => Math.Abs(f.At - station) < 1e-3) is not { Side: not 0 } face)
+                return Row(direction, station, a, b).Md;
+            var near = set.Model!.Shells.Select(s => Math.Round(s.Nodes.Average(k => direction == 'x' ? k.X : k.Y), 5)).Distinct()
+                .Where(s => face.Side * (s - station) > -1e-3).OrderBy(s => face.Side * s).Take(2).ToList();
+            var (m0, m1) = (Row(direction, near[0], a, b).Md, Row(direction, near[1], a, b).Md);
+            return m0 + (m1 - m0) * (station - near[0]) / (near[1] - near[0]);
+        }
+
+        Assert.All(rows, r => Assert.Equal(r.Top ? -r.Md : r.Md, Design(r.Direction, r.Station, r.From, r.To), 1e-6 * r.Md + 1e-6));
+
+        // O negativo que arma a laje, nas faces internas do 1º pilar e do 2º: até 11 % e até 5 % abaixo do publicado (o
+        // pilar é um ponto no modelo). Na fila de cascas ao lado da face, que dimensionava antes, a do 1º pilar ficava uns 30 % abaixo.
+        foreach (var (direction, a, b, first, second) in new[] { ('x', 0.0, 6.2, 277, 352), ('x', 6.2, 14.2, 333, 424), ('y', 0.0, 6.2, 290, 373), ('y', 6.2, 14.2, 344, 447) })
+        {
+            Assert.InRange(-Design(direction, 2.5, a, b), 0.89 * first, 1.05 * first);
+            Assert.InRange(-Design(direction, 9.9, a, b), 0.95 * second, 1.05 * second);
         }
     }
 }
