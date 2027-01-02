@@ -123,6 +123,21 @@ public sealed partial class ConcreteMemberDesigner
         return (k * ap, k * bp, shape.Area, ea, eb);
     }
 
+    /// <summary>Vão livre entre as mesas do pilar em U, m; zero nas outras seções.</summary>
+    public static double CompositeGap(Member m) => CoreOf(m) is { } core && core.Walls.Where(w => w.Flange).ToList() is [var one, _]
+        ? (one.AlongY ? core.Height : core.Width) - 2 * one.Thickness : 0;
+
+    /// <summary>Ponto em planta, a (x, y) do eixo do pilar em L, T ou U, dentro da caixa da seção e fora do concreto dela.</summary>
+    public static bool InCompositeNotch(Member m, double x, double y)
+    {
+        if (CoreOf(m) is not { } core)
+            return false;
+        var axes = m.LocalAxes();
+        var (v, w) = (axes[1, 0] * x + axes[1, 1] * y, axes[2, 0] * x + axes[2, 1] * y);
+        return v > core.Parts.Min(p => p.Y0) && v < core.Parts.Max(p => p.Y1) && w > core.Parts.Min(p => p.Z0) && w < core.Parts.Max(p => p.Z1)
+            && !core.Parts.Any(p => v >= p.Y0 && v <= p.Y1 && w >= p.Z0 && w <= p.Z1);
+    }
+
     private static CoreShape? CoreOf(Member m)
     {
         if (m.Section.Bounds is not { } box || !ConcreteSections.TryParse(m.Section.Name, out var p)
@@ -288,9 +303,26 @@ public sealed partial class ConcreteMemberDesigner
             return (section.Utilization(x.Strip.Nd, md, 0), md);
         }
 
+        // Fissuração (17.3.3.2) na combinação frequente: a barra mais tracionada e a Acr dela, até 7,5φ do eixo dentro do contorno.
+        // shortcut: sem a 2ª ordem local em serviço, como em Column; somar se um λ > 60 chegar perto do limite.
+        var frequent = ServiceStations(model, m, forces);
+        (string Combination, SectionForces At, double Stress, double Width)? Crack(CoreCage c)
+        {
+            var (section, reach) = (RectangularColumnSection.Composite(core.Parts, [.. c.Bars.Select(b => new ReinforcingBar(b.Y, b.Z, c.One))], concrete), 7.5 * c.Diameter);
+            return frequent.Select(f =>
+            {
+                var (bar, stress) = section.CrackedStress(-f.F.N, f.F.My, f.F.Mz);
+                double Side(double from, double to, double at) => Math.Max(0, Math.Min(to, at + reach) - Math.Max(from, at - reach));
+                return (f.Combination, f.F, stress, stress > 0 ? BeamCracking.Width(c.Diameter, stress, c.One / core.Parts.Sum(p => Side(p.Y0, p.Y1, bar.X) * Side(p.Z0, p.Z1, bar.Y)), concrete).Wk : 0);
+            }).Cast<(string, SectionForces, double Stress, double Width)?>().MaxBy(x => x!.Value.Width);
+        }
+
         var first = 0;
         bool Resists(CoreCage c, double share = 1)
         {
+            // share < 1 só mede a As pedida no ELU, para a ancoragem.
+            if (share == 1 && Crack(c)?.Width > criteria.CrackWidthLimit)
+                return false;
             if (thin.Any(x => Strip(x, c, share).U > 1))
                 return false;
             var section = Section(c, share: share);
@@ -367,6 +399,8 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         checks.AddRange(shear.Checks);
+        if (Crack(cage) is { Width: > 0 } open)
+            checks.Add(ColumnCracking(open.Combination, open.At, open.Stress, open.Width, cage.Diameter, criteria));
         if (model.Reinforcements.Any(r => r.Member == m.Id))
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_GRAVADAS_SEM_USO",
                 "Este pilar em L, T ou U tem barras ou estribos gravados, que o cálculo não usa: a verificação, a lista de ferros e o desenho seguem com a armadura automática."));
@@ -393,8 +427,6 @@ public sealed partial class ConcreteMemberDesigner
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "EMPENAMENTO_NAO_VERIFICADO", core.Kind == ProfileShape.ConcreteU
                 ? $"O centro de cisalhamento do U fica fora da seção: a cortante pelo centroide torce o núcleo com até {Pt(shear.Eccentric)} kN·m. Essa torção entrou na cortante das mesas, mas a flexão delas no próprio plano, que se soma de andar em andar (bimomento), não entra na conta. Confira à parte se o núcleo é o que resiste ao vento."
                 : $"A cortante pelo centroide passa fora do centro de cisalhamento e torce a seção com até {Pt(shear.Eccentric)} kN·m, já somados à torção da análise."));
-        if (core.Skew)
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "EIXOS_PRINCIPAIS", "A análise usa as inércias do L nos eixos locais, sem o produto de inércia: o acoplamento entre as duas flexões não entra nos esforços. A resistência da seção e a tensão nas lâminas consideram a seção real."));
         notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_COMPOSTO_PREMISSAS", "Pilar em L, T ou U: a seção mantém a forma pelas lajes de cada pavimento (15.9.1), e as lâminas não têm aberturas. Aberturas, lintéis, punção da laje e nó com as vigas ficam de fora."));
         if (criteria.FireMinutes is { } required)
             notes.Add(FirePending(required, "pilar em L, T ou U"));

@@ -175,6 +175,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     notes.Add(new(CriteriaIssueKind.Note, PendingChecks.LocalForcesUnchecked, "Forças localizadas na alma e na mesa (5.7) não verificadas neste perfil: confira nos apoios sobre a mesa e sob cargas concentradas, ou use enrijecedores.", Nbr8800.Ref("5.7")));
             }
 
+            if (Profile(member.Section) is var (shearCenterProfile, _) && SteelGrades.Of(member.Material) is { } scGrade
+                && ShearCenterLoad.Note(model, member, shearCenterProfile, new CodeSteel(scGrade.Fy, scGrade.Fu, scGrade.ElasticModulus, scGrade.ShearModulus), result.Code == SteelDesignCode.Nbr14762) is { } shearCenter)
+                notes.Add(shearCenter);
+
             // As notas genéricas de fadiga e vibração só nas vigas de alma cheia (perfil I): em banzo de treliça, tubo de torre ou
             // cantoneira elas apareciam às centenas sem dizer nada (varredura dos modelos de teste, 25/12).
             var floorBeam = Profile(member.Section) is var (shapeOfBeam, _) && member.Section.Profile?.Arrangement is null

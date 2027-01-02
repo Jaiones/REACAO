@@ -133,4 +133,41 @@ public sealed class ShedLongBayWarningTests : IDisposable
         g.ShedRidgeText = ridge;
         Assert.True(warned == g.Summary.Contains(_s.L.Format("gen.shed.warn.flatRoof", "4", "5")), g.Summary);
     }
+
+    // NBR 6120:2019, Anexo D, equações 1 a 3, refeitas aqui com os perfis padrão da galeria: viga do pórtico biapoiada do
+    // beiral à cumeeira (L = 10 m), inércia forte por metro do módulo de 6 m, terça como secundário a um espaço de terça da
+    // borda (flecha 5·g·s·B⁴/384EI), g = telhas 0,06 kN/m² + aço de terças e vigas por m², p = 150 mm/h.
+    [Theory]
+    [InlineData("6,4", true)]  // 4 %
+    [InlineData("6,1", false)] // 1 %: a equação 1 fica abaixo do mínimo de 1 %
+    public void Rain_intensity_turns_the_ponding_warning_into_the_annex_d_check(string ridge, bool passes)
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        g.ShedSpanText = "20";
+        g.ShedEaveText = "6";
+        Assert.False(g.ShedNeedsRain); // 7,5 m: 15 %
+        g.ShedRidgeText = ridge;
+        Assert.True(g.ShedNeedsRain);
+        Assert.DoesNotContain("Anexo D)", g.Summary, StringComparison.Ordinal); // sem chuva: só o aviso
+        g.ShedRainText = "150";
+
+        var slope = 100 * (double.Parse(ridge, System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) - 6) / 10;
+        var (beam, purlin, m) = (g.BeamSection!, g.PurlinSection!, g.Material!);
+        var n = int.Parse(g.ShedPurlinsText, System.Globalization.CultureInfo.InvariantCulture);
+        double s = 10.0 / n, bay = 6, e = m.ElasticModulus;
+        var dead = 0.06 + m.UnitWeight * (purlin.Area / s + beam.Area / bay);
+        var a = 5 * dead * s * Math.Pow(bay, 4) / (384 * e * Math.Max(purlin.InertiaY, purlin.InertiaZ));
+        var k = 100 * Math.Pow(10, 3) / (24 * e * Math.Max(beam.InertiaY, beam.InertiaZ) / bay);
+        var eq1 = slope - a * 100 / s - k * dead;
+        var eq2 = slope - a * 100 / s - k * (dead + 0.01 * 150);
+        Assert.Equal(passes, eq1 >= 1 && eq2 > 0);
+        var c = _s.L.Culture;
+        var text = _s.L.Format(passes ? "gen.shed.ponding.ok" : "gen.shed.ponding.fails", "150", eq1.ToString("0.##", c), "1", eq2.ToString("0.##", c));
+        Assert.Contains(text, g.Summary, StringComparison.Ordinal);
+        Assert.DoesNotContain(_s.L.Format("gen.shed.warn.flatRoof", slope.ToString("0.##", c), "5"), g.Summary, StringComparison.Ordinal);
+    }
 }

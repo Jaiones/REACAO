@@ -295,7 +295,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(LooseSlabEdge.Check(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(DefaultClassMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(LooseSlabEdge.Check(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -461,6 +461,26 @@ public static class AnalysisRunner
             $"Fachada(s) sem vento: {what}. O vento que bate nelas não tem onde agir, e a força dessas direções sai só com as outras faces. Contra a segurança: lance os panos dessas fachadas, inclua-os nos panos do vento e gere o vento de novo; fachada aberta entra como pano com abertura dominante.", [])];
     }
 
+    /// <summary>
+    /// Casos sem classe própria de γ (permanente) ou de ψ (uso), que nas combinações da NBR 8681 levam a classe de maior
+    /// coeficiente (CLASSE_PADRAO). Pela verificação da própria norma (PADRAO_GAMMA, PADRAO_PSI); vazio se todos têm classe.
+    /// </summary>
+    public static IReadOnlyList<string> CasesWithDefaultClass(StructuralModel model)
+    {
+        var rules = Reacao.Codes.Nbr.Nbr8681.Edition2025;
+        return rules.Check(model, model.Criteria ?? rules.NewCriteria())
+            .Where(i => i.Id is "PADRAO_GAMMA" or "PADRAO_PSI")
+            .Select(i => model.LoadCases.FirstOrDefault(c => i.Message.StartsWith($"Caso \"{c.Name}\":", StringComparison.Ordinal))?.Name)
+            .OfType<string>().Distinct().ToList();
+    }
+
+    private static IEnumerable<ResultMessage> DefaultClassMessages(StructuralModel model)
+    {
+        var names = CasesWithDefaultClass(model);
+        return names.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "CLASSE_PADRAO",
+            $"Caso(s) sem classe própria: {string.Join(", ", names)}. Nas combinações o permanente leva γg 1,5 (elementos construtivos em geral, o maior da NBR 8681) e o variável leva ψ0/ψ1/ψ2 de 0,8/0,7/0,6 (bibliotecas, depósitos, garagens). Contra a segurança quando o caso tem água de caixa d'água ou silo (reservatório: 1,0/1,0/1,0, nota da Tabela 6) ou ponte rolante (viga de rolamento: ψ0 1,0); nos outros, a favor, mas sem casar com a obra. Escolha a classe em Tabelas > Casos (colunas Classe γ e Classe ψ), ou a classe de ψ das cargas de uso em Critérios, e gere as combinações de novo.", [])];
+    }
+
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
     {
         var bare = UnloadedWindPanels(model);
@@ -507,7 +527,7 @@ public static class AnalysisRunner
     /// Perfis de catálogo com a deformação por cortante (viga de Timoshenko, decisão do João em 26/12): a seção que aponta
     /// para um perfil simples e não tem área de cisalhamento ganha a do catálogo (<see cref="Reacao.Catalogs.Sections.ShearAreas"/>,
     /// pela energia do fluxo de cisalhamento), e o produto de inércia da cantoneira e do Z, que não vai ao arquivo. Perfil
-    /// composto, seção variável e seção sem catálogo (concreto) ficam como estão.
+    /// composto, seção variável e seção sem catálogo ficam como estão; o L de concreto só ganha o produto de inércia.
     /// </summary>
     private static StructuralModel WithShearAreas(StructuralModel model)
     {
@@ -529,6 +549,10 @@ public static class AnalysisRunner
         {
             // O CSV renomeia "W 310 x 38,7 (2)" a seção que repete o nome de outra; a área e a inércia ainda conferem no link.
             var bare = s with { Name = System.Text.RegularExpressions.Regex.Replace(s.Name ?? "", @" \(\d+\)$", "") };
+            // O L de concreto é paramétrico, sem ligação com o catálogo: o produto de inércia sai da designação.
+            if (ConcreteSections.TryParse(bare.Name, out var concrete) && concrete is { Shape: ProfileShape.ConcreteL })
+                return Math.Abs(s.Area - concrete.Properties.Area) > 0.02 * s.Area ? s
+                    : s with { ProductOfInertia = concrete.ToCoreSection(s.AxisOnLocalY == SectionAxis.Y ? BendingAxis.Y : BendingAxis.X).ProductOfInertia };
             if ((s.Profile is null ? CatalogLink.Linked(bare)?.Profile : s.Profile) is not { Arrangement: null } r
                 || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == r.Catalog) is not { } catalog || !catalog.TryFind(r.Designation, out var profile))
                 return s;
@@ -573,7 +597,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(LooseSlabEdge.Check(model)).Concat(HiddenCollectors.Check(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(DefaultClassMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(LooseSlabEdge.Check(model)).Concat(HiddenCollectors.Check(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)

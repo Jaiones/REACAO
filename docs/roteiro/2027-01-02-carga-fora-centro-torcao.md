@@ -1,0 +1,1 @@
+- Pendência CARGA_FORA_DO_CENTRO_DE_TORCAO (PR #1898): U, U enrijecido e cartola com carga no vão fora do centro de torção, com a excentricidade e o empenamento sobre a flexão pela conta fechada de Vlasov; critério "Travada contra o giro". Terça fica de fora. Galpão IBLab e galpões de exemplo, nenhuma barra.

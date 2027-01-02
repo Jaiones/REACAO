@@ -263,7 +263,7 @@ public sealed class ZSection : SectionShapeBase
         var j = (2 * (B - T / 2) + (H - T)) * T * T * T / 3; // parede fina aberta
         var e = B - T / 2;
         var line = new (double X, double Y)[] { (e, T / 2), (0, T / 2), (0, H - T / 2), (-e, H - T / 2) };
-        var (sc, cw) = ThinWalledPath.Solve(line, T);
+        var (sc, cw, _) = ThinWalledPath.Solve(line, T);
         return new Outline().Add(new Corner[]
         {
             new(-T / 2, 0), new(e, 0), new(e, T), new(T / 2, T), new(T / 2, H), new(-e, H), new(-e, H - T), new(-T / 2, H - T),

@@ -83,17 +83,19 @@ public sealed class BandBeamSlabTests
         Assert.InRange(center.Utilization, 0.5, 1);
     }
 
-    // Com mais carga, o concreto só não basta e entram os estribos da faixa que cruzam o contorno (19.5.3.3); com mais ainda, nem eles.
+    // Com mais carga, o concreto só não basta e entram os estribos da faixa que cruzam o contorno (19.5.3.3); com estribo gravado fraco, nem eles.
     [Fact]
     public void The_stirrups_of_the_band_beam_count_as_punching_steel_up_to_a_limit()
     {
-        PunchingRow Center(double q)
+        PunchingRow Center(double q, StirrupSet? stirrups = null)
         {
             var m = Grid(1.6, 0.6, q);
+            if (stirrups is not null)
+                m.Reinforcements = [.. m.Members.Where(b => b.Design!.Role == MemberRole.Beam).Select(b => new MemberReinforcement(b.Id) { Stirrups = stirrups })];
             return SlabChecks.PunchingChecks(m, Run(m)).Single(r => r.Column == 5);
         }
 
-        var (bare, tied, over) = (Center(8), Center(16), Center(45));
+        var (bare, tied, over) = (Center(8), Center(16), Center(36, new StirrupSet(0.0063, 0.25, 4)));
         Assert.Equal((PunchingCase.BandTied, true), (tied.Case, tied.Ok));
         Assert.True(tied.Result.TauSdC1 > bare.Result.TauRd1 && tied.Result.TauRd1 > tied.Result.TauSdC1);
         Assert.False(over.Ok);
@@ -113,20 +115,92 @@ public sealed class BandBeamSlabTests
         Assert.Equal(9, SlabChecks.ColumnsUnderBands(Grid(1.6, 0.6)).Count());
     }
 
+    // Conferido à mão: entre-eixo 80, nervura 12 e mesa de 8 cm em C40, com ℓ0 = 0,68 m, d = 4 cm e q = 1,4·(2 + 8) = 14 kN/m². Força de 10 kN em 5 × 5 cm
+    // (c = 2,82 cm): 14·[1,2·ln(2·68/(π·2,82)) + 1]/(4π) = 4,77 kN·m/m (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2ª ed., art. 35),
+    // mais 14·0,68²/12 = 0,54; no contorno a 2d, u = 0,703 m, 498 kPa contra 0,13·2·(0,825·40)^(1/3) = 834 kPa (NBR 6118:2023, 19.5.3.2).
     [Fact]
-    public void A_point_force_on_the_flange_of_the_ribbed_slab_is_pending()
+    public void The_flange_under_a_point_force_matches_the_hand_calculation()
     {
-        bool Pending(double x, double y)
+        (RibFlange? Flange, RibFlange? Other, bool Pending) At(double x, double y, double force, double moment = 0, double? second = null)
         {
             var m = Grid(0.3, 0.6);
-            m.LoadCases.First(c => c.Name == "Q").Add(new NodalLoad(m.AddNode(900, x, y, 0), Fz: -30));
+            var live = m.LoadCases.First(c => c.Name == "Q");
+            live.Add(new NodalLoad(m.AddNode(900, x, y, 0), Fz: -force, Mx: moment));
+            if (second is { } at)
+                live.Add(new NodalLoad(m.AddNode(901, x + at, y, 0), Fz: -force));
             var rows = SlabChecks.Ribbed(m, Run(m));
-            Assert.All(rows.Skip(1), r => Assert.DoesNotContain(r.Pending, p => p.Code == "MESA_CARGA_CONCENTRADA"));
-            return rows[0].Pending.Any(p => p.Code == "MESA_CARGA_CONCENTRADA");
+            return (rows[0].Flange, rows[1].Flange, rows[0].Pending.Any(p => p.Code == "MESA_CARGA_CONCENTRADA"));
         }
 
-        Assert.True(Pending(3.6, 3.6));
-        Assert.False(Pending(0.4, 3.6)); // na região maciça
+        var one = At(3.6, 3.6, 10);
+        Assert.False(one.Pending);
+        var flange = one.Flange!.Value;
+        Assert.Equal(5.305, flange.Md, 0.01);
+        Assert.Equal(3.30e-4, flange.As, 0.03e-4);
+        Assert.Equal(14, flange.Point, 6);
+        Assert.Equal(498.0 / 834, flange.Punching, 0.01);
+        Assert.True(flange.Ok);
+        Assert.Equal((0.54, 0), (Math.Round(one.Other!.Value.Md, 2), one.Other.Value.Point));
+        // Outra força a 30 cm: manda a borda na nervura, 14·(1 + 0,837)/π = 8,19 kN·m/m, com cos²φ = 0,68²/(0,68² + 0,30²) = 0,837 (art. 51); fora do contorno da primeira, não fura junto.
+        var two = At(3.6, 3.6, 10, second: 0.3).Flange!.Value;
+        Assert.Equal(0.54 + 8.19, two.Md, 0.01);
+        Assert.Equal(14, two.Point, 6);
+        Assert.Equal(28, At(3.6, 3.6, 10, second: 0.1).Flange!.Value.Point, 6);
+        Assert.False(At(3.6, 3.6, 30).Flange!.Value.Ok);
+        Assert.True(At(3.6, 3.6, 10, moment: 1).Pending);
+        Assert.Equal(0, At(0.4, 3.6, 30).Flange!.Value.Point); // na região maciça
+    }
+
+    // Faixa infinita de bordas engastadas com força no meio do vão: 0,168·P na borda (Timoshenko, Tabela 37, b/a = ∞); o coeficiente adotado cobre a força em qualquer posição.
+    [Theory]
+    [InlineData(0.4)]
+    [InlineData(0.9)]
+    public void The_point_force_coefficients_cover_the_clamped_strip(double span)
+    {
+        var (field, support) = ConcreteMemberDesigner.FlangePointMoment(span);
+        Assert.InRange(support, 0.168, 1 / Math.PI + 1e-9);
+        Assert.InRange(field, 0.28, 0.38);
+        Assert.True(ConcreteMemberDesigner.FlangePointMoment(span, 2 * span).Field < 0.1 * field);
+    }
+
+    // Parede de 5 kN/m: 4·7·0,68/27 = 0,705 kN·m/m a mais, na pior posição (viga engastada com a força a ℓ0/3), e cortante de 14·0,34 + 7 = 11,8 kN/m contra 39,3 (19.4.1, com a armadura mínima de 17.3.5.2.1, 2,36 cm²/m). Paredes em cruz somam; dois trechos seguidos da mesma parede, não.
+    [Fact]
+    public void The_flange_under_a_wall_matches_the_hand_calculation()
+    {
+        RibFlange Wall(double y, bool cross = false, bool split = false)
+        {
+            var m = Grid(0.3, 0.6);
+            var live = m.LoadCases.First(c => c.Name == "Q");
+            live.Add(new PlateLineLoad(1, new(1.5, y, 0), new(split ? 3.6 : 6, y, 0), -5));
+            if (split)
+                live.Add(new PlateLineLoad(1, new(3.6, y, 0), new(6, y, 0), -5));
+            if (cross)
+                live.Add(new PlateLineLoad(1, new(3.6, 1.5, 0), new(3.6, 6, 0), -5));
+            return ConcreteMemberDesigner.RibbedFlange(m, m.Plates.First())!.Value;
+        }
+
+        var wall = Wall(3.6);
+        Assert.Equal(0.5395 + 0.705, wall.Md, 0.002);
+        Assert.Equal(wall.Md, Wall(3.6, split: true).Md, 1e-9);
+        Assert.Equal(11.76 / 39.3, wall.Shear, 0.002);
+        Assert.Equal(0.5395 + 2 * 0.705, Wall(3.6, cross: true).Md, 0.02);
+        Assert.Equal(0.5395, Wall(0.1).Md, 0.002); // em cima da viga de borda
+    }
+
+    // O passo do estribo da ponta vai até o contorno C' da punção: 25 cm de meio pilar mais 2d.
+    [Fact]
+    public void The_end_stirrups_of_a_band_beam_reach_the_punching_contour()
+    {
+        ConcreteBeamDetail Detail(double width)
+        {
+            var m = Grid(width, 0.6, q: 16);
+            return ConcreteMemberDesigner.SavedBeamDetail(m, 10, new ResultDesignForces(Run(m)))!;
+        }
+
+        var band = Detail(1.6);
+        var d = band.Height - band.Cover - 0.0063 - 0.010;
+        Assert.Equal(0.25 + 2 * d, band.HungZone.Start, 1e-9);
+        Assert.Equal(0, Detail(0.5).HungZone.Start, 1e-9);
     }
 
     [Fact]

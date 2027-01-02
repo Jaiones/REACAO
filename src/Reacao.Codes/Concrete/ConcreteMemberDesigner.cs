@@ -856,6 +856,22 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         return FlangedFlexure(flange, sign > 0, b, h, d, edge, md, concrete).As;
     }
 
+    private static List<(string Combination, SectionForces F)> ServiceStations(StructuralModel model, Member m, IDesignForces forces)
+    {
+        var available = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToHashSet();
+        return [.. model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent && available.Contains(c.Name)).SelectMany(c => forces.Stations(m.Id, c.Name).Select(f => (c.Name, f)))];
+    }
+
+    private static MemberCheck ColumnCracking(string combination, SectionForces at, double stress, double width, double phi, ConcreteCriteria criteria)
+    {
+        var limit = criteria.CrackWidthLimit;
+        return new MemberCheck("FISSURACAO", "Abertura de fissuras", Norm with { Item = "17.3.3.2 e Tabela 13.4" }, combination, at.X, width / limit,
+            Step("FISSURACAO", "Abertura de fissuras na barra mais tracionada do pilar", "wk ≤ wk,lim", width / limit,
+                Sym("N", at.N, "kN", "normal da combinação frequente (tração positiva)"), Sym("My", at.My, "kN·m", "momento em torno de y"), Sym("Mz", at.Mz, "kN·m", "momento em torno de z"),
+                Sym("φ", phi, "m", "bitola das barras"), Sym("σs", stress, "kN/m²", "tensão no aço no estádio II (αe = 15)"), Sym("wk", width, "m", "abertura característica"),
+                Sym("wk,lim", limit, "m", limit < BeamCracking.Limit(criteria.Exposure) ? "limite do critério, abaixo do da Tabela 13.4" : "limite da Tabela 13.4"))) { Forces = at };
+    }
+
     // Abertura de fissuras da viga (17.3.3.2) na combinação frequente, nas duas faces: as barras adotadas, σs no estádio II (na T com a mesa comprimida, largura da mesa) e Acr até 7,5φ do eixo das
     // barras; limite da Tabela 13.4 pela classe de agressividade do critério.
     private static MemberCheck? BeamCrackCheck(Member m, double b, double h, Flange? flange, double d, double edge, ConcreteDesignParameters concrete,
@@ -1661,41 +1677,49 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
 
             var asMin = nd > 0 ? ColumnDetailing.MinimumSteel(nd, ac) : 0.004 * ac;
-            demands.Add((combination, nd, moments));
+            // A seção de menos compressão (o topo, sem o peso do lance) governa quando o aço tracionado manda: a normal dela com os
+            // momentos dela. Entre as pontas a interação é convexa; o pico no meio entra à parte.
+            var sections = new[] { s.MaxBy(f => f.N)!, s.MaxBy(f => Math.Abs(f.My))!, s.MaxBy(f => Math.Abs(f.Mz))! }.Distinct().Where(f => -f.N < nd - 1e-9)
+                .Select(f => (N: -f.N, Moments: (Func<double, IReadOnlyList<ReinforcingBar>?, (double Y, double Z)[]?>)((_, _) => [(Math.Abs(f.My), Math.Abs(f.Mz))]),
+                    How: "da análise, na seção de menor compressão", At: f)).Prepend((N: nd, Moments: moments, How: method, At: s.MinBy(f => f.N)!)).ToList();
+            demands.AddRange(sections.Select(e => (combination, e.N, e.Moments)));
             least = Math.Max(least, asMin);
-            // Triagem na seção com a armadura já achada, a mesma para todas as combinações (as fatias dela ficam guardadas); depois
-            // com 8 e 24 direções (subconjuntos das 72): o polígono fica por dentro, então passar nela garante passar com 72.
-            if (worstSteel is { } known && asMin <= known && moments(known, null) is { } acting)
+            foreach (var (n, acts, how, station) in sections)
             {
-                if (screen?.Area != known)
-                    screen = (known, Section(b, h, edge, known, concrete, circle));
-                var section = screen.Value.Section;
-                if (acting.All(c => section.Below(nd, c.Y, c.Z, 1))
-                    || acting.All(c => section.Utilization(nd, c.Y, c.Z, 8) <= 1) || acting.All(c => section.Utilization(nd, c.Y, c.Z, 24) <= 1))
+                // Triagem na seção com a armadura já achada, a mesma para todas as combinações (as fatias dela ficam guardadas); depois
+                // com 8 e 24 direções (subconjuntos das 72): o polígono fica por dentro, então passar nela garante passar com 72.
+                if (worstSteel is { } known && asMin <= known && acts(known, null) is { } acting)
+                {
+                    if (screen?.Area != known)
+                        screen = (known, Section(b, h, edge, known, concrete, circle));
+                    var section = screen.Value.Section;
+                    if (acting.All(c => section.Below(n, c.Y, c.Z, 1))
+                        || acting.All(c => section.Utilization(n, c.Y, c.Z, 8) <= 1) || acting.All(c => section.Utilization(n, c.Y, c.Z, 24) <= 1))
+                        continue;
+                }
+                var required = RequiredSteel(b, h, edge, n, acts, concrete, out var reached, circle);
+                var asReq = Math.Max(required, asMin);
+                var u = reached ? asReq / (0.04 * ac) : double.PositiveInfinity;
+                if (worst is not null && !(u > worst.Utilization))
                     continue;
+                worstSteel = reached ? asReq : null;
+                var final = reached && acts(asReq, null) is { } fc ? (Y: fc.Max(c => c.Y), Z: fc.Max(c => c.Z)) : ((double Y, double Z)?)null;
+                worst = new MemberCheck("FLEXO_COMPRESSAO", "Flexo-compressão oblíqua", Norm with { Item = "17.2.5, 15.8.3 e 17.3.5.3" }, combination, station.X, u,
+                    Step("FLEXO_COMPRESSAO", "Armadura longitudinal (8 barras iguais)", "As ≤ 0,04·Ac e (Nd, Md,tot) dentro da resistência com As", u,
+                        Sym("Nd", n, "kN", gammaN > 1 ? "compressão de cálculo, já com γn" : "compressão de cálculo"),
+                        Sym("γn", gammaN, "", "majora os esforços do pilar com lado entre 14 e 19 cm (13.2.3, Tabela 13.1)"),
+                        Sym("λy", lambdaY, "", "esbeltez em torno de y"), Sym("λz", lambdaZ, "", "esbeltez em torno de z"),
+                        Sym("Md,tot,y", final?.Y ?? double.NaN, "kN·m", $"momento total em torno de y ({how})"),
+                        Sym("Md,tot,z", final?.Z ?? double.NaN, "kN·m", $"momento total em torno de z ({how})"),
+                        Sym("φ", phi, "", "coeficiente de fluência (Tabela 8.1), só com λ > 90"),
+                        Sym("ecc,y", eccY, "m", "excentricidade de fluência em torno de y (15.8.4)"),
+                        Sym("ecc,z", eccZ, "m", "excentricidade de fluência em torno de z (15.8.4)"),
+                        Sym("b", b, "m", circle ? "diâmetro" : "lado em y"), Sym("h", h, "m", circle ? "diâmetro" : "lado em z"),
+                        Sym("ℓe,y", leY, "m", "comprimento de flambagem em torno de y"), Sym("ℓe,z", leZ, "m", "comprimento de flambagem em torno de z"),
+                        Sym("As,mín", asMin * 1e4, "cm²", "armadura mínima (17.3.5.3.1)"),
+                        Sym("As", reached ? asReq * 1e4 : double.NaN, "cm²", reached ? "armadura necessária" : "não passa nem com 8 % de Ac"),
+                        Sym("As,máx", 0.04 * ac * 1e4, "cm²", "4 % de Ac"))) { Forces = station };
             }
-            var required = RequiredSteel(b, h, edge, nd, moments, concrete, out var reached, circle);
-            var asReq = Math.Max(required, asMin);
-            var u = reached ? asReq / (0.04 * ac) : double.PositiveInfinity;
-            if (worst is not null && !(u > worst.Utilization))
-                continue;
-            worstSteel = reached ? asReq : null;
-            var final = reached && moments(asReq, null) is { } fc ? (Y: fc.Max(c => c.Y), Z: fc.Max(c => c.Z)) : ((double Y, double Z)?)null;
-            worst = new MemberCheck("FLEXO_COMPRESSAO", "Flexo-compressão oblíqua", Norm with { Item = "17.2.5, 15.8.3 e 17.3.5.3" }, combination, 0, u,
-                Step("FLEXO_COMPRESSAO", "Armadura longitudinal (8 barras iguais)", "As ≤ 0,04·Ac e (Nd, Md,tot) dentro da resistência com As", u,
-                    Sym("Nd", nd, "kN", gammaN > 1 ? "compressão de cálculo, já com γn" : "compressão de cálculo"),
-                    Sym("γn", gammaN, "", "majora os esforços do pilar com lado entre 14 e 19 cm (13.2.3, Tabela 13.1)"),
-                    Sym("λy", lambdaY, "", "esbeltez em torno de y"), Sym("λz", lambdaZ, "", "esbeltez em torno de z"),
-                    Sym("Md,tot,y", final?.Y ?? double.NaN, "kN·m", $"momento total em torno de y ({method})"),
-                    Sym("Md,tot,z", final?.Z ?? double.NaN, "kN·m", $"momento total em torno de z ({method})"),
-                    Sym("φ", phi, "", "coeficiente de fluência (Tabela 8.1), só com λ > 90"),
-                    Sym("ecc,y", eccY, "m", "excentricidade de fluência em torno de y (15.8.4)"),
-                    Sym("ecc,z", eccZ, "m", "excentricidade de fluência em torno de z (15.8.4)"),
-                    Sym("b", b, "m", circle ? "diâmetro" : "lado em y"), Sym("h", h, "m", circle ? "diâmetro" : "lado em z"),
-                    Sym("ℓe,y", leY, "m", "comprimento de flambagem em torno de y"), Sym("ℓe,z", leZ, "m", "comprimento de flambagem em torno de z"),
-                    Sym("As,mín", asMin * 1e4, "cm²", "armadura mínima (17.3.5.3.1)"),
-                    Sym("As", reached ? asReq * 1e4 : double.NaN, "cm²", reached ? "armadura necessária" : "não passa nem com 8 % de Ac"),
-                    Sym("As,máx", 0.04 * ac * 1e4, "cm²", "4 % de Ac"))) { Forces = s.MinBy(f => f.N) };
         }
 
         if (worst is null)
@@ -1771,6 +1795,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         (double Area, RectangularColumnSection Section, IReadOnlyList<ReinforcingBar> Bars)? adoptedBars = null;
         var over = !(worstSteel <= 0.04 * ac * (1 + 1e-9));
         Detailing.AdoptedBars? chosen;
+        MemberCheck? cracking = null;
         {
             var needed = over ? Math.Max(0.02 * ac, least) : worstSteel!.Value;
             var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
@@ -1815,6 +1840,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
 
             var fixedBars = saved?.Longitudinal is { } l ? new Detailing.AdoptedBars(l.Count, l.Diameter) : null;
+            // Fissuração (17.3.3.2) na combinação frequente, com a barra mais tracionada e a Acr inteira dela, a favor da segurança.
+            // shortcut: sem a 2ª ordem local em serviço, que só pesa em pilar esbelto; somar se um λ > 60 chegar perto do limite.
+            var frequent = ServiceStations(model, m, forces);
+            (string Combination, SectionForces At, double Stress, double Width)? Crack((double Area, RectangularColumnSection Section, IReadOnlyList<ReinforcingBar> Bars, (BeamTorsionResult, double)?) p, double phi) =>
+                frequent.SelectMany(f => p.Section.Senses.Select(q =>
+                {
+                    var (bar, stress) = p.Section.CrackedStress(-f.F.N, q.X * f.F.My, q.Y * f.F.Mz);
+                    double Side(double size, double at) => Math.Min(Math.Min(7.5 * phi, size / 2 - Math.Abs(at)) + 7.5 * phi, size / 2);
+                    return (f.Combination, f.F, stress, stress > 0 ? BeamCracking.Width(phi, stress, bar.Area / (Side(b, bar.X) * Side(h, bar.Y)), concrete).Wk : 0);
+                })).Cast<(string, SectionForces, double Stress, double Width)?>().MaxBy(x => x!.Value.Width);
+
             // As do cálculo supõe 8 barras no contorno: menos barras, nos cantos, resistem com menos aço. Cada arranjo é testado no lugar, da
             // área mínima para cima; a combinação que reprovou o anterior vem primeiro, porque costuma reprovar o seguinte.
             var (tested, first) = (new Dictionary<Detailing.AdoptedBars, bool>(), 0);
@@ -1830,7 +1866,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     if (!ok)
                         first = at;
                     return ok;
-                });
+                }) && !(Crack(p, x.Diameter)?.Width > criteria.CrackWidthLimit);
             }
 
             chosen = fixedBars ?? AutoColumnBars(model, m, b, h, circle, needed, criteria, above, inPlace: (least, Resists))
@@ -1840,6 +1876,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var grown = false;
             while (fixedBars is null && current is { } c1 && effort.U > 1 && AutoColumnBars(model, m, b, h, circle, c1.Area * (1 + 1e-6), criteria, full: true) is { } more && Placed(more) is { } next && next.Area > c1.Area)
                 (chosen, current, effort, grown) = (more, next, Effort(next.Area, next.Section, next.Bars), true);
+
+            if (current is { } placed && chosen is { } cage && Crack(placed, cage.Diameter) is { Width: > 0 } open)
+                cracking = ColumnCracking(open.Combination, open.At, open.Stress, open.Width, cage.Diameter, criteria);
 
             var fits = current is { } c2 && effort.U <= 1 && c2.Area >= least - 1e-12;
             // Acima de 4 % sem barras que passem, fica o resultado do cálculo: As/As,máx.
@@ -1868,6 +1907,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         ColumnDemands.AddOrUpdate(worst.Trail, demands);
         List<MemberCheck> checks = [worst];
+        if (cracking is not null)
+            checks.Add(cracking);
         if (ac < MinColumnArea - 1e-9)
             checks.Add(new MemberCheck("AREA_MINIMA_PILAR", "Área mínima da seção do pilar", Norm with { Item = "13.2.3" }, worst.Combination, worst.X, MinColumnArea / ac,
                 Step("AREA_MINIMA_PILAR", "Área da seção transversal", "Ac ≥ 360 cm²", MinColumnArea / ac, Sym("Ac", ac * 1e4, "cm²", "área da seção"), Sym("Ac,mín", MinColumnArea * 1e4, "cm²", "13.2.3"))) { Forces = worst.Forces });
@@ -1881,7 +1922,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (adoptedBars is { } laid)
                 (area, section, _) = laid;
             // Cada caso de momentos da combinação (o da análise e a envoltória mínima) entra como um esforço.
-            var efforts = demands.SelectMany(d => ordered.First(c => c.Name == d.Combination).S is var s && (s.Max(f => gammaN * Math.Abs(f.My)), s.Max(f => gammaN * Math.Abs(f.Mz))) is var first
+            var efforts = demands.DistinctBy(d => d.Combination).SelectMany(d => ordered.First(c => c.Name == d.Combination).S is var s && (s.Max(f => gammaN * Math.Abs(f.My)), s.Max(f => gammaN * Math.Abs(f.Mz))) is var first
                 ? (d.Moments(area, adoptedBars?.Bars) ?? []).Select(k => (d.Combination, d.Nd, first, k.Y, k.Z)) : []).ToList();
             var (fire, pending) = ColumnFireCheck(model, m, b, h, ac, leY, leZ, efforts, (n, y, z) => section.Worst(n, y, z).Utilization, concrete, criteria, minutes, circle, chosen);
             if (fire is not null)

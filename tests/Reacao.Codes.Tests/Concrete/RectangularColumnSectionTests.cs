@@ -18,6 +18,28 @@ public class RectangularColumnSectionTests
         [new(-0.06, -0.16, Phi20), new(0.06, -0.16, Phi20), new(-0.06, 0.16, Phi20), new(0.06, 0.16, Phi20)], C25);
 
     [Fact]
+    public void Cracked_stress_in_service_matches_the_closed_solution_of_stage_two()
+    {
+        // 17.3.3.2, αe = 15, 20 × 50 com 4 φ 20 embaixo e 2 φ 20 em cima: a linha neutra fechada da viga com armadura dupla.
+        var (phi, c) = (Math.PI * 0.02 * 0.02 / 4, 0.045);
+        ReinforcingBar[] bars = [new(-0.05, -0.25 + c, 2 * phi), new(0.05, -0.25 + c, 2 * phi), new(-0.05, 0.25 - c, phi), new(0.05, 0.25 - c, phi)];
+        var section = new RectangularColumnSection(0.20, 0.50, bars, new ConcreteDesignParameters(30), fibers: 200);
+        var expected = Reacao.Codes.Concrete.Beams.BeamCracking.SteelStress(0.20, 0.50 - c, 4 * phi, 80, 2 * phi, c);
+        var (bar, stress) = section.CrackedStress(0, 80, 0);
+        Assert.Equal(expected, stress, expected * 2e-3);
+        Assert.True(bar.Y < 0);
+        // Com N, o equilíbrio em torno do centro: N·e com a linha neutra a x da borda, resolvida em ∑N = 0.
+        double Sum(double x, double k) => k * (0.20 * x * x / 2 + 15 * 2 * phi * (x - c) - 15 * 4 * phi * (0.50 - c - x));
+        double Moment(double x, double k) => k * (0.20 * x * x / 2 * (0.25 - x / 3) + 15 * 2 * phi * (x - c) * (0.25 - c) + 15 * 4 * phi * (0.50 - c - x) * (0.25 - c));
+        var (lo, hi) = (0.10, 0.45);
+        for (var i = 0; i < 60; i++)
+            if ((lo + hi) / 2 is var x && Moment(x, 1) / Sum(x, 1) is var e && (e < 0 || e > 80.0 / 100)) lo = x; else hi = (lo + hi) / 2;
+        var slope = 100 / Sum(hi, 1);
+        Assert.Equal(15 * slope * (0.50 - c - hi), section.CrackedStress(100, 80, 0).Stress, 1500.0);
+        Assert.Equal(0, section.CrackedStress(1000, 20, 0).Stress);
+    }
+
+    [Fact]
     public void PureCompressionIsConcretePlusSteelAtEpsC2()
     {
         // 0,85·17 857·0,08 + 4·3,1416e-4·(210 GPa·0,002 = 420 MPa) = 1214,3 + 527,8 = 1742,1 kN.
