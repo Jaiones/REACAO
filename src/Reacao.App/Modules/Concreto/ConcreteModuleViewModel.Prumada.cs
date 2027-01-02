@@ -94,7 +94,7 @@ public sealed partial class ConcreteModuleViewModel
     {
         var keep = SelectedStack?.Members;
         var items = ConcreteMemberDesigner.ConcreteStacks(model)
-            .Select(s => new StackItem(s, _l.Format(s.Count == 1 ? "concreteStack.item.one" : "concreteStack.item", s[0], s.Count, model.GetMember(s[0]).Section.Name))).ToList();
+            .Select(s => new StackItem(s, _l.Format(s.Count == 1 ? "concreteStack.item.one" : "concreteStack.item", s[0], s.Count, Sections(model, s)))).ToList();
         SelectedStack = null;
         Stacks.Clear();
         foreach (var item in items)
@@ -209,6 +209,15 @@ public sealed partial class ConcreteModuleViewModel
         return (rows, failingText.Length > 0 ? failingText + " " + summary : summary, ok);
     }
 
+    // As seções da prumada de baixo para cima, quando mudam ("Ret 50x60 → Ret 30x70"): antes só a do primeiro lance.
+    internal static string Sections(StructuralModel model, IReadOnlyList<int> members) =>
+        string.Join(" → ", members.Select(id => model.GetMember(id).Section.Name).Aggregate(new List<string>(), (all, n) =>
+        {
+            if (all.Count == 0 || all[^1] != n)
+                all.Add(n);
+            return all;
+        }));
+
     private string Size(ConcreteColumnDetail d) => d.Circle ? $"Ø {N(d.Width * 100, "0.#")}" : $"{N(d.Width * 100, "0.#")} × {N(d.Height * 100, "0.#")}";
 
     private string Set(AdoptedBars b) => $"{b.Count} φ {N(b.Diameter * 1000, "0.#")}";
@@ -277,6 +286,12 @@ public sealed partial class ConcreteModuleViewModel
         var failures = Failed(d.Checks);
         if (!d.Check.Ok)
             failures = $"✗ {d.Check.Title} ({d.Check.Reference.Item})" + (failures.Length > 0 ? "\n" + failures : "");
+        // A verificação da barra (a da faixa, do Status e do memorial) olha também a passagem entre lances de seções diferentes;
+        // sem ela a prumada dizia "atende" no pilar que o memorial reprovava (Superleste, pilar 1, 1,32; 02/01/2027).
+        var bar = new ConcreteMemberDesigner().Check(model, forces, [lift.MemberId]).FirstOrDefault();
+        var extra = bar?.Checks.Where(c => !c.Ok).Select(c => $"✗ {c.Title} ({c.Reference.Item})").Where(t => !failures.Contains(t, StringComparison.Ordinal)).ToList() ?? [];
+        if (extra.Count > 0)
+            failures = string.Join("\n", extra.Prepend(failures).Where(t => t.Length > 0));
         return new StackRow(stack, index, level, title, _l.Format("concreteStack.shape", Size(d), model.GetMember(lift.MemberId).Material.Name, length))
         {
             Section = (d.Width, d.Height, d.Cover, d.Bars.Count, d.Bars.Diameter, d.Circle, d.Positions),
@@ -294,7 +309,7 @@ public sealed partial class ConcreteModuleViewModel
             HasChart = true,
             WorstText = lift.Interaction?.Points is [var p, ..] ? _l.Format(p.Minimum ? "concreteCharts.readout.minimum" : "concreteCharts.readout.column",
                 p.Combination, N(p.Nd), N(p.My), N(p.Mz), N(p.Utilization * 100, "0.#")) : null,
-            Ok = d.Ok && !(lift.Utilization > 1),
+            Ok = d.Ok && !(lift.Utilization > 1) && bar?.Status != Reacao.Codes.Design.CheckStatus.Fails,
             Failures = failures,
         };
     }
