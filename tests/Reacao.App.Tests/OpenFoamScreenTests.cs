@@ -202,7 +202,9 @@ public sealed class OpenFoamScreenTests : IDisposable
         f.ApplyCommand.Execute(null);
         Assert.Equal("", f.Error);
         var wind = _s.Vm.Session.Document.LoadCases.Where(c => c.WindOrigin is not null).ToList();
-        Assert.Equal(2, wind.Count); // 0° e 90°, um Cpi
+        // 0° e 90°, um Cpi, e o alternativo de 0°: o pano 3 (barlavento, Ce +0,70) tem −0,40 do falso, carga maior e de
+        // sinal contrário com Cpi +0,2, e leva o Ce da tabela no caso "(OpenFOAM, tabela)".
+        Assert.Equal(["Vento 0° Cpi +0.2 (OpenFOAM)", "Vento 0° Cpi +0.2 (OpenFOAM, tabela)", "Vento 90° Cpi +0.2 (OpenFOAM)"], wind.Select(c => c.Name));
         Assert.All(wind, c => Assert.Contains("OpenFOAM", c.Description));
         // Como no vento da norma (#716): as combinações da NBR 8681 são refeitas com os casos do túnel.
         Assert.Contains(_s.Vm.Session.Document.Combinations, k => k.Terms.Any(t => wind.Any(w => w.Key == t.CaseKey)));
@@ -247,7 +249,7 @@ public sealed class OpenFoamScreenTests : IDisposable
         await f.RunCommand.ExecuteAsync(null);
         f.ApplyCommand.Execute(null);
         Assert.Equal("", f.Error);
-        var at0 = _s.Vm.Session.Document.LoadCases.Single(c => c.WindOrigin is { Direction: 0 });
+        var at0 = _s.Vm.Session.Document.LoadCases.Single(c => c.WindOrigin is { Direction: 0 } && c.Name.EndsWith("(OpenFOAM)", StringComparison.Ordinal));
         Assert.Matches(@"no lugar do túnel nos panos: (\d+, )*5[,.]", at0.Description);
         Assert.Contains(f.Messages.Split(Environment.NewLine), m => m.StartsWith("CE_DA_TABELA: vento 0°, pano 5:", StringComparison.Ordinal));
         Assert.True(f.TableFloor);

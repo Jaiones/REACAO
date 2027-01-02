@@ -1,0 +1,1 @@
+- [x] Perfil formado a frio, flexão composta (NBR 14762, 9.9): cada combinação usa o M_Rd do C_b do seu próprio diagrama e trecho; antes vinha da combinação que governa a flexão pura (no exemplo do teste, 0,295 em vez de 0,433). Aviso ao abrir (Correcao1870).
