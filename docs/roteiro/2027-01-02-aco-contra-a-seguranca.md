@@ -1,0 +1,1 @@
+- [x] Aço, três contas contra a segurança (#1837): força mínima de 45 kN (NBR 8800:2024, 6.1.5.2) nas ligações verificadas só pelos elementos finitos; tensão máxima de 0,66·f_y na fadiga da viga de rolamento (H.6.2); largura efetiva da mesa na solda da terça de tubo sobre viga I (EN 1993-1-8, 4.10).

@@ -544,6 +544,16 @@ public static class ConnectionChecks
                 }
             }
 
+            // As cargas acima já vêm com a força mínima (MinimumForce.Raise); aqui só o aviso.
+            foreach (var m in g.SupportingMember == 0 ? [] : model.Members.Where(m => m.Id == g.SupportedMember || g.OtherMembers?.Contains(m.Id) == true))
+            {
+                var force = SpliceDesign.LargestForce(model, forces, g, m);
+                if (MinimumForce.Scale(model, forces, m, force) > 1)
+                {
+                    root.Add(MinimumForce.Step(m.Id, force, MinimumForce.Of(model, forces, m)));
+                }
+            }
+
             // Chapa estendida, joelho e cumeeira: também pela norma (método dos componentes), na combinação que governa.
             if (EndPlateMomentDesign.Governing(model, forces, g) is { } norm)
             {
@@ -614,7 +624,7 @@ public static class ConnectionChecks
     /// <summary>Registra na trilha a barra cuja força subiu a 45 kN (<see cref="MinimumForce"/>).</summary>
     private static void NoteMinimumForce(StructuralModel model, IDesignForces forces, ConnectionCheckResult r)
     {
-        // Base, terça, corrente e malha seguem com a força da análise.
+        // Base, terça e corrente seguem com a força da análise; a malha avisa em ByFem.
         if (r.Trail is not { Id: var kind } trail || !MinimumKinds.Contains(kind))
         {
             return;

@@ -652,6 +652,16 @@ public class SteelMemberDesignerTests
         Assert.Equal(range / allowable, r.Checks.Single(c => c.Id == "nbr8800.fadiga").Utilization, 9);
         Assert.DoesNotContain(r.Notes, n => n.Id == "FADIGA_NAO_VERIFICADA");
 
+        // H.6.2: a tensão máxima com a ação permanente somada, (300 + 90)/W_x, não passa de 0,66·f_y.
+        model.AddLoadCase(new LoadCase("G") { Nature = LoadNature.Permanent });
+        var heavy = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 60, 0, 0, 0), new(3, 0, 0, 0, 0, 90, 0)] }, new DesignCombination("ELU", true))
+        {
+            CaseAt = (c, x) => new SectionForces(x, 0, 0, 0, 0, c switch { "G" => 300, "P1" => 90, _ => -30 }, 0),
+        };
+        var limited = new SteelMemberDesigner().Check(model, heavy).Single().Checks.Single(c => c.Id == "nbr8800.fadiga");
+        Assert.Equal(390 / W460.Properties.Wx / (0.66 * SteelGrades.A572Grade50.Fy), limited.Utilization, 9);
+        Assert.Contains("H.6.2", limited.Trail.Comment);
+
         // Sem as chaves, a barra carregada pelas posições da ponte fica com a fadiga pendente (não sai "atende" limpo).
         var bare = new StructuralModel();
         var beam = bare.AddMember(new Member(1, bare.AddNode(1, 0, 0, 0), bare.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())

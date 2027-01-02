@@ -1935,6 +1935,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// Fadiga do metal-base (Anexo H) com a categoria, os ciclos e os grupos de cargas alternativas do critério. Os casos
     /// de cada grupo (posições da ponte) entram com ψ_1 = 1 (H.6.1), um de cada vez: a faixa num canto da seção é o maior
     /// σ menos o menor entre os casos e o estado sem eles (zero), com σ = N/A ± M_x/W_x ± M_y/W_y (H.7.3), amostrada em L/20.
+    /// A tensão máxima, com os casos permanentes somados ao alternativo, não passa de 0,66·f_y (H.6.2).
     /// Nula sem as chaves ou sem os esforços dos casos.
     /// </summary>
     private static MemberCheck? Fatigue(StructuralModel model, Member m, IDesignForces forces, double length)
@@ -1955,13 +1956,16 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             || profile.Properties is not { Area: > 0, Wx: > 0, Wy: > 0 } p)
             return null;
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
+        var permanent = model.LoadCases.Where(l => l.Nature == LoadNature.Permanent && !cases.Contains(l.Name)).Select(l => l.Name).ToList();
         var (worst, at, x0) = (0.0, string.Empty, 0.0);
+        var (peak, peakAt, xp) = (0.0, string.Empty, 0.0);
         for (var i = 0; i <= 20; i++)
         {
             var x = length * i / 20;
             var states = cases.Select(n => (Name: n, F: forces.CaseForcesAt(m.Id, n, x))).Where(t => t.F is not null).ToList();
             if (states.Count == 0)
                 continue;
+            var dead = permanent.Select(n => forces.CaseForcesAt(m.Id, n, x)).OfType<SectionForces>().ToList();
             foreach (var (sx, sy) in new[] { (1, 1), (1, -1), (-1, 1), (-1, -1) })
             {
                 double Sigma(SectionForces f) => f.N / p.Area + sx * (lying ? f.Mz : f.My) / p.Wx + sy * (lying ? f.My : f.Mz) / p.Wy;
@@ -1970,13 +1974,18 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 var range = Math.Max(0, hi.S) - Math.Min(0, sigmas.Min(t => t.S));
                 if (range > worst)
                     (worst, at, x0) = (range, hi.Name, x);
+                var g = dead.Sum(Sigma);
+                var top = sigmas.Append((Name: string.Empty, S: 0.0)).MaxBy(t => Math.Abs(g + t.S));
+                if (Math.Abs(g + top.S) > peak)
+                    (peak, peakAt, xp) = (Math.Abs(g + top.S), top.Name, x);
             }
         }
 
         if (at.Length == 0)
             return null;
-        var step = Nbr8800Fatigue.Check(worst, c, cycles, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus));
-        step.Comment = $"Faixa no canto mais solicitado da seção, entre {cases.Count} casos alternativos ({string.Join(", ", names)}) e o estado sem eles; ψ_1 = 1 (H.6.1).";
+        var step = Nbr8800Fatigue.Check(worst, c, cycles, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus), peak);
+        step.Comment = $"Faixa no canto mais solicitado da seção, entre {cases.Count} casos alternativos ({string.Join(", ", names)}) e o estado sem eles; ψ_1 = 1 (H.6.1). "
+            + string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"Tensão máxima com as ações permanentes: {peak / 1000:0.0} MPa em x = {xp:0.00} m{(peakAt.Length > 0 ? $" ({peakAt})" : "")}, de {0.66 * grade.Fy / 1000:0.0} MPa (0,66·f_y, H.6.2).");
         return new MemberCheck("nbr8800.fadiga", step.Title, step.Norm!, at, x0, step.Verdict!.Utilization, step);
     }
 
