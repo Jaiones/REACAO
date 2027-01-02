@@ -76,7 +76,8 @@ public sealed class WindTunnelMemorialTests
 
     /// <summary>
     /// Casos gerados com a tabela como piso (ponte OpenFOAM, opção tableFloor): a descrição lista os panos que ficaram com
-    /// o Ce. O capítulo ganha a coluna "Carga aplicada": pano 2 nos dois Cpi, pano 3 só no Cpi −0,3, os outros do túnel.
+    /// o Ce. O capítulo ganha a coluna "Carga aplicada": pano 2 nos dois Cpi, pano 3 só no Cpi −0,3, pano 4 só no caso
+    /// alternativo "(OpenFOAM, tabela)", os outros do túnel.
     /// Projeto sem casos do túnel não ganha a coluna.
     /// </summary>
     [Fact]
@@ -93,10 +94,17 @@ public sealed class WindTunnelMemorialTests
                 WindOrigin = new WindCaseOrigin(0, cpi),
                 Description = $"OpenFOAM v2506 (OpenCfd), gerado pelo Reação: vento a 0°. Ce da NBR 6123:2023 no lugar do túnel nos panos: {list}.",
             });
+        m.AddLoadCase(new LoadCase("Vento 0° Cpi 0.2 (OpenFOAM, tabela)")
+        {
+            Nature = LoadNature.Wind,
+            WindOrigin = new WindCaseOrigin(0, 0.2),
+            Description = "OpenFOAM v2506 (OpenCfd). Alternativo ao caso sem \"tabela\": Ce da NBR 6123:2023 no caso alternativo, com o sinal da tabela nos panos: 4.",
+        });
         var chapter = ProjectMemorial.WindTunnel(m)!;
         var cp = chapter.Tables[1];
         Assert.Equal("Carga aplicada", cp.Header[^1]);
-        Assert.Equal(["túnel", "NBR 6123", "NBR 6123 (Cpi −0,3)", "túnel", "túnel"], cp.Rows.Select(r => r[^1]));
+        Assert.Equal(["túnel", "NBR 6123", "NBR 6123 (Cpi −0,3)", "túnel; NBR 6123 no caso alternativo", "túnel"], cp.Rows.Select(r => r[^1]));
+        Assert.Contains(chapter.Paragraphs, p => p.Contains("(OpenFOAM, tabela)"));
         Assert.Contains(chapter.Paragraphs, p => p.Contains("|Ce − Cpi| > |Cp − Cpi|"));
     }
 }
