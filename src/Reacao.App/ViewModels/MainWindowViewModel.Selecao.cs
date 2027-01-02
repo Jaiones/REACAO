@@ -65,12 +65,15 @@ public sealed partial class MainWindowViewModel
             return;
         var before = Session.Document;
         var count = Interaction.Selection.Count;
+        var chosenSupports = Interaction.Selection.Supports.Count;
         Session.History.Execute(ModelEdits.DeleteSelection(Interaction.Selection));
         Interaction.Selection = SelectionSet.Empty;
         // O que foi junto (ligação, sapata, carga, armadura, lugar em grupo) não some calado.
         var (connections, foundations, loads, bars, groups) = DrawEdits.Dropped(before, Session.Document);
         var parts = new List<string>();
         if (connections > 0) parts.Add(_l.Format("delete.with.connections", connections));
+        // Apoio da ponta que ficou sem barra (pé do pórtico apagado) vai junto.
+        if (before.Supports.Count - Session.Document.Supports.Count - chosenSupports is > 0 and var supports) parts.Add(_l.Format("delete.with.supports", supports));
         if (foundations > 0) parts.Add(_l.Format("delete.with.foundations", foundations));
         if (loads > 0) parts.Add(_l.Format("delete.with.loads", loads));
         if (bars > 0) parts.Add(_l.Format("delete.with.reinforcements", bars));

@@ -1286,7 +1286,8 @@ public static class ModelFile
             // As validações do próprio Reação já falam português; as do .NET (chave, índice, nulo) viram um texto genérico.
             throw new InvalidDataException(e is ArgumentException and not ArgumentOutOfRangeException && e.TargetSite?.DeclaringType?.Namespace?.StartsWith("Reacao", StringComparison.Ordinal) == true
                 ? $"O arquivo de modelo está inconsistente: {e.Message}"
-                : "O arquivo está danificado: um registro aponta para um nó, barra, seção, material ou caso que não existe, ou falta um dado obrigatório.", e);
+                : "O arquivo está danificado: um registro aponta para um nó, barra, seção, material ou caso que não existe, ou falta um dado obrigatório."
+                  + (e is KeyNotFoundException && System.Text.RegularExpressions.Regex.Match(e.Message, "'([^']+)'") is { Success: true } key ? $" O número que falta é {key.Groups[1].Value}." : ""), e);
         }
     }
 
