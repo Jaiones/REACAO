@@ -15,7 +15,7 @@ public static partial class GeneratorEdits
     /// tesoura e os pilares fazem o pórtico) e montantes e diagonais rotulados (<paramref name="web"/>) em cada terça, no desenho
     /// <paramref name="pattern"/>, uma tesoura por nave. O oitão com pilaretes fica com a viga, sem tesoura: o topo do pilarete corre na
     /// vertical (só leva o vento), e a viga vence a nave inteira. O banzo inferior, que comprime na sucção do vento, fica travado fora do plano por escoras ao
-    /// longo de Y em nós alternados, presas nos módulos das pontas por diagonais verticais (do nó de baixo da tesoura da ponta ao
+    /// longo de Y em nós alternados (em todos, se o banzo passaria da esbeltez 200 entre elas), presas nos módulos das pontas por diagonais verticais (do nó de baixo da tesoura da ponta ao
     /// de cima do pórtico vizinho), na seção do banzo, ou na da alma, ou num tubo do catálogo, a primeira que não passa da esbeltez 200 (<see cref="Strut"/>).
     /// Medidas em m.
     /// </summary>
@@ -111,6 +111,11 @@ public static partial class GeneratorEdits
                 var interior = d.Nodes.Values.Where(p => Math.Abs(p.Y - trussed[0]) < tol && !AtColumn(p) && bottomZ.TryGetValue(Key(p.X), out var z) && Math.Abs(p.Z - z) < tol)
                     .Select(p => p.X).Order().ToList();
                 var stations = Enumerable.Range(0, naves).SelectMany(k => interior.Where(x => x > lines[k] && x < lines[k + 1]).Where((_, i) => i % 2 == 1)).ToList();
+                // Banzo esbelto, que passa da esbeltez 200 entre escoras em nós alternados: escora em todos os nós.
+                var stops = lines.Concat(stations).Order().ToList();
+                if (stops.Zip(stops.Skip(1)).Any(p => bottomZ.TryGetValue(Key(p.First), out var za) && bottomZ.TryGetValue(Key(p.Second), out var zb)
+                        && Math.Sqrt(Math.Pow(p.Second - p.First, 2) + Math.Pow(zb - za, 2)) > 200 * R(chord)))
+                    stations = interior.Where(x => lines.Any(l => x > l) && lines.Any(l => x < l)).ToList();
                 var braces = new List<(Vec3 From, Vec3 To)>();
                 foreach (var x in stations)
                 {
@@ -172,6 +177,8 @@ public static partial class GeneratorEdits
         return changes.Count == 0 ? d : MemberDesignEdits.Set(changes).Apply(d);
     }
 
+    private static double R(Section s) => Math.Sqrt(Math.Min(s.InertiaY, s.InertiaZ) / s.Area);
+
     /// <summary>
     /// Seção das escoras e diagonais do banzo inferior, de comprimento <paramref name="length"/>: o banzo, se passar da esbeltez
     /// 200 (NBR 8800 5.3.4); senão a alma; senão o tubo circular mais leve do catálogo que passa. Banzo em U de 50 mm de aba
@@ -179,7 +186,6 @@ public static partial class GeneratorEdits
     /// </summary>
     internal static Section Strut(double length, Section chord, Section web)
     {
-        static double R(Section s) => Math.Sqrt(Math.Min(s.InertiaY, s.InertiaZ) / s.Area);
         var need = length / 200;
         if (R(chord) >= need)
             return chord;

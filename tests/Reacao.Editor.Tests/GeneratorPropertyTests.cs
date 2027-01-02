@@ -153,6 +153,14 @@ public sealed class GeneratorPropertyTests(ITestOutputHelper output)
                 var axis = Math.Abs(e[1, 1]) >= Math.Abs(e[2, 1]) ? CriterionEdits.Effective(doc, m).BucklingZ : CriterionEdits.Effective(doc, m).BucklingY;
                 Assert.True(Math.Abs((axis?.Length ?? m.Length) - expected) < 1e-3, $"{text}: banzo {m.Id} com {axis?.Length ?? m.Length:0.###} m fora do plano, contenções a {expected:0.###} m");
             }
+
+            // Aviso ao abrir: a tesoura gravada antes (sem o comprimento fora do plano) é marcada; a de agora não.
+            var stale = MemberDesignEdits.Set(bottom.ToDictionary(m => m.Id, m => (CriterionEdits.Effective(doc, m) with { BucklingY = null, BucklingZ = null }, m.Placement ?? new SectionPlacement()))).Apply(doc);
+            var fix = Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Name == "1858");
+            Assert.False(fix.Applies(model), text);
+            // Com escora em todos os nós (banzo esbelto) não há nó solto, e nada a avisar.
+            var loose = bottom.Any(m => CriterionEdits.Effective(doc, m) is { } x && (x.BucklingY?.Length ?? x.BucklingZ?.Length) is not null);
+            Assert.Equal(loose, fix.Applies(ModelBridge.ToModel(stale)));
         }
     }
 

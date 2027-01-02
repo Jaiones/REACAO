@@ -5,13 +5,13 @@ namespace Reacao.Editor.Session;
 
 public static partial class SafetyFixes
 {
-    // Tesoura treliçada do galpão gerada antes do #0000: o banzo inferior, preso fora do plano só nas escoras (nós alternados),
+    // Tesoura treliçada do galpão gerada antes do #1858: o banzo inferior, preso fora do plano só nas escoras (nós alternados),
     // era verificado com o comprimento do painel, metade do real.
-    private static Fix Correcao0000 => new(0000, 71, LooseChordNode,
+    private static Fix Correcao1858 => new(1858, 71, LooseChordNode,
         "banzo de treliça com nó solto fora do plano: o comprimento de flambagem fora do plano era o do painel; gere o galpão de novo ou grave nele a distância entre escoras, e verifique de novo");
 
     // Banzo (viga) de treliça plana com uma ponta num nó em que todas as barras ficam no plano, sem apoio nessa direção, e sem
-    // comprimento de flambagem gravado no eixo fora do plano.
+    // comprimento de flambagem gravado no eixo fora do plano. O pilar contínuo conta como contenção.
     private static IEnumerable<EntityRef> LooseChordNode(StructuralModel m)
     {
         var at = m.Members.SelectMany(x => new[] { (x.Start.Id, x), (x.End.Id, x) }).ToLookup(t => t.Item1, t => t.x);
@@ -30,7 +30,7 @@ public static partial class SafetyFixes
             foreach (var node in new[] { x.Start, x.End })
             {
                 var others = at[node.Id].Where(o => o.Id != x.Id).ToList();
-                if (others.Count < 2 || !others.Any(o => m.EffectiveDesign(o).Role == MemberRole.Brace))
+                if (others.Count < 2 || !others.Any(o => m.EffectiveDesign(o).Role == MemberRole.Brace) || others.Any(o => m.EffectiveDesign(o).Role == MemberRole.Column))
                     continue;
                 var v = others.Select(Dir).FirstOrDefault(d => Math.Abs(d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) < 0.99);
                 if (v is null)
