@@ -29,6 +29,9 @@ public static class RunwaySeatDesign
     /// </summary>
     public static double MinimumFlange(double bolt = 0.020) => 2 * (2 * Nbr8800Connections.MinEdgeDistance(bolt) + ClassicTemplates.Gap);
 
+    /// <summary>Menor mesa da viga (m) em que os dois parafusos de 20 mm do assento ficam a 2,7·d_b, com 30 mm até cada borda (<see cref="ClassicTemplates.RunwaySeat"/>).</summary>
+    internal const double MinimumBeamFlange = 0.060 + 2.7 * 0.020;
+
     /// <summary>Verifica o assento com as forças da viga de rolamento na ponta (kN).</summary>
     public static CalcStep Check(StructuralModel model, GenericConnection g, SeatForces f)
     {

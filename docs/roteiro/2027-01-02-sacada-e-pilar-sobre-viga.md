@@ -1,0 +1,1 @@
+- [x] Nós que a proposta deixava sem ligação: viga de borda estreita na ponta do balanço (pela alma), secundária que segue em balanço através da principal (rígida viga–viga, dimensionada) e pilar que nasce em viga contínua (chapa na mesa dela, com as outras vigas na alma).

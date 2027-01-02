@@ -1,0 +1,93 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Profiles;
+using Reacao.Connections.Design;
+using Reacao.Connections.Model;
+using Reacao.Core.Model;
+using Xunit;
+using SteelGrades = Reacao.Catalogs.Materials.SteelGrades;
+
+namespace Reacao.Connections.Tests;
+
+/// <summary>Sacada: viga de borda na ponta do balanço e secundária contínua que segue em balanço através da principal. Geometria conferida à mão.</summary>
+public class BalconyBeamTests
+{
+    private static Section P(string name) => ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == name).ToCoreSection();
+
+    [Theory]
+    [InlineData("W 250 x 25,3", false)] // b_f = 102 mm: os dois parafusos do assento ficariam a 42 mm
+    [InlineData("W 360 x 44,6", true)]
+    public void Viga_de_borda_de_mesa_estreita_liga_pela_alma_na_ponta_do_balanco(string edge, bool seated)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var tip = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(2, -1.5, 0, 3), tip, P("W 410 x 46,1"), steel));
+        model.AddMember(new Member(2, tip, model.AddNode(3, 0, 5, 3), P(edge), steel) { ConnectionAtStart = EndConnection.Pinned });
+        var c = Assert.Single(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference()).Connections);
+        Assert.Equal((1, 2, SupportFace.GirderWeb), (c.SupportingMember, c.SupportedMember, c.Face));
+        if (seated)
+        {
+            Assert.Equal(nameof(ClassicTemplates.RunwaySeat), Assert.IsType<GenericConnection>(c).Template);
+            return;
+        }
+
+        // A alma do balanço passa do nó meia mesa da viga de borda e mais 10 mm: a chapa e a mesa ficam cobertas.
+        Assert.IsType<ShearPlateConnection>(c);
+        Assert.Equal(0.102 / 2 + 0.010, ConnectionTemplates.ToGeneric(model, c).Operations.OfType<ExtendOperation>().Single(e => e.Member == 1).Distance, 1e-9);
+    }
+
+    [Fact]
+    public void Secundaria_que_segue_em_balanco_ganha_uma_ligacao_rigida_so_para_os_dois_lados()
+    {
+        StructuralModel Model(EndConnection end)
+        {
+            var model = new StructuralModel();
+            var steel = SteelGrades.MR250.ToCoreMaterial();
+            var node = model.AddNode(1, 0, 0, 3);
+            model.AddMember(new Member(1, model.AddNode(2, -3, 0, 3), node, P("W 410 x 46,1"), steel));
+            model.AddMember(new Member(2, node, model.AddNode(3, 3, 0, 3), P("W 410 x 46,1"), steel));
+            model.AddMember(new Member(3, model.AddNode(4, 0, -6, 3), node, P("W 250 x 25,3"), steel) { ConnectionAtEnd = end });
+            model.AddMember(new Member(4, node, model.AddNode(5, 0, 1.5, 3), P("W 250 x 25,3"), steel) { ConnectionAtStart = end });
+            return model;
+        }
+
+        var rigid = Model(EndConnection.Rigid);
+        var c = Assert.IsType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(rigid, new ConnectionPreference()).Connections));
+        Assert.Equal(nameof(ClassicTemplates.MomentBeamToBeam), c.Template);
+        Assert.Equal(new[] { 3, 4 }, c.OtherMembers!.Append(c.SupportedMember).Order());
+        // Parafusos da mesa de 102 mm: 22 mm a cada borda (Tabela 16) e 58 mm entre eles, acima de 2,7·16 = 43 mm.
+        Assert.Equal(4, c.Operations.OfType<BoltOperation>().Count(b => b.Layout is { Rows: 2, Columns: 3 } && Math.Abs(b.Layout.Pitch - 0.058) < 1e-9));
+        // Já gravada, não volta a ser proposta para a viga do outro lado.
+        Assert.Empty(ConnectionGenerator.GeneratePreferred(rigid.WithConnections([c]), new ConnectionPreference()).Connections);
+        Assert.Single(ConnectionChoices.CopyTo(rigid, nameof(ClassicTemplates.MomentBeamToBeam), [new(1, 1, 3, SupportFace.GirderWeb), new(1, 1, 4, SupportFace.GirderWeb)]));
+        // Articuladas: uma chapa de cada lado, como antes.
+        Assert.Equal(2, ConnectionGenerator.GeneratePreferred(Model(EndConnection.Pinned), new ConnectionPreference()).Connections.OfType<ShearPlateConnection>().Count());
+    }
+
+    [Fact]
+    public void Pilar_que_nasce_em_viga_continua_ganha_a_chapa_na_mesa_dela()
+    {
+        StructuralModel Model(EndConnection foot)
+        {
+            var model = new StructuralModel();
+            var steel = SteelGrades.MR250.ToCoreMaterial();
+            var node = model.AddNode(1, 0, 0, 3);
+            model.AddMember(new Member(1, model.AddNode(2, -3, 0, 3), node, P("W 530 x 66,0"), steel));
+            model.AddMember(new Member(2, node, model.AddNode(3, 3, 0, 3), P("W 530 x 66,0"), steel));
+            model.AddMember(new Member(3, node, model.AddNode(4, 0, 0, 6), P("W 200 x 35,9"), steel) { ConnectionAtStart = foot });
+            model.AddMember(new Member(4, node, model.AddNode(5, 0, 6, 3), P("W 310 x 38,7"), steel) { ConnectionAtStart = EndConnection.Pinned });
+            return model;
+        }
+
+        var made = ConnectionGenerator.GeneratePreferred(Model(EndConnection.Rigid), new ConnectionPreference()).Connections;
+        Assert.Equal(2, made.Count);
+        var rigid = Assert.IsType<GenericConnection>(Assert.Single(made, c => c.SupportedMember == 3));
+        Assert.Equal((nameof(ClassicTemplates.ExtendedEndPlate), 1, SupportFace.ColumnFlange), (rigid.Template, rigid.SupportingMember, rigid.Face));
+        // A chapa encosta na mesa de cima da viga (d = 525 mm) e a secundária chega na alma.
+        var model = Model(EndConnection.Rigid);
+        Assert.Equal(3 + 0.525 / 2, ConnectionGeometry.Plates(model, rigid).Where(p => p.Part == rigid.Operations.OfType<PlateOperation>().First().Id).SelectMany(p => p.Faces).SelectMany(f => f).Min(v => v.Z), 1e-3);
+        Assert.Equal((1, SupportFace.GirderWeb), made.Where(c => c.SupportedMember == 4).Select(c => (c.SupportingMember, c.Face)).Single());
+
+        Assert.IsNotType<GenericConnection>(Assert.Single(ConnectionGenerator.GeneratePreferred(Model(EndConnection.Pinned), new ConnectionPreference()).Connections, c => c.SupportedMember == 3));
+    }
+}

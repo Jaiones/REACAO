@@ -139,7 +139,8 @@ public static class ConnectionGenerator
             // As rígidas prontas são no esquadro em planta: com a viga esconsa entrariam no apoio.
             if (rigid && (tube || BeamSkew.Of(model, node, support, beam, face) is not null))
                 return null;
-            var sloped = Math.Abs(Direction(beam, node).Z) > Math.Sin(Math.PI / 180);
+            // Pilar que nasce em viga é a prumo, no esquadro com a mesa dela: não é viga inclinada.
+            var sloped = Math.Abs(Direction(beam, node).Z) is > 0.0175 and < 0.9;
             // Rígida soldada na mesa do pilar contínuo: viga soldada direto, com o filete dimensionado pelos elementos finitos.
             // Também quando a chapa estendida cruzaria uma barra de nó vizinho (banzo da tesoura logo acima da viga, galpão IBLab).
             if (rigid && face == SupportFace.ColumnFlange && !top && (preference.Welded
@@ -174,6 +175,14 @@ public static class ConnectionGenerator
                     ? web.Connection
                     : Later(id, Group("continuidade", support, beam, face), web.Connection, webLoads, false,
                         [.. ClassicTemplates.ContinuityRungs(beam).Select(r => (Func<GenericConnection>)(() => ClassicTemplates.WebContinuity(model, id, node, support.Id, beam.Id, r.Thickness, r.Diameter)))]);
+            }
+
+            // Viga contínua através da alma da principal (secundária que segue em balanço): chapas nas mesas e na alma.
+            if (rigid && face == SupportFace.GirderWeb && !preference.Welded && ConnectionChoices.ThroughGirder(model, id, node, support.Id, beam) is { } through)
+            {
+                return forces is null || ConnectionSizing.GoverningLoads(model, forces, through) is not { } throughLoads
+                    ? through
+                    : Later(id, Group("passante", support, beam, face), through, throughLoads, false, [.. ConnectionChoices.Rungs(model, through)!.Select(r => (Func<GenericConnection>)(() => r))]);
             }
 
             var fits = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).Select(o => o.Kind).ToHashSet();
@@ -539,7 +548,7 @@ public static class ConnectionGenerator
         Action<UnresolvedJunction>? skipped = null, bool anyWidth = false)
     {
         var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
-        var existing = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
+        var existing = model.Connections.SelectMany(Joined).ToHashSet();
         var created = new List<SteelConnection>();
         var keys = new Dictionary<int, string>();
         foreach (var node in model.Nodes.OrderBy(n => n.Id).Where(n => nodes is null || nodes.Contains(n.Id)))
@@ -558,12 +567,34 @@ public static class ConnectionGenerator
                 Member? support;
                 SupportFace face;
                 var top = false;
-                if (columns.Count > 0)
+                // Pilar que nasce em viga (nenhum desce do nó): a viga que passa pelo nó o apoia, e as outras chegam na alma dela.
+                var passing = columns.Count > 0 && !columns.Any(c => Direction(c, node.Id).Z < 0)
+                    ? beams.FirstOrDefault(b => Classic(b) && Rigid(b, node.Id, false) && beams.Any(o => o != b && o.Section.Name == b.Section.Name && Rigid(o, node.Id, false)
+                        && Dot(Direction(o, node.Id), Direction(b, node.Id)) < -0.99)) : null;
+                if (passing is not null && Math.Abs(Dot(Direction(passing, node.Id), d)) > 0.99)
                 {
-                    // Pé do pilar (nenhum pilar desce do nó): a ligação ficaria abaixo do pilar; sem ligação.
+                    if (beam == passing && columns is [var born] && Classic(born) && !existing.Contains((node.Id, born.Id)))
+                    {
+                        if (choose(next, node.Id, passing, born, SupportFace.ColumnFlange, false) is { } foot)
+                        {
+                            created.Add(foot);
+                            existing.UnionWith(Joined(foot));
+                            keys[next] = $"{born.Section.Name}|{passing.Section.Name}|pé|";
+                            next++;
+                        }
+                        else
+                            skipped?.Invoke(new(node.Id, born.Id, $"nenhum modelo pronto liga o pilar {born.Section.Name} sobre a viga {passing.Section.Name}"));
+                    }
+
+                    continue;
+                }
+
+                if (columns.Count > 0 && passing is null)
+                {
+                    // Pé do pilar sem viga que passe: a ligação ficaria abaixo do pilar; sem ligação.
                     if (!columns.Any(c => Direction(c, node.Id).Z < 0))
                     {
-                        skipped?.Invoke(new(node.Id, beam.Id, "viga no pé do pilar: sem modelo pronto"));
+                        skipped?.Invoke(new(node.Id, beam.Id, "viga no pé do pilar, e nenhuma passa contínua pelo nó para apoiá-lo: sem modelo pronto"));
                         continue;
                     }
 
@@ -613,7 +644,7 @@ public static class ConnectionGenerator
                     next++;
                     continue;
                 }
-                else if (beams.Any(r => Seat(r, beams, node.Id) == beam))
+                else if (beams.Any(r => Tip(r, beams, node.Id) == beam))
                 {
                     // Ponta do consolo: é ela que apoia (acima).
                     continue;
@@ -622,7 +653,8 @@ public static class ConnectionGenerator
                 {
                     // Viga principal: as duas vigas alinhadas no nó (direções opostas), que não incluem esta viga.
                     support = beams.FirstOrDefault(a => a != beam && beams.Any(b => b != a && b != beam
-                        && Dot(Direction(a, node.Id), Direction(b, node.Id)) < -0.99) && Math.Abs(Dot(Direction(a, node.Id), d)) < 0.99);
+                        && Dot(Direction(a, node.Id), Direction(b, node.Id)) < -0.99) && Math.Abs(Dot(Direction(a, node.Id), d)) < 0.99)
+                        ?? Tip(beam, beams, node.Id);
                     face = SupportFace.GirderWeb;
                     // Cruzamento de duas linhas de vigas: só a principal passa; a linha desta viga só se apoia se não for ela
                     // (senão cada linha apoiaria a outra e as cantoneiras se cruzariam).
@@ -655,6 +687,7 @@ public static class ConnectionGenerator
                 }
 
                 created.Add(c);
+                existing.UnionWith(Joined(c));
                 keys[next] = $"{beam.Section.Name}|{support.Section.Name}|{face}|";
                 next++;
             }
@@ -827,7 +860,12 @@ public static class ConnectionGenerator
     /// forte) a um nó sem pilar onde termina, perpendicular a ela, outra viga I que não está liberada ali nem continua
     /// além do nó (ponta de balanço). Nulo se não houver.
     /// </summary>
-    private static Member? Seat(Member beam, IReadOnlyList<Member> beams, int node)
+    private static Member? Seat(Member beam, IReadOnlyList<Member> beams, int node) =>
+        // Mesa em que os dois parafusos do assento não cabem não é de viga de rolamento: é viga de borda na ponta do balanço.
+        ConnectionChecks.Dimension(beam, "bf") >= RunwaySeatDesign.MinimumBeamFlange - 1e-9 ? Tip(beam, beams, node) : null;
+
+    /// <summary>A ponta de balanço que apoia a viga <paramref name="beam"/>, pela mesa (<see cref="Seat"/>) ou pela alma; nulo se não houver.</summary>
+    private static Member? Tip(Member beam, IReadOnlyList<Member> beams, int node)
     {
         if (Strong(beam, node) is not 0.0 || !Classic(beam))
         {
@@ -899,6 +937,10 @@ public static class ConnectionGenerator
         double D(Member m, string n) => ConnectionChecks.Dimension(m, n)!.Value;
         return Fits(n => D(beam, n), n => D(support, n), face);
     }
+
+    /// <summary>As pontas de viga que a ligação prende: a apoiada e, na rígida viga–viga, a do outro lado da principal.</summary>
+    internal static IEnumerable<(int Node, int Member)> Joined(SteelConnection c) =>
+        (c is GenericConnection { Template: nameof(ClassicTemplates.MomentBeamToBeam), OtherMembers: { } across } ? across : []).Append(c.SupportedMember).Select(m => (c.Node, m));
 
     /// <summary>A viga passa entre as mesas do pilar, ou não é mais alta que a viga que a apoia; medidas do perfil I pelo nome (d, bf, tf).</summary>
     public static bool Fits(Func<string, double> beam, Func<string, double> support, SupportFace face)

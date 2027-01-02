@@ -1,3 +1,4 @@
+using Reacao.Codes.Nbr;
 using Reacao.Connections.Design;
 using Reacao.Core.Model;
 
@@ -517,6 +518,14 @@ public static class ClassicTemplates
             }
         }
 
+        // Pilar que nasce em viga: chapa na mesa dela (a placa da ponta do pilar) ou solda direta; tê e assentos são de viga.
+        if (model.Members.FirstOrDefault(m => m.Id == supportedMember) is { } post && Math.Abs(post.End.Z - post.Start.Z) > 0.9 * post.Length)
+        {
+            Add(ClassicKind.ExtendedEndPlate, true, false, () => ExtendedEndPlate(model, id, node, supportingMember, supportedMember, face));
+            Add(ClassicKind.WeldedBeam, true, true, () => WeldedBeam(model, id, node, supportingMember, supportedMember));
+            return options;
+        }
+
         if (face is SupportFace.ColumnFlange or SupportFace.ColumnWeb)
         {
             Add(ClassicKind.Tee, false, false, () => Tee(model, id, node, supportingMember, supportedMember, face));
@@ -881,7 +890,7 @@ public static class ClassicTemplates
         // y local de cada viga: as duas metades da chapa da alma ficam do mesmo lado no espaço.
         Vector3 Y(int m) => ConnectionGeometry.Frame(model, node, new PartPlacement(m, 0, 0, 0, PartPlane.XY)).V;
         var same = Vector3.Dot(Y(memberA), Y(memberB)) > 0;
-        var gauge = Math.Min(0.100, bf - 0.060);
+        var gauge = Math.Min(0.100, bf - 2 * Nbr8800Connections.MinEdgeDistance(bolt));
         const int along = 3;
         const double pitch = 0.070, end = 0.040;
         var flangeBolts = new BoltGroup(bolt, grade, 2, along, gauge, pitch, (bf - gauge) / 2, end, ThreadsInShearPlane: true);
