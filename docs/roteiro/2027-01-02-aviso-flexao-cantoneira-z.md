@@ -1,0 +1,1 @@
+- Aviso FLEXAO_EIXOS_NAO_PRINCIPAIS (PR #PR): barra de pórtico em cantoneira ou Z flete nos eixos da seção, e a flecha real sai 1,5 a 2,4 vezes a mostrada; tirante e barra de treliça ficam de fora. No galpão IBLab, 40 barras L 50,80 avisadas; galpões de exemplo e prédio de concreto, nenhuma.
