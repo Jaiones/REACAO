@@ -243,8 +243,8 @@ public static class PanelMesher
             .Select(d => (U: Vector3.Dot(d, u), V: Vector3.Dot(d, v))).ToList();
 
         // Duas filas de pilares a 1 cm uma da outra punham na laje inteira uma tira de 1 cm, e a viga que chega ao pilar ganhava uma
-        // cortante que não existe (Superleste: 418 virava 715 kN). Até 1/40 do passo a grade tem uma linha só, e cada nó fica no lugar dele.
-        var near = maxSize / 40 + tolerance;
+        // cortante que não existe (caso de obra: 412 kN viravam 715 com 1 cm e 624 com 5 cm). Até 1/16 do passo a grade tem uma linha só, e cada nó fica no lugar dele.
+        var near = maxSize / 16 + tolerance;
         var loops = holes.Prepend(boundary).ToList();
         (double U, double V) Flat(Vector3 p) => (Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v));
         bool InPlane(Vector3 p) => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance;
@@ -298,7 +298,7 @@ public static class PanelMesher
         List<double> Stations(Func<(double U, double V), double> pick, Dictionary<double, double> merged)
         {
             var lines = inPlane.Select(pick).Order().ToList();
-            double Snapped(double x) => Snap(lines, x, maxSize / 20);
+            double Snapped(double x) => Line(merged, Snap(lines, x, maxSize / 20));
 
             var breaks = boundary.Concat(holes.SelectMany(h => h)).Concat(extra).Select(pick).Select(x => Line(merged, x)).OrderBy(x => x).ToList();
             var unique = new List<double>();
@@ -322,11 +322,11 @@ public static class PanelMesher
             }
 
             // Linhas de refino entram depois da divisão, sem mexer na grade regular (faixas, linhas de cabos);
-            // a que cair a menos de 1/20 do passo de uma linha que já existe é dispensada.
+            // a que cair a menos de 1/20 do passo de uma linha que já existe, ou do lugar de um nó que saiu da linha, é dispensada.
             var (first, last) = (stations[0], stations[^1]);
             foreach (var x in (refine ?? Array.Empty<Vector3>()).Select(p => Snapped(pick((Vector3.Dot(p - origin, u), Vector3.Dot(p - origin, v))))))
             {
-                if (x > first + tolerance && x < last - tolerance && stations.All(s => Math.Abs(s - x) > maxSize / 20))
+                if (x > first + tolerance && x < last - tolerance && stations.Concat(merged.Keys).All(s => Math.Abs(s - x) > (merged.Count > 0 ? near : maxSize / 20)))
                 {
                     stations.Add(x);
                 }

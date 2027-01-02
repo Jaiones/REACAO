@@ -122,17 +122,18 @@ public class SlabOffBeamAxisTests
         return Run(m);
     }
 
-    /// <summary>Pilares a 1 ou 2 cm de alinhamento punham na laje inteira uma tira dessa largura, e com ela uma cortante falsa na viga. Os nós ficam onde estão.</summary>
+    /// <summary>Pilares de 1 a 5 cm fora de alinhamento punham na laje inteira uma tira dessa largura, e com ela uma cortante falsa na viga. Os nós ficam onde estão.</summary>
     [Theory]
     [InlineData(0.01)]
     [InlineData(-0.02)]
+    [InlineData(0.05)]
     public void Columns_almost_in_line_do_not_leave_a_strip_in_the_slab(double off)
     {
         static double Side((AnalysisModel Analysis, AnalysisResult Result) r) => r.Analysis.Model.Shells.Min(s => Enumerable.Range(0, s.Nodes.Count)
             .Min(i => Math.Sqrt(Math.Pow(s.Nodes[i].X - s.Nodes[(i + 1) % s.Nodes.Count].X, 2) + Math.Pow(s.Nodes[i].Y - s.Nodes[(i + 1) % s.Nodes.Count].Y, 2))));
         static double Column((AnalysisModel Analysis, AnalysisResult Result) r, int id) => r.Result.Reaction(id + 3).Fz;
         var (exact, near) = (TwoRows(0), TwoRows(off));
-        Assert.Equal(Side(exact), Side(near), 0.021);
+        Assert.Equal(Side(exact), Side(near), Math.Abs(off) + 0.001);
         Assert.Equal(exact.Analysis.Model.Shells.Count, near.Analysis.Model.Shells.Count);
         Assert.Contains(near.Analysis.Model.Shells.SelectMany(s => s.Nodes), n => n.Id == 32);
         foreach (var id in new[] { 20, 30 })

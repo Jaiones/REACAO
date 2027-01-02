@@ -1,1 +1,1 @@
-- [x] Pilares a 1 ou 2 cm de alinhamento não criam mais uma tira dessa largura na malha da laje inteira, que dava cortante falsa na viga junto ao pilar (caso de obra: 715 kN, que viram 412). Até 1/40 do passo da malha a grade fica com uma linha só, e cada nó continua onde foi lançado.
+- [x] Pilares de 1 a 5 cm fora de alinhamento não criam mais uma tira dessa largura na malha da laje inteira, que dava cortante falsa na viga junto ao pilar (caso de obra: 715 kN, que viram 412). Até 1/16 do passo da malha a grade fica com uma linha só, e cada nó continua onde foi lançado.
