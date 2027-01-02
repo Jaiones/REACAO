@@ -616,6 +616,30 @@ public static partial class ProjectMemorial
         return Vector3.Dot(normal, c - center) >= 0 ? cp : -cp;
     }
 
+    // Casos do túnel gravados e, por caso, os panos que ficaram com o Ce da tabela (OpenFoamWindCases, opção tableFloor:
+    // "... no lugar do túnel nos panos: 3, 5."). shortcut: lê a descrição; se a lista virar campo do arquivo, ler o campo.
+    private const string TableFloorPanels = " no lugar do túnel nos panos: ";
+
+    private static List<(double Direction, double Cpi, HashSet<int> Table)> TunnelCases(StructuralModel model) =>
+        model.LoadCases.Where(c => c.Nature == LoadNature.Wind && c.WindOrigin is not null && c.Name.EndsWith("(OpenFOAM)", StringComparison.Ordinal))
+            .Select(c =>
+            {
+                var i = c.Description?.IndexOf(TableFloorPanels, StringComparison.Ordinal) ?? -1;
+                var table = i < 0 ? [] : c.Description![(i + TableFloorPanels.Length)..].Split('.')[0].Split(',')
+                    .Select(x => int.TryParse(x.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1).Where(n => n > 0).ToHashSet();
+                return (c.WindOrigin!.Direction, c.WindOrigin.Cpi, table);
+            }).ToList();
+
+    // Origem da carga aplicada no pano: túnel, tabela (em todos os Cpi ou só em alguns) ou traço sem caso do túnel.
+    private static string Adopted(List<(double Direction, double Cpi, HashSet<int> Table)> cases, double direction, int panel)
+    {
+        var mine = cases.Where(c => Math.Abs(c.Direction - direction) < 1e-6).ToList();
+        if (mine.Count == 0) return "—";
+        var table = mine.Where(c => c.Table.Contains(panel)).ToList();
+        if (table.Count == 0) return "túnel";
+        return table.Count == mine.Count ? "NBR 6123" : "NBR 6123 (Cpi " + string.Join("; ", table.Select(c => N(c.Cpi, "+0.0#;−0.0#;0"))) + ")";
+    }
+
     internal static MemorialChapter? WindTunnel(StructuralModel model)
     {
         var runs = model.WindTunnel.Where(t => t.Validate().Count == 0).OrderBy(t => t.Direction).ToList();
@@ -648,6 +672,7 @@ public static partial class ProjectMemorial
         var rows = new List<IReadOnlyList<string>>();
         var failing = new HashSet<int>();
         var anyFree = false;
+        var applied = TunnelCases(model);
         foreach (var t in runs)
         {
             var free = FreeTunnelPanels(t);
@@ -659,12 +684,18 @@ public static partial class ProjectMemorial
                 // Pressão do túnel menor que a da norma (sucção menor em módulo ou sinal oposto): fica destacada.
                 if (norm is { } e && (Math.Sign(cp) != Math.Sign(e) || Math.Abs(cp) < Math.Abs(e) - 0.1))
                     failing.Add(rows.Count);
-                rows.Add([N(t.Direction, "0") + "°", p.Panel.ToString(PtBr) + (free.Contains(p.Panel) ? " (solto)" : ""), N(cp, "+0.00;−0.00"), N(p.StandardDeviation, "0.00"),
-                    norm is { } v ? N(v, "+0.00;−0.00") : "—"]);
+                IReadOnlyList<string> row = [N(t.Direction, "0") + "°", p.Panel.ToString(PtBr) + (free.Contains(p.Panel) ? " (solto)" : ""), N(cp, "+0.00;−0.00"), N(p.StandardDeviation, "0.00"),
+                    norm is { } v ? N(v, "+0.00;−0.00") : "—"];
+                rows.Add(applied.Count > 0 ? [.. row, Adopted(applied, t.Direction, p.Panel)] : row);
             }
         }
 
-        tables.Add(new MemorialTable("Cp por pano e Ce da NBR 6123", ["Direção", "Pano", "Cp (OpenFOAM)", "σ", "Ce (norma)"], rows) { Failing = failing });
+        string[] header = ["Direção", "Pano", "Cp (OpenFOAM)", "σ", "Ce (norma)"];
+        tables.Add(new MemorialTable("Cp por pano e Ce da NBR 6123", applied.Count > 0 ? [.. header, "Carga aplicada"] : header, rows) { Failing = failing });
+        if (applied.Any(c => c.Table.Count > 0))
+            paragraphs.Add("Nos casos de vento gerados, os panos marcados com NBR 6123 na coluna \"Carga aplicada\" receberam o Ce da tabela, " +
+                           "porque ele dá carga maior que o Cp do túnel naquele Cpi (|Ce − Cpi| > |Cp − Cpi|). O túnel, por ser RANS " +
+                           "permanente, dá menos sucção que a norma depois das quinas e a sotavento.");
         if (failing.Count > 0)
             paragraphs.Add("Em destaque, os panos em que o túnel dá carga menor que a da norma (sinal oposto ou módulo menor por mais de 0,1). " +
                            "Para esses panos, confira qual valor adotar.");
@@ -843,6 +874,19 @@ public static partial class ProjectMemorial
             {
                 Failing = floor.Select((r, i) => (r, i)).Where(t => t.r.Error is null && !t.r.Ok).Select(t => t.i).ToHashSet(),
                 Pending = floor.Select((r, i) => (r, i)).Where(t => t.r.Error is not null).Select(t => t.i).ToHashSet(),
+            });
+        }
+
+        if (SlabChecks.RaftSoil(model, set) is { Count: > 0 } rafts)
+        {
+            tables.Add(new MemorialTable("Radier: tensão no solo nas combinações de serviço, com base de Winkler que só empurra, e área comprimida de pelo menos 2/3 da base (ABNT NBR 6122:2019, 7.6.2)",
+                ["Laje", "k (kN/m³)", "Combinação", "σmáx (kN/m²)", "σadm (kN/m²)", "Ponto x; y (m)", "Recalque (mm)", "Área comprimida", "Situação"],
+                rafts.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(model.Plates.First(p => p.Id == r.Plate).FoundationModulus!.Value, "0.#"), r.Combination,
+                    N(r.Pressure, "0.0"), r.Limit > 0 ? N(r.Limit, "0.0") : "—", $"{N(r.X)}; {N(r.Y)}", N(r.Settlement * 1000, "0.0"), $"{N(r.Contact * 100, "0")} %",
+                    r.Error ?? (r.Ok ? "atende" : "NÃO ATENDE")]).ToList())
+            {
+                Failing = rafts.Select((r, i) => (r, i)).Where(t => t.r.Error is null && !t.r.Ok).Select(t => t.i).ToHashSet(),
+                Pending = rafts.Select((r, i) => (r, i)).Where(t => t.r.Error is not null).Select(t => t.i).ToHashSet(),
             });
         }
 

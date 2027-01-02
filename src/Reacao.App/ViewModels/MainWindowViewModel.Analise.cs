@@ -301,6 +301,10 @@ public sealed partial class MainWindowViewModel
                 notes += " " + _l.Format("analysis.pilesFail", failing);
         }
 
+        var rafts = Reacao.Editor.Results.SlabChecks.RaftSoil(core, set).Count(r => !r.Ok);
+        if (rafts > 0)
+            notes += " " + _l.Format("analysis.raftsFail", rafts);
+
         return notes;
     }
 

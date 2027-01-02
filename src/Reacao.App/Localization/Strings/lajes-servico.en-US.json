@@ -16,5 +16,14 @@
   "slabService.withBeams": "with the beams",
   "slabService.camber": "camber",
   "slabService.afterWall": "wall",
-  "slabService.col.wk": "wk / limit (mm)"
+  "slabService.col.wk": "wk / limit (mm)",
+  "plate.soilModulus": "Subgrade reaction (kN/m³)",
+  "plate.soilPressure": "Allowable soil pressure (kN/m²)",
+  "raftSoil.title": "Raft: soil pressure in service combinations and at least 2/3 of the base in compression (NBR 6122, 7.6.2).",
+  "raftSoil.col.pressure": "σ / σallow (kN/m²)",
+  "raftSoil.col.contact": "Compressed area",
+  "raftSoil.col.settlement": "Settlement (mm)",
+  "raftSoil.pressureFails": "Soil pressure of {0} kN/m², above the allowable {1} kN/m², in {2}; enlarge or thicken the raft.",
+  "raftSoil.contactFails": "Only {0} % of the base touches the soil in {1}, below 2/3 (NBR 6122, 7.6.2); extend the raft on the compressed side.",
+  "analysis.raftsFail": "{0} raft(s) do not pass or have no allowable soil pressure: see the Slabs tab of the concrete checks."
 }

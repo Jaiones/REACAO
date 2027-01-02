@@ -90,6 +90,7 @@
   "connections.classic.StiffenedSeat": "Stiffened seat",
   "connections.classic.SeatTee": "Seat tee",
   "connections.classic.Tee": "Web tee",
+  "connections.classic.RunwaySeat": "Seat on bracket",
   "connections.classic.rigid": "rigid",
   "connections.classic.pinned": "pinned",
   "connections.classic.welded": "welded",

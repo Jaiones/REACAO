@@ -210,7 +210,7 @@ public sealed class ResultDesignForces : IDesignForces
         var (piece, at) = result.Locate(memberId, x);
         var f = result.State!.InternalForcesAt(piece, at);
         if (combination is not null)
-            f = (_levers ?? LeverFrames.Of(Set)).Add(f, combination, piece, at);
+            f = CollectorForces.Of(Set).Add((_levers ?? LeverFrames.Of(Set)).Add(f, combination, piece, at), combination, piece, at);
         var n = f.N;
         // Redução linear por cima da combinação: em P-Delta a parcela tirada é a de 1ª ordem do caso.
         if (combination is not null && _reduction.TryGetValue(piece, out var cuts) && _factors.TryGetValue(combination, out var factors))
@@ -295,6 +295,9 @@ public sealed class ResultDesignForces : IDesignForces
     /// entre as pontas do grupo (ou da peça, ADR 00197): deslocamento menos o da corda no mesmo ponto, sem a parcela ao longo da corda.
     /// Amostra a linha elástica em L/20 de cada barra.
     /// </summary>
+    public CrackedDeflection? CrackedDeflection(StructuralModel document, int memberId, string combination) =>
+        CrackedGrid.Deflection(document, Set, memberId, combination);
+
     public double? Deflection(int memberId, string combination) => Measure(memberId, _states.GetValueOrDefault(combination).Result)?.Total;
 
     /// <summary>A flecha de <see cref="Deflection"/> projetada nos eixos locais z e y da barra (maior de cada um).</summary>

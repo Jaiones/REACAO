@@ -334,7 +334,8 @@ public class IfcStructureLayoutTests
     /// <summary>
     /// Encontro em T dentro da porta (no Duplex, o pilar do encontro ocupava 10 a 20 cm da porta): sala de 8 × 4 m com parede
     /// interna em x = 4 e porta de 3,7 a 4,7 na parede de baixo. O pilar do encontro sai; a viga de baixo ganha um pilar a
-    /// 20 cm de cada batente (3,5 e 4,9) e a viga da parede interna apoia nela. Nenhum trecho de viga fica sem pilar.
+    /// 20 cm do batente mais perto (3,5), já que o vão de 4,5 m do outro lado cabe, e a viga da parede interna apoia nela.
+    /// Nenhum trecho de viga fica sem pilar.
     /// </summary>
     [Fact]
     public void Column_at_a_wall_junction_inside_a_door_moves_to_the_jambs()
@@ -348,13 +349,29 @@ public class IfcStructureLayoutTests
         var layout = IfcStructureLayout.Propose(plan, maxSpan: 5);
 
         double[] Xs(double y) => [.. layout.Columns.Where(c => Math.Abs(c.Y - y) < 1e-6).Select(c => Math.Round(c.X, 6)).Order()];
-        Assert.Equal([0, 3.5, 4.9, 8], Xs(0));
+        Assert.Equal([0, 3.5, 8], Xs(0));
         Assert.Contains(layout.Beams, b => b.X1 == 4 && b.X2 == 4 && (b.Y1 == 0 || b.Y2 == 0)); // a viga interna chega à de baixo
         Assert.Contains(layout.Warnings, w => w.StartsWith("1 pilar(es) do Térreo saíram de porta ou janela", StringComparison.Ordinal));
         AllBeamsReachAColumn(layout);
     }
 
-    /// <summary>Com a meia largura do pilar dada (30 cm, pilar de 60 cm ao longo da parede), o pilar vai a 30 cm dos batentes.</summary>
+    /// <summary>Mesma sala com vão limite de 4 m: o vão de 4,5 m do outro lado não cabe, e o pilar vai aos dois batentes.</summary>
+    [Fact]
+    public void Column_goes_to_both_jambs_when_one_side_would_be_too_long()
+    {
+        IfcPlanWall W(double x1, double y1, double x2, double y2, params IfcPlanOpening[] o) =>
+            new("Térreo", null, x1, y1, x2, y2, 0.2) { Height = 2.8, Openings = o };
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], [])
+        {
+            Walls = [W(0, 0, 8, 0, new IfcPlanOpening(3.7, 4.7, 2.1)), W(0, 4, 8, 4), W(0, 0.1, 0, 3.9), W(8, 0.1, 8, 3.9), W(4, 0.1, 4, 3.9)],
+        };
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 4);
+
+        Assert.Equal([0, 3.5, 4.9, 8], layout.Columns.Where(c => Math.Abs(c.Y) < 1e-6).Select(c => Math.Round(c.X, 6)).Order());
+        AllBeamsReachAColumn(layout);
+    }
+
+    /// <summary>Com a meia largura do pilar dada (30 cm, pilar de 60 cm ao longo da parede), o pilar vai a 30 cm do batente.</summary>
     [Fact]
     public void Column_keeps_its_own_half_width_from_the_jamb()
     {
@@ -366,7 +383,7 @@ public class IfcStructureLayoutTests
         };
         var layout = IfcStructureLayout.Propose(plan, maxSpan: 5, jambHalf: (storey, x, y) => storey == "Térreo" ? 0.3 : 0.2);
 
-        Assert.Equal([0, 3.4, 5, 8], layout.Columns.Where(c => Math.Abs(c.Y) < 1e-6).Select(c => Math.Round(c.X, 6)).Order());
+        Assert.Equal([0, 3.4, 8], layout.Columns.Where(c => Math.Abs(c.Y) < 1e-6).Select(c => Math.Round(c.X, 6)).Order());
         AllBeamsReachAColumn(layout);
     }
 

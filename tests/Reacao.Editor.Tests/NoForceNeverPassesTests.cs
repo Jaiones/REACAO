@@ -48,6 +48,7 @@ public sealed class NoForceNeverPassesTests
 
         yield return Timber();
         yield return TubeTruss();
+        yield return SoilRaftTests.Footing();
 
         var shed = Example("galpao-20x18.reacao");
         // Uma ligação de cada tipo, com as medidas iniciais: a verificação delas é o que pesa.
