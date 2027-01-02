@@ -43,7 +43,8 @@ public class CoreShapeGuardTests
     public void Format_3_entities_have_known_properties()
     {
         // Formato 3 (ADR 0046): a seção passa inteira com a barra (registro); eixos e níveis passam pela ponte.
-        Assert.Equal("Area,AxisOnLocalY,Bounds,InertiaY,InertiaZ,Name,Profile,ShearAreaY,ShearAreaZ,TorsionConstant,WarpingConstant", Shape(typeof(Section)));
+        // ProductOfInertia vai ao arquivo só quando não é zero; arquivo antigo o tira do catálogo (AnalysisRunner.WithShearAreas).
+        Assert.Equal("Area,AxisOnLocalY,Bounds,InertiaY,InertiaZ,Name,ProductOfInertia,Profile,ShearAreaY,ShearAreaZ,TorsionConstant,WarpingConstant", Shape(typeof(Section)));
         Assert.Equal("Arrangement,Catalog,Connection,Data,Designation,Second", Shape(typeof(CatalogReference)));
         Assert.Equal("EndX,EndY,Length,MaxZ,MinZ,Name,StartX,StartY", Shape(typeof(GridAxis)));
         Assert.Equal("Elevation,Name", Shape(typeof(Level)));

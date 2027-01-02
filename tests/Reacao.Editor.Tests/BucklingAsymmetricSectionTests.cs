@@ -8,10 +8,10 @@ using Xunit;
 namespace Reacao.Editor.Tests;
 
 /// <summary>
-/// Flambagem do modelo inteiro com pilar de cantoneira: o modelo usa os eixos da seção (não os principais) e não acopla a
-/// torção pelo centro de torção, e o fator sai alto. Pilar biapoiado de 3 m de L 50,80 x 3,17: Euler no eixo principal menor
-/// (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., 5.3) fica bem abaixo do fator do modelo; a análise avisa com
-/// FLAMBAGEM_SECAO_ASSIMETRICA. Com perfil I, não.
+/// Flambagem do modelo inteiro com pilar de cantoneira: o modelo flete nos eixos principais (formato 73), mas não acopla a
+/// torção pelo centro de torção. Pilar biapoiado de 3 m de L 50,80 x 3,17: o fator do modelo é o Euler no eixo principal
+/// menor (Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., 5.3), e a análise avisa com FLAMBAGEM_SECAO_ASSIMETRICA
+/// pela torção que falta. Com perfil I, não.
 /// </summary>
 public sealed class BucklingAsymmetricSectionTests
 {
@@ -31,13 +31,13 @@ public sealed class BucklingAsymmetricSectionTests
     }
 
     [Fact]
-    public void Angle_column_warns_that_the_factor_is_high()
+    public void Angle_column_buckles_about_the_minor_principal_axis_and_warns()
     {
         var set = Run("L 50,80 x 3,17");
         var p = ProfileCatalogs.FindAll("L 50,80 x 3,17").First().Section.Properties;
         var minor = (p.Ix + p.Iy) / 2 - Math.Sqrt(Math.Pow((p.Ix - p.Iy) / 2, 2) + p.Ixy * p.Ixy);
         var euler = Math.PI * Math.PI * 200e6 * minor / 9;
-        Assert.True(set.States[0].Mode!.Value > 1.5 * euler);
+        Assert.InRange(set.States[0].Mode!.Value / euler, 0.99, 1.02);
         Assert.Contains(set.Messages, x => x.Code == "FLAMBAGEM_SECAO_ASSIMETRICA" && x.Text.Contains("Barras: 1."));
         Assert.DoesNotContain(Run("W 150 x 13,0").Messages, x => x.Code == "FLAMBAGEM_SECAO_ASSIMETRICA");
     }

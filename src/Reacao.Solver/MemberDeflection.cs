@@ -58,6 +58,8 @@ internal static class MemberDeflection
         var b = Local(end);
         var stiffness = MemberMatrices.Stiffness(member);
         var truss = member.Behavior == MemberBehavior.Truss;
+        // Cantoneira e Z: My = E·(Iy·w″ + Iyz·v″) e Mz = E·(Iz·v″ + Iyz·w″), invertidas abaixo.
+        var skew = stiffness.EIyz;
 
         // Numa varredura só, de 0 a L, acumula ∫N/EA − distorções e os momentos de ordem 0 e 1 das curvaturas. Pela fórmula
         // de Cauchy, ∫₀ˢ∫₀^τ κ = ∫₀ˢ (s − t)·κ(t) dt = s·∫₀ˢκ dt − ∫₀ˢt·κ dt, e a integral até cada ponto sai do acumulado.
@@ -104,7 +106,8 @@ internal static class MemberDeflection
                         continue;
                     }
 
-                    var (curvatureZ, curvatureY) = (weight * f.My / r[1], weight * f.Mz / r[2]);
+                    var (curvatureZ, curvatureY) = skew == 0 ? (weight * f.My / r[1], weight * f.Mz / r[2])
+                        : (weight * (r[2] * f.My - skew * f.Mz) / (r[1] * r[2] - skew * skew), weight * (r[1] * f.Mz - skew * f.My) / (r[1] * r[2] - skew * skew));
                     k0Z += curvatureZ;
                     k1Z += t * curvatureZ;
                     k0Y += curvatureY;
