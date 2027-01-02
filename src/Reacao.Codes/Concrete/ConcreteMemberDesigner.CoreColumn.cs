@@ -88,6 +88,36 @@ public sealed partial class ConcreteMemberDesigner
     public static IReadOnlyList<(double Y, double Z)>? CompositeCorners(Member m) =>
         CoreOf(m)?.Parts.SelectMany(p => new[] { (p.Y0, p.Z0), (p.Y1, p.Z0), (p.Y1, p.Z1), (p.Y0, p.Z1) }).ToList();
 
+    /// <summary>
+    /// Retângulo que dá na fundação o mesmo tirante do pilar em L, T ou U, com a carga uniforme na seção: M(x) = N·[(a/2 − x)²/(2a) − S(x)/A],
+    /// S o momento estático da parte além de x, e ap = a − 8·Mmáx/N; no retângulo dá o próprio lado. ReachA e ReachB: o quanto a seção se afasta do centroide. Nulo nas outras seções.
+    /// shortcut: a é a menor base que cobre o pilar, a favor da segurança nas maiores (até 4·x²/a no lado).
+    /// </summary>
+    public static (double Ap, double Bp, double Area, double ReachA, double ReachB)? EqualColumn(Member m, double rotation)
+    {
+        ArgumentNullException.ThrowIfNull(m);
+        if (CoreOf(m) is not { } shape)
+            return null;
+        const int n = 20;
+        var axes = m.LocalAxes();
+        var (cos, sin) = (Math.Cos(rotation), Math.Sin(rotation));
+        var cells = shape.Parts.SelectMany(p => from i in Enumerable.Range(0, n) from j in Enumerable.Range(0, n)
+            select (Y: p.Y0 + (i + 0.5) * (p.Y1 - p.Y0) / n, Z: p.Z0 + (j + 0.5) * (p.Z1 - p.Z0) / n, Area: (p.Y1 - p.Y0) * (p.Z1 - p.Z0) / n / n)).ToList();
+        var corners = CompositeCorners(m)!;
+        (double Side, double Reach) Of(double ux, double uy)
+        {
+            double U(double y, double z) => (axes[1, 0] * ux + axes[1, 1] * uy) * y + (axes[2, 0] * ux + axes[2, 1] * uy) * z;
+            var reach = corners.Max(c => Math.Abs(U(c.Y, c.Z)));
+            var at = cells.Select(c => (U: U(c.Y, c.Z), c.Area)).ToList();
+            var a = 2 * reach;
+            return (a - 8 * Enumerable.Range(-50, 101).Select(k => k * reach / 50)
+                .Max(x => (a / 2 - x) * (a / 2 - x) / (2 * a) - at.Sum(c => Math.Max(c.U - x, 0) * c.Area) / shape.Area), reach);
+        }
+
+        var ((ap, ra), (bp, rb)) = (Of(cos, sin), Of(-sin, cos));
+        return (ap, bp, shape.Area, ra, rb);
+    }
+
     private static CoreShape? CoreOf(Member m)
     {
         if (m.Section.Bounds is not { } box || !ConcreteSections.TryParse(m.Section.Name, out var p)

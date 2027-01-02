@@ -105,7 +105,7 @@ public static class FoundationChecks
     }
 
     // Os retângulos em planta, com a cota da base (sem o lastro).
-    private static List<(int Id, (double X, double Y)[] Corners, (double, double)[] Axes, double Base, bool Shallow)> Boxes(StructuralModel model) =>
+    internal static List<(int Id, (double X, double Y)[] Corners, (double, double)[] Axes, double Base, bool Shallow)> Boxes(StructuralModel model) =>
         [.. model.Foundations.Where(f => f.Columns.Count > 0 && f.A > 0 && f.B > 0 && model.FindNode(f.Columns[0].Node) is not null)
             .Select(f =>
             {
@@ -252,13 +252,14 @@ public static class FoundationChecks
             }
 
             var lacking = f.H < f.Cover + starters - 1e-9 || FoundationDesigner.WithOfficeSizes(f, criteria) != f
-                || FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)).Status == CheckStatus.Fails;
+                || FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)) is var now
+                    && (now.Status == CheckStatus.Fails || now.Notes.Any(n => n.Id == "SAPATA_DESLOCADA"));
             return lacking || best.Ok && FoundationDesigner.Volume(best.After) < FoundationDesigner.Volume(f) - 1e-6 ? best with { Before = f } : null;
         }
     }
 
     /// <summary>
-    /// A fundação com o que ela não guarda dos pilares de concreto: os circulares marcados (<see cref="FoundationColumn.Round"/>), pela seção
+    /// A fundação com o que ela não guarda dos pilares de concreto: os circulares marcados (<see cref="FoundationColumn.Round"/>) e o retângulo equivalente dos em L, T ou U (<see cref="FoundationColumn.Equal"/>), pela seção
     /// da barra que chega no nó, o lance que nasce nela (<see cref="FoundationColumn.Lift"/>) e, na divisa, o lado do pilar interno (<see cref="FoundationColumn.LeverSupport"/>). Com a fundação girada, as medidas
     /// gravadas do circular eram as da caixa do círculo girada (até 1,41·D): voltam a D.
     /// </summary>
@@ -276,6 +277,10 @@ public static class FoundationChecks
             var lift = here.FirstOrDefault(m => (m.Start.Id == c.Node ? m.End.Z - m.Start.Z : m.Start.Z - m.End.Z) > 0.7 * m.Length);
             var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support,
                 Fck = here.Count == 0 ? null : here.Min(m => ConcreteMemberDesigner.FckOf(m.Material) ?? double.PositiveInfinity) is var fck && double.IsFinite(fck) ? 1000 * fck : null };
+            // Só com as medidas da caixa da seção: as digitadas à mão ficam.
+            if (here.FirstOrDefault(ConcreteMemberDesigner.IsComposite) is { } composite && Editing.PropertyEdits.ColumnSides(composite, f.Rotation) is { } sides
+                && Math.Abs(sides.Ap - c.Ap) < 0.005 && Math.Abs(sides.Bp - c.Bp) < 0.005)
+                return known with { Equal = ConcreteMemberDesigner.EqualColumn(composite, f.Rotation) };
             return Math.Abs(c.Ap - c.Bp) < 1e-6 && here.Select(ConcreteMemberDesigner.CircleOf).FirstOrDefault(d => d > 0 && c.Ap >= d - 1e-6 && c.Ap <= Math.Sqrt(2) * d + 1e-6) is { } diameter
                 ? known with { Ap = diameter, Bp = diameter, Round = true } : known;
         }).ToList();
@@ -369,7 +374,7 @@ public static class FoundationChecks
         IReadOnlyList<FoundationLoad> Raw(int node) => At(node, (_, n, ma, mb) => (ma, mb), 1, 0);
         // O dimensionamento verifica dezenas de tamanhos com os mesmos esforços: cada nó é lido uma vez.
         var known = new System.Collections.Concurrent.ConcurrentDictionary<int, IReadOnlyList<FoundationLoad>>();
-        return node => known.GetOrAdd(node, _ => WithLevers(model, f, node, At(node, (at, n, ma, mb) => AtCenter(f, node, at, set.Model, n, ma, mb), cos, sin), Raw));
+        return node => known.GetOrAdd(node, _ => WithLevers(model, f, node, At(node, (at, n, ma, mb) => AtCenter(f, node, at, set.Model, n, ma, mb), cos, sin), Raw, set));
 
         IReadOnlyList<FoundationLoad> At(int node, Func<(double X, double Y), double, double, double, (double Ma, double Mb)> center, double cos, double sin)
         {
@@ -400,12 +405,13 @@ public static class FoundationChecks
     }
 
     /// <summary>
-    /// Os esforços de <paramref name="f"/> e, quando as vigas alavanca de sapatas de divisa chegam no pilar dela, as mesmas combinações com o
+    /// Os esforços de <paramref name="f"/> e, quando as vigas alavanca ou as travessas de sapatas de divisa chegam no pilar dela, as mesmas combinações com o
     /// alívio (ou a carga a mais) que elas trazem: a viga não está no modelo de análise. As sem a viga continuam, porque são as que pesam mais no solo.
     /// Na associada, a combinação a mais sai nos dois pilares, também no que não recebe viga, para as duas continuarem casadas pelo nome.
     /// </summary>
     /// <param name="modelAxes">Esforços de um nó nos eixos X e Y do modelo.</param>
-    public static IReadOnlyList<FoundationLoad> WithLevers(StructuralModel model, Foundation f, int node, IReadOnlyList<FoundationLoad> loads, Func<int, IReadOnlyList<FoundationLoad>> modelAxes)
+    /// <param name="set">Resultados, para as reações da parede de concreto sobre a sapata corrida que tem travessas.</param>
+    public static IReadOnlyList<FoundationLoad> WithLevers(StructuralModel model, Foundation f, int node, IReadOnlyList<FoundationLoad> loads, Func<int, IReadOnlyList<FoundationLoad>> modelAxes, ResultSet? set = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(f);
@@ -415,10 +421,16 @@ public static class FoundationChecks
         var edges = !nodes.Contains(node) ? []
             : model.Foundations.Where(g => g.Id != f.Id && g.Kind == FoundationKind.EdgeFooting && g.LeverNode is { } inner && nodes.Contains(inner) && g.Columns.Count > 0)
                 .Select(g => (Edge: g, Loads: modelAxes(g.Columns[0].Node).ToLookup(l => (l.Combination, l.Ultimate)))).ToList();
-        if (edges.Count == 0)
+        var ties = nodes.Contains(node) ? StripFootingChecks.Ties(model, set, g => nodes.Sum(n => StripFootingChecks.ShareAt(g, n))) : null;
+        if (edges.Count == 0 && ties is null)
             return loads;
+        var tiesHere = ties is null ? null : StripFootingChecks.Ties(model, set, g => StripFootingChecks.ShareAt(g, node));
+        var (reliefName, pushName) = edges.Count > 0 ? (" (alívio da viga alavanca)", " (carga da viga alavanca)") : (StripFootingChecks.Relief, StripFootingChecks.Push);
         var extra = new List<FoundationLoad>();
-        foreach (var l in loads)
+        // Metade do trecho livre de cada viga alavanca pesa nesta fundação. Só entra o que passa do alívio dela, que as combinações de sempre não contam.
+        var beams = edges.Where(g => g.Edge.LeverNode == node && g.Edge.LeverBeam is not null).Sum(g => FoundationDesigner.LeverHalfWeight(g.Edge, XY(model)));
+        var kept = loads.ToArray();
+        foreach (var (l, i) in loads.Select((l, i) => (l, i)))
         {
             // As somas da fundação dizem se a combinação existe; as deste nó, quanto a normal dele muda.
             var (relief, push, reliefHere, pushHere) = (0.0, 0.0, 0.0, 0.0);
@@ -437,13 +449,21 @@ public static class FoundationChecks
                     (reliefHere, pushHere) = (reliefHere + one.Relief, pushHere + one.Push);
             }
 
+            if (ties is not null)
+            {
+                var (all, here) = (ties(l), tiesHere?.Invoke(l) ?? default);
+                (relief, push, reliefHere, pushHere) = (relief + all.Relief, push + all.Push, reliefHere + here.Relief, pushHere + here.Push);
+            }
+
+            if (beams * (l.Ultimate ? 1.4 : 1) - reliefHere is > 0.05 and var more)
+                kept[i] = l with { N = l.N + more };
             if (relief > 0.05)
-                extra.Add(l with { Combination = l.Combination + " (alívio da viga alavanca)", N = l.N - reliefHere });
+                extra.Add(l with { Combination = l.Combination + reliefName, N = l.N - reliefHere });
             if (push > 0.05)
-                extra.Add(l with { Combination = l.Combination + " (carga da viga alavanca)", N = l.N + pushHere });
+                extra.Add(l with { Combination = l.Combination + pushName, N = l.N + pushHere });
         }
 
-        return [.. loads, .. extra];
+        return [.. kept, .. extra];
     }
 
     /// <summary>Tipo da fundação por extenso.</summary>
