@@ -2140,10 +2140,6 @@ public static class BracingDesign
     /// </summary>
     internal static double ChordCompression(StructuralModel model, IDesignForces forces, Member chord, int node, BraceSection cs, double kink)
     {
-        var (d, t) = (cs.Width, cs.Thickness);
-        var w = cs.Shape == BraceShape.CircularTube
-            ? Math.PI * (Math.Pow(d, 4) - Math.Pow(d - 2 * t, 4)) / (32 * d)
-            : new[] { (B: cs.Depth, H: cs.Width), (B: cs.Width, H: cs.Depth) }.Min(x => (x.B * Math.Pow(x.H, 3) - (x.B - 2 * t) * Math.Pow(x.H - 2 * t, 3)) / (6 * x.H));
         var worst = 0.0;
         foreach (var m in model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && m.Section.Name == chord.Section.Name
             && BracingTemplates.Angle(m, chord, node) <= kink + 1e-9))
@@ -2157,11 +2153,21 @@ public static class BracingDesign
                 }
 
                 var f = m.Start.Id == node ? st[0] : st[^1];
-                worst = Math.Max(worst, -f.N + (Math.Abs(f.My) + Math.Abs(f.Mz)) * cs.Area / w);
+                worst = Math.Max(worst, ChordCompression(f, cs));
             }
         }
 
         return worst;
+    }
+
+    /// <summary>Compressão equivalente na fibra mais comprimida do tubo (kN): a normal e os momentos da seção, por A/W.</summary>
+    internal static double ChordCompression(SectionForces f, BraceSection cs)
+    {
+        var (d, t) = (cs.Width, cs.Thickness);
+        var w = cs.Shape == BraceShape.CircularTube
+            ? Math.PI * (Math.Pow(d, 4) - Math.Pow(d - 2 * t, 4)) / (32 * d)
+            : new[] { (B: cs.Depth, H: cs.Width), (B: cs.Width, H: cs.Depth) }.Min(x => (x.B * Math.Pow(x.H, 3) - (x.B - 2 * t) * Math.Pow(x.H - 2 * t, 3)) / (6 * x.H));
+        return -f.N + (Math.Abs(f.My) + Math.Abs(f.Mz)) * cs.Area / w;
     }
 
     /// <summary>

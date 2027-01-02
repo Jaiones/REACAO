@@ -137,8 +137,17 @@ public static class ConnectionGenerator
             var rigid = Rigid(beam, node, preference.Rigid);
             var tube = ConnectionChecks.TubeColumn(support) is not null;
             // As rígidas prontas são no esquadro em planta: com a viga esconsa entrariam no apoio.
-            if (rigid && (tube || BeamSkew.Of(model, node, support, beam, face) is not null))
+            if (rigid && !tube && BeamSkew.Of(model, node, support, beam, face) is not null)
                 return null;
+            // Rígida em pilar tubular: soldada na parede, em conta fechada; o menor filete que atende.
+            if (rigid && tube)
+            {
+                if (ClassicTemplates.Options(model, id, node, support.Id, beam.Id, face).FirstOrDefault(o => o.Kind == ClassicKind.WeldedBeam) is not { } onTube)
+                    return null;
+                var legs = ConnectionChoices.Rungs(model, onTube.Connection)!;
+                return forces is null ? onTube.Connection : legs.FirstOrDefault(g => TubeMomentDesign.Governing(model, forces, g)!.Value.Trail.Verdict is not { Ok: false }) ?? legs[^1];
+            }
+
             // Pilar que nasce em viga é a prumo, no esquadro com a mesa dela: não é viga inclinada.
             var sloped = Math.Abs(Direction(beam, node).Z) is > 0.0175 and < 0.9;
             // Rígida soldada na mesa do pilar contínuo: viga soldada direto, com o filete dimensionado pelos elementos finitos.

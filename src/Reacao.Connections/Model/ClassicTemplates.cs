@@ -89,6 +89,8 @@ public static class ClassicTemplates
     /// Viga soldada direto na mesa do pilar (ligação rígida soldada; SCI P398, apêndice F): a viga cortada na face da mesa
     /// do pilar, filete em volta das mesas e dos dois lados da alma (formato 30, a barra como peça soldada) e enrijecedores
     /// do pilar no nível das mesas da viga. Só com o pilar passando pelo nó; no topo do pilar segue a chapa estendida.
+    /// No pilar tubular, a viga vai soldada na parede, sem enrijecedor (<see cref="TubeMomentDesign"/>), também no topo,
+    /// com o tubo prolongado até a mesa de cima.
     /// </summary>
     /// <param name="leg">Perna do filete (m).</param>
     public static GenericConnection WeldedBeam(StructuralModel model, int id, int node, int supportingMember, int supportedMember, double leg = 0.008,
@@ -101,6 +103,37 @@ public static class ClassicTemplates
             ?? throw new ArgumentException($"Ligação {id}: a barra {m.Id} precisa de perfil I de catálogo.");
         var (h, bf, tf, tw) = (D(beam, "d"), D(beam, "bf"), D(beam, "tf"), D(beam, "tw"));
         var weld = new FilletWeld(leg, 0, 485e3);
+        var tube = ConnectionChecks.TubeColumn(support);
+        if (tube is not null)
+        {
+            var direction = BracingTemplates.Direction(beam, node);
+            var (w, d) = ConnectionChecks.TubeSide(support, direction);
+            if (Skew(beam, support) > MaxSkew || tube.Shape == BraceShape.RectangularTube && Math.Min(w, d) > Math.Sin(2 * Math.PI / 180))
+            {
+                throw new ArgumentException($"Ligação {id}: a viga {beam.Id} chega inclinada ou fora do esquadro com a face do pilar tubular {support.Id}.");
+            }
+
+            var face = ConnectionChecks.TubeFace(support, tube, direction);
+            if (bf > (tube.Shape == BraceShape.RectangularTube ? tube.Width + tube.Depth - 2 * face : 2 * face))
+            {
+                throw new ArgumentException($"Ligação {id}: a mesa da viga {beam.Id} é mais larga que o pilar tubular {support.Id}.");
+            }
+
+            // shortcut: no tubo redondo o corte sai reto na geratriz da face; a boca de lobo é da fábrica, trocar se o desenho de fabricação precisar dela.
+            var welded = new List<ConnectionOperation>
+            {
+                new CutOperation(1, beam.Id, face),
+                new WeldOperation(2, -beam.Id, support.Id, true, weld with { Length = 4 * bf - 2 * tw }),
+                new WeldOperation(3, -beam.Id, support.Id, true, weld with { Length = 2 * (h - 2 * tf) }),
+            };
+            if (ConnectionTemplates.ColumnTop(model, node, support))
+            {
+                welded.Add(new ExtendOperation(4, support.Id, Math.Ceiling((h / 2 + leg) / 0.010 - 1e-9) * 0.010));
+            }
+
+            return new GenericConnection(id, node, supportingMember, supportedMember, SupportFace.ColumnFlange, welded) { Template = nameof(WeldedBeam) };
+        }
+
         var ops = new List<ConnectionOperation>
         {
             new CutOperation(1, beam.Id, D(support, "d") / 2),
@@ -495,6 +528,8 @@ public static class ClassicTemplates
         var options = new List<ClassicOption>();
         if (model.Members.FirstOrDefault(m => m.Id == supportingMember) is { } column && ConnectionChecks.TubeColumn(column) is not null)
         {
+            // Viga rígida no nível e no esquadro com a face: soldada na parede do tubo (as recusas estão no modelo pronto).
+            Add(ClassicKind.WeldedBeam, true, true, () => WeldedBeam(model, id, node, supportingMember, supportedMember));
             return options;
         }
 

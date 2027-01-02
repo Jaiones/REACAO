@@ -161,7 +161,7 @@ public static class ConnectionChecks
         }
 
         // Modelos prontos clássicos como genérica (joelho, estendida, soldada...): pelos elementos finitos, em paralelo.
-        var fem = model.Connections.OfType<GenericConnection>().Where(g => (only is null || g.Id == only) && g.Template != nameof(ClassicTemplates.RunwaySeat) && BracingDesign.Governing(model, forces, g) is null)
+        var fem = model.Connections.OfType<GenericConnection>().Where(g => (only is null || g.Id == only) && g.Template != nameof(ClassicTemplates.RunwaySeat) && !TubeMomentDesign.Applies(model, g) && BracingDesign.Governing(model, forces, g) is null)
             .AsParallel().Select(g => (g.Id, Result: closedFormFirst && ClosedForm(model, forces, g) is { } quick ? quick : ByFem(model, forces, g)))
             .ToDictionary(x => x.Id, x => x.Result);
         ConnectionCheckResult One(SteelConnection c)
@@ -181,6 +181,12 @@ public static class ConnectionChecks
             if (c is GenericConnection seat && RunwaySeatDesign.Governing(model, forces, seat) is { } bySeat)
             {
                 return new(c, bySeat.Combination, 0, bySeat.Trail, null);
+            }
+
+            // Viga soldada na parede do pilar tubular: pelas tabelas da EN 1993-1-8 (a malha só conhece o pilar em perfil I).
+            if (c is GenericConnection onTube && TubeMomentDesign.Governing(model, forces, onTube) is { } byTube)
+            {
+                return new(c, byTube.Combination, 0, byTube.Trail, null);
             }
 
             // Contraventamento com cartela e emenda de tubo (ADR 0165): pela força axial da diagonal.
@@ -574,7 +580,7 @@ public static class ConnectionChecks
 
     /// <summary>A ligação só se verifica pelos elementos finitos (modelo pronto sem conta fechada).</summary>
     internal static bool MeshOnly(StructuralModel model, IDesignForces forces, SteelConnection c) =>
-        c is GenericConnection g && g.Template != nameof(ClassicTemplates.RunwaySeat) && BracingDesign.Governing(model, forces, g) is null
+        c is GenericConnection g && g.Template != nameof(ClassicTemplates.RunwaySeat) && !TubeMomentDesign.Applies(model, g) && BracingDesign.Governing(model, forces, g) is null
         && EndPlateMomentDesign.Governing(model, forces, g) is null;
 
     /// <summary>Só o método dos componentes (<see cref="EndPlateMomentDesign.Governing"/>), sem malha; nulo onde ele não se aplica.</summary>
