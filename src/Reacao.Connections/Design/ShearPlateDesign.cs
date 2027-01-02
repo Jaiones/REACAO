@@ -124,8 +124,9 @@ public static class ShearPlateDesign
     /// (SCI P358, amarração da chapa de cisalhamento).</param>
     /// <param name="tube">O apoio é a parede de um pilar tubular, que leva as contas da alma (SCI P358, Check 10).</param>
     /// <param name="skew">Viga esconsa: a ponta recua mais que a folga e a garganta do filete diminui.</param>
+    /// <param name="thin">Alma formada a frio até 4,75 mm: os furos dela vão pela NBR 14762:2010 (10.3.4, 10.3.5 e 10.4).</param>
     public static CalcStep Check(ShearPlateConnection c, double beamWeb, ConnectionSteel beamSteel, double shear, double beamDepth = 0,
-        double supportThickness = 0, ConnectionSteel? supportSteel = null, double axial = 0, bool tube = false, BeamSkew? skew = null)
+        double supportThickness = 0, ConnectionSteel? supportSteel = null, double axial = 0, bool tube = false, BeamSkew? skew = null, bool thin = false)
     {
         ArgumentNullException.ThrowIfNull(c);
         if (!(beamWeb > 0) || !(shear >= 0))
@@ -175,7 +176,17 @@ public static class ShearPlateDesign
         }
 
         var beamSteelGrade = ConnectionMaterials.Steel(beamSteel);
-        root.Add(Parts.Bearing(b, beamWeb, beamSteelGrade, force, "Pressão de contato na alma da viga", edge: false, end: beamEnd));
+        if (thin)
+        {
+            var near = Math.Min(beamEnd, b.Rows > 1 ? b.Pitch - Nbr14762Connections.Hole(b.Diameter, HoleKind.Standard).Width / 2 : double.PositiveInfinity);
+            root.Add(Nbr14762Connections.Bearing(b.Diameter, beamWeb, beamSteelGrade, force).Trail.Titled("Esmagamento da alma da viga"));
+            root.Add(Nbr14762Connections.TearOut(beamWeb, near, beamSteelGrade, force).Trail.Titled("Rasgamento da alma até a ponta da viga ou o furo vizinho"));
+        }
+        else
+        {
+            root.Add(Parts.Bearing(b, beamWeb, beamSteelGrade, force, "Pressão de contato na alma da viga", edge: false, end: beamEnd));
+        }
+
         Parts.Element(root, p.Height, p.Thickness, b, plate, shear, e, "chapa", Prefix, axial);
         var shearBlock = root.Steps.Last(s => s.Id == "nbr8800.ligacao.rasgamento");
         var reach = p.Width - b.EndDistance - (b.Columns - 1) * b.Gauge;
@@ -214,7 +225,7 @@ public static class ShearPlateDesign
                 Books = new[] { Tamboli("item 2.5.3") },
                 Verdict = new TrailVerdict(both <= 1, both),
             });
-            root.Add(Parts.EndBlock(b, beamEnd + columns, beamDepth > 0 ? beamDepth : p.Height, beamWeb, beamSteelGrade, axial, "Colapso por rasgamento da alma da viga, força normal"));
+            root.Add(Parts.EndBlock(b, beamEnd + columns, beamDepth > 0 ? beamDepth : p.Height, beamWeb, beamSteelGrade, axial, "Colapso por rasgamento da alma da viga, força normal", thin));
         }
 
         var w = c.Weld;

@@ -134,7 +134,7 @@ public static class ConnectionGenerator
         var made = Generate(model, splices, nodes, (id, node, support, beam, face, top) =>
         {
             // A ponta da viga no cálculo decide (João, 22/12): contínua → rígida, liberada → articulada.
-            var rigid = Rigid(beam, node, preference.Rigid);
+            var rigid = Classic(beam) && Rigid(beam, node, preference.Rigid);
             var tube = ConnectionChecks.TubeColumn(support) is not null;
             // As rígidas prontas são no esquadro em planta: com a viga esconsa entrariam no apoio.
             if (rigid && !tube && BeamSkew.Of(model, node, support, beam, face) is not null)
@@ -202,12 +202,13 @@ public static class ConnectionGenerator
                 && Face(support, Direction(b, node)) == SupportFace.ColumnFlange && Rigid(b, node, preference.Rigid));
             ConnectionKind[] kinds = top || (rigid && face != SupportFace.GirderWeb && !stiffened) ? [ConnectionKind.EndPlate]
                 : preference.Welded ? [ConnectionKind.ShearPlate]
+                : !Classic(beam) || !Classic(support) ? [ConnectionKind.ShearPlate]
                 : [ConnectionKind.ShearPlate, ConnectionKind.DoubleAngle];
             var candidates = kinds.Where(fits.Contains).Select(k => ConnectionSizing.Start(model, k, id, node, support.Id, beam.Id, face)).ToList();
             if (candidates.Count == 0)
             {
                 // Viga esconsa demais para a chapa: cantoneira dobrada no ângulo dela.
-                if (!preference.Welded && !rigid && BeamSkew.Of(model, node, support, beam, face) is not null)
+                if (!preference.Welded && !rigid && Classic(beam) && BeamSkew.Of(model, node, support, beam, face) is not null)
                 {
                     var angle = ClassicTemplates.SkewedClipAngle(model, id, node, support.Id, beam.Id, face);
                     return forces is null || ConnectionSizing.GoverningLoads(model, forces, angle, byShear: true) is not { } angleLoads
@@ -217,7 +218,7 @@ public static class ConnectionGenerator
                 }
 
                 // Nada cabe na alma da viga (viga baixa): articulada parafusada na mesa do pilar vira cantoneira de assento.
-                if (preference.Welded || rigid || tube || top || face != SupportFace.ColumnFlange)
+                if (preference.Welded || rigid || tube || top || !Classic(beam) || face != SupportFace.ColumnFlange)
                 {
                     return null;
                 }
@@ -244,7 +245,7 @@ public static class ConnectionGenerator
                 return plate;
             }
 
-            return preference.Welded && c is ShearPlateConnection p && !top && !tube ? ConnectionSizing.Welded(model, p) : c;
+            return preference.Welded && c is ShearPlateConnection p && !top && !tube && Classic(beam) && Classic(support) ? ConnectionSizing.Welded(model, p) : c;
         }, created =>
         {
             Dictionary<int, int> rungs;
@@ -565,12 +566,14 @@ public static class ConnectionGenerator
             var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m)).OrderBy(m => m.Id).ToList();
             var columns = here.Where(m => Math.Abs(Direction(m, node.Id).Z) >= Math.Cos(25 * Math.PI / 180)).ToList();
             var beams = here.Where(m => Math.Abs(Direction(m, node.Id).Z) <= Math.Sin(25 * Math.PI / 180)).ToList();
-            foreach (var beam in beams.Where(Classic))
+            foreach (var beam in beams.Where(Webbed))
             {
                 if (existing.Contains((node.Id, beam.Id)))
                 {
                     continue;
                 }
+
+                var channel = !Classic(beam);
 
                 var d = Direction(beam, node.Id);
                 Member? support;
@@ -627,6 +630,8 @@ public static class ConnectionGenerator
                         }
                     }
 
+                    // Viga U: chapa de cisalhamento também no topo, com o pilar prolongado até cobri-la.
+                    top &= !channel;
                     if (top && face != SupportFace.ColumnFlange)
                     {
                         // Na alma vai a ligação de nó intermediário, e o pilar sobe até cobri-la (ConnectionTemplates.CoverColumnTop). Com
@@ -674,10 +679,22 @@ public static class ConnectionGenerator
                     }
                 }
 
-                if (support is null || !Classic(support) && ConnectionChecks.TubeColumn(support) is null || !anyWidth && !Fits(beam, support, face))
+                if (support is null || !(face == SupportFace.GirderWeb ? Webbed(support) : Classic(support)) && ConnectionChecks.TubeColumn(support) is null || !anyWidth && !Fits(beam, support, face))
                 {
                     if (support is not null)
-                        skipped?.Invoke(new(node.Id, beam.Id, !Classic(support) ? $"o apoio {support.Id} não é perfil I nem pilar tubular de catálogo" : $"a viga {beam.Section.Name} não cabe no apoio {support.Section.Name}"));
+                        skipped?.Invoke(new(node.Id, beam.Id, !(face == SupportFace.GirderWeb ? Webbed(support) : Classic(support)) && ConnectionChecks.TubeColumn(support) is null ? $"o apoio {support.Id} não é perfil I{(face == SupportFace.GirderWeb ? " nem U em pé" : " nem pilar tubular")} de catálogo" : $"a viga {beam.Section.Name} não cabe no apoio {support.Section.Name}"));
+                    continue;
+                }
+
+                if (!anyWidth && ConnectionChecks.OffSquare(model, node.Id, support, beam, face) is { } off)
+                {
+                    skipped?.Invoke(new(node.Id, beam.Id, off));
+                    continue;
+                }
+
+                if ((channel || !Classic(support) && face == SupportFace.GirderWeb) && Rigid(beam, node.Id, false))
+                {
+                    skipped?.Invoke(new(node.Id, beam.Id, $"ponta contínua: a ligação {beam.Section.Name} com {support.Section.Name} pronta é a articulada (chapa de cisalhamento); rotule a ponta"));
                     continue;
                 }
 
@@ -926,7 +943,7 @@ public static class ConnectionGenerator
     private static bool Main(IReadOnlyList<Member> other, IReadOnlyList<Member> mine, int node)
     {
         (int, double, int) Key(IReadOnlyList<Member> line) => (line.Count(m => Strong(m, node) is double k && double.IsPositiveInfinity(k)),
-            line.Max(m => ConnectionChecks.Dimension(m, "d") ?? 0), -line.Min(m => m.Id));
+            line.Max(m => WebShape.Of(m)?.Depth ?? 0), -line.Min(m => m.Id));
         return Key(mine).CompareTo(Key(other)) > 0;
     }
 
@@ -937,13 +954,18 @@ public static class ConnectionGenerator
     /// <summary>Ligação clássica: as duas barras em perfil I de catálogo.</summary>
     private static bool Classic(Member m) => ConnectionChecks.Dimension(m, "d") is not null;
 
+    /// <summary>Viga que liga pela alma: perfil I, ou U em pé.</summary>
+    private static bool Webbed(Member m) => WebShape.Of(m) is not null;
+
     /// <summary>
     /// A viga cabe no apoio sem a chapa sobrar: na alma do pilar, a mesa da viga entre as mesas do pilar; na viga
     /// principal, a secundária não mais alta que ela.
     /// </summary>
     private static bool Fits(Member beam, Member support, SupportFace face)
     {
-        double D(Member m, string n) => ConnectionChecks.Dimension(m, n)!.Value;
+        if (ConnectionChecks.TubeColumn(support) is not null)
+            return true;
+        double D(Member m, string n) => WebShape.Of(m) is { } s ? n switch { "d" => s.Depth, "bf" => 2 * s.HalfWidth, "tf" => s.FlangeThickness, _ => s.Web } : ConnectionChecks.Dimension(m, n)!.Value;
         return Fits(n => D(beam, n), n => D(support, n), face);
     }
 
@@ -982,8 +1004,8 @@ public static class ConnectionGenerator
         if (tube.Shape == BraceShape.RectangularTube && Math.Min(w, h) > Math.Sin(10 * Math.PI / 180))
             return $"viga fora do esquadro com a face do pilar tubular {column.Section.Name}; gire o pilar ou modele a ligação";
         double Free(Member m) => ConnectionChecks.TubeFace(column, tube, V(Direction(m, node))) + ConnectionTemplates.Gap;
-        double Half(Member m) => (ConnectionChecks.Dimension(m, "bf") ?? 0) / 2;
-        return beams.FirstOrDefault(b => b != beam && Classic(b) && Math.Abs(Vector3.Dot(d, V(Direction(b, node)))) < 0.9 && Half(beam) > Free(b) && Half(b) > Free(beam)) is { } other
+        double Half(Member m) => WebShape.Of(m)?.HalfWidth ?? 0;
+        return beams.FirstOrDefault(b => b != beam && Webbed(b) && Math.Abs(Vector3.Dot(d, V(Direction(b, node)))) < 0.9 && Half(beam) > Free(b) && Half(b) > Free(beam)) is { } other
             ? $"as mesas das vigas {beam.Section.Name} e {other.Section.Name} se encontram na quina do pilar tubular {column.Section.Name}; use pilar mais largo ou modele a ligação"
             : null;
     }

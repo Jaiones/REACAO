@@ -63,7 +63,7 @@ public static class SlabTypeDesign
 
     /// <summary>
     /// Cortante numa nervura (13.2.4.2 com 19.4.1): pelo critério de laje, VSd ≤ VRd1 com bw a menor largura da nervura e sem estribo;
-    /// pelo de viga, VSd/VRd2 do modelo I com os estribos de <c>AswPerS</c>. <paramref name="vdPerRib"/> é a cortante de
+    /// pelo de viga, VSd/VRd2 do modelo I com os estribos de <c>AswPerS</c>. Acima de 65 cm a nervura que não passa como laje vai como viga. <paramref name="vdPerRib"/> é a cortante de
     /// uma nervura e <paramref name="as1"/> a armadura de tração ancorada da nervura.
     /// </summary>
     public static (double Utilization, RibShearCheck Mode, double? AswPerS) RibShear(SlabSystem system, double d, double vdPerRib,
@@ -73,8 +73,10 @@ public static class SlabTypeDesign
         var mode = SlabGeometry.Ribbed(s, bw, hf).Shear;
         bw = MinimumWidth(system)!.Value;
         var vd = Math.Abs(vdPerRib);
-        if (mode == RibShearCheck.AsSlab)
-            return (vd / SlabShear.VRd1(bw, d, as1, concrete), mode, null);
+        if (mode == RibShearCheck.AsSlab && vd / SlabShear.VRd1(bw, d, as1, concrete) is var slab && (slab <= 1 || s <= 0.65))
+            return (slab, mode, null);
+        // De 65 a 90 cm a regra de laje é uma permissão (13.2.4.2 b): quando ela não passa, a nervura é viga, com estribos.
+        mode = RibShearCheck.AsBeam;
         var beam = BeamShear.ModelI(bw, d, vd, concrete);
         return (vd / beam.VRd2, mode, beam.AswPerS);
     }

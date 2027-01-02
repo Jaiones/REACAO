@@ -59,6 +59,12 @@ public static class ConnectionTemplates
         var face = ConnectionChecks.TubeColumn(support) is { } tube ? ConnectionChecks.TubeFace(support, tube, ConnectionGeometry.Frame(model, c.Node, new PartPlacement(beam.Id, 0, 0, 0, PartPlane.XY)).U)
             : (c.Face == SupportFace.ColumnFlange ? ConnectionChecks.Dimension(support, "d") : ConnectionChecks.Dimension(support, "tw")) / 2 ?? 0;
         var tw = ConnectionChecks.Dimension(beam, "tw") ?? 0;
+        var shape = WebShape.Of(beam);
+        if (c.Face == SupportFace.GirderWeb && WebShape.Of(support) is { Channel: true } girder)
+        {
+            face = girder.Facing(model, c.Node, support, beam).Face;
+        }
+
         var b = beam.Id;
         var s = support.Id;
 
@@ -79,11 +85,12 @@ public static class ConnectionTemplates
         {
             ShearPlateConnection p => new ConnectionOperation[]
             {
-                new CutOperation(1, b, face + gap),
-                // Chapa encostada num lado da alma (normal −y local: espessura para fora da alma).
+                // Alma da principal U além do eixo dela: a viga passa do nó.
+                face + gap >= 0 ? new CutOperation(1, b, face + gap) : new ExtendOperation(1, b, -(face + gap)),
+                // Chapa encostada num lado da alma (normal −y local: espessura para fora da alma); nas costas do U, para o lado delas.
                 Rectangle(2, face, face + p.Plate.Width, -p.Plate.Height / 2, p.Plate.Height / 2, p.Plate.Thickness, p.Plate.Steel,
-                    new PartPlacement(b, 0, -tw / 2, 0, PartPlane.XZ)),
-                new BoltOperation(3, p.Bolts, new PartPlacement(b, face + p.Plate.Width - p.Bolts.EndDistance - (p.Bolts.Columns - 1) * p.Bolts.Gauge / 2, 0, 0, PartPlane.XZ), new[] { 2, -b }),
+                    new PartPlacement(b, 0, shape is { Channel: true } u ? u.Back + (u.Back > 0 ? p.Plate.Thickness : 0) : -tw / 2, 0, PartPlane.XZ)),
+                new BoltOperation(3, p.Bolts, new PartPlacement(b, face + p.Plate.Width - p.Bolts.EndDistance - (p.Bolts.Columns - 1) * p.Bolts.Gauge / 2, shape is { Channel: true } v ? v.Back : 0, 0, PartPlane.XZ), new[] { 2, -b }),
                 new WeldOperation(4, 2, s, true, p.Weld),
             },
             EndPlateConnection p => new ConnectionOperation[]
@@ -117,7 +124,7 @@ public static class ConnectionTemplates
             && Vector3.Dot(BracingTemplates.Direction(m, c.Node), BracingTemplates.Direction(support, c.Node)) < -0.99))
         {
             // Viga de borda na ponta do balanço: a alma segue até cobrir a mesa da viga e as cantoneiras.
-            var reach = Math.Max((ConnectionChecks.Dimension(beam, "bf") ?? 0) / 2, c is DoubleAngleConnection l ? tw / 2 + l.Angles.LegOnSupport : 0);
+            var reach = Math.Max(shape?.HalfWidth ?? 0, c is DoubleAngleConnection l ? tw / 2 + l.Angles.LegOnSupport : 0);
             ops = [.. ops, new ExtendOperation(ops.Max(o => o.Id) + 1, s, reach + Gap)];
         }
 

@@ -40,6 +40,12 @@ public static class ConnectionLibrary
                 continue;
             }
 
+            if (kind != ConnectionKind.ShearPlate && model.Members.FirstOrDefault(m => m.Id == supportedMember) is { } channel && WebShape.Of(channel) is { Channel: true })
+            {
+                options.Add(new(kind, false, "a viga U só liga pelas costas da alma, em chapa de cisalhamento", null, null));
+                continue;
+            }
+
             SteelConnection c = kind switch
             {
                 ConnectionKind.DoubleAngle => ConnectionDefaults.DoubleAngle(model, id, node, supportingMember, supportedMember, face),

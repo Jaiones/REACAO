@@ -67,7 +67,7 @@ public static class ConnectionSizing
     private static SteelConnection? Taller(StructuralModel model, SteelConnection c)
     {
         var beam = model.Members.FirstOrDefault(m => m.Id == c.SupportedMember);
-        if (beam is null || ConnectionChecks.Dimension(beam, "d") is not { } d || ConnectionChecks.Dimension(beam, "tf") is not { } tf)
+        if (beam is null || WebShape.Of(beam) is not { Depth: var d, FlangeThickness: var tf })
         {
             return null;
         }

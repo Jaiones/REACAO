@@ -80,4 +80,23 @@ public class SlabTypeDesignTests
         Assert.Equal(RibShearCheck.AsBeam, beam.Mode);
         Assert.Equal(10 / BeamShear.ModelI(0.10, 0.22, 10, c).VRd2, beam.Utilization, 12);
     }
+
+    [Fact]
+    public void WideRibsThatFailTheSlabRuleAreBeamsWithStirrups()
+    {
+        // NBR 6118:2023, 13.2.4.2 b: entre 65 e 90 cm, com nervura acima de 12 cm, a regra de laje é permitida, não obrigatória.
+        // Sem isso, alargar a nervura de 12 para 12,5 cm reprovava a laje.
+        var c = new ConcreteDesignParameters(30);
+        var system = Ribbed with { RibSpacing = 0.80, RibWidth = 0.125 };
+        var slab = SlabShear.VRd1(0.125, 0.22, 1.0e-4, c);
+        Assert.Equal((RibShearCheck.AsSlab, null), SlabTypeDesign.RibShear(system, 0.22, 0.99 * slab, 1.0e-4, c) is var low ? (low.Mode, low.AswPerS) : default);
+
+        var high = SlabTypeDesign.RibShear(system, 0.22, 2 * slab, 1.0e-4, c);
+        var beam = BeamShear.ModelI(0.125, 0.22, 2 * slab, c);
+        Assert.Equal((RibShearCheck.AsBeam, beam.AswPerS), (high.Mode, high.AswPerS));
+        Assert.Equal(2 * slab / beam.VRd2, high.Utilization, 12);
+
+        // Até 65 cm a regra é a de laje, e a nervura que não passa reprova.
+        Assert.Equal(2, SlabTypeDesign.RibShear(Ribbed with { RibSpacing = 0.65, RibWidth = 0.125 }, 0.22, 2 * slab, 1.0e-4, c).Utilization, 9);
+    }
 }

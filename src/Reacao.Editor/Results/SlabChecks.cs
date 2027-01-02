@@ -1098,7 +1098,7 @@ public static partial class SlabChecks
         if (count == 0)
         {
             var (shearY, _, aswY) = SlabTypeDesign.RibShear(sys, y.Steel!.D, Math.Max(vy, pulledVy), Math.Max(y.Steel.AsPositive, 1e-6), concrete);
-            (shear, aswPerS) = (Math.Max(shear, shearY), aswPerS is { } ax && aswY is { } ay ? Math.Max(ax, ay) : aswPerS);
+            (shear, aswPerS) = (Math.Max(shear, shearY), aswPerS is { } ax && aswY is { } ay ? Math.Max(ax, ay) : aswPerS ?? aswY);
         }
         var (solidOk, solidAs, solidAsBottom) = (true, 0.0, 0.0);
         var solidM = Math.Max(solidTop, solidBottom);
