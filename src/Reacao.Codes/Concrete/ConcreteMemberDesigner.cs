@@ -690,9 +690,11 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             .Where(x => x.Detail is not null).ToList();
         (double As, double D, bool Adopted) Steel(bool positive)
         {
-            // Com o centro das barras adotadas, camada por camada.
-            if (details.Select(x => (x.Detail, Bars: positive ? x.Detail.Bottom : x.Detail.Top, x.Cross)).Where(x => x.Bars?.Area > 0).OrderByDescending(x => x.Bars!.Area).FirstOrDefault() is { Bars: { } adopted } one)
-                return (adopted.Area, h - Detailing.BeamDetailing.FaceEdge(adopted, b, one.Detail.Cover, one.Detail.Stirrups.Diameter, one.Detail.Aggregate, positive ? 0 : one.Detail.VibratorGap) - one.Cross, true);
+            // A maior armadura adotada no vão, com o centro dela camada por camada; no empate, a de menor altura útil.
+            if (details.Select(x => (Bars: positive ? x.Detail.Bottom : x.Detail.Top, x.Detail, x.Cross)).Where(x => x.Bars?.Area > 0)
+                    .Select(x => (x.Bars!.Area, D: h - x.Cross - Detailing.BeamDetailing.FaceEdge(x.Bars, b, x.Detail.Cover, x.Detail.Stirrups.Diameter, x.Detail.Aggregate, positive ? 0 : x.Detail.VibratorGap)))
+                    .OrderByDescending(x => x.Area).ThenBy(x => x.D).ToList() is [var most, ..])
+                return (most.Area, most.D, true);
             var md = Math.Abs(moments.Where(x => Math.Sign(x) == (positive ? 1 : -1)).DefaultIfEmpty(0).MaxBy(Math.Abs));
             return (FlangedFlexure(flange, positive, b, h, d, edge, md, concrete).As, d, false);
         }

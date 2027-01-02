@@ -41,10 +41,10 @@ public class SlabOffBeamAxisTests
     private static double At((AnalysisModel Analysis, AnalysisResult Result) r, double x, double y) =>
         -r.Result.Displacement(r.Analysis.Model.Shells.SelectMany(s => s.Nodes).MinBy(n => Math.Pow(n.X - x, 2) + Math.Pow(n.Y - y, 2))!.Id).Uz * 1000;
 
-    private static (AnalysisModel Analysis, AnalysisResult Result) Gap(double gap)
+    private static (AnalysisModel Analysis, AnalysisResult Result) Gap(double gap, double width = 0.2, double mesh = 0.5)
     {
-        var m = Frame(6, 6, Rect(0.2, 0.5));
-        m.SetPlate(new Plate(1, [new(gap, gap, 0), new(6 - gap, gap, 0), new(6 - gap, 6 - gap, 0), new(gap, 6 - gap, 0)], 0.12, C40, 0.5));
+        var m = Frame(6, 6, Rect(width, 0.5));
+        m.SetPlate(new Plate(1, [new(gap, gap, 0), new(6 - gap, gap, 0), new(6 - gap, 6 - gap, 0), new(gap, 6 - gap, 0)], 0.12, C40, mesh));
         return Run(m);
     }
 
@@ -60,6 +60,15 @@ public class SlabOffBeamAxisTests
         Assert.Equal(1, At(near, 3, 0) / At(exact, 3, 0), Math.Abs(gap) < 0.05 ? 0.005 : 0.15);
         Assert.Equal(1, At(near, 3, 3) / At(exact, 3, 3), Math.Abs(gap) < 0.05 ? 0.005 : 0.15);
         Assert.Equal(Math.Abs(gap) > 0.05, near.Analysis.Notes.Any(n => n.Contains("trechos rígidos")));
+    }
+
+    /// <summary>Viga de 60 cm com a borda da laje na face e malha de 30 cm: a borda a mais de meia malha do eixo ficava solta dela.</summary>
+    [Fact]
+    public void Slab_edge_on_the_face_of_a_wide_beam_is_tied_with_a_fine_mesh()
+    {
+        var (exact, near) = (Gap(0, 0.6, 0.3), Gap(0.3, 0.6, 0.3));
+        Assert.Equal(1, At(near, 3, 0) / At(exact, 3, 0), 0.25);
+        Assert.Contains(near.Analysis.Notes, n => n.Contains("trechos rígidos"));
     }
 
     private static (AnalysisModel Analysis, AnalysisResult Result) Tilt(double off, double mesh = 0.5)
