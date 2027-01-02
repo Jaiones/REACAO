@@ -1,0 +1,1 @@
+- Gerador de galpão: com inclinação abaixo de 5 %, campo de intensidade de chuva e verificação de empoçamento da NBR 6120:2019, Anexo D, no resumo (viga do pórtico e terça como secundário); vazio segue só com o aviso (frente Catálogo, 02/01/2027).
