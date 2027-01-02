@@ -1,0 +1,1 @@
+- Motor: grelha fissurada converge com a fissura que não fecha e calcula só a rigidez de cada viga nas voltas (#PR).
