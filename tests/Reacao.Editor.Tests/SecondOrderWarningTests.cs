@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Reacao.Codes.Stability;
 using Reacao.Core.Model;
+using Reacao.Editor.Catalog;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
 using Reacao.Solver;
@@ -13,7 +14,7 @@ namespace Reacao.Editor.Tests;
 // Pórtico de um andar com pilares engastados (h = 4 m, vão 6 m), P em cada topo e H = 10 kN no topo esquerdo. Sem laje,
 // vale o maior deslocamento entre os topos dos pilares, e o andar é pórtico (R_s = 1 − 0,15 = 0,85, C.2.3):
 // B2 = 1 / (1 − u/h · 2P / (H · R_s)), a estimativa de u₂/u₁ que a P-Delta confirma.
-public sealed class SecondOrderWarningTests
+public sealed class SecondOrderWarningTests(ITestOutputHelper output)
 {
     private static ModelDocument Portal(double p)
     {
@@ -92,22 +93,36 @@ public sealed class SecondOrderWarningTests
         Assert.Equal(soft, Ux(manual, "ELU"), 1e-6 * Math.Abs(soft));
     }
 
+    // Pórtico rotulado preso só por um X de tirantes; aço e perfis do catálogo na troca de perfis.
+    private static ModelDocument Braced(double p, Section rod, Section? column = null)
+    {
+        var m = ModelBridge.ToModel(Portal(p));
+        var steel = column is null ? m.GetMember(1).Material : new Material("ASTM A572 Gr.50", 200e6, 0, 77e6) { Kind = MaterialKind.Steel };
+        foreach (var i in new[] { 1, 2, 3 })
+            m.ReplaceMember(new Member(i, m.GetMember(i).Start, m.GetMember(i).End, column ?? m.GetMember(i).Section, steel));
+        foreach (var i in new[] { 1, 2 })
+            m.ReplaceMember(m.GetMember(i).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
+        foreach (var (id, a, b) in new[] { (4, 1, 4), (5, 2, 3) })
+            m.AddMember(new Member(id, m.GetNode(a), m.GetNode(b), rod, steel, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly, Design = new MemberDesign { Role = MemberRole.Brace, Pretensioned = true } });
+        foreach (var n in new[] { 3, 4 })
+            m.AddSupport(new Support(m.GetNode(n), [false, true, false, true, false, true]));
+        // O mesmo caso para o outro lado, para os dois tirantes trabalharem.
+        var back = new LoadCase("F−");
+        foreach (var n in new[] { 3, 4 })
+            back.Add(new NodalLoad(m.GetNode(n), Fx: n == 4 ? -10 : 0, Fz: -p));
+        m.AddLoadCase(back);
+        m.AddCombination("ELU−", (back, 1.0));
+        return ModelBridge.FromModel(m);
+    }
+
     /// <summary>
-    /// Pórtico rotulado preso só por um X de tirantes: a carga vertical sozinha é mecanismo, e o u₁ vem da combinação inteira
-    /// como caso único. Sem isso o B2 saía do deslocamento de 2ª ordem.
+    /// A carga vertical sozinha é mecanismo, e o u₁ vem da combinação inteira como caso único. Sem isso o B2 saía do
+    /// deslocamento de 2ª ordem.
     /// </summary>
     [Fact]
     public void Tie_rods_measure_the_sway_against_the_whole_first_order_combination()
     {
-        var m = ModelBridge.ToModel(Portal(300));
-        for (var i = 1; i <= 2; i++)
-            m.ReplaceMember(m.GetMember(i).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
-        var rod = new Section("tirante", 3e-4, 1e-8, 1e-8, 1e-8);
-        m.AddMember(new Member(4, m.GetNode(1), m.GetNode(4), rod, m.GetMember(1).Material, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
-        m.AddMember(new Member(5, m.GetNode(2), m.GetNode(3), rod, m.GetMember(1).Material, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
-        foreach (var n in new[] { 3, 4 })
-            m.AddSupport(new Support(m.GetNode(n), [false, true, false, true, false, true]));
-        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken, secondOrder: true);
+        var set = AnalysisRunner.Run(Braced(300, new Section("tirante", 3e-4, 1e-8, 1e-8, 1e-8)), 1, TestContext.Current.CancellationToken, secondOrder: true);
         var state = set.States.Single(s => s.Name == "ELU").State!;
         var first = CombinationAnalysis.RunAsSingleCase(set.Model!, set.Model!.Combinations[0]);
         // O andar anda com a viga, que encurta 0,7 % do deslocamento entre os dois topos.
@@ -115,6 +130,29 @@ public sealed class SecondOrderWarningTests
         Assert.Equal(first.Displacement(3).Ux, drift.Drift, 0.01 * first.Displacement(3).Ux);
         Assert.Equal(state.Displacement(3).Ux, drift.SecondOrderDrift!.Value, 0.01 * state.Displacement(3).Ux);
         Assert.Null(set.Reduced);
+    }
+
+    /// <summary>
+    /// O tirante mais leve que aguenta os 10 kN deixa o pórtico com grande deslocabilidade (NBR 8800:2024, 4.10.4); a troca
+    /// para no primeiro que traz u₂/u₁ a 1,55 ou menos, com a rigidez a 80 %.
+    /// </summary>
+    [Fact]
+    public void Lightest_rods_do_not_leave_the_frame_with_large_sway()
+    {
+        var doc = Braced(900, ShedSweepTests.S("Redondo 12,00"), ShedSweepTests.S("W 200 x 46,1"));
+        var choice = Assert.Single(GroupOptimizer.Run(doc, [new OptimizeGroup("tirantes", [4, 5])], secondOrder: true, cancellationToken: TestContext.Current.CancellationToken).Groups);
+        Assert.True(choice.Ok, choice.Reason);
+        SwayClass ClassWith(Section rod)
+        {
+            var set = AnalysisRunner.Run(Braced(900, rod, ShedSweepTests.S("W 200 x 46,1")), 1, TestContext.Current.CancellationToken, secondOrder: true);
+            if (set.States.SingleOrDefault(s => s.Name == "ELU")?.State is not { } state)
+                return SwayClass.Large; // instável em 2ª ordem
+            return GlobalStability.Sway(StoreyBuilder.For(set, 0)("ELU", state)!.Drifts, set.Reduced is not null).Class;
+        }
+
+        output.WriteLine(choice.After);
+        Assert.NotEqual(SwayClass.Large, ClassWith(choice.Section));
+        Assert.Equal(SwayClass.Large, ClassWith(ShedSweepTests.S("Redondo 9,53")));
     }
 
     [Fact]

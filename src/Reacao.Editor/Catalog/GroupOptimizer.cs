@@ -248,6 +248,12 @@ public static class GroupOptimizer
         var frame = work.Select(w => w.Group.Members.All(id => document.Members[id] is { RollAngle: 0 } m && (m.Design?.Role == MemberRole.Column
             || m.Design?.Role == MemberRole.Beam && m.ConnectionAtStart.My != 0 && m.ConnectionAtEnd.My != 0))).ToArray();
         var minInertia = new double[work.Count];
+        // Grande deslocabilidade (NBR 8800:2024, 4.10.4): a diagonal atende à força e mesmo assim deixa o prédio mole. Quem
+        // segura cada direção são as diagonais dela; sem diagonal, o pórtico.
+        var minArea = new double[work.Count];
+        var bracing = work.Select(w => w.Group.Members.Select(id => document.Members[id]).ToList()).Select(g => new[] { 0, 1 }.Select(axis => g.Any(m =>
+            (m.Design?.Role == MemberRole.Brace || m.AxialLimit == AxialLimit.TensionOnly) && Math.Abs(m.End.Z - m.Start.Z) > 0.2 * m.Length
+            && Math.Abs(axis == 0 ? m.End.X - m.Start.X : m.End.Y - m.Start.Y) > 0.2 * m.Length)).ToArray()).ToArray();
         // Viga que não passa entre as mesas do pilar, ou mais alta que a viga que a apoia, fica sem ligação: os encontros dizem
         // que perfis cabem juntos (num prédio de 6 pavimentos, 120 ligações ficavam sem modelo pronto).
         var tight = ConnectionGenerator.TightJunctions(ModelBridge.ToModel(document)).Select(j => (Beam: Index(j.Beam), Support: Index(j.Support), j.Face))
@@ -311,10 +317,24 @@ public static class GroupOptimizer
                 firstForces ??= forces;
             var model = ModelBridge.ToModel(current);
             drift = driftRatio is { } n ? Drift(model, raw, n, DriftCombinations(model)) : null;
+            var stiffer = raw is ResultDesignForces solved ? MaterialImperfection.StiffnessNeeded(solved.Set) : null;
             raw = null; // só o forces segura o cálculo daqui em diante, e ele se solta (Whole)
             for (var i = 0; i < work.Count; i++)
                 // shortcut: deslocamento ∝ 1/I com pilares e vigas mudando juntos; a análise seguinte confere.
                 minInertia[i] = frame[i] && drift is { } r ? Make(chosen[i], work[i].Axis, document.Members[work[i].Group.Members[0]].Section)!.InertiaY * r : 0;
+            for (var i = 0; i < work.Count; i++)
+            {
+                minArea[i] = 0;
+                for (var axis = 0; stiffer is not null && axis < 2; axis++)
+                {
+                    var own = Make(chosen[i], work[i].Axis, document.Members[work[i].Group.Members[0]].Section)!;
+                    if (bracing[i][axis])
+                        minArea[i] = Math.Max(minArea[i], own.Area * stiffer[axis]);
+                    else if (frame[i] && !bracing.Any(b => b[axis]))
+                        minInertia[i] = Math.Max(minInertia[i], own.InertiaY * stiffer[axis]);
+                }
+            }
+
             lastForces = forces;
             // Nós soldados de tubo que atendem com os perfis de antes: a troca não pode fazê-los reprovar.
             passingJoints ??= tubes ? TubeJoints.Check(model, forces, remedies: false).Where(j => j.Calculated <= 1).GroupBy(j => j.Node).ToDictionary(g => g.Key, g => g.First()) : [];
@@ -338,7 +358,7 @@ public static class GroupOptimizer
                 for (var k = 0; k < pool.Count && !ok[i]; k += batch)
                 {
                     var tried = pool.Skip(k).Take(batch).Where(p => !rejected[i].Contains(p.Designation) && demand.Fits(p, axis, like) && !(Outer(p) > cap + 1e-6)
-                            && !(Outer(p) < minOuter[i] - 1e-6) && InJointDomain(p, truss) && Web(p) >= web - 1e-9 && Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9))
+                            && !(Outer(p) < minOuter[i] - 1e-6) && InJointDomain(p, truss) && Web(p) >= web - 1e-9 && Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9) && t.Area >= minArea[i] * (1 - 1e-9))
                         .AsParallel().AsOrdered().WithCancellation(cancellationToken)
                         .Select(p => (p, Results: Screened(current, group.Members, p, axis, forces, designer, leads, i, cancellationToken)))
                         .Select(x => (x.p, x.Results, Ok: x.Results.Count == group.Members.Count && x.Results.All(Passes))).ToList();
