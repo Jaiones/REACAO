@@ -1,1 +1,2 @@
 - [x] Perfis compostos soldados (NBR 8800:2024, Tabela 9): a solda contínua da platabanda, das chapas laterais e do U de capa da viga de rolamento passa a ser verificada ao fluxo V·Q/I, com a perna a usar em nota. Emenda com talas: a tala da mesa com A_e até 0,85·A_g (6.5.3).
+- [x] Coluna de dois U ou dois I afastados: presilhas e soldas delas verificadas (EN 1993-1-1:2005, 6.4.3), no lugar da pendência fixa.

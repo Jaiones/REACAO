@@ -894,8 +894,18 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         }
         // Com presilhas ou solda intermitente, 5.3.6.2 só vale com as ligações das pontas soldadas ou com parafusos
         // protendidos; as intermediárias não têm força a resistir na norma (o efeito delas está em 5.3.6.3).
-        if (cap.Buckling is not null && compression.F.N < 0)
-            notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", "Coluna com presilhas (5.3.6.4): a flambagem conta com a rigidez das presilhas, mas elas e as ligações delas não são dimensionadas. Confira cada presilha para a cortante da coluna com enlace (flexão da presilha e ligação aos perfis) e use presilhas nas duas faces, nas pontas e a cada espaçamento informado.", Nbr8800.Ref("5.3.6.4")));
+        if (cap.Battens is { } bt)
+        {
+            var sheared = Max(f => Math.Abs(f.Vy));
+            var n = Math.Max(0, -compression.F.N);
+            if ((n > 0 || Math.Abs(sheared.F.Vy) > 1e-6) && BattenDesign(bt, cap.Compression.Iy, steel, ly, n, Math.Abs(sheared.F.Vy)) is var (battens, welded))
+            {
+                Add("nbr8800.composta.presilhas", "Coluna com presilhas: presilhas e soldas", Nbr8800.Ref("5.3.6.4"), n > 0 ? compression : sheared, battens);
+                notes.Add(welded is { } leg
+                    ? new(CriteriaIssueKind.Note, "COMPOSTA_PRESILHAS", $"Presilhas nas duas faces, nas pontas e a cada espaçamento informado, cada ponta com filete de {(leg * 1e3).ToString("0.#", CultureInfo.InvariantCulture)} mm em toda a altura da presilha (eletrodo E70XX).", Nbr8800.Ref("5.3.6.4"))
+                    : new(CriteriaIssueKind.Note, "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", "Coluna com presilhas (5.3.6.4): o filete só na altura da presilha não leva a cortante e o momento dela. Complete com filetes nas bordas de cima e de baixo e confira a solda à mão com as forças da verificação das presilhas, ou aumente a altura da presilha.", Nbr8800.Ref("5.3.6.4")));
+            }
+        }
         else if (cap.BuiltUp is not null && compression.F.N < 0)
             notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_LIGACAO_PONTAS", "Barra composta verificada por 5.3.6.2: as ligações das pontas entre os perfis devem ser soldadas ou com parafusos protendidos (superfície Classe A ou B), e isso precisa constar no projeto.", Nbr8800.Ref("5.3.6.2")));
 
@@ -1245,8 +1255,69 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         /// <summary>Compressão com N_e de outro procedimento (coluna com presilhas, 5.3.6.4), no lugar de 5.3.5 e 5.3.6.3.</summary>
         public Func<UnbracedLengths, double, CompressionResult>? Buckling { get; init; }
 
+        /// <summary>Presilhas da coluna com enlace; nulo nas outras seções.</summary>
+        public Battens? Battens { get; init; }
+
         /// <summary>Cortante que depende do trecho L_v entre a cortante máxima e a nula (tubo circular, 5.4.3.6): (L_v, V).</summary>
         public Func<double, double?, ShearResult>? ShearBySpan { get; init; }
+    }
+
+    /// <summary>Presilhas nas duas faces: distância entre os centros dos perfis, espaçamento, altura e espessura (m), e a inércia de um perfil no próprio eixo (m⁴).</summary>
+    private sealed record Battens(double Chords, double Spacing, double Height, double Thickness, double ChordInertia)
+    {
+        /// <summary>1/S_v do painel (Timoshenko e Gere, 2.18), 1/kN, com as presilhas das duas faces.</summary>
+        public double Flexibility(CodeSteel steel) => BuiltUpAnalysis.BattenFlexibility(Spacing, Chords, ChordInertia, Inertia, steel.E);
+
+        /// <summary>Inércia das presilhas de um nível, nas duas faces (m⁴).</summary>
+        public double Inertia => 2 * Thickness * Math.Pow(Height, 3) / 12;
+    }
+
+    /// <summary>
+    /// Presilhas da coluna com enlace pela EN 1993-1-1:2005, 6.4.1 e 6.4.3: à cortante da análise soma-se π·M/L, com
+    /// M = N·(L/500)/(1 − N/N_cr − N/S_v), e cada presilha leva a cortante T = V·a/(2·h_0) e o momento T·h_0/2 (pontos de
+    /// inflexão no meio dos painéis e das presilhas). A perna do filete é a menor que serve só na altura da presilha, com o
+    /// momento no centro do perfil, a favor da segurança; nula quando nenhuma serve.
+    /// </summary>
+    private static (CalcStep Step, double? Leg) BattenDesign(Battens b, double inertia, CodeSteel steel, double length, double force, double shear)
+    {
+        var ne = BuiltUpAnalysis.ShearFlexible(Math.PI * Math.PI * steel.E * inertia / (length * length), b.Flexibility(steel)).Value;
+        // Perto de N_e a compressão já reprova; o teto só evita a divisão por zero.
+        var initial = force * length / 500 / Math.Max(1 - force / ne, 0.01);
+        var v = shear + Math.PI * initial / length;
+        var t = v * b.Spacing / (2 * b.Chords);
+        var m = t * b.Chords / 2;
+        var mrd = steel.Fy * b.Thickness * b.Height * b.Height / 6 / Nbr8800.GammaA1;
+        var plate = Nbr8800Connections.ElementShear(b.Thickness * b.Height, b.Thickness * b.Height, steel, t);
+        var u = Math.Max(m / mrd, t / plate.Resistance);
+        var step = new CalcStep
+        {
+            Id = "nbr8800.composta.presilhas",
+            Title = "Coluna com presilhas: cada presilha",
+            Formula = "V = V_Sd + π·M/L, M = N·(L/500)/(1 − N/N_e); T = V·a/(2·h_0), M_p = T·h_0/2 ≤ f_y·t·h²/(6·γ_a1)",
+            Symbols =
+            [
+                new("N", force, "kN", "maior compressão"), new("N_e", ne, "kN", "flambagem no eixo das presilhas"), new("V_Sd", shear, "kN", "maior cortante no plano das presilhas"),
+                new("V", v, "kN", "cortante da coluna com enlace"), new("a", b.Spacing, "m", "espaçamento das presilhas"), new("h_0", b.Chords, "m", "distância entre os centros dos perfis"),
+                new("T", t, "kN", "cortante em cada presilha"), new("M_p", m, "kN·m", "momento em cada presilha"), new("M_Rd", mrd, "kN·m", "presilha no regime elástico"),
+            ],
+            Value = m,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("5.3.6.4"),
+            Comment = "Forças nas presilhas pela EN 1993-1-1:2005, 6.4.1 e 6.4.3; a NBR 8800 pede análise, sem dar a expressão.",
+            Verdict = new TrailVerdict(u <= 1 + 1e-9, u),
+        };
+        step.Add(plate.Trail);
+        // Filete em linha na altura h: T/h ao longo dele e 6·M_p/h² na ponta, atravessado.
+        var q = Math.Sqrt(Math.Pow(t / b.Height, 2) + Math.Pow(6 * m / (b.Height * b.Height), 2));
+        double leg = Nbr8800Connections.MinFilletLeg(b.Thickness), max = Math.Max(leg, Nbr8800Connections.MaxFilletLeg(b.Thickness));
+        while (Nbr8800Connections.FilletWeld(leg, 1, 485e3).Resistance < q && leg < max - 1e-9)
+            leg = Math.Min(leg + 0.001, max);
+        var weld = Nbr8800Connections.FilletWeld(leg, 1, 485e3, force: q);
+        if (weld.Resistance < q)
+            return (step, null);
+        weld.Trail.Comment = "Filete só na altura da presilha, por metro: F = √((T/h)² + (6·M_p/h²)²).";
+        step.Add(weld.Trail);
+        return (step, leg);
     }
 
     /// <summary>Seção composta que a fachada verifica: resistências pelo comprimento e área bruta.</summary>
@@ -1269,11 +1340,11 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// presilhas) pela deformação por cisalhamento do painel (<see cref="BuiltUpAnalysis"/>), N_e no outro eixo e por
     /// torção como seção cheia; χ e N_c,Rd por 5.3.2 a 5.3.4.
     /// </summary>
-    private static CompressionResult BattenedColumn(CompressionSection s, CodeSteel steel, UnbracedLengths l, double force, double spacing, double chordDistance, double chordInertia, double battenInertia)
+    private static CompressionResult BattenedColumn(CompressionSection s, CodeSteel steel, UnbracedLengths l, double force, Battens b)
     {
         var nex = Math.PI * Math.PI * steel.E * s.Ix / (l.Lx * l.Lx);
         var ney0 = Math.PI * Math.PI * steel.E * s.Iy / (l.Ly * l.Ly);
-        var gamma = BuiltUpAnalysis.BattenFlexibility(spacing, chordDistance, chordInertia, battenInertia, steel.E);
+        var gamma = b.Flexibility(steel);
         var shear = BuiltUpAnalysis.ShearFlexible(ney0, gamma);
         var nez = (Math.PI * Math.PI * steel.E * s.Cw / (l.Lz * l.Lz) + steel.G * s.J) / (s.R0 * s.R0);
         var (ne, mode) = new[] { (nex, "flexão em x"), (shear.Value, "flexão no eixo das presilhas"), (nez, "torção") }.MinBy(t => t.Item1);
@@ -1284,9 +1355,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             Formula = "N_e = min(N_ex; N_e0,y/(1 + N_e0,y·γ1); N_ez), γ1 = a²/(24·E·I1) + a·b/(12·E·I_b)",
             Symbols =
             [
-                new("N_ex", nex, "kN", "flexão no eixo sem presilhas"), new("a", spacing, "m", "espaçamento das presilhas"),
-                new("b", chordDistance, "m", "distância entre os eixos dos perfis"), new("I1", chordInertia, "m⁴", "inércia de um perfil no próprio eixo"),
-                new("I_b", battenInertia, "m⁴", "presilhas de um nível, nas duas faces"), new("γ1", gamma, "1/kN", "flexibilidade do painel"),
+                new("N_ex", nex, "kN", "flexão no eixo sem presilhas"), new("a", b.Spacing, "m", "espaçamento das presilhas"),
+                new("b", b.Chords, "m", "distância entre os eixos dos perfis"), new("I1", b.ChordInertia, "m⁴", "inércia de um perfil no próprio eixo"),
+                new("I_b", b.Inertia, "m⁴", "presilhas de um nível, nas duas faces"), new("γ1", gamma, "1/kN", "flexibilidade do painel"),
                 new("N_ez", nez, "kN", "torção"),
             ],
             Value = ne,
@@ -1616,7 +1687,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 {
                     Elements = [new PlateElement("mesa", u.Bf, u.Tf, PlateGroup.AL4, 4), new PlateElement("alma", one.H, u.Tw, PlateGroup.AA2, 2)],
                 };
-                var chords = 2 * u.Bf + gap - 2 * p.CentroidX;
+                var battens = new Battens(2 * u.Bf + gap - 2 * p.CentroidX, spacing!.Value, Mm(nameof(CompositeData.BattenHeight)), Mm(nameof(CompositeData.BattenThickness)), p.Iy);
                 return new((steel, _) => new(compression,
                     (lb, cb, m, _) => Twice(Nbr8800Flexure.Resistance(one, steel, lb, cb, m / 2), m),
                     m => Twice(new[] { false, true }.Select(w => Nbr8800FlexureShapes.MinorAxis(one, steel, w, m / 2)).MinBy(f => f.Resistance)!, m),
@@ -1624,8 +1695,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     new("nbr8800.cortante.mesas", "Cortante nas mesas", v => TwiceShear(Nbr8800Shear.MinorAxis(one, steel, v / 2), v)))
                 {
                     BuiltUp = BuiltUp(BuiltUpKind.Other, Math.Sqrt(Math.Min(p.Ix, p.Iy) / p.Area)),
-                    Buckling = (l, n) => BattenedColumn(compression, steel, l, n, spacing!.Value, chords, p.Iy,
-                        2 * Mm(nameof(CompositeData.BattenThickness)) * Math.Pow(Mm(nameof(CompositeData.BattenHeight)), 3) / 12),
+                    Battens = battens,
+                    Buckling = (l, n) => BattenedColumn(compression, steel, l, n, battens),
                 }, section.Area);
             }
 
@@ -1674,6 +1745,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 {
                     Elements = [new PlateElement("mesa", i.Bf / 2, i.Tf, PlateGroup.AL4, 8), new PlateElement("alma", one.H, i.Tw, PlateGroup.AA2, 2)],
                 };
+                var battens = gap > 0 ? new Battens(i.Bf + gap, spacing!.Value, Mm(nameof(CompositeData.BattenHeight)), Mm(nameof(CompositeData.BattenThickness)), p.Iy) : null;
                 return new((steel, _) => new(compression,
                     (lb, cb, m, _) => Twice(Nbr8800Flexure.Resistance(one, steel, lb, cb, m / 2), m),
                     m => Twice(Nbr8800FlexureShapes.MinorAxis(one, steel, moment: m / 2), m),
@@ -1683,8 +1755,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     BuiltUp = BuiltUp(BuiltUpKind.Other, Math.Sqrt(Math.Min(p.Ix, p.Iy) / p.Area)),
                     // Afastados com presilhas: coluna com enlace (5.3.6.4) pelo modelo de cisalhamento de Timoshenko e Gere,
                     // com as presilhas nas duas faces (mesas de cima e de baixo) e a distância entre os eixos dos I.
-                    Buckling = gap > 0 ? (l, n) => BattenedColumn(compression, steel, l, n, spacing!.Value, i.Bf + gap, p.Iy,
-                        2 * Mm(nameof(CompositeData.BattenThickness)) * Math.Pow(Mm(nameof(CompositeData.BattenHeight)), 3) / 12) : null,
+                    Battens = battens,
+                    Buckling = battens is not null ? (l, n) => BattenedColumn(compression, steel, l, n, battens) : null,
                 }, section.Area);
             }
 

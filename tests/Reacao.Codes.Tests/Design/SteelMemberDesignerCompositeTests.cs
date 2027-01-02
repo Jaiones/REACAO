@@ -239,7 +239,18 @@ public class SteelMemberDesignerCompositeTests
         var lambda0 = Math.Sqrt(apart.Area * 345e3 / battened);
         var chi = lambda0 <= 1.5 ? Math.Pow(0.658, lambda0 * lambda0) : 0.877 / (lambda0 * lambda0);
         Assert.Equal(100 / (chi * apart.Area * 345e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 6);
+
+        // Presilhas (EN 1993-1-1:2005, 6.4.1 e 6.4.3): V = V_Sd + π/L·N·(L/500)/(1 − N/N_e), T = V·a/(2·h_0) e T·h_0/2 em cada uma.
+        double Moment(double v) => (v + Math.PI * 100 / 500 / (1 - 100 / battened)) * a / 4;
+        Assert.Equal(Moment(0) / (345e3 * tb * hb * hb / 6 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.composta.presilhas").Utilization, 6);
+        // O filete só nos 50 mm de altura não serve: 6·M_p/h² passa da perna máxima (3 mm). A pendência diz.
         Assert.Contains(r.Notes, n => n.Id == "COMPOSTA_PRESILHAS_DIMENSIONAMENTO" && PendingChecks.IsPending(n));
+
+        // Com a cortante da análise somada, a presilha reprova.
+        var sheared = Check(apart, [new(0, -100, 5, 0, 0, 0, 0), new(4, -100, -5, 0, 0, 0, 0)]);
+        var batten = sheared.Checks.Single(c => c.Id == "nbr8800.composta.presilhas");
+        Assert.Equal(Moment(5) / (345e3 * tb * hb * hb / 6 / 1.10), batten.Utilization, 6);
+        Assert.False(batten.Ok);
 
         mm.Remove("BattenHeight");
         var noData = Composite("W 200 x 46,1", CompositeArrangement.DoubleBox, CompositeConnection.BattenPlates, new CompositeData { Separation = gap * 1e3, BattenSpacing = a * 1e3 }, mm);
@@ -281,6 +292,12 @@ public class SteelMemberDesignerCompositeTests
         var r = Check(apart, [new(0, -100, 0, 0, 0, 0, 0), new(4, -100, 0, 0, 0, 0, 0)]);
         Assert.Equal(100 / (chi * apart.Area * 345e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 6);
         Assert.Contains(r.Checks, c => c.Id == "nbr8800.composta.espacamento");
+
+        // Presilha de 120 mm: o filete mínimo de 5 mm (Tabela 11, chapa de 8 mm) na altura dela leva T e M_p; sem pendência.
+        var (t, m) = (Math.PI * 100 / 500 / (1 - 100 / battened) * a / (2 * b), Math.PI * 100 / 500 / (1 - 100 / battened) * a / 4);
+        Assert.True(Math.Sqrt(Math.Pow(t / hb, 2) + Math.Pow(6 * m / (hb * hb), 2)) < 0.6 * Math.Sqrt(0.5) * 0.005 * 485e3 / 1.35);
+        Assert.Contains(r.Notes, n => n.Id == "COMPOSTA_PRESILHAS" && n.Message.Contains("filete de 5 mm"));
+        Assert.DoesNotContain(r.Notes, n => n.Id == "COMPOSTA_PRESILHAS_DIMENSIONAMENTO");
 
         // Flexão: dois U, cada um com metade do momento e a sua FLT.
         var one = new Reacao.Codes.Nbr.ISection(u.D, u.Bf, u.Tf, u.Tw, u.D - 2 * u.Tf - 2 * u.RootRadius, q.Area, q.Ix, q.Iy, q.J, q.Wx, q.Zx, Channel: true);

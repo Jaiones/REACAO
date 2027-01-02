@@ -74,7 +74,7 @@ public static class PendingReasons
         ["VIGA_ROTULADA_NO_EIXO"] = U("Leve a rótula da viga até o ponto de apoio pela excentricidade da ponta da barra, considerada no cálculo, ou digite o momento no nó, e calcule de novo."),
         ["NO_ABRINDO"] = D("Confira o canto de cobertura que abre: as barras inclinadas da nota, ancoradas na viga e no pilar, e a barra de baixo da viga fechada em laço dentro do nó."),
         ["VIGA_PARALELA_VIGOTA"] = D("Some à viga, como carga em linha, a faixa de laje indicada na nota, ou confira que ela tem folga para isso."),
-        ["COMPOSTA_PRESILHAS_DIMENSIONAMENTO"] = U("Dimensione as presilhas e suas ligações à mão."),
+        ["COMPOSTA_PRESILHAS_DIMENSIONAMENTO"] = U("Complete a solda das presilhas e confira à mão."),
         ["COMPOSTA_FLUXO_CISALHAMENTO"] = U("Confira o fluxo de cisalhamento nas presilhas ou na solda intermitente."),
         ["MADEIRA_LIGACAO_ESPACAMENTOS"] = D("Informe espaçamentos e bordas dos pinos da ligação de madeira."),
         ["MADEIRA_AREA_LIQUIDA_PENDENTE"] = D("Informe os dados da ligação na ponta para a área líquida da madeira."),
