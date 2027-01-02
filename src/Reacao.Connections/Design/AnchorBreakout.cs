@@ -134,11 +134,12 @@ internal static class AnchorBreakout
     /// se ancoram dos dois lados do cone. A barra mais afastada que conta fica a 0,5·h_ef do chumbador e cruza o cone
     /// (1,5 : 1) a 2/3·h_ef do topo: acima, ℓ_b,nec reta até o topo menos o cobrimento; abaixo, ℓ_b,nec com gancho até o
     /// pé da barra, na malha da sapata (NBR 6118:2023, 9.4.2.5). Daí sai a faixa de h_ef do chumbador. Barras do pilarete
-    /// pela mínima de <see cref="FoundationDesigner.PedestalBars"/>, como no pacote de barras; conta só a face com menos barras.
+    /// pela mínima; conta só a face com menos barras.
+    /// shortcut: com momento ou tração grandes a verificação PILARETE pode adotar mais barras, e esta conta não as vê; ler as adotadas quando o arranjo maior passar a ser comum.
     /// </summary>
     internal static CalcStep Suspension(StructuralModel model, Foundation f, double hp, double hef, double tension, double cone, double ap, double bp)
     {
-        var bars = FoundationDesigner.PedestalBars(ap, bp, f.Cover, []).Bars;
+        var bars = FoundationDesigner.PedestalBars(ap, bp, f.Cover, f.Fck, hp, []).Bars;
         var phi = bars.Diameter;
         var face = 2 + Math.Min(bars.AlongA, bars.AlongB);
         var provided = face * Math.PI * phi * phi / 4;
