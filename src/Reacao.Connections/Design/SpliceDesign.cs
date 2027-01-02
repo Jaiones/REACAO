@@ -78,7 +78,8 @@ public static class SpliceDesign
         root.Add(Parts.Bearing(fb, fp.Thickness, plate, each, "Pressão de contato na tala da mesa", edge: true));
         root.Add(Parts.Bearing(fb, tf, steel, each, "Pressão de contato na mesa", edge: true));
         var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(fb.Diameter, HoleKind.Standard).Width);
-        root.Add(Nbr8800Tension.Resistance(fp.Height * fp.Thickness, (fp.Height - fb.Rows * hole) * fp.Thickness, 1, plate, flange).Trail
+        // Chapa de emenda parafusada: A_e = A_n, até 0,85·A_g (6.5.3).
+        root.Add(Nbr8800Connections.ElementTension(fp.Height * fp.Thickness, (fp.Height - fb.Rows * hole) * fp.Thickness, plate, boltedSplicePlate: true, force: flange).Trail
             .Titled("Tração na tala da mesa"));
         // A tala da outra mesa vai comprimida (6.5.4): flamba entre as primeiras colunas de parafusos dos dois lados da junta,
         // L_e = 2·(distância à junta), com K = 1 (a favor da segurança) e r = t/√12. Faltava (pedido de 26/12).
