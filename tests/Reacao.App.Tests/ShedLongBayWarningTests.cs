@@ -170,4 +170,33 @@ public sealed class ShedLongBayWarningTests : IDisposable
         Assert.Contains(text, g.Summary, StringComparison.Ordinal);
         Assert.DoesNotContain(_s.L.Format("gen.shed.warn.flatRoof", slope.ToString("0.##", c), "5"), g.Summary, StringComparison.Ordinal);
     }
+
+    // Mola lateral da telha nas terças (AnalysisSettings.SheetingLateralStiffness, PR 1821 do Motor): sem valor padrão; digitada,
+    // troca o aviso do módulo longo pela nota do valor e vai para a análise ao gerar. No galpão de 40 m com 2 naves o Motor
+    // mediu: 10 kN/m por m fecha 3 de 6 combinações da P-Delta, 1.000 fecha as 6.
+    [Fact]
+    public void Sheeting_stiffness_is_typed_by_the_user_and_goes_to_the_analysis()
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        Assert.Equal("", g.ShedSheetingStiffnessText);
+        g.ShedBaysText = "4x7,5";
+        var warning = _s.L.Format("gen.shed.warn.longBay", "7,5");
+        // Vazio: nada vai para a análise.
+        Assert.True(g.Generate(), g.Summary);
+        Assert.Null(vm.Session.Document.Analysis.SheetingLateralStiffness);
+        g.ShedSheetingStiffnessText = "abc";
+        Assert.False(g.CanGenerate);
+        g.ShedSheetingStiffnessText = "1000";
+        Assert.True(g.CanGenerate);
+        Assert.Contains(_s.L.Format("gen.shed.sheetingSpring", "1000"), g.Summary, StringComparison.Ordinal);
+        Assert.DoesNotContain(warning, g.Summary, StringComparison.Ordinal);
+        g.ReplaceExisting = true;
+        Assert.True(g.Generate(), g.Summary);
+        Assert.Equal(1000, vm.Session.Document.Analysis.SheetingLateralStiffness);
+
+    }
 }

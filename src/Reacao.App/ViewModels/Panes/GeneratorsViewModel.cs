@@ -335,6 +335,15 @@ public sealed partial class GeneratorsViewModel : Document
     /// </summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary))] private string _shedRainText = "";
 
+    /// <summary>
+    /// Rigidez lateral que a telha dá às terças (kN/m por metro de terça, <see cref="AnalysisSettings.SheetingLateralStiffness"/>),
+    /// gravada na análise ao gerar. Sem valor padrão: depende da telha e da fixação (fabricante ou ensaio); vazio, a telha não trava.
+    /// </summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _shedSheetingStiffnessText = "";
+
+    /// <summary>Rigidez lateral da telha digitada; nula com o campo vazio ou inválido.</summary>
+    private double? ShedSheetingStiffness => Num(ShedSheetingStiffnessText) is { } k && k > 0 && double.IsFinite(k) ? k : null;
+
     /// <summary>O campo da chuva aparece só quando a inclinação pede a verificação de empoçamento.</summary>
     public bool ShedNeedsRain => IsShed && ShedFlatRoof() is not null;
 
@@ -605,7 +614,8 @@ public sealed partial class GeneratorsViewModel : Document
             + (ShedGableEnds ? " " + L.Format("gen.shed.summary.posts", ShedLines.Count(l => l.Post)) : "")
             + (HasSagRods ? " " + L.Format("gen.shed.summary.sagRods", ShedLines.Count(l => l.SagRod)) : "")
             + (ShedBeyondGallery() ? " " + L["gen.shed.warn.defaults"] : "")
-            + (ShedLongBay() is { } bay ? " " + L.Format("gen.shed.warn.longBay", bay.ToString("0.##", L.Culture)) : "")
+            + (ShedSheetingStiffness is { } spring ? " " + L.Format("gen.shed.sheetingSpring", spring.ToString("0.##", L.Culture))
+                : ShedLongBay() is { } bay ? " " + L.Format("gen.shed.warn.longBay", bay.ToString("0.##", L.Culture)) : "")
             + (ShedPonding() is { } pond ? " " + L.Format(pond.Passes ? "gen.shed.ponding.ok" : "gen.shed.ponding.fails", Num(ShedRainText)!.Value.ToString("0.#", L.Culture),
                     pond.EffectiveSlopeDead.ToString("0.##", L.Culture), Nbr6120.Edition2019.Rules.Annexes.PondingMinimumSlope.ToString("0.##", L.Culture),
                     pond.EffectiveSlopeDeadAndRain.ToString("0.##", L.Culture))
@@ -672,7 +682,8 @@ public sealed partial class GeneratorsViewModel : Document
     }
 
     public bool CanGenerate => Lines.Count > 0 && (IsTruss || IsSpaceTruss || ColumnSection is not null) && BeamSection is not null && Material is not null
-        && (!IsShed || (PurlinSection is not null && BraceSection is not null && (!ShedCrane || CraneInput is not null))) && (!(IsTruss || IsTower || IsSpaceTruss) || BraceSection is not null)
+        && (!IsShed || (PurlinSection is not null && BraceSection is not null && (!ShedCrane || CraneInput is not null)
+            && (string.IsNullOrWhiteSpace(ShedSheetingStiffnessText) || ShedSheetingStiffness is not null))) && (!(IsTruss || IsTower || IsSpaceTruss) || BraceSection is not null)
         && (!IsSteel || (PurlinSection is not null && BraceSection is not null)) && (!IsWalkway || (PurlinSection is not null && WalkwayInput is not null));
 
     /// <summary>Barras do prédio de aço, aplicando o gerador num documento vazio (não há lista de linhas dele).</summary>
@@ -1185,6 +1196,19 @@ public sealed partial class GeneratorsViewModel : Document
             PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, sagRods ?? i.SagRods, SagRodSection, i.Girts, GirtSection,
             ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput, monoSlope: ShedMonoSlope,
             mezzanineLive: i.MezzQ, mezzanineFloor: i.MezzG);
+        if (ShedSheetingStiffness is { } spring)
+        {
+            var plain = shed;
+            shed = plain with
+            {
+                Apply = d =>
+                {
+                    var g = plain.Apply(d);
+                    return g with { Analysis = g.Analysis with { SheetingLateralStiffness = spring } };
+                },
+            };
+        }
+
         if (ShedTruss)
             shed = GeneratorEdits.TrussRafters(shed, Origin!.Value, i.Span, bays, i.Eave, Num(ShedTrussDepthText)!.Value, TrussPattern.Pratt,
                 BeamSection!, WebSection ?? BraceSection!, Material!, i.Naves, GablePostSection ?? ColumnSection);
