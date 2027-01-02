@@ -84,6 +84,7 @@
   "connections.generate.rigid": "Rígida (só pontas semirrígidas)",
   "connections.classic.ExtendedEndPlate": "Chapa de extremidade estendida",
   "connections.classic.WeldedBeam": "Viga soldada no pilar",
+  "connections.classic.WebContinuity": "Rígida na alma do pilar (chapas de continuidade)",
   "connections.classic.MomentFlangePlates": "Chapas nas mesas",
   "connections.classic.MomentFlangeTees": "Tês nas mesas",
   "connections.classic.SeatedAngle": "Cantoneira de assento",

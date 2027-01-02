@@ -521,6 +521,12 @@ public static class ConnectionChecks
             var root = new CalcStep { Id = "ligacao.mef", Title = $"Ligação {g.Id}: elementos finitos{(g.Template is { } name ? $" ({name})" : "")}" };
             var i = 0;
             var withCaps = SharedStiffeners(model, g);
+            if (WebContinuityDesign.Need(model, forces, g) is { } need)
+            {
+                withCaps = WebContinuityDesign.Reserve(withCaps, need.Reserved);
+                root.Add(WebContinuityDesign.Step(need));
+            }
+
             foreach (var (combination, linear) in sets.Select(s => s.Combination).Zip(ConnectionFem.AnalyzeEach(model, withCaps, sets.Select(s => s.Loads), 0.05)))
             {
                 var checks = ConnectionFem.Check(model, withCaps, linear);

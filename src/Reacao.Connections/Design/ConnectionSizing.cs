@@ -219,7 +219,8 @@ public static class ConnectionSizing
     /// (<see cref="EndPlateMomentDesign.Governing"/>); zero no modelo pronto que não se mede por ele.
     /// </summary>
     public static double NormUtilization(StructuralModel model, Codes.Design.IDesignForces forces, GenericConnection g) =>
-        EndPlateMomentDesign.Governing(model, forces, g) is { } step
+        WebContinuityDesign.Need(model, forces, g) is { } need ? (need.Reserved + need.Own) / need.Thickness
+        : EndPlateMomentDesign.Governing(model, forces, g) is { } step
             ? step.All().Select(s => s.Verdict).OfType<Codes.Trail.TrailVerdict>().Select(v => v.Ok ? Math.Min(v.Utilization, 1) : Math.Max(v.Utilization, 1 + 1e-9)).DefaultIfEmpty(0).Max()
             : 0;
 
