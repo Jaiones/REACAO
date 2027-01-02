@@ -874,14 +874,18 @@ public sealed class SlabChecksTests
         var shells = set.Model!.Shells.Where(s => s.Id > Reacao.Core.Preprocessing.AnalysisModel.PlateShellBlock && s.Id <= 2 * Reacao.Core.Preprocessing.AnalysisModel.PlateShellBlock).ToList();
         double Coordinate(ShellElement e, bool along) => e.Nodes.Average(n => (row.Direction == 'x') == along ? n.X : n.Y);
         var station = row.Direction == 'x' ? row.X : row.Y;
-        var strip = shells.Where(e => Math.Abs(Coordinate(e, true) - station) < 1e-6 && Coordinate(e, false) is > 1.5 and < 2.5).ToList();
-        // Seis cascas na faixa de pilar de 1 m: as de 0,25 m e as linhas de refino a 6,25 cm do pilar (SlabBeamShearMeshTests).
-        Assert.Equal(6, strip.Count);
         double M(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My;
         double N(ShellElement e) => row.Direction == 'x' ? qp.Shell(e.Id).Nx : qp.Shell(e.Id).Ny;
         double W(ShellElement e) => e.Nodes.Max(n => row.Direction == 'x' ? n.Y : n.X) - e.Nodes.Min(n => row.Direction == 'x' ? n.Y : n.X);
-        Assert.Equal(1.0, strip.Sum(W), 9);
-        var (mean, axial) = (strip.Sum(e => M(e) * W(e)), strip.Sum(e => N(e) * W(e)));
+        // Governa a face do pilar de 30 cm, com a reta pelas duas filas do vão mais perto dela.
+        Assert.Equal(0.15, Math.Abs(station - 2), 6);
+        var side = Math.Sign(station - 2);
+        var near = shells.Where(e => side * (Coordinate(e, true) - station) > 0 && Coordinate(e, false) is > 1.5 and < 2.5).GroupBy(e => Math.Round(Coordinate(e, true), 6))
+            .OrderBy(g => side * g.Key).Take(2).Select(g => (At: g.Key, Shells: g.ToList())).ToList();
+        // Seis cascas na faixa de pilar de 1 m: as de 0,25 m e as linhas de refino a 6,25 cm do pilar (SlabBeamShearMeshTests).
+        Assert.All(near, g => Assert.Equal((6, 1.0), (g.Shells.Count, Math.Round(g.Shells.Sum(W), 9))));
+        double AtFace(Func<ShellElement, double> f) => near.Select(g => g.Shells.Sum(e => f(e) * W(e))).ToArray() is var v ? v[0] + (v[1] - v[0]) * (station - near[0].At) / (near[1].At - near[0].At) : 0;
+        var (mean, axial) = (AtFace(M), AtFace(N));
         Assert.Equal(axial / H - 6 * mean / (H * H), row.Check.Top, 6);
         Assert.Equal(axial / H + 6 * mean / (H * H), row.Check.Bottom, 6);
         var peak = shells.Max(e => Math.Abs(row.Direction == 'x' ? qp.Shell(e.Id).Mx : qp.Shell(e.Id).My));
@@ -1279,6 +1283,12 @@ public sealed class SlabChecksTests
         Assert.Equal(cut, SlabChecks.CutRibs(m, m.Plates.Single()));
         if (!beam)
             Assert.Equal(cut > 0, Assert.Single(SlabChecks.Ribbed(m, Run(m))).Pending.Any(x => x.Code == "NERVURA_ABERTURA"));
+        // Nas duas direções (x = 0,25, 0,75, …) a abertura de x = 2 a 3 corta mais duas nervuras, de cada lado; a região maciça em volta segura todas.
+        var plate = m.Plates.Single();
+        m.SetPlate(plate with { System = plate.System! with { TwoWay = true } });
+        Assert.Equal(cut + 4, SlabChecks.CutRibs(m, m.Plates.Single()));
+        m.SetPlate(m.Plates.Single() with { Regions = [new(SlabRegionKind.Solid, [new(1.7, 0, 0), new(3.3, 0, 0), new(3.3, 2, 0), new(1.7, 2, 0)]) { Thickness = 0.25 }] });
+        Assert.Equal(0, SlabChecks.CutRibs(m, m.Plates.Single()));
     }
 
     [Fact]

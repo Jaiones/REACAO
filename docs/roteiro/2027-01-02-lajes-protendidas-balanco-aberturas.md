@@ -1,0 +1,1 @@
+- [x] Lajes: cortante sem estribos (NBR 6118:2023, 19.4.1), espessura mínima, γn do balanço e momento na face do apoio na protendida; γn na faixa em balanço com vigas nas pontas curtas (Tabela 13.2); aviso de nervura cortada por abertura também na nervurada em duas direções.

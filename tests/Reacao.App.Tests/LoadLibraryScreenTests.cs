@@ -15,6 +15,23 @@ public sealed class LoadLibraryScreenTests : IDisposable
     public void Dispose() => _s.Dispose();
 
     [AvaloniaFact]
+    public async Task Wind_cases_are_audited_panel_by_panel()
+    {
+        // O exemplo completo tem o vento gerado nos 6 panos: um caso por vez, cada pano com a pressão normal e a cor dela.
+        await _s.Vm.OpenExampleAsync(Reacao.App.ViewModels.MainWindowViewModel.FullExample);
+        Assert.True(_s.Vm.Registry.Run("loads.audit"));
+        var vm = _s.Vm.LoadLibrary!;
+        var filter = vm.AuditFilters.First(f => f.Label.StartsWith("Vento: Vento 0° Cpi +0.2", StringComparison.Ordinal));
+        vm.AuditFilter = filter;
+        Assert.NotEmpty(vm.Lines);
+        Assert.All(vm.Lines, l => Assert.Equal(LoadAuditKind.Pressure, l.Row.Kind));
+        Assert.Equal(6, vm.Lines.Sum(l => l.Row.Count));
+        Assert.Contains(vm.Lines, l => l.Title == "Vento: sucção");
+        Assert.StartsWith("6 pano(s) com vento", vm.AuditSummary);
+        Assert.Equal(6, vm.Painting!.Panels.Count);
+    }
+
+    [AvaloniaFact]
     public async Task Find_apply_and_audit_a_use_load()
     {
         await _s.Vm.OpenExampleAsync(Reacao.App.ViewModels.MainWindowViewModel.FullExample);

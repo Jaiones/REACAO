@@ -54,6 +54,10 @@ public sealed partial class FoundationsViewModel
                 + (Pedestal(r.After) == Pedestal(r.Before) ? "" : _l.Format("foundations.resize.pedestal", Pedestal(r.Before), Pedestal(r.After))), r.Ok));
         if (_resizes.Count == 0)
             Error = _l["foundations.resize.none"];
+        // As que nem estreitando couberam: o aviso vem antes de gravar.
+        var after = _resizes.ToDictionary(r => r.Before.Id, r => r.After);
+        if (Overlapping(ModelBridge.ToModel(_document), _document.Foundations.Select(f => after.GetValueOrDefault(f.Id) ?? f), _document.Foundations.Select(f => f.Id).ToHashSet()) is { Length: > 0 } overlap)
+            Error = overlap;
         CanApplyResize = _run is not null && _resizes.Any(r => r.Changed);
     }
 
@@ -102,15 +106,18 @@ public sealed partial class FoundationsViewModel
         Error = failing.Count == 0 ? "" : _l.Format("foundations.generate.failing", string.Join(", ", failing));
         // Pilares próximos: sapatas geradas uma a uma podem se invadir (teste do prédio de 8 pavimentos, 26/12).
         var generated = final.Select(f => f.Id).ToHashSet();
-        var overlaps = FoundationChecks.Overlaps(ModelBridge.ToModel(_document with { Foundations = _document.Foundations.RemoveAll(f => generated.Contains(f.Id)).AddRange(final) })).Where(o => generated.Contains(o.A) || generated.Contains(o.B)).ToList();
-        if (overlaps.Count > 0)
-            Error = string.Join(" ", new[] { Error, _l.Format("foundations.generate.overlap", string.Join(", ", overlaps.Select(o => $"{o.A}–{o.B}"))) }.Where(x => x.Length > 0));
+        if (Overlapping(ModelBridge.ToModel(_document), _document.Foundations.Where(f => !generated.Contains(f.Id)).Concat(final), generated) is { Length: > 0 } overlap)
+            Error = string.Join(" ", new[] { Error, overlap }.Where(x => x.Length > 0));
         // A primeira sapata gerada fica escolhida, já com as reações: Verificar logo em seguida funciona (primeiro uso, 26/12).
         if (Saved.FirstOrDefault(x => x.Value.Id == final[0].Id) is { } first)
             SelectedSaved = first;
         // Depois da escolha, que limpa o resumo: antes o "geradas e ajustadas" nunca aparecia (percurso de novato, 26/12).
         Summary = _l.Format("foundations.generate.done", final.Count);
     }
+
+    private string Overlapping(StructuralModel model, IEnumerable<Foundation> foundations, HashSet<int> among) =>
+        FoundationChecks.Overlaps(model, foundations).Where(o => among.Contains(o.A) || among.Contains(o.B)).Select(o => $"{o.A}–{o.B}").ToList() is { Count: > 0 } pairs
+            ? _l.Format("foundations.generate.overlap", string.Join(", ", pairs)) : "";
 
     /// <summary>Sapatas de partida (pilar mais 20 cm de cada lado, malha φ 12,5 c/ 15) com os materiais, o solo e o aterro dos campos; nulo sem números neles.</summary>
     private List<Foundation>? StartFootings(IEnumerable<(int Id, int Node, (double Ap, double Bp) Column)> places)
@@ -140,7 +147,7 @@ public sealed partial class FoundationsViewModel
     /// <summary>As sapatas dimensionadas pelas reações do cálculo, com lados de 5 em 5 cm e rígidas, e os números das que não chegam a atender.</summary>
     private (List<Foundation> Final, List<int> Failing) Sized(IReadOnlyList<Foundation> made, ResultSet set, bool sloped)
     {
-        var sized = FoundationChecks.Resize(ModelBridge.ToModel(_document with { Foundations = [.. made] }), set, sloped).ToDictionary(r => r.Before.Id);
+        var sized = FoundationChecks.Resize(ModelBridge.ToModel(_document with { Foundations = _document.Foundations.AddRange(made) }), set, sloped, made.Select(f => f.Id).ToHashSet()).ToDictionary(r => r.Before.Id);
         // A que não volta já é a mais econômica.
         return ([.. made.Select(f => sized.TryGetValue(f.Id, out var r) ? r.After : f)], [.. sized.Values.Where(r => !r.Ok).Select(r => r.Before.Id)]);
     }

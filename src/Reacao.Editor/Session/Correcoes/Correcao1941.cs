@@ -6,7 +6,7 @@ namespace Reacao.Editor.Session;
 
 public static partial class SafetyFixes
 {
-    private static Fix Correcao9999 => new(9999, 74, m =>
+    private static Fix Correcao1941 => new(1941, 74, m =>
         {
             var tubes = m.Members.Where(x => x.Design?.Role == MemberRole.Beam && BracingDesign.Section(x) is { Tube: true }).Select(x => x.Id).ToHashSet();
             var columns = m.Members.Where(x => x.Design?.Role == MemberRole.Column).Select(x => x.Id).ToHashSet();

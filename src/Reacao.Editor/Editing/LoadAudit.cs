@@ -18,6 +18,12 @@ public enum LoadAuditKind
 
     /// <summary>Nodal, concentrada, momento, temperatura, horizontal: só contada, para nada ficar de fora da conferência.</summary>
     Other,
+
+    /// <summary>
+    /// Pressão do vento no pano, normal a ele (positiva no sentido do eixo local z do pano): a média e, com faixas das
+    /// zonas, a menor e a maior. <see cref="LoadAuditRow.Total"/> é a força normal (pressão × área).
+    /// </summary>
+    Pressure,
 }
 
 /// <summary>Uma das cargas somadas numa linha da conferência: de onde veio, o menor e o maior valor (positivos para baixo) e o caso.</summary>
@@ -39,7 +45,8 @@ public sealed record LoadAuditRow(LoadAuditKind Kind, IReadOnlyList<LoadAuditPar
 
 /// <summary>
 /// Conferência das cargas lançadas (ADR 0297): cada laje, pano e viga cai numa linha só, pelo conjunto de cargas que recebe, com
-/// uma cor por linha para pintar o modelo. O peso próprio, o vento, a temperatura, o sismo e as imperfeições ficam de fora.
+/// uma cor por linha para pintar o modelo. O peso próprio, a temperatura e as imperfeições ficam de fora; o vento (pressão
+/// normal em cada pano) e o sismo (forças nos nós) se conferem um caso por vez.
 /// </summary>
 public static class LoadAudit
 {
@@ -52,13 +59,20 @@ public static class LoadAudit
         0xFFD6336C, 0xFF1098AD, 0xFF846358, 0xFF6741D9, 0xFFC2A500, 0xFF2B8A3E, 0xFFE599F7, 0xFF748FFC,
     ];
 
+    /// <summary>Caso de vento, gerado ou digitado: os panos dele entram pela pressão normal (<see cref="LoadAuditKind.Pressure"/>).</summary>
+    public static bool IsWind(LoadCaseEntry c) => c.Nature == LoadNature.Wind || c.WindOrigin is not null;
+
+    /// <summary>Casos que se conferem um por vez: vento e sismo.</summary>
+    public static IReadOnlyList<LoadCaseEntry> SingleCases(ModelDocument d) =>
+        d.LoadCases.Where(c => (IsWind(c) || c.Nature == LoadNature.Seismic) && c.Loads.Count > 0).ToList();
+
     /// <summary>Casos que entram na conferência de uma natureza (permanente ou variável).</summary>
     public static IReadOnlyList<LoadCaseEntry> CasesOf(ModelDocument d, LoadNature nature) =>
         d.LoadCases.Where(c => c.Nature == nature && c.Imperfection is null && c.WindOrigin is null).ToList();
 
-    private sealed record Placed(object Load, double Start, double End, double Amount, string Case, LoadSource? Source)
+    private sealed record Placed(object Load, double Start, double End, double Amount, string Case, LoadSource? Source, double? Resultant = null)
     {
-        public double Total => (Start + End) / 2 * Amount;
+        public double Total => Resultant ?? (Start + End) / 2 * Amount;
     }
 
     /// <summary>Linhas da conferência dos casos dados; <paramref name="missing"/> acrescenta as lajes e os panos sem carga neles.</summary>
@@ -69,12 +83,19 @@ public static class LoadAudit
         var lines = new List<(int Plate, Placed Load)>();
         var stairs = new List<(StairRun Stair, string Case, double Value, object Load)>();
         var others = new List<(object Load, string Case)>();
+        var pressure = new SortedDictionary<int, List<Placed>>();
         foreach (var c in d.LoadCases.Where(c => caseKeys.Contains(c.Key)))
         {
             foreach (var load in c.Loads)
             {
                 switch (load)
                 {
+                    case PanelLoad { Value: not 0 } l when IsWind(c) && d.LoadPanels.TryGetValue(l.Panel, out var p):
+                        var (low, high) = l.Bands is { Steps.Count: > 0 } b && b.Reference != 0
+                            ? (b.Steps.Min(x => x.Value) * l.Value / b.Reference, b.Steps.Max(x => x.Value) * l.Value / b.Reference) : (l.Value, l.Value);
+                        var size = PlaneGeometry.Area(p.Outline);
+                        Put(pressure, l.Panel, new Placed(l, Math.Min(low, high), Math.Max(low, high), size, c.Name, null, l.Value * size));
+                        break;
                     case PlatePressure { Gradient: null } l when d.Plates.TryGetValue(l.Plate, out var p) && Down(l, p) is var q and not 0:
                         Put(area, (false, l.Plate), new Placed(l, q, q, AreaOf(p), c.Name, l.Source));
                         break;
@@ -109,6 +130,9 @@ public static class LoadAudit
             ids => SelectionSet.Of(plates: ids.Where(i => !i.Panel).Select(i => i.Id), panels: ids.Where(i => i.Panel).Select(i => i.Id))));
         rows.AddRange(Group(members.Select(e => (Id: e.Key, Loads: e.Value)), LoadAuditKind.Line, byValue: false, ids => SelectionSet.Of(members: ids)));
         rows.AddRange(Group(lines.Select(e => (Id: e.Plate, Loads: new List<Placed> { e.Load })), LoadAuditKind.Line, byValue: false, _ => SelectionSet.Empty));
+        // Sucção primeiro, a maior no alto: é o que mais se confere no vento.
+        rows.AddRange(Group(pressure.Select(e => (Id: e.Key, Loads: e.Value)), LoadAuditKind.Pressure, byValue: true, ids => SelectionSet.Of(panels: ids))
+            .OrderBy(r => r.Parts[0].Min));
         rows = rows.Select((r, i) => r with { Color = Palette[i % Palette.Length] }).ToList();
         rows.AddRange(stairs.GroupBy(s => (s.Case, Value: Math.Round(s.Value, 3))).Select(g => new LoadAuditRow(LoadAuditKind.Stair,
             [new LoadAuditPart(null, g.Key.Value, g.Key.Value, g.Key.Case)], g.Count(), 0, 0, SelectionSet.Of(stairs: g.Select(s => s.Stair.Id)), g.Select(s => s.Load).ToList(), 0)));

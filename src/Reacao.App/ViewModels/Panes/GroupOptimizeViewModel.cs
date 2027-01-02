@@ -114,7 +114,8 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
     {
         if (_run is not null)
             await _run.CancelAsync();
-        using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // Sem Dispose: a chamada seguinte e o Cancel ainda alcançam esta fonte depois que a volta dela terminou.
+        var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _run = run;
         Rows.Clear();
         Totals = "";
