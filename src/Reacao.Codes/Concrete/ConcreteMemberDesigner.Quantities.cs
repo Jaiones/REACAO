@@ -638,7 +638,7 @@ public sealed partial class ConcreteMemberDesigner
     public static ConcreteQuantities Quantities(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default,
         IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? slabSteel = null,
         IReadOnlyList<SlabMoment>? slabMoments = null,
-        IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)>? ribbedSteel = null,
+        IReadOnlyDictionary<int, RibSteelNeed>? ribbedSteel = null,
         IReadOnlyDictionary<int, IReadOnlyList<BarMark>>? slabStuds = null,
         IReadOnlyDictionary<int, (IReadOnlyList<SlabLayer?> Layers, double Cover, bool Tied)>? wallLayers = null)
     {

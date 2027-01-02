@@ -1,0 +1,1 @@
+- [x] Lajes nervuradas com entre-eixo acima de 65 cm (ou de 90 cm com nervura larga): os estribos que a NBR 6118:2023, 13.2.4.2, pede, que só saíam como aviso, entram nas barras, na lista de ferros, no quantitativo, no memorial e no pacote do Revit. A altura útil dessas nervuras passa a descontar o estribo.

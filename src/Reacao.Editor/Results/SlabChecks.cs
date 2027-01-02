@@ -491,9 +491,10 @@ public static partial class SlabChecks
             .ToArray();
 
     /// <summary>Armadura das nervuradas calculadas (sem erro e com a flexão atendida), para o quantitativo e o Revit.</summary>
-    public static IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)> RibbedSteel(StructuralModel document, ResultSet set) =>
-        RibbedStrength(document, set).Rows.Select(x => x.Row).Where(r => r is { Error: null, FlexureOk: true }).ToDictionary(r => r.Plate, r => r.Ways is var (x, y)
-            ? (x.AsPositive, x.AsNegative, r.SolidAs, r.SolidAsBottom, (y.AsPositive, y.AsNegative)) : (r.AsPositive, r.AsNegative, r.SolidAs, r.SolidAsBottom, ((double, double)?)null));
+    public static IReadOnlyDictionary<int, RibSteelNeed> RibbedSteel(StructuralModel document, ResultSet set) =>
+        RibbedStrength(document, set).Rows.Select(x => x.Row).Where(r => r is { Error: null, FlexureOk: true }).ToDictionary(r => r.Plate, r => (r.Ways is var (x, y)
+            ? new RibSteelNeed(x.AsPositive, x.AsNegative, r.SolidAs, r.SolidAsBottom, (y.AsPositive, y.AsNegative)) : new RibSteelNeed(r.AsPositive, r.AsNegative, r.SolidAs, r.SolidAsBottom))
+            with { Stirrups = r.AswPerS is > 0 and var asw ? (asw, r.ShearUtilization) : null });
 
     /// <summary>Lajes nervuradas, treliçadas e de vigota de concreto armado (as protendidas e alveolares vão pela tabela do fabricante).</summary>
     public static IReadOnlyList<RibbedSlabRow> Ribbed(StructuralModel document, ResultSet set)
@@ -556,8 +557,8 @@ public static partial class SlabChecks
     private static IReadOnlyList<(string Code, string Message)> RibbedPending(StructuralModel document, Plate plate, RibbedSlabRow row, SlabServiceRow service) =>
         [.. plate.System is { Type: SlabType.Ribbed } && (row.Ways is var (x, y) ? new[] { x.AsPositive, y.AsPositive } : [row.AsPositive]).Any(a => !ConcreteMemberDesigner.RibBars(document, plate, a).Fits)
                 ? [("NERVURA_BARRAS", RibBarsText)] : Array.Empty<(string, string)>(),
-            .. plate.System is { Type: SlabType.Ribbed } && row.AswPerS is { } asw
-                ? [("NERVURA_ESTRIBOS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Com este entre-eixo as nervuras são vigas no cortante (13.2.4.2) e pedem estribos de {asw * 1e4:0.00} cm²/m por nervura, que ainda não entram na lista de barras nem no Revit: detalhe à mão."))] : Array.Empty<(string, string)>(),
+            .. plate.System is { Type: SlabType.Ribbed } && row.AswPerS is > 0 and var asw && !RibStirrupsFit(document, plate, row, asw)
+                ? [("NERVURA_ESTRIBOS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Com este entre-eixo as nervuras são vigas no cortante (13.2.4.2) e pedem estribos de {asw * 1e4:0.00} cm²/m por nervura, que não cabem com bitola até bw/10 (18.3.3.2) a cada 7 cm ou mais: alargue a nervura ou aumente a altura da laje."))] : Array.Empty<(string, string)>(),
             .. RibAnchorage(document, plate, row) is { } loose ? [("NERVURA_ANCORAGEM", loose)] : Array.Empty<(string, string)>(),
             .. CutRibs(document, plate) is > 0 and var cut
                 ? [("NERVURA_ABERTURA", $"{cut} {(cut == 1 ? "ponta" : "pontas")} de nervura ou vigota {(cut == 1 ? "para" : "param")} numa abertura sem viga na borda: no cálculo, só a capa passa a carga às vizinhas, e ela não é verificada nisso. Lance uma viga em cada borda da abertura que corta as nervuras.")] : Array.Empty<(string, string)>(),
@@ -569,6 +570,10 @@ public static partial class SlabChecks
             .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, Filler: null } open
                 ? [("ENCHIMENTO_SEM_PESO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"O enchimento desta laje não foi escolhido e o peso próprio conta só o concreto. Com lajota cerâmica faltam cerca de {SlabTypeDesign.FillerWeight(open with { Filler = "Lajota H8 30x20" }):0.00} kN/m²; com EPS, quase nada. Escolha o enchimento nas propriedades da laje."))] : Array.Empty<(string, string)>(),
             .. service.Error is { } e ? [("NERVURADA_SEM_ELS", $"{RibbedServiceText} {e}")] : Array.Empty<(string, string)>()];
+
+    private static bool RibStirrupsFit(StructuralModel document, Plate plate, RibbedSlabRow row, double asw) =>
+        (row.Ways is var (x, y) ? new[] { x.AsPositive, y.AsPositive } : [row.AsPositive]).All(a => ConcreteMemberDesigner.RibStirrups(plate,
+            Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab), (asw, row.ShearUtilization), ConcreteMemberDesigner.RibBars(document, plate, a).N).Fits);
 
     /// <summary>
     /// Pontas de nervura da laje em uma direção que param numa abertura sem viga nem parede embaixo a até 30 cm da borda dela. As
@@ -662,7 +667,7 @@ public static partial class SlabChecks
         if (TwistLocked(set.Plumb!, plate))
             return Fail(TwistLockedText);
         var cover = Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
-        var d = h - cover - Bar / 2;
+        var d = h - cover - ConcreteMemberDesigner.RibStirrup(plate) - Bar / 2;
         if (!(d > hf))
             return Fail("Nervura baixa demais para o cobrimento.");
 
