@@ -2425,10 +2425,17 @@ public static class BracingDesign
             if (PurlinTemplates.ReadFlyBrace(model, c) is { } fly)
             {
                 var (name, moment, cd) = FlyBraceDesign.Hogging(model, forces, fly.Rafter, c.Node);
-                return (name.Length > 0 ? name : null, FlyBraceDesign.Check(fly.Layout, fly.Length, fly.Reach, fly.H0, moment, fly.Rafter.Length,
+                var flyTrail = FlyBraceDesign.Check(fly.Layout, fly.Length, fly.Reach, fly.H0, moment, fly.Rafter.Length,
                     fly.Purlins.Select(p => PurlinDesign.Section(p)?.Thickness ?? ConnectionChecks.Dimension(p, "tw") ?? 0.002).Min(), fly.Purlins[0].Material, c.Id,
                     fly.Purlins.Select(p => PurlinDesign.Section(p)?.Depth).Min(), cd, PurlinTemplates.FlyFinEdge(fly.Rafter),
-                    FlyBraceDesign.Purlins(model, fly.Purlins, c.Node)), null);
+                    FlyBraceDesign.Purlins(model, fly.Purlins, c.Node));
+                var bracing = moment < 0 ? Nbr8800.BeamBracing(-moment, fly.H0, fly.Rafter.Length, cd).Force : 0;
+                foreach (var step in FlyBraceDesign.PurlinBending(model, fly.Purlins, c.Node, bracing, fly.Reach))
+                {
+                    flyTrail.Add(step);
+                }
+
+                return (name.Length > 0 ? name : null, Parts.Close(flyTrail), null);
             }
 
             if (BracingTemplates.ReadIStub(model, c) is { } stub)

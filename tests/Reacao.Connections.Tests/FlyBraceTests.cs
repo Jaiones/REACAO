@@ -96,6 +96,17 @@ public class FlyBraceTests
         var force = check.Trail.All().Single(s => s.Title == "Força do travamento nodal");
         Assert.Equal(0.02 * 20 / h0 * Math.Sqrt(2), force.Value, 6);
 
+        // A cantoneira a 45° flete a terça de 6 m com P = P_br: M = P·a·(6 − a)/6, em a = projeção da cantoneira, contra o M_Rd da
+        // própria terça nos 6 m destravados.
+        var purlin = check.Trail.All().Single(s => s.Title.StartsWith("Flexão da terça", StringComparison.Ordinal));
+        var a = PurlinTemplates.ReadFlyBrace(model, (GenericConnection)check.Connection)!.Value.Reach;
+        Assert.Equal(0.02 * 20 / h0 * a * (6 - a) / 6, purlin.Value, 1e-6);
+        Assert.InRange(purlin.Verdict!.Utilization, 0.05, 1);
+        // Com o momento da tesoura que leva a terça ao limite, mais 1 %, a terça não aguenta, e a ligação deixa de atender.
+        var heavy = ConnectionChecks.Run(model, new Hogging(-20 / purlin.Verdict.Utilization * 1.01)).Single(r => r.Connection == check.Connection).Trail!;
+        Assert.False(heavy.All().Single(s => s.Title == purlin.Title).Verdict!.Ok);
+        Assert.False(heavy.Verdict!.Ok);
+
         // A peça de 8 m passa a ter a mesa inferior travada no meio: L_b = 4 m em vez de 8 m.
         var with = new SteelMemberDesigner(new ConnectionNetSections(model)).Check(model, forces, [1], TestContext.Current.CancellationToken).Single();
         var without = new SteelMemberDesigner().Check(model, forces, [1], TestContext.Current.CancellationToken).Single();
