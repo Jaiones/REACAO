@@ -1,0 +1,1 @@
+- [x] Punção sob viga-faixa, a mais larga que o pilar pelo menos d/2 de cada lado (NBR 6118:2023, 19.5): antes, qualquer viga no nó tirava a verificação sem aviso. No mesmo PR: pendência na força concentrada na mesa da nervurada, limite de flecha da faixa em balanço com vigas nas pontas curtas (Tabela 13.3) e nervurada toda coberta por região maciça verificada como maciça.

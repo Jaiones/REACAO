@@ -699,10 +699,24 @@ public static partial class SlabChecks
         return (x, y) => mean + b * (x - xm) + c * (y - ym);
     }
 
-    // Balanço: só uma borda do contorno tem viga (barra horizontal sobre ela) sem ponta livre (viga em balanço não apoia);
-    // devolve a maior distância do contorno a essa borda. Nulo com duas ou mais bordas apoiadas ou nenhuma.
-    private static double? CantileverLength(StructuralModel document, Plate plate) => SupportedEdges(document, plate) is [var (a, e)]
-        ? plate.Outline.Max(v => OffLine(a, e, v)) : null;
+    // Balanço: só uma linha do contorno tem viga (barra horizontal sobre ela) sem ponta livre (viga em balanço não apoia), ou as outras
+    // bordas com viga saem dela e a faixa é estreita: com ela até metade da distância entre as pontas, a laje trabalha para a borda longa.
+    // Devolve a maior distância do contorno a essa linha; nulo nos outros casos.
+    private static double? CantileverLength(StructuralModel document, Plate plate)
+    {
+        var edges = SupportedEdges(document, plate);
+        if (edges is [var (a, e)])
+            return plate.Outline.Max(v => OffLine(a, e, v));
+        foreach (var (p, q) in edges.OrderByDescending(x => Distance2(x.P, x.Q)))
+        {
+            bool On(Vector3 v) => OffLine(p, q, v) < 0.01;
+            var overhang = plate.Outline.Max(v => OffLine(p, q, v));
+            if (edges.All(x => On(x.P) || On(x.Q)) && 2 * overhang <= edges.Where(x => On(x.P) && On(x.Q)).Sum(x => Distance2(x.P, x.Q)))
+                return overhang;
+        }
+
+        return null;
+    }
 
     // Bordas do contorno com viga em cima, sem ponta livre.
     private static List<(Vector3 P, Vector3 Q)> SupportedEdges(StructuralModel document, Plate plate)

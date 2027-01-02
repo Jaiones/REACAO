@@ -972,9 +972,11 @@ public static partial class ProjectMemorial
             {
                 PunchingCase.Capital => ", com capitel",
                 PunchingCase.Openings => ", com aberturas",
+                PunchingCase.Band => ", sob viga-faixa",
+                PunchingCase.BandTied => ", sob viga-faixa, com os estribos dela (τRd3)",
                 _ => "",
             });
-            tables.Add(new MemorialTable("Punção nos pilares sem viga no nó",
+            tables.Add(new MemorialTable("Punção nos pilares sem viga no nó ou sob viga-faixa",
                 ["Pilar", "Laje", "Posição", "Combinação", "FSd (kN)", "τSd / τRd2 em C (MPa)", "τSd / τRd1 em C' (MPa)", "Asw por contorno (cm²)", "Conectores", "Situação"],
                 punching.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [r.Column.ToString(PtBr), PlateName(r.Plate), "", "", "", "", "", "", "", e] :
                     [r.Column.ToString(PtBr), PlateName(r.Plate), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),
