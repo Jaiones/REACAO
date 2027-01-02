@@ -1,3 +1,4 @@
+using System.Runtime.Intrinsics;
 using Reacao.Core.Model;
 
 namespace Reacao.Solver;
@@ -1019,28 +1020,29 @@ public sealed class AnalysisResult : IResultState
             var (vEnd, wEnd) = Deflection(second.Ends, length, length);
             var n = second.Axial;
             // Convenção de InternalForces: w″ = My/EIy e v″ = Mz/EIz, com My = my₁ + N·w e Mz = −(mz₁ − N·v).
-            var w = BeamColumn(eiy, n, my1, wEnd, h);
             for (var k = 0; k <= Intervals; k++)
                 mz1[k] = -mz1[k];
-            var v = BeamColumn(eiz, n, mz1, vEnd, h);
-            return w is null || v is null ? null : new SpanShape(v, w, h);
+            return BeamColumn(eiy, eiz, n, my1, mz1, wEnd, vEnd, h) is var (w, v) ? new SpanShape(v, w, h) : null;
         }
 
         /// <summary>
-        /// EI·δ″ − N·δ = M₁ com δ(0) = 0 e δ(L) = <paramref name="end"/>, por diferenças centrais (sistema
-        /// tridiagonal, algoritmo de Thomas). Nulo se o sistema for singular (N na carga crítica da barra).
+        /// EI·δ″ − N·δ = M₁ com δ(0) = 0 e δ(L) dado, nos dois planos, por diferenças centrais (sistema tridiagonal,
+        /// algoritmo de Thomas). Nulo se um dos sistemas for singular (N na carga crítica da barra).
         /// </summary>
-        private static double[]? BeamColumn(double[] ei, double n, double[] m1, double end, double h)
+        // Os dois planos na mesma conta, um em cada metade do vetor: cada passo espera a divisão do anterior, e fazer um plano
+        // depois do outro levava o dobro. A verificação passa aqui uma vez por barra e combinação.
+        private static (double[] W, double[] V)? BeamColumn(double[] eiy, double[] eiz, double n, double[] my, double[] mz, double wEnd, double vEnd, double h)
         {
-            var size = Intervals - 1;
-            Span<double> diagonal = stackalloc double[size], upper = stackalloc double[size], rhs = stackalloc double[size];
+            const int size = Intervals - 1;
+            Span<Vector128<double>> diagonal = stackalloc Vector128<double>[size], upper = stackalloc Vector128<double>[size], rhs = stackalloc Vector128<double>[size];
+            var end = Vector128.Create(wEnd, vEnd);
             for (var i = 0; i < size; i++)
             {
                 var k = i + 1;
-                var c = ei[k] / (h * h);
-                diagonal[i] = -2 * c - n;
+                var c = Vector128.Create(eiy[k], eiz[k]) / (h * h);
+                diagonal[i] = -2 * c - Vector128.Create(n);
                 upper[i] = c;
-                rhs[i] = m1[k] - (k == Intervals - 1 ? c * end : 0);
+                rhs[i] = Vector128.Create(my[k], mz[k]) - (k == Intervals - 1 ? c * end : Vector128<double>.Zero);
             }
 
             for (var i = 1; i < size; i++)
@@ -1050,18 +1052,20 @@ public sealed class AnalysisResult : IResultState
                 rhs[i] -= factor * rhs[i - 1];
             }
 
-            var d = new double[Intervals + 1];
-            d[Intervals] = end;
+            var (w, v) = (new double[Intervals + 1], new double[Intervals + 1]);
+            (w[Intervals], v[Intervals]) = (wEnd, vEnd);
+            var d = end;
             for (var i = size - 1; i >= 0; i--)
             {
-                d[i + 1] = (rhs[i] - (i + 1 < size ? upper[i] * d[i + 2] : 0)) / diagonal[i];
-                if (!double.IsFinite(d[i + 1]))
+                d = (rhs[i] - (i + 1 < size ? upper[i] * d : Vector128<double>.Zero)) / diagonal[i];
+                (w[i + 1], v[i + 1]) = (d[0], d[1]);
+                if (!double.IsFinite(d[0]) || !double.IsFinite(d[1]))
                 {
                     return null;
                 }
             }
 
-            return d;
+            return (w, v);
         }
     }
 
