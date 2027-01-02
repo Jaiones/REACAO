@@ -583,17 +583,29 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                     continue;
                 }
 
-                var added = jambs.Where(j => !points.Any(q => Near(q.X, q.Y, j.X, j.Y))).ToList();
-                points.AddRange(added);
-                storeyBeams = Unique(storeyBeams, points);
-                // Sobre pilar de baixo (janela de cima sobre o pilar de baixo): o de baixo para na viga, e os dos batentes
-                // nascem nela a poucos centímetros dele.
-                if (jambs.Count > 0 && Droppable(p, overBelow: true))
+                // Primeiro só o batente mais perto: com pilar nos dois, a viga sobre a janela estreita (janelas a cada 90 cm no
+                // Esplanades) ficava com 0,9 m entre pilares, viga-parede (22.4.1). Se o vão do outro lado não cabe, os dois.
+                var added = new List<(double X, double Y)>();
+                var placed = false;
+                foreach (var set in jambs.Count > 1 ? [[jambs.MinBy(j => double.Hypot(j.X - p.X, j.Y - p.Y))], jambs] : new[] { jambs })
                 {
-                    thinned.Add(p);
-                    moved++;
+                    var fresh = set.Where(j => !points.Any(q => Near(q.X, q.Y, j.X, j.Y))).ToList();
+                    added.AddRange(fresh);
+                    points.AddRange(fresh);
+                    storeyBeams = Unique(storeyBeams, points);
+                    // Sobre pilar de baixo (janela de cima sobre o pilar de baixo): o de baixo para na viga, e os dos batentes
+                    // nascem nela a poucos centímetros dele.
+                    if (set.Count > 0 && Droppable(p, overBelow: true))
+                    {
+                        thinned.Add(p);
+                        thinned.AddRange(added.Where(j => !set.Any(q => Near(q.X, q.Y, j.X, j.Y))));
+                        moved++;
+                        placed = true;
+                        break;
+                    }
                 }
-                else
+
+                if (!placed)
                 {
                     thinned.AddRange(added); // viram nó e voltam a ser uma viga só mais abaixo (nó solto entre duas alinhadas)
                     stuck.Add(p);
@@ -715,7 +727,9 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                 points[pi] = on;
             }
 
-            bool Collinear((double X, double Y) p) => At(p) is { Count: 2 } two && !below.Any(q => Near(q.X, q.Y, p.X, p.Y))
+            // Nó sobre pilar de baixo conta também: o de baixo para no piso deste pavimento, e o pilar daqui foi para os batentes
+            // da janela de cima (Esplanades: sobrava um trecho de 10 a 25 cm entre o batente e o nó, viga-parede sem verificar).
+            bool Collinear((double X, double Y) p) => At(p) is { Count: 2 } two
                 && Dir(two[0], p) is var d1 && Dir(two[1], p) is var d2 && d1.X * d2.X + d1.Y * d2.Y < -0.99999;
 
             // Ponta de viga sem nada (nem outra viga, nem pilar) e longe demais para balanço: ganha pilar.

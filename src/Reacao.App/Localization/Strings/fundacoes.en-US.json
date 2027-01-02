@@ -45,6 +45,7 @@
   "foundations.kind.combined": "Combined footing for two columns",
   "foundations.pair.length": "Footing length along the beam (m)",
   "foundations.pair.span": "Distance between column axes (m)",
+  "foundations.edge.corner": "Corner column: the strap beam goes to column {0}. If the property line is on the other face, change the second column node to {1}.",
   "foundations.edge.gap": "Gap from column face to property line (m)",
   "foundations.combined.node2": "Second column node (the inner one, for an edge footing)",
   "foundations.combined.n2": "Second column N, service (kN)",

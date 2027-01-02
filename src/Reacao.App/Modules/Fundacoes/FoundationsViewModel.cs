@@ -410,6 +410,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
     partial void OnNodeChanged(string value)
     {
         ClearChecks();
+        // O segundo pilar era do nó anterior: ficava, e a divisa seguinte saía com a alavanca na diagonal (casa pela tela, 02/01/2027).
+        Node2 = "";
+        if (IsPair && int.TryParse(value.Trim(), out var node) && _document.Supports.ContainsKey(node))
+            StartPair(node);
         if (_loadsFrom is { } from && from.Node != value.Trim())
         {
             Loads.Clear();
@@ -873,7 +877,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             // Sem o nó do outro pilar não há eixo em planta: fica só o pré-dimensionamento.
             SelectedCheck = Checks.FirstOrDefault();
-            Summary = _l["foundations.pair.done"];
+            Summary = _l["foundations.pair.done"] + (IsEdge ? _leverHint : "");
             return;
         }
 
@@ -929,7 +933,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         ShowPileCapacity(record);
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
-        Summary = errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails);
+        Summary = (errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails)) + (IsEdge ? _leverHint : "");
         ShowGoverning(result);
         if (draw)
             Detail = DetailOf(model, record);
