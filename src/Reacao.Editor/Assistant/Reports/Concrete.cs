@@ -58,7 +58,8 @@ public static partial class AssistantReports
                 : s.RoofOnly ? "Espessura só permitida em cobertura; piso pede ao menos 8 cm (13.2.4.1)."
                 : s.Pending.Count > 0 ? s.Pending[0].Message : null,
         }).ToList();
-        var punching = SlabChecks.PunchingChecks(model, set).Select(p => new PunchingInfo(p.Column, p.Plate,
+        var allPunching = SlabChecks.PunchingChecks(model, set);
+        var punching = allPunching.Where(p => !p.Minor).Select(p => new PunchingInfo(p.Column, p.Plate,
             p.Position switch { PunchingPosition.Interior => "interno", PunchingPosition.Edge => "borda", _ => "canto" },
             p.Combination, R(p.Fsd, 2), R(p.Utilization), p.Ok, p.Result.NeedsReinforcement, Cm2(p.Result.AswRequired), p.Error)
             { Conectores = p.Result.Steel is null ? null : p.StudText }).ToList();
@@ -76,7 +77,8 @@ public static partial class AssistantReports
                 R(r.WkLimit > 0 ? r.Wk / r.WkLimit : 0), r.Ok, $"wk = {R(r.Wk * 1000, 3)} mm, limite {R(r.WkLimit * 1000, 2)} mm")))
             .ToList();
         return new ConcreteReport(source, members, total, slabs, punching, Messages(set),
-            "NBR 6118:2023 nas combinações últimas do cálculo; quantitativo com as armaduras gravadas ou automáticas.")
+            "NBR 6118:2023 nas combinações últimas do cálculo; quantitativo com as armaduras gravadas ou automáticas."
+                + (allPunching.Count - punching.Count is > 0 and var minor ? $" Punção em pilar com viga estreita: {minor} encontro(s) abaixo de metade da resistência, fora da lista." : ""))
         {
             Protendidas = prestressed,
             Paredes = [.. SlabChecks.Walls(model, set).Select(r => new WallInfo(r.Plate, r.Name, R(r.Thickness * 1000, 1), $"{r.Front} / {r.Back}",

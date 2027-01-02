@@ -335,6 +335,76 @@ public sealed class FlatSlabServiceTests
         Covers(r.MdTopY, r.Thickness - cover - tx.Diameter - ty.Diameter / 2, ty);
     }
 
+    // 3 × 3 pilares de 50 × 50 a cada 6 m com vigas b × h nos eixos; sem vigas com b = 0. A metade direita pode ter outra espessura.
+    private static (StructuralModel Model, ResultSet Set) Framed(double b, double h, double slab, double live = 10, double mesh = 0.2, double? right = null)
+    {
+        var m = new StructuralModel();
+        for (var i = 0; i < 9; i++)
+            Column(m, i + 1, i % 3 * 6, i / 3 * 6);
+        var id = 200;
+        for (var i = 0; i < 9 && b > 0; i++)
+            foreach (var to in new[] { i % 3 < 2 ? i + 1 : -1, i < 6 ? i + 3 : -1 }.Where(x => x > 0))
+                m.AddMember(new Member(++id, m.GetNode(i + 1), m.GetNode(to + 1), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h)), C40)
+                    { Design = new MemberDesign { Role = MemberRole.Beam } });
+        for (var i = 0; i < 2; i++)
+            m.SetPlate(new Plate(i + 1, [new(6 * i, 0, 0), new(6 * i + 6, 0, 0), new(6 * i + 6, 12, 0), new(6 * i, 12, 0)], i == 1 && right is { } t ? t : slab, C40, mesh) { LocalAxisX = new Vector3(1, 0, 0) });
+        return (m, Solve(m, live));
+    }
+
+    private static List<PunchingRow> Center((StructuralModel Model, ResultSet Set) x)
+    {
+        var node = x.Model.Nodes.Single(n => n is { X: 6, Y: 6, Z: 0 });
+        var columns = x.Model.Members.Where(c => (c.Start == node || c.End == node) && c.Design?.Role != MemberRole.Beam).Select(c => c.Id).ToHashSet();
+        return SlabChecks.PunchingChecks(x.Model, x.Set).Where(r => columns.Contains(r.Column)).ToList();
+    }
+
+    // NBR 6118:2023, 19.5.2.1: com vigas sem rigidez, a força das cascas em C' volta a ser a do pilar menos a carga dentro do contorno.
+    [Fact]
+    public void Punching_between_weak_beams_is_the_flat_slab_one()
+    {
+        var flat = Assert.Single(Center(Framed(0, 0, 0.25)));
+        var weak = Assert.Single(Center(Framed(0.02, 0.02, 0.25)));
+        Assert.Equal((PunchingCase.Plain, PunchingCase.Framed), (flat.Case, weak.Case));
+        Assert.InRange(weak.Result.TauSdC1 / flat.Result.TauSdC1, 0.88, 1.03);
+        Assert.Equal(flat.Result.TauRd1, weak.Result.TauRd1, 0.05 * flat.Result.TauRd1);
+    }
+
+    // Equilíbrio vertical do que fica dentro de C': o pilar recebe a laje e as vigas ali, mais a carga de dentro. A malha não muda a resposta.
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.125)]
+    public void Punching_between_narrow_beams_follows_equilibrium(double mesh)
+    {
+        var x = Framed(0.2, 0.5, 0.25, mesh: mesh);
+        var r = Assert.Single(Center(x));
+        Assert.Equal(PunchingCase.Framed, r.Case);
+        var fine = mesh < 0.2 ? r : Assert.Single(Center(Framed(0.2, 0.5, 0.25, mesh: 0.125)));
+        Assert.InRange(r.Utilization / fine.Utilization, 0.95, 1.3); // malha grossa, a favor da segurança
+        if (mesh > 0.2)
+            return;
+        var forces = new ResultDesignForces(x.Set);
+        var node = x.Model.Nodes.Single(n => n is { X: 6, Y: 6, Z: 0 });
+        var at = x.Model.Members.Where(m => m.Start == node || m.End == node).ToList();
+        var column = at.Single(m => m.Id == r.Column);
+        var reach = 2 * (SlabChecks.Flexure(x.Model, x.Set)[0].D - 0.005);
+        double Beam(Member m) => Math.Abs(forces.ForcesAt(m.Id, r.Combination, m.Start == node ? 0.25 + reach : m.Length - 0.25 - reach)!.Vz);
+        var slab = Math.Abs(forces.ForcesAt(column.Id, r.Combination, column.End == node ? column.Length : 0)!.N) - at.Where(m => m != column).Sum(Beam);
+        var perimeter = 2.0 + 2 * Math.PI * reach;
+        // Nas quatro vigas, a faixa de 20 cm da laje sobre elas leva menos que o resto.
+        Assert.InRange(r.Fsd / slab, 0.6, 1);
+        Assert.InRange(r.Fsd / (perimeter - 0.8) / (slab / perimeter), 0.75, 1.15);
+    }
+
+    [Fact]
+    public void Deep_beams_relieve_the_thin_slab_and_each_thickness_has_its_own_contour()
+    {
+        Assert.InRange(Assert.Single(Center(Framed(0.2, 0.8, 0.12, 5))).Utilization, 0, 0.5);
+        var two = Center(Framed(0.2, 0.5, 0.25, right: 0.12));
+        Assert.Equal(2, two.Count);
+        // A força da laje grossa não vai para o contorno da fina.
+        Assert.All(two, r => Assert.InRange(r.Utilization, 0, 1));
+    }
+
     [Theory]
     [InlineData(0.75, 16, true)]
     [InlineData(0.75, 2, false)] // cortante baixa: a malha não muda a resposta

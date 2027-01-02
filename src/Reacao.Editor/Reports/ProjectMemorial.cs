@@ -812,7 +812,8 @@ public static partial class ProjectMemorial
     {
         var flexure = SlabChecks.Flexure(model, set);
         var ribbed = SlabChecks.Ribbed(model, set);
-        var punching = SlabChecks.PunchingChecks(model, set);
+        var all = SlabChecks.PunchingChecks(model, set);
+        var punching = all.Where(r => !r.Minor).ToList();
         var service = flexure.Count == 0 ? [] : SlabChecks.Serviceability(model, set);
         var prestressed = SlabChecks.Prestressed(model, set);
         var walls = SlabChecks.Walls(model, set);
@@ -1007,9 +1008,10 @@ public static partial class ProjectMemorial
                 PunchingCase.Openings => ", com aberturas",
                 PunchingCase.Band => ", sob viga-faixa",
                 PunchingCase.BandTied => ", sob viga-faixa, com os estribos dela (τRd3)",
+                PunchingCase.Framed => ", entre as vigas",
                 _ => "",
             });
-            tables.Add(new MemorialTable("Punção nos pilares sem viga no nó ou sob viga-faixa",
+            tables.Add(new MemorialTable("Punção das lajes nos pilares",
                 ["Pilar", "Laje", "Posição", "Combinação", "FSd (kN)", "τSd / τRd2 em C (MPa)", "τSd / τRd1 em C' (MPa)", "Asw por contorno (cm²)", "Conectores", "Situação"],
                 punching.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [r.Column.ToString(PtBr), PlateName(r.Plate), "", "", "", "", "", "", "", e] :
                     [r.Column.ToString(PtBr), PlateName(r.Plate), Position(r), r.Combination, N(r.Fsd, "0.#") + (r.PileRelief > 0 ? $" − {N(r.PileRelief, "0.#")} (estacas)" : "") + (r.SoilRelief > 0 ? $" − {N(r.SoilRelief, "0.#")} (solo)" : ""),
@@ -1030,6 +1032,8 @@ public static partial class ProjectMemorial
 
         return new MemorialChapter("Lajes e punção",
             ["Lajes de concreto pela NBR 6118:2023: maciças pelos esforços das cascas da malha, nervuradas pela nervura em T e punção nos pilares que apoiam a laje direto.",
+                .. all.Any(r => r.Case == PunchingCase.Framed) ? (string[])["Punção em pilar com vigas mais estreitas que a viga-faixa: cortante das cascas a 2d da face, só na laje entre as vigas (critério do programa, com a distribuição de 19.5.2.2)."
+                    + (all.Count - punching.Count is > 0 and var minor ? $" Em {minor} encontro(s) de laje e pilar ela fica abaixo de metade da resistência, sem linha na tabela." : "")] : [],
                 .. model.Plates.Where(p => p.Kind == PlateKind.Slab && p.TwistFactor < 1).GroupBy(p => p.TwistFactor).OrderBy(g => g.Key)
                     .Select(g => $"Rigidez à torção reduzida no cálculo, fator {N(g.Key)}: {string.Join(", ", g.Select(p => Slab(p.Id, SlabChecks.NameOf(model, p))))}."),
                 .. model.Plates.Where(p => p.Hinged).ToList() is { Count: > 0 } hinged
