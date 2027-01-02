@@ -2,8 +2,10 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Columns;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
+using Reacao.Catalogs.Sections;
 using Xunit;
 
 namespace Reacao.Codes.Tests.Concrete;
@@ -216,5 +218,100 @@ public class CoreColumnTests
 
         Assert.Contains(Check(Model("L 12x60 mesa 60x12", 2.8, 30), forces).Notes, n => n.Id == "PILAR_FINO");
         Assert.Contains(Check(Model("U 15x500 mesa 500x15", 5), forces).Notes, n => n.Id == "PILAR_PAREDE_ESBELTO");
+    }
+
+    [Fact]
+    public void Bars_anchor_straight_in_the_foundation()
+    {
+        // NBR 6118:2023, 9.3.2.1 e 9.4.2.4, refeito à mão no C25: fctd = 0,7·0,3·25^(2/3)/1,4 = 1,2825 MPa, fbd = 2,25·fctd = 2,8857 MPa e
+        // ℓb = φ/4·434,78/2,8857 = 37,67φ, os 38φ das tabelas de Bastos (UNESP) para o C25 em boa aderência. ℓb,nec = ℓb·As,calc/As,ef ≥ 0,3·ℓb; 10φ; 10 cm.
+        StructuralModel On(double height)
+        {
+            var model = Model("L 20x60 mesa 60x20", 2.8, 30);
+            model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.6, 0.6)], 2.5, 2.5, height, 0.05, 25_000) { SoilPressure = 300 }];
+            return model;
+        }
+
+        // Sem fundação no modelo não há o que conferir.
+        Assert.DoesNotContain(Check(Model("L 20x60 mesa 60x20", 2.8, 30), new Forces(Constant(2.8, -1500))).Checks, c => c.Id.StartsWith("ANCORAGEM"));
+        // Momento que pede bem mais que a armadura mínima, perto do que as barras resistem.
+        var heavy = new Forces(Constant(2.8, -1500, my: 250));
+        var low = Check(On(0.20), heavy);
+        var (phi, needed) = (Get(low, "PILAR_COMPOSTO", "φ,adot") / 1000, Get(low, "ANCORAGEM_FUNDACAO", "limite"));
+        // A As pedida fica entre a que reprova o conjunto logo abaixo e a adotada.
+        Assert.InRange(needed, 0.6 * 37.67 * phi, 37.68 * phi);
+        // Da face de cima às duas malhas de φ 10 sobre o cobrimento: 20 − 5 − 2 = 13 cm.
+        Assert.Equal(0.13, Get(low, "ANCORAGEM_FUNDACAO", "adotado"), 9);
+        Assert.Equal(CheckStatus.Fails, low.Status);
+        // A altura que a nota propõe ancora, e 5 cm a menos não; a sapata pede essa mesma altura ao se dimensionar.
+        var model = On(0.20);
+        var note = ConcreteMemberDesigner.WithDetailing([low], model, heavy, []).Single().Notes.Single(n => n.Id == "PILAR_ANCORAGEM").Message;
+        var height = int.Parse(System.Text.RegularExpressions.Regex.Match(note, @"fundação 1 com (\d+) cm").Groups[1].Value) / 100.0;
+        Assert.Equal(CheckStatus.Ok, Check(On(height), heavy).Status);
+        Assert.Equal(CheckStatus.Fails, Check(On(height - 0.05), heavy).Status);
+        Assert.Equal(height, ConcreteMemberDesigner.HeightToAnchor(model.Foundations[0], ConcreteMemberDesigner.StarterHeight(model, model.Foundations[0], heavy)), 9);
+        // Pouco carregado: o mínimo de 9.4.2.5.
+        var light = Check(On(0.40), new Forces(Constant(2.8, -300)));
+        Assert.Equal(CheckStatus.Ok, light.Status);
+        Assert.True(Get(light, "ANCORAGEM_FUNDACAO", "limite") >= Math.Max(0.3 * 37.67, 10) * Get(light, "PILAR_COMPOSTO", "φ,adot") / 1000 - 1e-4);
+    }
+
+    [Fact]
+    public void Last_storey_bars_go_up_into_the_beam_and_bend()
+    {
+        // L com uma viga no eixo de cada lâmina e vigas de 50 cm com a face de cima 25 cm acima do nó.
+        StructuralModel With(double depth)
+        {
+            var model = Model("L 20x60 mesa 60x20", 2.8, 30);
+            model.AddNode(3, 5, 0, 2.8);
+            model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), new RectangleSection(0.20, depth).ToCoreSection(),
+                Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            return model;
+        }
+
+        var forces = new Forces(Constant(2.8, -1500));
+        var deep = With(0.50);
+        var r = Check(deep, forces);
+        Assert.Contains(r.Checks, c => c.Id == "ANCORAGEM_TOPO_PILAR");
+        var bars = ConcreteMemberDesigner.ColumnRebars(deep, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal).ToList();
+        var (c, phi) = (ConcreteMemberDesigner.ColumnRebars(deep, 1, forces)!.Cover, bars[0].Diameter);
+        Assert.All(bars, b => Assert.True((b.Points[^1] - b.Points[^2]).Length >= 8 * phi && Math.Abs(b.Points[^1].Z - b.Points[^2].Z) < 1e-9));
+        // A perna de toda barra fica no concreto do L: a caixa de 60 cm com o canto vazio de 40.
+        var (axes, box) = (deep.GetMember(1).LocalAxes(), deep.GetMember(1).Section.Bounds!);
+        (double Y, double Z) Local(Vector3 p) => (axes[1, 0] * p.X + axes[1, 1] * p.Y, axes[2, 0] * p.X + axes[2, 1] * p.Y);
+        Assert.All(bars.Where(b => b.Points.Max(p => p.Z) < 2.8).SelectMany(b => b.Points).Select(Local), p =>
+        {
+            Assert.InRange(p.Y, box.YMin + c, box.YMax - c);
+            Assert.InRange(p.Z, box.ZMin + c, box.ZMax - c);
+            Assert.True(p.Y < box.YMin + 0.20 - c || p.Z > box.ZMax - 0.20 + c, $"{p}");
+        });
+        // A barra longe da viga sobe até o nó, no concreto do pilar; as das faces opostas ficam um φ abaixo.
+        Assert.Equal(2.8 - c - phi / 2, bars.Where(b => b.Points.Max(p => p.Z) < 2.8).Max(b => b.Points[^1].Z), 9);
+        Assert.Contains(Check(With(0.20), new Forces(Constant(2.8, -1500, my: 320))).Checks, c => c.Id == "ANCORAGEM_TOPO_PILAR" && c.Utilization > 1);
+    }
+
+    [Fact]
+    public void Starters_of_a_wall_wider_than_its_beam_do_not_anchor_in_it()
+    {
+        // L 20×60 que nasce numa viga de 20 cm: as barras da outra lâmina ficam fora dela.
+        var model = Model("L 20x60 mesa 60x20", 2.8, 30);
+        model.AddNode(3, -3, 0, 0);
+        model.AddNode(4, 3, 0, 0);
+        foreach (var (id, a, b) in new[] { (2, 3, 1), (3, 1, 4) })
+            model.AddMember(new Member(id, model.GetNode(a), model.GetNode(b), new RectangleSection(0.20, 0.80).ToCoreSection(),
+                Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var check = Check(model, new Forces(Constant(2.8, -500))).Checks.Single(c => c.Id == "ANCORAGEM_PILAR_NA_VIGA");
+        Assert.True(check.Utilization > 1);
+    }
+
+    [Fact]
+    public void Lap_between_different_sections_is_reported_as_not_checked()
+    {
+        var model = Model("U 20x220 mesa 180x20", 3, storeys: 2);
+        var forces = new Forces(Constant(3, -4000));
+        Assert.DoesNotContain(Check(model, forces).Notes, n => n.Id == "EMENDA_PILAR_COMPOSTO");
+        Assert.True(ConcreteSections.TryParse("U 20x220 mesa 160x20", out var other));
+        model = model.WithMember(model.GetMember(2).WithSection(other!.ToCoreSection(BendingAxis.X)));
+        Assert.Equal(CriteriaIssueKind.Error, Check(model, forces).Notes.Single(n => n.Id == "EMENDA_PILAR_COMPOSTO").Kind);
     }
 }

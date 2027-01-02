@@ -37,9 +37,10 @@ public sealed partial class ConcreteMemberDesigner
         // Menor lado primeiro; quando os lados seguem X e Y, diz qual é qual.
         string Size(double y, double z) => circle ? $"Ø{Cm(y)} cm" : $"{Cm(Math.Min(y, z))} × {Cm(Math.Max(y, z))} cm";
         var axes = m.LocalAxes();
-        var alongX = Math.Abs(axes[1, 0]) > 0.999 ? true : Math.Abs(axes[1, 1]) > 0.999 ? false : (bool?)null;
+        var alongX = Math.Abs(axes[1, 0]) > 0.75 ? true : Math.Abs(axes[1, 1]) > 0.75 ? false : (bool?)null;
+        var turned = Math.Max(Math.Abs(axes[1, 0]), Math.Abs(axes[1, 1])) < 0.999;
         string Name(double y, double z) => Size(y, z)
-            + (!circle && alongX is { } x && Math.Abs(y - z) > 1e-6 ? $", com {Cm(x ? y : z)} cm em X" : "");
+            + (!circle && alongX is { } x && Math.Abs(y - z) > 1e-6 ? $", com {Cm(x ? y : z)} cm {(turned ? "no lado mais perto de X" : "em X")}" : "");
 
         bool Passes(double y, double z) => PassesAs(y, z, anchorage);
         bool PassesAs(double y, double z, bool anchored)
@@ -101,8 +102,9 @@ public sealed partial class ConcreteMemberDesigner
         var below = model.Members.Any(o => o.Id != m.Id && (o.Start.Id == foot.Id || o.End.Id == foot.Id) && Above(model, o)?.Id == m.Id && model.EffectiveDesign(o).Role == MemberRole.Column);
         return Note($"Este pilar de {Size(b, h)} não passa. Menor seção que atende, de 5 em 5 cm, já com o momento a mais que um pilar mais rígido atrai (estimado): {found}. Troque a seção e calcule de novo para confirmar."
             + (below ? " Confira também o lance de baixo, que não deve ser menor." : "")
-            + (!r.Checks.Any(c => c.Utilization > 1 && c.Id.StartsWith("ANCORAGEM_", StringComparison.Ordinal)) ? ""
-                : PassesAs(chosen.Y, chosen.Z, true) ? " Com ela as barras também ancoram." : " Com ela as barras ainda não ancoram: falta altura na fundação ou na viga."), found);
+            + (PassesAs(chosen.Y, chosen.Z, true) ? r.Checks.Any(c => c.Utilization > 1 && c.Id.StartsWith("ANCORAGEM_", StringComparison.Ordinal)) ? " Com ela as barras também ancoram." : ""
+                : SearchSection(model, m, r, forces, true).Found is { } holding ? $" Com ela as barras não ancoram; ancoram com {holding}, ou com mais altura na fundação ou na viga."
+                : " Com ela as barras não ancoram, nem com seção maior: falta altura na fundação ou na viga."), found);
 
         // A taxa no pé do lance de cima usa a seção dele: aumentar só este não a baixa.
         string None() => Above(model, m) is { } up && r.Checks.Where(c => c.Utilization > 1 && BySection(c.Id)).All(c => c.Id == "AS_MAXIMA_EMENDA")

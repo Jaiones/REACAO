@@ -38,7 +38,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Furo na alma | 13.2.5 e 21.3 | verificado (`FURO.nbr6118`); sem a dispensa, os banzos da abertura também (`FURO_BANZOS.nbr6118`), com as barras no detalhamento, ou a armar à mão onde não cabem (`FURO_ARMADURA`); a flecha não conta a abertura (`FURO_FLECHA`). Perto do apoio ou de outro furo, banzo fino ou esbelto, torção ou flexão lateral: pendência `FURO_SECAO_REMANESCENTE` |
 | Viga-parede biapoiada | 22.4 | verificado (`VIGA_PAREDE`) por bielas e tirantes, com o tirante e a malha no detalhamento; distribuição em 0,15·h, laços e apoio sem pilar pendentes |
 | Viga-parede contínua, dividida em barras ou com mesa | 22.4.4.1 | verificado (`VIGA_PAREDE`) **(corrigido)**: a contínua ficava sem verificação, e a biapoiada T ou L passava pela conta de viga esbelta sem aviso. As barras da contínua saem automáticas, em faixas da altura; as da dividida ficam por fazer (`VIGA_PAREDE_DETALHAMENTO`); vão que muda de seção ou atravessado por viga da mesma altura, erro `VIGA_PAREDE` |
-| Ancoragem com gancho nos apoios extremos e no topo do pilar | 9.4.2.5 e 18.3.2.4 | verificado (`ANCORAGEM_APOIO`, `ANCORAGEM_TOPO_PILAR`); α = 0,7 só com 3φ de cobrimento ao lado do gancho |
+| Ancoragem com gancho nos apoios extremos e no topo do pilar | 9.4.2.5 e 18.3.2.4 | verificado (`ANCORAGEM_APOIO`, `ANCORAGEM_TOPO_PILAR`, também no pilar em L, T e U); α = 0,7 só com 3φ de cobrimento ao lado do gancho |
 | Espaçamento livre das barras | 18.3.2.2 | nota com o local (`SpacingIssues`, #1362) |
 | Malha grossa da laje apoiada | — | pendência `MALHA_LAJE_GROSSA` |
 | Vibração | 23.3 | verificado na laje com as vigas, com a frequência crítica no critério (`LAJE_VIBRACAO`) |
