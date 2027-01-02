@@ -88,7 +88,7 @@ public sealed class GeneratorPanelLoadTests(ITestOutputHelper output)
 
     private void RoofsAndWallsGoToPurlins(ModelDocument d)
     {
-        foreach (var panel in d.LoadPanels.Values)
+        foreach (var panel in d.LoadPanels.Values.Where(p => p.Name != "Piso do mezanino"))
         {
             var t = Totals(d, panel, Role);
             var area = PlaneGeometry.Area(panel.Outline);
@@ -121,5 +121,10 @@ public sealed class GeneratorPanelLoadTests(ITestOutputHelper output)
             annexes.CraneTransverseForce(Reacao.Codes.Nbr.CraneOperation.PendantOrRemote, 100, 15).Force, annexes.CraneLongitudinalForce(2 * 55));
         var d = Shed(1, new GeneratorEdits.ShedCrane(6.0, S("W 360 x 44,6"), wheels), mezzanine: 6);
         RoofsAndWallsGoToPurlins(d);
+        // O piso do mezanino vai inteiro às vigas do mezanino.
+        var floor = d.LoadPanels.Values.Single(p => p.Name == "Piso do mezanino");
+        var f = Totals(d, floor, Role);
+        Assert.Equal(PlaneGeometry.Area(floor.Outline), f.GetValueOrDefault("Beam"), 1);
+        Assert.Equal(0, f.GetValueOrDefault("Column") + f.GetValueOrDefault("Purlin"), 6);
     }
 }
