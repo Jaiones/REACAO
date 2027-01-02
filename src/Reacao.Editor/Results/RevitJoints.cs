@@ -159,7 +159,7 @@ public static class RevitJoints
         }
 
         var made = model.Connections.OfType<GenericConnection>().ToList();
-        foreach (var c in made.Where(c => c.Template is nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangePurlin)))
+        foreach (var c in made.Where(c => c.Template is nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangePurlin) or nameof(PurlinTemplates.FlangeSeat)))
         {
             var support = model.GetMember(c.SupportingMember);
             if (Math.Abs(support.End.Z - support.Start.Z) >= 0.9 * support.Length)

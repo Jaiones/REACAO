@@ -1,2 +1,3 @@
 - [x] Terça na chapa de apoio sobre banzo de tubo circular: a parede do tubo sob a chapa não era verificada. Entra como chapa transversal (EN 1993-1-8, 7.4.2, Tabela 7.5), na chapa simples e na passante.
 - [x] Aviso da rigidez a 80 %: conferido no texto da NBR 8800:2024 (4.10.4.5, 4.10.7 e 4.10.8). Na grande deslocabilidade a mensagem passa a dizer que o desaprumo entra também nas combinações com vento (4.10.7.2).
+- [x] Terça em perfil I sobre tesoura de tubo circular (galpão com módulo de 8 m): assento em tê, com parafusos, chapas, solda e parede do tubo verificados (`PurlinTemplates.FlangeSeat`).

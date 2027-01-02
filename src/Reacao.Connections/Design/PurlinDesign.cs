@@ -439,41 +439,31 @@ public static class PurlinDesign
     /// Design of welded joints, 2013, 5.1.6). Em cada combinação somam-se os apoios das duas terças. Sem efeito em outro apoio.
     /// </summary>
     // shortcut: banzo de tubo retangular fica sem esta conta; entrar com a tabela 7.13 se aparecer tesoura de tubo retangular com terça na chapa.
-    internal static CalcStep WithWall(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> purlins, PurlinLayout l, double height, CalcStep trail)
+    internal static CalcStep WithWall(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> purlins, PurlinLayout l, double height, CalcStep trail) =>
+        model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } chord ? WithWall(model, forces, chord, c.Node, purlins, (l.Cleat, l.Width, height, height), trail) : trail;
+
+    /// <summary>O mesmo para uma chapa de espessura e largura dadas, com os braços da cortante lateral e da normal até a parede.</summary>
+    internal static CalcStep WithWall(StructuralModel model, IDesignForces forces, Member chord, int node, IReadOnlyList<Member> purlins,
+        (double Thickness, double Width, double LatArm, double AxialArm) plate, CalcStep trail, double factor = 1)
     {
-        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || BracingDesign.Section(chord) is not { Shape: BraceShape.CircularTube } tube)
+        if (BracingDesign.Section(chord) is not { Shape: BraceShape.CircularTube } tube)
         {
             return trail;
         }
 
-        var (d0, t0, b1) = (tube.Width, tube.Thickness, Math.Min(l.Width, tube.Width));
+        var (d0, t0, b1) = (tube.Width, tube.Thickness, Math.Min(plate.Width, tube.Width));
         var fy0 = ConnectionMaterials.Steel(chord.Material).Fy;
-        var kp = TubeJointDesign.Kp(BracingDesign.ChordCompression(model, forces, chord, c.Node, tube, BracingTemplates.Kink) / tube.Area / fy0);
+        var kp = TubeJointDesign.Kp(BracingDesign.ChordCompression(model, forces, chord, node, tube, BracingTemplates.Kink) / tube.Area / fy0);
         var nRd = kp * fy0 * t0 * t0 * (4 + 20 * Math.Pow(b1 / d0, 2)) / Nbr8800.GammaA1;
-        var (ipRd, opRd) = (l.Cleat * nRd, 0.5 * b1 * nRd);
+        var (ipRd, opRd) = (plate.Thickness * nRd, 0.5 * b1 * nRd);
         var (u, nSd, ip, op, combination) = (0.0, 0.0, 0.0, 0.0, "");
-        foreach (var k in forces.Combinations.Where(k => k.Ultimate))
+        foreach (var (name, web, lat, axial) in Together(forces, purlins, node))
         {
-            var (web, lat, axial) = (0.0, 0.0, 0.0);
-            foreach (var (p, i) in purlins.Select((p, i) => (p, i)))
-            {
-                if (forces.Stations(p.Id, k.Name) is not { Count: > 0 } s)
-                {
-                    continue;
-                }
-
-                var f = p.Start.Id == c.Node ? s[0] : s[^1];
-                var webOnY = p.Section.AxisOnLocalY == SectionAxis.Y;
-                web += Math.Abs(webOnY ? f.Vy : f.Vz);
-                lat += Math.Abs(webOnY ? f.Vz : f.Vy);
-                axial += i == 0 ? f.N : -f.N;
-            }
-
-            var (mip, mop) = (lat * height, Math.Abs(axial) * height);
-            var x = web / nRd + mip / ipRd + mop / opRd;
+            var (n, mip, mop) = (factor * web, factor * lat * plate.LatArm, factor * axial * plate.AxialArm);
+            var x = n / nRd + mip / ipRd + mop / opRd;
             if (x > u)
             {
-                (u, nSd, ip, op, combination) = (x, web, mip, mop, k.Name);
+                (u, nSd, ip, op, combination) = (x, n, mip, mop, name);
             }
         }
 
@@ -496,6 +486,49 @@ public static class PurlinDesign
             Verdict = new TrailVerdict(u <= 1, u),
         });
         return Parts.Close(trail);
+    }
+
+    /// <summary>
+    /// A chapa de apoio engrossada até a parede do banzo de tubo passar (M_ip,Rd cresce com a espessura dela); se nem a de 25 mm basta, ela, e a
+    /// verificação mostra o que falta. Em outro apoio, a mesma chapa.
+    /// </summary>
+    internal static PurlinLayout ForWall(StructuralModel model, IDesignForces forces, Member chord, int node, IReadOnlyList<Member> purlins, PurlinSection s, PurlinLayout l, double factor)
+    {
+        foreach (var t in new[] { 0.0063, 0.008, 0.0095, 0.0125, 0.016, 0.019, 0.0222, 0.0254 }.Where(t => t > l.Cleat + 1e-9).Prepend(l.Cleat))
+        {
+            l = l with { Cleat = t, WeldLeg = Math.Max(l.WeldLeg, Nbr8800Connections.MinFilletLeg(t)) };
+            var h = PurlinLayout.BoltHeight(s);
+            if (WithWall(model, forces, chord, node, purlins, (t, l.Width, h, h), new CalcStep { Id = Prefix, Title = "" }, factor).Verdict is not { Ok: false })
+            {
+                break;
+            }
+        }
+
+        return l;
+    }
+
+    /// <summary>Em cada combinação última, a soma do apoio e da cortante lateral das terças do nó (em valor absoluto) e a normal que elas não equilibram.</summary>
+    internal static IEnumerable<(string Combination, double Web, double Lat, double Axial)> Together(IDesignForces forces, IReadOnlyList<Member> purlins, int node)
+    {
+        foreach (var k in forces.Combinations.Where(k => k.Ultimate))
+        {
+            var (web, lat, axial) = (0.0, 0.0, 0.0);
+            foreach (var (p, i) in purlins.Select((p, i) => (p, i)))
+            {
+                if (forces.Stations(p.Id, k.Name) is not { Count: > 0 } s)
+                {
+                    continue;
+                }
+
+                var f = p.Start.Id == node ? s[0] : s[^1];
+                var webOnY = p.Section.AxisOnLocalY == SectionAxis.Y;
+                web += Math.Abs(webOnY ? f.Vy : f.Vz);
+                lat += Math.Abs(webOnY ? f.Vz : f.Vy);
+                axial += i == 0 ? f.N : -f.N;
+            }
+
+            yield return (k.Name, web, lat, Math.Abs(axial));
+        }
     }
 
     /// <summary>Maior tração na ponta da terça nas combinações últimas (kN); zero quando ela só é comprimida.</summary>

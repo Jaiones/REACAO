@@ -22,6 +22,21 @@ public sealed record FlangePurlinLayout(string Grade, double Diameter, double Ga
 }
 
 /// <summary>
+/// Assento em tê soldado no banzo de tubo circular (m): chapa em pé de través no banzo e, em cima dela, a chapa deitada que recebe a mesa da terça I.
+/// </summary>
+/// <param name="Bolts">Parafusos da mesa da terça na chapa deitada.</param>
+/// <param name="Plate">Espessura da chapa deitada.</param>
+/// <param name="Stub">Espessura da chapa em pé, no plano da alma da terça.</param>
+/// <param name="Weld">Perna dos filetes, no banzo e entre as chapas.</param>
+/// <param name="Length">Comprimento das duas chapas ao longo da terça.</param>
+/// <param name="Width">Largura da chapa deitada.</param>
+public sealed record FlangeSeatLayout(FlangePurlinLayout Bolts, double Plate, double Stub, double Weld, double Length, double Width)
+{
+    /// <summary>Altura da chapa em pé acima do banzo: passa a porca e a chave.</summary>
+    public const double Height = 0.060;
+}
+
+/// <summary>
 /// Verificação da terça I parafusada pela mesa, pela NBR 8800:2024: parafusos ao corte, à tração e combinados (6.3.3), pressão de
 /// contato e distâncias (6.3.3.3, 6.3.9, 6.3.11), alma da terça sobre o apoio (5.7.3 e 5.7.4) e à flexão pela cortante lateral
 /// (5.4.2.2); as duas mesas puxadas pelos parafusos vão pelo T equivalente da EN 1993-1-8:2005 (6.2.4, com ℓ_eff da
@@ -66,13 +81,26 @@ public static class FlangePurlinDesign
     public static CalcStep Check(Member purlin, Member support, FlangePurlinLayout l, double n, double vWeb, double vLat, int id = 0)
     {
         ArgumentNullException.ThrowIfNull(l);
+        var s = Shape(support);
+        return Check(purlin, l, n, vWeb, vLat, id, ConnectionMaterials.Steel(support.Material), s.Tf, s.Bf / 2, (s.Tw, Radius(support)), null);
+    }
+
+    /// <summary>A mesma ponta na chapa deitada do assento em tê (<see cref="FlangeSeatLayout"/>).</summary>
+    public static CalcStep Check(Member purlin, FlangeSeatLayout l, double n, double vWeb, double vLat, int id = 0)
+    {
+        ArgumentNullException.ThrowIfNull(l);
+        return Check(purlin, l.Bolts, n, vWeb, vLat, id, ConnectionMaterials.Steel(PurlinDesign.Steel), l.Plate, l.Length / 2, null, l);
+    }
+
+    private static CalcStep Check(Member purlin, FlangePurlinLayout l, double n, double vWeb, double vLat, int id, SteelGrade gs, double tfs, double half, (double Tw, double R)? web, FlangeSeatLayout? seat)
+    {
         (n, vWeb, vLat) = (Math.Abs(n), Math.Abs(vWeb), Math.Abs(vLat));
-        var (p, s) = (Shape(purlin), Shape(support));
-        var (gp, gs) = (ConnectionMaterials.Steel(purlin.Material), ConnectionMaterials.Steel(support.Material));
+        var p = Shape(purlin);
+        var gp = ConnectionMaterials.Steel(purlin.Material);
         var bolt = ConnectionMaterials.Bolt(l.Grade);
         var root = new CalcStep { Id = Prefix, Title = $"Ligação {id}: terça em perfil I parafusada pela mesa" };
-        var group = new BoltGroup(l.Diameter, l.Grade, 2, 1, l.Gauge, 0, (p.Bf - l.Gauge) / 2, Math.Min(l.EndDistance, s.Bf / 2 - l.Lever), ThreadsInShearPlane: true);
-        Parts.Spacing(root, group, Math.Min(p.Tf, s.Tf), Prefix);
+        var group = new BoltGroup(l.Diameter, l.Grade, 2, 1, l.Gauge, 0, (p.Bf - l.Gauge) / 2, Math.Min(l.EndDistance, half - l.Lever), ThreadsInShearPlane: true);
+        Parts.Spacing(root, group, Math.Min(p.Tf, tfs), Prefix);
 
         var arm = (l.Gauge + p.Bf) / 2;
         var tilt = vLat * p.D / 2;
@@ -98,7 +126,7 @@ public static class FlangePurlinDesign
         root.Add(Nbr8800Connections.BoltInteraction(t, tRd.Resistance, v, vRd.Resistance));
         var clear = Math.Min(group.EndDistance, group.EdgeDistance) - Nbr8800Connections.Hole(l.Diameter, HoleKind.Standard).Width / 2;
         root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, p.Tf, gp, force: v).Trail.Titled("Pressão de contato na mesa da terça"));
-        root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, s.Tf, gs, force: v).Trail.Titled("Pressão de contato na mesa do apoio"));
+        root.Add(Nbr8800Connections.Bearing(clear, l.Diameter, tfs, gs, force: v).Trail.Titled("Pressão de contato na mesa do apoio"));
 
         // T equivalente, um lado da alma: metade das expressões da Tabela 6.2 para os dois lados, com a fileira no fim da peça.
         void Stub(string name, string key, double m, double e, double length, double tf, SteelGrade g, double bolts, double force)
@@ -128,15 +156,26 @@ public static class FlangePurlinDesign
         var e1 = l.EndDistance;
         Stub("Mesa da terça à flexão (T equivalente)", "mesa-terca", mp, ep,
             new[] { 2 * Math.PI * mp, Math.PI * mp + 2 * e1, 4 * mp + 1.25 * ep, 2 * mp + 0.625 * ep + e1 }.Min(), p.Tf, gp, 1, t);
-        var (ms, es) = (l.Lever - s.Tw / 2 - 0.8 * Radius(support), s.Bf / 2 - l.Lever);
-        // Os dois parafusos, ou só o mais puxado, na mesa do apoio, que segue dos dois lados.
-        var alone = Math.Min(2 * Math.PI * ms, 4 * ms + 1.25 * es);
-        var both = Math.Min(2 * alone, Math.Min(2 * Math.PI * ms + 2 * l.Gauge, 4 * ms + 1.25 * es + l.Gauge));
-        Stub("Mesa do apoio à flexão (T equivalente), parafuso mais puxado", "mesa-apoio", ms, es, alone, s.Tf, gs, 1, t);
-        Stub("Mesa do apoio à flexão (T equivalente), os dois parafusos", "mesa-apoio-2", ms, es, both, s.Tf, gs, 2, vWeb);
+        if (web is { } w)
+        {
+            var (ms, es) = (l.Lever - w.Tw / 2 - 0.8 * w.R, half - l.Lever);
+            // Os dois parafusos, ou só o mais puxado, na mesa do apoio, que segue dos dois lados.
+            var alone = Math.Min(2 * Math.PI * ms, 4 * ms + 1.25 * es);
+            var both = Math.Min(2 * alone, Math.Min(2 * Math.PI * ms + 2 * l.Gauge, 4 * ms + 1.25 * es + l.Gauge));
+            Stub("Mesa do apoio à flexão (T equivalente), parafuso mais puxado", "mesa-apoio", ms, es, alone, tfs, gs, 1, t);
+            Stub("Mesa do apoio à flexão (T equivalente), os dois parafusos", "mesa-apoio-2", ms, es, both, tfs, gs, 2, vWeb);
+        }
+        else if (seat is not null)
+        {
+            // A chapa em pé fica sob a alma da terça: um parafuso de cada lado, e a charneira vai junto do filete.
+            var (ms, es) = ((l.Gauge - seat.Stub) / 2 - 0.8 * seat.Weld, (seat.Width - l.Gauge) / 2);
+            var end = half - l.Lever;
+            Stub("Chapa deitada do assento à flexão (T equivalente)", "assento", ms, es,
+                new[] { 2 * Math.PI * ms, Math.PI * ms + 2 * end, 4 * ms + 1.25 * es, 2 * ms + 0.625 * es + end }.Min(), tfs, gs, 1, t);
+        }
 
-        // Alma da terça na ponta, apoiada na metade da mesa do apoio.
-        var bearing = s.Bf / 2 - PurlinLayout.Gap;
+        // Alma da terça na ponta, apoiada na metade da mesa do apoio ou do assento.
+        var bearing = half - PurlinLayout.Gap;
         root.Add(Nbr8800LocalForces.WebYielding(p, gp, bearing, 0, p.Tf + Radius(purlin), vWeb).Titled("Escoamento local da alma da terça"));
         root.Add(Nbr8800LocalForces.WebCrippling(p, gp, bearing, 0, vWeb).Titled("Enrugamento da alma da terça"));
         var width = bearing + p.D / 2;
@@ -157,6 +196,90 @@ public static class FlangePurlinDesign
             Verdict = new TrailVerdict(roll <= mRd, roll / mRd),
         });
         return Parts.Close(root);
+    }
+
+    private static readonly double[] Plates = [0.0095, 0.0127, 0.016, 0.019, 0.0222, 0.0254];
+
+    /// <summary>
+    /// O assento mais fino que passa com as pontas <paramref name="purlins"/> no nó <paramref name="node"/>; senão o maior, e a verificação
+    /// mostra o que falta. Nulo quando nenhum parafuso cabe na mesa da terça.
+    /// </summary>
+    public static FlangeSeatLayout? SizeSeat(StructuralModel model, IDesignForces? forces, int node, IReadOnlyList<Member> purlins, Member chord, double factor)
+    {
+        ArgumentNullException.ThrowIfNull(purlins);
+        var p = Shape(purlins[0]);
+        static double Up(double x) => Math.Ceiling(x / 0.005 - 1e-9) * 0.005;
+        // A chapa cobre o tubo inteiro: a parede resiste mais com β = 1.
+        var across = PurlinTemplates.SeatWidth(model, node, purlins[0], chord);
+        var ladder = new List<FlangeSeatLayout>();
+        foreach (var t in Plates)
+        {
+            foreach (var (grade, d) in Bolts)
+            {
+                var edge = Nbr8800Connections.MinEdgeDistance(d);
+                var (nut, weld) = (0.95 * d, Math.Max(0.005, Math.Ceiling(0.6 * t / 0.001) * 0.001));
+                var gauge = Up(Math.Max(3 * d, Math.Max(p.Tw + 2 * (Radius(purlins[0]) + nut), t + 2 * (weld + nut))));
+                var lever = Up(PurlinLayout.Gap + edge);
+                if ((p.Bf - gauge) / 2 >= edge - 1e-9)
+                {
+                    ladder.Add(new(new(grade, d, gauge, lever), t, t, weld, Up(Math.Max(2 * (lever + edge), across)), Up(gauge + 2 * edge)));
+                }
+            }
+        }
+
+        if (ladder.Count == 0 || forces is null)
+        {
+            return ladder.FirstOrDefault();
+        }
+
+        var ends = purlins.Select(q => (Purlin: q, F: PurlinDesign.Governing(forces, q, node))).ToList();
+        return ladder.Find(l => ends.All(e => Check(e.Purlin, l, factor * e.F.N, factor * e.F.VWeb, factor * e.F.VLat).Verdict is { Ok: true })
+            && Tee(model, forces, node, purlins, chord, l, factor).Verdict is { Ok: true }) ?? ladder[^1];
+    }
+
+    /// <summary>
+    /// A chapa em pé do assento, a solda dela no banzo e a parede do tubo, com as terças do nó somadas em cada combinação: a cortante
+    /// lateral age no eixo da terça e a normal não equilibrada, na mesa dela.
+    /// </summary>
+    public static CalcStep Tee(StructuralModel model, IDesignForces forces, int node, IReadOnlyList<Member> purlins, Member chord, FlangeSeatLayout l, double factor = 1)
+    {
+        ArgumentNullException.ThrowIfNull(purlins);
+        ArgumentNullException.ThrowIfNull(l);
+        var steel = ConnectionMaterials.Steel(PurlinDesign.Steel);
+        var b = Math.Min(l.Length, PurlinTemplates.SeatWidth(model, node, purlins[0], chord));
+        var (latArm, axialArm) = (FlangeSeatLayout.Height + l.Plate + Shape(purlins[0]).D / 2, FlangeSeatLayout.Height + l.Plate);
+        var root = new CalcStep { Id = $"{Prefix}.te", Title = "Assento em tê no banzo" };
+        var fy = steel.Fy / Nbr8800.GammaA1;
+        var (plate, cord) = ((U: 0.0, V: 0.0, Lat: 0.0, N: 0.0, Name: ""), 0.0);
+        foreach (var (name, web, lat, axial) in PurlinDesign.Together(forces, purlins, node))
+        {
+            var (v, m, n) = (factor * web, factor * lat * latArm, factor * axial);
+            var u = v / (b * l.Stub * fy) + m / (b * l.Stub * l.Stub / 4 * fy) + n * axialArm / (l.Stub * b * b / 4 * fy);
+            if (u > plate.U)
+            {
+                plate = (u, v, factor * lat, n, name);
+            }
+
+            // Por cordão, no comprimento b: V/2, o binário de V_lat entre os dois e o pico de N·h ao longo dele (M/(b²/6), metade em cada).
+            cord = Math.Max(cord, Math.Sqrt(Math.Pow(v / 2 + m / l.Stub + 3 * n * axialArm / b, 2) + Math.Pow(n / 2, 2)));
+        }
+
+        root.Add(new CalcStep
+        {
+            Id = $"{Prefix}.te.chapa",
+            Title = "Chapa em pé do assento, junto ao banzo",
+            Formula = "V/(b·t·f_y/γ_a1) + V_lat·h₁/(b·t²/4·f_y/γ_a1) + N·h₂/(t·b²/4·f_y/γ_a1) ≤ 1",
+            Value = plate.U,
+            Norm = Nbr8800.Ref("5.4.2.2"),
+            Symbols = new[]
+            {
+                new TrailSymbol("V", plate.V, "kN", plate.Name), new TrailSymbol("V_lat", plate.Lat, "kN", ""), new TrailSymbol("N", plate.N, "kN", "normal que as duas terças não equilibram"),
+                new TrailSymbol("h₁", latArm, "m", "até o eixo da terça"), new TrailSymbol("h₂", axialArm, "m", "até a mesa da terça"), new TrailSymbol("b", b, "m", "chapa sobre o banzo"), new TrailSymbol("t", l.Stub, "m", "espessura"),
+            },
+            Verdict = new TrailVerdict(plate.U <= 1, plate.U),
+        });
+        root.Add(Nbr8800Connections.FilletWeld(l.Weld, Nbr8800Connections.FilletEffectiveLength(b, l.Weld), BracingDesign.Fw, force: cord).Trail.Titled("Solda do assento no banzo, por cordão"));
+        return PurlinDesign.WithWall(model, forces, chord, node, purlins, (l.Stub, l.Length, latArm, axialArm), root, factor);
     }
 
     /// <summary>Perfil I de catálogo: terça que vai por esta ligação e apoio que a recebe.</summary>

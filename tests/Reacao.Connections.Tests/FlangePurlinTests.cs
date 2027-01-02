@@ -104,6 +104,61 @@ public class FlangePurlinTests
         Assert.NotEmpty(((IFlangeHoles)new ConnectionNetSections(model)).FlangeHoles(1));
     }
 
+    /// <summary>
+    /// Terça W 150 x 22,5 sobre banzo Ø 114,3 × 4,25 (f_y = 250 MPa): assento em tê. Conta fechada com V = 6, V_lat = 1 e N = 4 kN iguais nas
+    /// duas terças (N se equilibra). Parede: N_Rd = 250·4,25²·24/1,1 = 98,52 kN (β = 1, sem compressão no banzo) e M_ip,Rd = t·N_Rd, com
+    /// M_ip = 2·1·(60 + t + 76) mm (EN 1993-1-8:2005, 7.4.2, Tabela 7.5). Chapa em pé: b = 114,3 mm, V/(b·t·f_y/1,1) + M_ip/(b·t²/4·f_y/1,1).
+    /// </summary>
+    [Fact]
+    public void Terca_I_sobre_banzo_de_tubo_vai_no_assento_em_te()
+    {
+        var mr250 = SteelGrades.MR250.ToCoreMaterial();
+        var tube = ProfileCatalogs.FindAll("Tubo Ø 114,30 x 4,25").First().ToCoreSection();
+        var w = ProfileCatalogs.FindAll("W 150 x 22,5").First().ToCoreSection();
+        var model = new StructuralModel();
+        var mid = model.AddNode(2, 3, 0, 4);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, tube, mr250));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 4), tube, mr250));
+        model.AddMember(new Member(3, model.AddNode(4, 3, -8, 4), mid, w, SteelGrades.A572Grade50.ToCoreMaterial()) { Design = Role });
+        model.AddMember(new Member(4, mid, model.AddNode(5, 3, 8, 4), w, SteelGrades.A572Grade50.ToCoreMaterial()) { Design = Role });
+        var forces = new OnPurlins(4, 1, 6);
+        var c = Assert.IsType<GenericConnection>(Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections));
+        Assert.Equal((nameof(PurlinTemplates.FlangeSeat), 3), (c.Template, c.SupportedMember));
+        var l = PurlinTemplates.ReadSeat(model, c)!.Value.Layout;
+        Assert.True(l.Length >= 0.1143);
+
+        model.Connections = [c];
+        var trail = Assert.Single(ConnectionChecks.Run(model, forces)).Trail!;
+        Assert.True(trail.Verdict!.Ok, string.Join("\n", trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
+        var nRd = 250e3 * 0.00425 * 0.00425 * 24 / 1.1;
+        var mip = 2 * (0.060 + l.Plate + 0.076);
+        Assert.Equal(12 / nRd + mip / (l.Stub * nRd), trail.All().Single(s => s.Id == "ligacao.terca.parede-banzo").Value, 3);
+        Assert.Equal(12 / (0.1143 * l.Stub * 250e3 / 1.1) + mip / (0.1143 * l.Stub * l.Stub / 4 * 250e3 / 1.1), trail.All().Single(s => s.Id == "ligacao.terca-i.te.chapa").Value, 3);
+        Assert.Equal(2, trail.All().Count(s => s.Id == "ligacao.terca-i.assento"));
+
+        // O tê fica em cima do banzo, e cada par de parafusos atravessa a chapa deitada.
+        var plates = ConnectionGeometry.Plates(model, c);
+        Assert.Equal(0.1143 / 2 + 0.060 + l.Plate, plates.SelectMany(p => p.Faces).SelectMany(f => f).Max(v => v.Z) - 4, 3);
+        Assert.All(ConnectionGeometry.Bolts(model, c), b =>
+        {
+            var z = b.Faces.SelectMany(f => f).Select(v => v.Z - 4).ToList();
+            Assert.True(z.Min() < 0.117 && z.Max() > 0.117 + l.Plate, $"parafuso de {z.Min():0.000} a {z.Max():0.000}");
+        });
+        Assert.Empty(ConnectionInterference.Find(model));
+        Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
+        // Lateral grande: nem o maior assento segura, e a verificação diz.
+        Assert.False(Assert.Single(ConnectionChecks.Run(model, new OnPurlins(4, 12, 6))).Trail!.Verdict!.Ok);
+    }
+
+    private sealed class OnPurlins(double n, double vy, double vz) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => memberId < 3
+            ? new[] { new SectionForces(0, 0, 0, 0, 0, 0, 0), new SectionForces(1, 0, 0, 0, 0, 0, 0) }
+            : new[] { new SectionForces(0, n, vy, vz, 0, 0, 0), new SectionForces(1, n, -vy, -vz, 0, 0, 0) };
+    }
+
     private sealed class Shear(double n, double vy, double vz) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };

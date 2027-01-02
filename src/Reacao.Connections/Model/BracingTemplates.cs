@@ -2096,6 +2096,13 @@ public static partial class BracingTemplates
                 {
                     // Terça I: mesa com mesa. Onde não assenta ou nenhum parafuso cabe, a proposta avisa a ponta sem ligação.
                     var rest = model.Members.First(m => m.Id == support);
+                    if (PurlinTemplates.SitsOnTube(node.Id, purlins[0], rest) && FlangePurlinDesign.SizeSeat(model, forces, node.Id, purlins, rest, Reserve.Factor) is { } tee)
+                    {
+                        created.Add(PurlinTemplates.FlangeSeat(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), tee));
+                        keys[next++] = $"terca-i-tubo|{purlins[0].Section.Name}|{rest.Section.Name}|{purlins.Count}|{tee}";
+                        continue;
+                    }
+
                     if (!PurlinTemplates.SitsOnFlange(model, node.Id, purlins[0], rest))
                     {
                         continue;
@@ -2145,6 +2152,7 @@ public static partial class BracingTemplates
                     if (purlins.Count == 2 && moment > 1e-6)
                     {
                         var (cleat, lap, ends) = PurlinDesign.SizeLap(ps, purlins[0].Material, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), moment);
+                        cleat = PurlinDesign.ForWall(model, forces, model.Members.First(m => m.Id == support), node.Id, purlins, ps, cleat, spare);
                         created.Add(PurlinTemplates.Lap(model, next, node.Id, support, purlins[0].Id, purlins[1].Id, cleat, lap, ends));
                         keys[next++] = $"transpasse|{purlins[0].Section.Name}|{cleat}|{lap}|{ends}";
                         continue;
@@ -2153,6 +2161,7 @@ public static partial class BracingTemplates
                     layout = PurlinDesign.Size(ps, purlins[0].Material, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), preference.Welded,
                         width: PurlinTemplates.SeatWidth(model, node.Id, purlins[0], model.Members.First(m => m.Id == support)),
                         tension: spare * purlins.Max(p => PurlinDesign.Tension(forces, p, node.Id)));
+                    layout = PurlinDesign.ForWall(model, forces, model.Members.First(m => m.Id == support), node.Id, purlins, ps, layout, spare);
                 }
 
                 created.Add(PurlinTemplates.Cleat(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), layout));

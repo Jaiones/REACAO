@@ -275,6 +275,12 @@ public class PurlinDesignTests
         Assert.Equal(12 / nRd + 2 * 0.5 * PurlinLayout.BoltHeight(read.Section) / (read.Layout.Cleat * nRd), wall.Value, 6);
         Assert.True(trail.Verdict!.Ok);
 
+        // Lateral maior: a chapa engrossa até a parede passar, porque M_ip,Rd cresce com a espessura dela.
+        var tilted = new PurlinsOnly(0, 3, 2);
+        var thick = Assert.IsType<GenericConnection>(Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference(), tilted).Connections));
+        Assert.True(PurlinTemplates.Read(model, thick)[0].Layout.Cleat > read.Layout.Cleat);
+        Assert.True(Assert.Single(ConnectionChecks.Run(model.WithConnections([thick]), tilted)).Trail!.Verdict!.Ok);
+
         // Apoio de 70 kN nas duas somadas: a parede não leva, e a ligação reprova.
         Assert.False(Assert.Single(ConnectionChecks.Run(model.WithConnections([c]), new PurlinsOnly(4, 0.5, 35))).Trail!.All().Single(s => s.Id == wall.Id).Verdict!.Ok);
     }

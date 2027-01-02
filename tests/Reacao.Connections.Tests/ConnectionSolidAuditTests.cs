@@ -103,6 +103,7 @@ public class ConnectionSolidAuditTests
                 ("diagonal de cantoneira", () => BracingDesignTests.Frame(P("L 63,50 x 6,35"), new MemberDesign { Role = MemberRole.Brace })),
                 ("diagonal de tubo", () => BracingDesignTests.Frame(P("Tubo Ø 101,60 x 4,25"), new MemberDesign { Role = MemberRole.Brace })),
                 ("terça sobre viga I", () => Purlin(P("VS 450 x 51"), P("Ue 200 x 75 x 20 x 2,00"), 0)),
+                ("terça I sobre banzo de tubo", () => Purlin(P("Tubo Ø 114,30 x 4,25"), P("W 150 x 22,5"), 0)),
                 ("terça sobre banzo U", () => Purlin(ProfileCatalogs.FindAll("U 150 x 50 x 4,75").First().ToCoreSection(BendingAxis.Y), P("Ue 200 x 75 x 20 x 2,00"), Math.PI)),
                 ("terça dupla na cumeeira", () => Purlin(ProfileCatalogs.FindAll("U 150 x 50 x 4,75").First().ToCoreSection(BendingAxis.Y), DoubleUe(), Math.PI, ridge: true)),
             })

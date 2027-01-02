@@ -2565,6 +2565,23 @@ public static class BracingDesign
                 return (top.Combination.Length > 0 ? top.Combination : null, Wall(Parts.Close(both)), null);
             }
 
+            if (PurlinTemplates.ReadSeat(model, c) is { } tee)
+            {
+                var all = new CalcStep { Id = "ligacao.terca-i", Title = $"Ligação {c.Id}: terça em perfil I no assento em tê sobre o tubo" };
+                var worst = (Combination: "", Use: -1.0);
+                foreach (var p in tee.Purlins)
+                {
+                    var f = PurlinDesign.Governing(forces, p, c.Node);
+                    var end = FlangePurlinDesign.Check(p, tee.Layout, f.N, f.VWeb, f.VLat, c.Id);
+                    (end.Title, end.Id) = ($"Terça {p.Id}", $"ligacao.terca-i.{p.Id}");
+                    all.Add(end);
+                    worst = end.Verdict is { } v && v.Utilization > worst.Use ? (f.Combination, v.Utilization) : worst;
+                }
+
+                all.Add(FlangePurlinDesign.Tee(model, forces, c.Node, tee.Purlins, tee.Chord, tee.Layout));
+                return (worst.Combination.Length > 0 ? worst.Combination : null, Parts.Close(all), null);
+            }
+
             if (PurlinTemplates.ReadFlange(model, c) is { Count: > 0 } seated)
             {
                 var each = seated.Select(p =>

@@ -119,6 +119,7 @@
   "connections.template.TubeCap": "Topo de pilar tubular",
   "connections.template.TubeJoint": "Nó soldado de tubos",
   "connections.template.FlangePurlin": "Terça em perfil I parafusada pela mesa",
+  "connections.template.FlangeSeat": "Terça em perfil I no assento em tê sobre tubo",
   "connections.template.TubePurlin": "Terça de tubo soldada no apoio",
   "connections.template.ApexHaunch": "Cumeeira com mísulas",
   "connections.template.MitredJoint": "Viga quebrada (junta no bissetor)",

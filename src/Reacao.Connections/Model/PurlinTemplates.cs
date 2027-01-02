@@ -482,6 +482,83 @@ public static class PurlinTemplates
         return new GenericConnection(id, node, support, purlins[0], SupportFace.ColumnFlange, ops, otherMembers: purlins.Skip(1).ToList()) { Template = nameof(FlangePurlin) };
     }
 
+    /// <summary>
+    /// Terças em perfil I (uma, ou duas em linha) sobre banzo de tubo circular: chapa em pé de través no tubo, soldada nele, e em cima
+    /// dela a chapa deitada onde a mesa das terças é parafusada. Os parafusos ficam dos dois lados da chapa em pé.
+    /// </summary>
+    public static GenericConnection FlangeSeat(StructuralModel model, int id, int node, int support, IReadOnlyList<int> purlins, FlangeSeatLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(purlins);
+        ArgumentNullException.ThrowIfNull(l);
+        var a = model.Members.FirstOrDefault(m => m.Id == support) ?? throw new ArgumentException($"Barra {support} fora do modelo.");
+        var members = purlins.Select(i => model.Members.FirstOrDefault(m => m.Id == i) ?? throw new ArgumentException($"Barra {i} fora do modelo.")).ToList();
+        if (members.Any(p => !SitsOnTube(node, p, a)))
+        {
+            throw new ArgumentException($"O assento em tê recebe terça I em esquadro com o tubo circular {a.Id}.");
+        }
+
+        var (plane, up, top) = WebPlane(model, node, members[0], a);
+        var (w, half, h) = (l.Length / 2, l.Width / 2, top + FlangeSeatLayout.Height);
+        // O pé da chapa é recortado no contorno do tubo, até a meia altura dele.
+        var foot = Enumerable.Range(-12, 25).Select(k => k * Math.PI / 24).Select(t => (U: top * Math.Sin(t), V: up * top * Math.Cos(t))).ToList();
+        if (w > top)
+        {
+            foot = [(-w, 0), .. foot, (w, 0)];
+        }
+
+        PartPlacement Flat(Member p, PartPlane of, double u, double sign, double height) =>
+            of == PartPlane.XY ? new PartPlacement(p.Id, u, sign * height, 0, PartPlane.XZ) : new PartPlacement(p.Id, u, 0, sign * height, PartPlane.XY);
+        var ops = new List<ConnectionOperation>
+        {
+            new PlateOperation(1, [.. foot, (w, up * h), (-w, up * h)], l.Stub, PurlinDesign.Steel, Place(members[0].Id, plane, 0, 0, -l.Stub / 2)) { Name = "Chapa em pé do assento" },
+            // A chapa cresce para −y no plano XZ e para +z no XY.
+            new PlateOperation(2, [(-w, -half), (w, -half), (w, half), (-w, half)], l.Plate, PurlinDesign.Steel,
+                Flat(members[0], plane, 0, 1, plane == PartPlane.XY ? up > 0 ? h + l.Plate : -h : up > 0 ? h : -h - l.Plate)) { Name = "Chapa deitada do assento" },
+            new WeldOperation(3, 1, support, true, new FilletWeld(l.Weld, l.Length, BracingDesign.Fw)) { Name = "Solda do assento no banzo" },
+            new ContactOperation(4, 1, 2, ContactKind.Welded) { Name = "Solda entre as chapas do assento" },
+        };
+        foreach (var p in members)
+        {
+            var (pp, pu, _) = WebPlane(model, node, p, a);
+            ops.Add(new CutOperation(ops.Count + 1, p.Id, PurlinLayout.Gap) { Name = $"Corte da terça {p.Id}" });
+            ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Bolts.Diameter, l.Bolts.Grade, 2, 1, l.Bolts.Gauge, 0, (l.Width - l.Bolts.Gauge) / 2, l.Bolts.EndDistance, ThreadsInShearPlane: true),
+                Flat(p, pp, l.Bolts.Lever, pu, h + l.Plate), new[] { 2, -p.Id }) { Name = $"Parafusos da terça {p.Id}" });
+        }
+
+        return new GenericConnection(id, node, support, purlins[0], SupportFace.ColumnFlange, ops, otherMembers: purlins.Skip(1).ToList()) { Template = nameof(FlangeSeat) };
+    }
+
+    /// <summary>A terça I chega em esquadro por cima de um banzo de tubo circular deitado.</summary>
+    // shortcut: só tubo circular; no retangular falta a verificação da parede (PurlinDesign.WithWall).
+    internal static bool SitsOnTube(int node, Member purlin, Member support) =>
+        FlangePurlinDesign.Fits(purlin) && BracingDesign.Section(support) is { Shape: BraceShape.CircularTube } && support.Section.Bounds is not null
+        && Math.Abs(Direction(support, node).Z) < 0.9 && Math.Abs(Vector3.Dot(Direction(purlin, node), Direction(support, node))) < 0.1;
+
+    /// <summary>As terças, o banzo e as medidas de uma ligação montada por <see cref="FlangeSeat"/>; nula se não for uma.</summary>
+    public static (IReadOnlyList<Member> Purlins, Member Chord, FlangeSeatLayout Layout)? ReadSeat(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        if (c.Template != nameof(FlangeSeat) || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord)
+        {
+            return null;
+        }
+
+        var ops = c.Operations.Where(o => o.Enabled).ToList();
+        var purlins = new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []).Select(i => model.Members.FirstOrDefault(m => m.Id == i)).OfType<Member>().ToList();
+        var (plates, bolts) = (ops.OfType<PlateOperation>().ToList(), ops.OfType<BoltOperation>().ToList());
+        if (plates.Count != 2 || ops.OfType<WeldOperation>().FirstOrDefault() is not { } weld || purlins.Count != 1 + (c.OtherMembers?.Count ?? 0)
+            || bolts.Count != purlins.Count || purlins.Any(p => !SitsOnTube(c.Node, p, chord) || !bolts.Any(b => b.Parts.Contains(-p.Id))))
+        {
+            return null;
+        }
+
+        var (g, lying) = (bolts[0], plates[1].Outline);
+        return (purlins, chord, new FlangeSeatLayout(new(g.Layout.Grade, g.Layout.Diameter, g.Layout.Pitch, g.At.X), plates[1].Thickness, plates[0].Thickness, weld.Weld.Leg,
+            lying.Max(q => q.U) - lying.Min(q => q.U), lying.Max(q => q.V) - lying.Min(q => q.V)));
+    }
+
     /// <summary>A mesa da terça I assenta na mesa do apoio I: a alma da terça fica na direção da alma do apoio, e não sobre as bordas das mesas dele.</summary>
     internal static bool SitsOnFlange(StructuralModel model, int node, Member purlin, Member support)
     {
