@@ -1,0 +1,1 @@
+- [x] Ancoragem da viga no apoio extremo só com a cortante que aperta a viga contra o apoio; a que a levanta (canto reentrante da laje, vento) vai para as barras de cima (#1943).
