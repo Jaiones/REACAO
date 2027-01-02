@@ -262,13 +262,17 @@ public static class AnalysisRunner
     public const string MemoryShortCode = "MEMORIA_INSUFICIENTE";
 
     /// <summary>Memória física livre (bytes) na última coleta, ou agora se <paramref name="collect"/>.</summary>
-    private static long FreeMemory(bool collect)
+    internal static long FreeMemory(bool collect)
     {
-        // Os números são os da última coleta: sem nenhuma ainda, viriam zerados.
+        // Devolve ao sistema o que já foi solto: a coleta comum guarda essa memória para o próprio programa, e ela contava como ocupada
+        // (soltos 9,8 GB, o número ainda dizia 0,6 GB livres e um galpão que cabia era recusado).
+        if (collect)
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        // Os números são os do começo da última coleta: sem nenhuma ainda, viriam zerados, e os da que acabou de soltar são os de antes dela.
         var info = GC.GetGCMemoryInfo();
         if (collect || info.Index == 0)
         {
-            GC.Collect(collect ? 2 : 0);
+            GC.Collect(0);
             info = GC.GetGCMemoryInfo();
         }
 
