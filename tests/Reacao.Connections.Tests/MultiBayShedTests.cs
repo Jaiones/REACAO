@@ -30,8 +30,9 @@ public class MultiBayShedTests
         var o = model.AddNode(1, 0, 0, 3.5);
         model.AddMember(Beam(1, model.AddNode(2, -2.5, 0, 3.5), o, "W 310 x 32,7"));
         model.AddMember(Beam(2, o, model.AddNode(3, 2.5, 0, 3.5), "W 310 x 32,7"));
-        model.AddMember(Beam(3, model.AddNode(4, 0, -6, 3.5), o, "W 310 x 32,7"));
-        model.AddMember(Beam(4, o, model.AddNode(5, 0, 6, 3.5), "W 310 x 32,7"));
+        // Rotuladas no nó: contínuas, as duas sairiam numa ligação rígida só (BalconyBeamTests).
+        model.AddMember(new Member(3, model.AddNode(4, 0, -6, 3.5), o, ShedAccessoriesTests.S("W 310 x 32,7"), ShedAccessoriesTests.Steel) { ConnectionAtEnd = EndConnection.Pinned, Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(4, o, model.AddNode(5, 0, 6, 3.5), ShedAccessoriesTests.S("W 310 x 32,7"), ShedAccessoriesTests.Steel) { ConnectionAtStart = EndConnection.Pinned, Design = new MemberDesign { Role = MemberRole.Beam } });
         var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(false, false), new Forces(60)).Connections.Where(c => c.Node == 1).ToList();
         Assert.Equal(2, made.Count);
         Assert.All(made, c => Assert.Contains(c.SupportedMember, new[] { 3, 4 }));
