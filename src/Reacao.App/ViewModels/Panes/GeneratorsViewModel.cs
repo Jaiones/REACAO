@@ -383,6 +383,8 @@ public sealed partial class GeneratorsViewModel : Document
     /// (terças e longarinas pelo Anexo F da NBR 14762, sugestão do Catálogo: marcada).</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedNavesText = "1";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineWidthText = "0";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineLiveText = "5";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineFloorText = "1";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedMezzanineHeightText = "0";
     [ObservableProperty] private bool _shedSteelSheeting = true;
 
@@ -421,12 +423,13 @@ public sealed partial class GeneratorsViewModel : Document
     /// <summary>O esboço do galpão é o pórtico transversal, sempre ao longo de X.</summary>
     public bool SketchAlongY => IsFrame && (bool)Direction.Value;
 
-    private (double Span, IReadOnlyList<double> Bays, double Eave, double Ridge, int Purlins, int SagRods, int Girts, int Posts, int Naves, double MezzW, double MezzH)? ShedInput =>
+    private (double Span, IReadOnlyList<double> Bays, double Eave, double Ridge, int Purlins, int SagRods, int Girts, int Posts, int Naves, double MezzW, double MezzH, double MezzQ, double MezzG)? ShedInput =>
         Num(ShedSpanText) is { } span && ReferenceGenerator.ParseSpacings(ShedBaysText).Spacings is { Count: > 0 } bays
         && Num(ShedEaveText) is { } eave && Num(ShedRidgeText) is { } ridge && int.TryParse(ShedPurlinsText.Trim(), out var n)
         && Count(ShedSagRodsText) is var rods and >= 0 && Count(ShedGirtsText) is var girts and >= 0 && Count(ShedGablePostsText) is var posts and >= 0
         && Count(ShedNavesText) is var naves and >= 0 && Optional(ShedMezzanineWidthText) is { } mw && Optional(ShedMezzanineHeightText) is { } mh
-            ? (span, bays, eave, ridge, n, rods, girts, posts, Math.Max(naves, 1), mw, mh) : null;
+        && Optional(ShedMezzanineLiveText) is { } mq && Optional(ShedMezzanineFloorText) is { } mg
+            ? (span, bays, eave, ridge, n, rods, girts, posts, Math.Max(naves, 1), mw, mh, mq, mg) : null;
 
     /// <summary>Medida opcional: vazio vale 0; inválida ou negativa, nulo.</summary>
     private double? Optional(string text) => string.IsNullOrWhiteSpace(text) ? 0 : Num(text) is >= 0 and var v ? v : null;
@@ -1002,7 +1005,9 @@ public sealed partial class GeneratorsViewModel : Document
         Reacao.Editor.Document.ModelDocument after, out IReadOnlyList<double> applied)
     {
         applied = [];
-        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline)).ToList();
+        // O piso do mezanino já vem com o uso dele: fica fora da sobrecarga de cobertura.
+        var used = after.LoadCases.Where(c => c.Nature == LoadNature.Variable).SelectMany(c => c.Loads.OfType<PanelLoad>()).Select(l => l.Panel).ToHashSet();
+        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline) && !used.Contains(p.Id)).ToList();
         if (roof.Count == 0
             || after.LoadCases.FirstOrDefault(c => c.Nature == LoadNature.Variable && c.WindOrigin is null && c.Loads.IsEmpty) is not { } live)
             return after;
@@ -1086,7 +1091,8 @@ public sealed partial class GeneratorsViewModel : Document
         bays ??= i.Bays;
         var shed = GeneratorEdits.Shed(Origin!.Value, i.Span, bays, i.Eave, i.Ridge, i.Purlins, ColumnSection!, BeamSection!,
             PurlinSection!, BraceSection!, Material!, (SupportType)Support.Value, ShedPanels, sagRods ?? i.SagRods, SagRodSection, i.Girts, GirtSection,
-            ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput, monoSlope: ShedMonoSlope);
+            ShedGableEnds, GablePostSection, ShedSimplePurlins, i.Posts, i.Naves, i.MezzW, i.MezzH, steelSheeting: ShedSteelSheeting, crane: CraneInput, monoSlope: ShedMonoSlope,
+            mezzanineLive: i.MezzQ, mezzanineFloor: i.MezzG);
         if (ShedTruss)
             shed = GeneratorEdits.TrussRafters(shed, Origin!.Value, i.Span, bays, i.Eave, Num(ShedTrussDepthText)!.Value, TrussPattern.Pratt,
                 BeamSection!, WebSection ?? BraceSection!, Material!, i.Naves, GablePostSection ?? ColumnSection);

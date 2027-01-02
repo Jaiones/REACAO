@@ -104,13 +104,17 @@ public static partial class GeneratorEdits
             // Piso e multidão nas transversinas, pela faixa de cada uma (metade do painel de cada lado).
             ImmutableList<object> Deck(double q) => [.. floorIds.Where(f => q > 0).Select(f => (object)new MemberUniformLoad(d.Members[f.Id], LoadDirection.GlobalZ, -q * f.Tributary))];
             var (g, qk) = (d.NextLoadCaseKey, d.NextLoadCaseKey + 1);
+            // Projeto que já tem um caso com o peso próprio (o "Peso próprio" do projeto novo): o G da passarela fica só com o
+            // piso, senão as combinações contavam o peso das barras duas vezes.
+            var own = d.LoadCases.FirstOrDefault(c => c.IncludeSelfWeight);
             d = d with
             {
                 LoadCases = d.LoadCases
-                    .Add(new LoadCaseEntry(g, "G passarela", true, 1.0, Deck(deck))
+                    .Add(new LoadCaseEntry(g, "G passarela", own is null, 1.0, Deck(deck))
                     {
                         Nature = LoadNature.Permanent,
-                        Description = $"Peso próprio e piso de {deck:0.##} kN/m² nas transversinas.",
+                        Description = own is null ? $"Peso próprio e piso de {deck:0.##} kN/m² nas transversinas."
+                            : $"Piso de {deck:0.##} kN/m² nas transversinas (o peso próprio está em \"{own.Name}\").",
                     })
                     .Add(new LoadCaseEntry(qk, "Q multidão", false, 1.0, Deck(crowd))
                     {
@@ -119,7 +123,7 @@ public static partial class GeneratorEdits
                         Description = $"Multidão de {crowd:0.##} kN/m² no piso (ABNT NBR 7188, passarelas de pedestres).",
                     }),
                 NextLoadCaseKey = qk + 1,
-                AnalysisCases = d.AnalysisCases with { ModalMass = [new CombinationTerm(g, 1.0), new CombinationTerm(qk, 0.1)] },
+                AnalysisCases = d.AnalysisCases with { ModalMass = [.. own is null ? [] : new[] { new CombinationTerm(own.Key, 1.0) }, new CombinationTerm(g, 1.0), new CombinationTerm(qk, 0.1)] },
                 Analysis = d.Analysis with { Modal = d.Analysis.Modal with { MaterialMass = false } },
             };
             return d;

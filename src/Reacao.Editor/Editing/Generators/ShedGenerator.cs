@@ -388,6 +388,9 @@ public enum CraneDuty { Light, Moderate, Heavy, Severe }
     /// o vento no oitão, com o topo em furo oblongo vertical (sem força axial nem momento para a viga). Os pilares e pilaretes divididos nas longarinas ficam travados nelas (K·L do eixo fraco).
     /// Com <paramref name="steelSheeting"/> (telha de aço parafusada), terças e longarinas ganham o critério "Galpão · terças e
     /// longarinas", que leva a mesa livre na sucção ao Anexo F da ABNT NBR 14762:2010.
+    /// Com os panos (<paramref name="loadPanels"/>), o caso "G telhas e fechamento" leva o peso da telha a todos eles, e o
+    /// mezanino ganha um pano de piso com <paramref name="mezzanineFloor"/> (permanente) e <paramref name="mezzanineLive"/>
+    /// (uso) kN/m².
     /// Com <paramref name="simplySupportedPurlins"/>, terças e longarinas ficam biapoiadas em cada módulo (momentos
     /// liberados nas pontas, como na ligação parafusada comum), sem momento negativo sobre os pórticos.
     /// </remarks>
@@ -395,7 +398,8 @@ public enum CraneDuty { Light, Moderate, Heavy, Severe }
         Section column, Section rafter, Section purlin, Section brace, Material material, SupportType baseSupport, bool loadPanels = false,
         int sagRods = 0, Section? sagRod = null, int girtSpaces = 0, Section? girt = null, bool gableEnds = false, Section? gablePost = null,
         bool simplySupportedPurlins = false, int gablePosts = 0, int naves = 1, double mezzanineWidth = 0, double mezzanineHeight = 0,
-        Section? mezzanineBeam = null, Section? mezzanineColumn = null, bool steelSheeting = false, ShedCrane? crane = null, bool monoSlope = false)
+        Section? mezzanineBeam = null, Section? mezzanineColumn = null, bool steelSheeting = false, ShedCrane? crane = null, bool monoSlope = false,
+        double mezzanineLive = MezzanineLive, double mezzanineFloor = MezzanineFloorLoad)
     {
         var lines = ShedLines(origin, span, bays, eave, ridge, purlinSpaces, sagRods, girtSpaces, gableEnds, gablePosts, naves, mezzanineWidth, mezzanineHeight,
             crane?.Height ?? 0, crane?.Offset ?? 0.5, monoSlope);
@@ -590,6 +594,7 @@ public enum CraneDuty { Light, Moderate, Heavy, Severe }
                 d = d with { Analysis = d.Analysis with { PDelta = d.Analysis.PDelta with { Enabled = true } } };
             var baseNodes = ShedBase(lines).Select(p => DrawEdits.NodeAt(d, p)!.Id).ToList();
             d = DrawEdits.SetSupports(baseNodes, baseSupport).Apply(d);
+            var panelsBefore = d.LoadPanels.Keys.ToHashSet();
             if (loadPanels)
                 for (var k = 0; k < naves; k++)
                     foreach (var (outline, i) in ShedPanels(origin + new Vec3(span * k, 0, 0), span, bays, eave, ridge, monoSlope).Select((o, i) => (o, i)))
@@ -616,8 +621,81 @@ public enum CraneDuty { Light, Moderate, Heavy, Severe }
                                 Members = only,
                             }) };
                         }
+            d = SheetingLoad(d, [.. d.LoadPanels.Keys.Where(id => !panelsBefore.Contains(id))]);
+            if (loadPanels && mezzanineWidth > 0 && mezzanineHeight > 0)
+                d = MezzanineFloor(d, origin, bays.Sum(), mezzanineWidth, mezzanineHeight, mezzanineLive, mezzanineFloor);
             return d;
         }, lines.Count);
+    }
+
+    /// <summary>
+    /// Peso da telha de aço trapezoidal de 0,5 mm, com sobreposição e fixação, na superfície inclinada (ABNT NBR 6120:2019,
+    /// Tabela 5), kN/m².
+    /// </summary>
+    public const double SheetingWeight = 0.06;
+
+    /// <summary>Nome do caso com o peso das telhas da cobertura e do fechamento.</summary>
+    public const string SheetingCase = "G telhas e fechamento";
+
+    /// <summary>Uso padrão do mezanino gerado, kN/m²: depósitos (ABNT NBR 6120:2019, Tabela 10), a favor da segurança.</summary>
+    public const double MezzanineLive = 5.0;
+
+    /// <summary>Peso padrão do piso do mezanino gerado, kN/m².</summary>
+    public const double MezzanineFloorLoad = 1.0;
+
+    /// <summary>Casos do piso e do uso do mezanino.</summary>
+    public const string MezzanineFloorCase = "G piso do mezanino", MezzanineLiveCase = "Q mezanino";
+
+    // Antes o mezanino gerado não tinha carga nenhuma: vigas e pilares dele só levavam o próprio peso. O piso vence o vão
+    // entre as vigas ao longo do galpão (uma direção, em X) e leva o peso do piso e o uso ao vigamento do mezanino.
+    private static ModelDocument MezzanineFloor(ModelDocument d, Vec3 origin, double length, double width, double height, double live, double floor)
+    {
+        var z = origin.Z + height;
+        Vec3[] outline = [new(origin.X, origin.Y, z), new(origin.X + width, origin.Y, z), new(origin.X + width, origin.Y + length, z), new(origin.X, origin.Y + length, z)];
+        d = PanelEdits.Add(outline, PanelDistribution.OneWay, new Vec3(1, 0, 0), null, 0).Apply(d);
+        var id = d.LoadPanels.Keys.Max();
+        var beams = InPlane(d, outline).Where(m => m.Design?.Role == MemberRole.Beam).Select(m => m.Id).ToList();
+        d = d with { LoadPanels = d.LoadPanels.SetItem(id, d.LoadPanels[id] with { Name = "Piso do mezanino", Members = beams }) };
+        foreach (var (name, nature, value, text) in new[]
+        {
+            (MezzanineFloorCase, LoadNature.Permanent, floor, $"Piso do mezanino, {floor:0.##} kN/m² (valor padrão do gerador, editável)."),
+            (MezzanineLiveCase, LoadNature.Variable, live, $"Uso do mezanino, {live:0.##} kN/m² (padrão do gerador: depósitos, ABNT NBR 6120:2019, Tabela 10; editável)."),
+        })
+        {
+            if (value <= 0)
+                continue;
+            if (d.LoadCases.FirstOrDefault(c => c.Name == name) is not { } c)
+            {
+                c = new LoadCaseEntry(d.NextLoadCaseKey, name, false, 1.0, [])
+                {
+                    Nature = nature,
+                    Description = text,
+                };
+                d = d with { LoadCases = d.LoadCases.Add(c), NextLoadCaseKey = d.NextLoadCaseKey + 1 };
+            }
+
+            d = PanelEdits.SetLoad([id], c.Key, -value).Apply(d);
+        }
+
+        return d;
+    }
+
+    // Antes o galpão gerado não tinha o peso das telhas em caso nenhum: só as barras no peso próprio.
+    private static ModelDocument SheetingLoad(ModelDocument d, IReadOnlyCollection<int> panels)
+    {
+        if (panels.Count == 0)
+            return d;
+        if (d.LoadCases.FirstOrDefault(c => c.Name == SheetingCase) is not { } c)
+        {
+            c = new LoadCaseEntry(d.NextLoadCaseKey, SheetingCase, false, 1.0, [])
+            {
+                Nature = LoadNature.Permanent,
+                Description = $"Telha de aço de 0,5 mm na cobertura e no fechamento, {SheetingWeight:0.00} kN/m² (ABNT NBR 6120:2019, Tabela 5).",
+            };
+            d = d with { LoadCases = d.LoadCases.Add(c), NextLoadCaseKey = d.NextLoadCaseKey + 1 };
+        }
+
+        return PanelEdits.SetLoad(panels, c.Key, -SheetingWeight).Apply(d);
     }
 
     // Viga de rolamento biapoiada em cada módulo, consolo engastado no pilar, critérios próprios e as posições da ponte.
