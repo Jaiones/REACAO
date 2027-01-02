@@ -203,6 +203,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 188. #1772: Nós soldados K e N de tubo retangular e nós X de tubo retangular com a diagonal deitada (cos θ maior que h₁/h₀): verifique de novo (faltavam a normal do banzo no afastamento, com a cortante que ele leva de uma diagonal à outra, e o cisalhamento do banzo entre os pés do nó X; EN 1993-1-8, tabelas 7.10 e 7.11).
 186. #1746: Lajes nervuradas e de vigotas: refaça as barras (o comprimento das de cima não seguia o diagrama de momentos: em duas direções parava a 1/4 do vão junto a um pilar, com a zona negativa indo até 4 m, e na nervura contínua de uma direção, a 1/4 do menor lado da laje; nas de uma e duas direções e na barra adicional da vigota, a barra de baixo passava só 4 cm do eixo da viga de borda, sem gancho quando a reta não ancora) e verifique de novo as que têm abertura (a nervura cortada sem viga na borda passava sem aviso); lajes maciças com malha acima de 0,5 m: verifique de novo (a cortante era lida no centro da casca, e não a d do apoio: numa laje de 4 m com malha de 1 m, 20 % menor); sacadas maciças com menos de 19 cm presas noutra laje ou numa parede, sem viga na raiz: verifique de novo e refaça as barras (os esforços não levavam o γn de até 1,45 da NBR 6118:2023, 13.2.4.1, e a espessura abaixo de 10 cm passava sem aviso).
 186. #1798: Lajes treliçadas e de vigota: escolha o enchimento e verifique de novo a laje e as vigas que a recebem (o peso da lajota não entrava no peso próprio e a flecha saía de 8 a 13 % menor).
+187. #1805: Blocos sobre estacas: verifique de novo (a ancoragem dos tirantes na estaca, NBR 6118:2023, 22.7.4.1.1, não era conferida, e o bloco flexível, 22.7.1, e a estaca fora do contorno do bloco passavam sem aviso).
 
 ### Aço e estabilidade (v0.4)
 
@@ -402,6 +403,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Sapata com a base descolada no ELU: quando o concreto simples não basta (sismo ou fck acima de 40 MPa), a malha de cima é sugerida, desenhada e conferida nas mesmas posições; antes ficava só uma nota.
 - Blocos de 3 e de 5 ou mais estacas: os ganchos dos tirantes de um lado sobem entre as barras do lado vizinho; onde não cabem, sai a nota GANCHOS_NO_VIZINHO.
 - Bloco sobre estacas com a sondagem gravada: a força horizontal passa a dar momento, deslocamento, armadura do fuste e estribos da estaca da fila da frente, a mais solicitada (Matlock e Reese, 1960; AASHTO LRFD, 2020, 10.7.2.4); antes saía só um aviso de que não era verificada. A estaca que precisa de mais aço que a taxa máxima reprova.
+- Blocos sobre estacas: a ancoragem dos tirantes é conferida com as barras gravadas, da face de dentro da estaca à ponta (NBR 6118:2023, 22.7.4.1.1), e "Sugerir barras" escolhe as que ancoram. O bloco flexível (22.7.1) e a estaca fora do contorno do bloco deixam de passar: saem como não verificados, com o motivo.
 
 ### Concreto (NBR 6118:2023)
 
