@@ -504,6 +504,20 @@ public static class LinearStaticAnalysis
         private readonly object _predictorGate = new();
         private (StructuralModel Model, Cholesky Factor, PDeltaPredictor? Predictor)? _predictor;
 
+        private (StructuralModel Model, IReadOnlyList<IReadOnlyList<(AnalysisResult Result, double Factor)>> Combinations)? _expected;
+
+        /// <summary>
+        /// Combinações (pelos resultados de 1ª ordem dos seus casos) que vão passar pelo P-Delta com este cache: a conferência de
+        /// estabilidade confere de uma vez uma envoltória que cobre todas.
+        /// </summary>
+        public void ExpectCombinations(StructuralModel model, IReadOnlyList<IReadOnlyList<(AnalysisResult Result, double Factor)>> combinations)
+        {
+            lock (_predictorGate)
+            {
+                _expected = (model, combinations);
+            }
+        }
+
         /// <summary>Ponto de partida do P-Delta das combinações deste modelo, preparado uma vez para todas.</summary>
         internal PDeltaPredictor? Predictor(StructuralModel model, LoadCase anyCase, CaseData data, Cholesky factor)
         {
@@ -512,6 +526,10 @@ public static class LinearStaticAnalysis
                 if (_predictor is not { } kept || !ReferenceEquals(kept.Model, model) || !ReferenceEquals(kept.Factor, factor))
                 {
                     _predictor = kept = (model, factor, PDeltaPredictor.For(model, anyCase, data, factor, this));
+                    if (_expected is { } expected && ReferenceEquals(expected.Model, model))
+                    {
+                        kept.Predictor?.Expect(expected.Combinations);
+                    }
                 }
 
                 return kept.Predictor;
@@ -542,6 +560,7 @@ public static class LinearStaticAnalysis
             lock (_predictorGate)
             {
                 _predictor = null;
+                _expected = null;
             }
         }
     }
@@ -2127,7 +2146,7 @@ public static class LinearStaticAnalysis
         }
 
         // Diafragmas rígidos: u_livre = T·q, com q os graus de liberdade independentes.
-        var transform = BuildTransform(model, index, free, position, out var independent);
+        var transform = BuildTransform(model, index, free, position, out var independent, out var slaves);
         var kq = transform is null ? kff : Congruence(transform, kff, independent.Length);
         var fq = transform is null ? ff : TransposeApply(transform, ff, independent.Length);
         if (nf > 0)
@@ -2213,6 +2232,30 @@ public static class LinearStaticAnalysis
             }
         }
 
+        // Nó dependente de um mestre apoiado (corpo rígido, diafragma, igualdade): a força fora do equilíbrio no grau dependente
+        // passa ao mestre pela restrição, com o braço (trabalho virtual: c·r no grau d do mestre, se u_dep = Σ c·u_d). Sem isso a
+        // reação do apoio mestre saía sem a carga dos dependentes (−5,8 em vez de −14 kN num pórtico; relato da ponte OpenSees).
+        var passed = new Dictionary<int, double>();
+        if (slaves is not null && nf > 0)
+        {
+            var uf = Array.ConvertAll(free, d => u[d]);
+            var residual = new double[nf];
+            kff.Multiply(uf, residual);
+            for (var i = 0; i < nf; i++)
+            {
+                if (slaves.TryGetValue(free[i], out var terms))
+                {
+                    foreach (var (dof, coefficient) in terms)
+                    {
+                        if (coefficient != 0 && supported[dof])
+                        {
+                            passed[dof] = passed.GetValueOrDefault(dof) + coefficient * (residual[i] - ff[i]);
+                        }
+                    }
+                }
+            }
+        }
+
         // Reações (nos eixos do apoio): R = K·u − F nos graus fixos; molas: −k·u
         var reactions = new List<SupportReaction>();
         foreach (var s in model.Supports.OrderBy(s => s.Node.Id))
@@ -2224,7 +2267,7 @@ public static class LinearStaticAnalysis
                 var d = a + c;
                 if (supported[d])
                 {
-                    var sum = -f[d];
+                    var sum = -f[d] + passed.GetValueOrDefault(d);
                     foreach (var (j, value) in k.Row(d))
                     {
                         sum += value * u[j];
@@ -2624,15 +2667,52 @@ public static class LinearStaticAnalysis
     /// independentes são os próprios graus de liberdade livres.
     /// </summary>
     private static List<(int Q, double Coefficient)>[]? BuildTransform(
-        StructuralModel model, IReadOnlyDictionary<int, int> index, int[] free, int[] position, out int[] independent)
+        StructuralModel model, IReadOnlyDictionary<int, int> index, int[] free, int[] position, out int[] independent,
+        out Dictionary<int, (int Dof, double Coefficient)[]>? dependents)
     {
+        dependents = null;
         if (!model.HasConstraints)
         {
             independent = free;
             return null;
         }
 
-        // Para cada grau de liberdade dependente: lista de (grau de liberdade mestre, coeficiente).
+        var slaves = Dependents(model, index);
+        dependents = slaves;
+        independent = free.Where(d => !slaves.ContainsKey(d)).ToArray();
+        var q = new Dictionary<int, int>();
+        for (var i = 0; i < independent.Length; i++)
+        {
+            q[independent[i]] = i;
+        }
+
+        var transform = new List<(int, double)>[free.Length];
+        for (var i = 0; i < free.Length; i++)
+        {
+            transform[i] = new List<(int, double)>();
+            if (slaves.TryGetValue(free[i], out var terms))
+            {
+                foreach (var (dof, coefficient) in terms)
+                {
+                    // Mestre impedido (apoio ou modelo plano): parcela nula.
+                    if (coefficient != 0 && q.TryGetValue(dof, out var column))
+                    {
+                        transform[i].Add((column, coefficient));
+                    }
+                }
+            }
+            else
+            {
+                transform[i].Add((q[free[i]], 1.0));
+            }
+        }
+
+        return transform;
+    }
+
+    /// <summary>Para cada grau de liberdade dependente (diafragma, corpo rígido, igualdade): (grau do mestre, coeficiente).</summary>
+    internal static Dictionary<int, (int Dof, double Coefficient)[]> Dependents(StructuralModel model, IReadOnlyDictionary<int, int> index)
+    {
         var slaves = new Dictionary<int, (int Dof, double Coefficient)[]>();
         foreach (var d in model.Diaphragms)
         {
@@ -2681,35 +2761,7 @@ public static class LinearStaticAnalysis
             }
         }
 
-        independent = free.Where(d => !slaves.ContainsKey(d)).ToArray();
-        var q = new Dictionary<int, int>();
-        for (var i = 0; i < independent.Length; i++)
-        {
-            q[independent[i]] = i;
-        }
-
-        var transform = new List<(int, double)>[free.Length];
-        for (var i = 0; i < free.Length; i++)
-        {
-            transform[i] = new List<(int, double)>();
-            if (slaves.TryGetValue(free[i], out var terms))
-            {
-                foreach (var (dof, coefficient) in terms)
-                {
-                    // Mestre impedido (apoio ou modelo plano): parcela nula.
-                    if (coefficient != 0 && q.TryGetValue(dof, out var column))
-                    {
-                        transform[i].Add((column, coefficient));
-                    }
-                }
-            }
-            else
-            {
-                transform[i].Add((q[free[i]], 1.0));
-            }
-        }
-
-        return transform;
+        return slaves;
     }
 
     /// <summary>T·q.</summary>

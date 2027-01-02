@@ -71,6 +71,39 @@ public class OpenFoamWindCasesTests
         Assert.Single(g.Warnings, w => w.StartsWith("CARGA_MENOR_QUE_A_TABELA: vento 0°, pano 7:", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Sinal trocado também é carga menor: parede de barlavento com sucção (galpão com frestas abertas no túnel deu
+    /// Cp −1,28 contra Ce +0,70); em módulo passaria, mas a pressão da tabela some.
+    /// </summary>
+    [Theory]
+    [InlineData(-1.28, 0.70, true)]
+    [InlineData(0.30, -0.60, true)]
+    [InlineData(0.62, 0.70, true)]
+    [InlineData(0.68, 0.70, false)]
+    [InlineData(-0.93, -0.80, false)]
+    [InlineData(0.02, -0.02, false)]
+    public void Opposite_sign_is_below_the_table(double cp, double ce, bool below) =>
+        Assert.Equal(below, OpenFoamWindCases.BelowTable(cp, ce));
+
+    /// <summary>
+    /// Pano solto: o Cp líquido vem contra a normal do contorno, e o mesmo pano desenhado ao contrário dá o sinal oposto.
+    /// Na convenção da tabela os dois têm de dar o mesmo valor (galpão da v1.0: parede com contorno para dentro).
+    /// </summary>
+    [Fact]
+    public void Free_panel_Cp_reads_the_same_whatever_the_outline_order()
+    {
+        foreach (var reversed in new[] { false, true })
+        {
+            var m = GalpaoEdgeCaseModels.OpenSide(true);
+            m.Wind = new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.2, -0.3] };
+            if (reversed) m.SetLoadPanel(new LoadPanel(1, m.FindLoadPanel(1)!.Outline.Reverse().ToList()));
+            var c = OpenFoamCaseBuilder.Build(m, 90, OpenFoamLine.OpenCfd, MeshLevel.Coarse);
+            Assert.Contains(1, c.FreePanels);
+            Assert.Equal(0.8, OpenFoamWindCases.AsTable(m, c, 1, reversed ? -0.8 : 0.8), 12);
+            Assert.Equal(-0.4, OpenFoamWindCases.AsTable(m, c, 5, -0.4), 12); // cobertura de pano solto fica
+        }
+    }
+
     [Fact]
     public void Refuses_unstable_results()
     {

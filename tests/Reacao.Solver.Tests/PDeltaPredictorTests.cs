@@ -79,7 +79,10 @@ public class PDeltaPredictorTests
         var (model, cases) = Building();
         var factors = new LinearStaticAnalysis.FactorCache();
         var solved = cases.Select(c => LinearStaticAnalysis.Run(model, c, factors)).ToArray();
-        foreach (var f in new[] { new[] { 1.4, 1.4, 0 }, [1.4, 0, 1.4], [1.0, -1.4, 0.6], [1.35, 0, 0] })
+        var all = new[] { new[] { 1.4, 1.4, 0 }, [1.4, 0, 1.4], [1.0, -1.4, 0.6], [1.35, 0, 0] };
+        // Avisadas antes, as combinações cabem numa conferência de estabilidade só.
+        factors.ExpectCombinations(model, [.. all.Select(f => (IReadOnlyList<(AnalysisResult, double)>)[.. solved.Zip(f)])]);
+        foreach (var f in all)
         {
             var combination = LoadCase.FromCombination(new LoadCombination("ELU", [.. cases.Zip(f)]));
             var direct = PDeltaAnalysis.Run(model, combination, tolerance: 1e-10);
@@ -129,6 +132,9 @@ public class PDeltaPredictorTests
                 Near(a.Mz, b.Mz, relative: 1e-6, absolute: 1e-5);
             }
         }
+
+        var predictor = factors.Predictor(model, cases[0], LinearStaticAnalysis.Check(model, cases[0], factors), factors.Latest!);
+        Assert.Equal(1, predictor!.Stability.Confirmations);
     }
 
     private static void Forces(ShellForces a, ShellForces b)
@@ -167,5 +173,35 @@ public class PDeltaPredictorTests
         Assert.True(Covers(50));
         Assert.False(Covers(-1e9));
         Assert.True(Covers(-12)); // dentro da folga da primeira envoltória, sem conferir de novo
+        Assert.Equal(2, bound.Confirmations);
+    }
+
+    [Fact]
+    public void Combinacoes_avisadas_entram_na_primeira_envoltoria_e_a_instavel_nao_atrapalha()
+    {
+        var (model, cases) = Building();
+        var factors = new LinearStaticAnalysis.FactorCache();
+        LinearStaticAnalysis.Run(model, cases[0], factors);
+        var data = LinearStaticAnalysis.Check(model, cases[0], factors);
+        double[] Lowest(double n) => [.. model.Members.Select(_ => n), .. model.Shells.Select(_ => 0.0)];
+        bool Covers(StabilityBound bound, double n) => bound.Covers(cases[0], data, factors, factors.Latest!, Lowest(n));
+
+        // Sem aviso, -40 fica fora da envoltória de -10 (o dobro mais a folga) e pede outra fatoração; avisada, não.
+        var alone = new StabilityBound(model);
+        Assert.True(Covers(alone, -10));
+        Assert.True(Covers(alone, -40));
+        Assert.Equal(2, alone.Confirmations);
+        var told = new StabilityBound(model);
+        told.Expect(Lowest(-40));
+        Assert.True(Covers(told, -10));
+        Assert.True(Covers(told, -40));
+        Assert.Equal(1, told.Confirmations);
+
+        // A envoltória avisada que passa da crítica custa uma tentativa e sai: a combinação segue com a dela.
+        var unstable = new StabilityBound(model);
+        unstable.Expect(Lowest(-1e9));
+        Assert.True(Covers(unstable, -10));
+        Assert.True(Covers(unstable, -40));
+        Assert.Equal(3, unstable.Confirmations);
     }
 }

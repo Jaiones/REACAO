@@ -579,6 +579,30 @@ public static partial class ProjectMemorial
     /// Túnel virtual (OpenFOAM, ADR 0230): o que ficou gravado no arquivo (versão, malha, Vk(h), Cp e σ por pano) e o Ce
     /// da NBR 6123 no mesmo pano, pelo gerador de casos com Cpi 0 e 1, para comparar. O Cp é do OpenFOAM, não do Reação.
     /// </summary>
+    // Panos soltos pela mensagem que a ponte OpenFOAM grava com a direção ("Panos soltos (...): 4, 5. ..."); o Editor não
+    // enxerga Reacao.OpenFoam. shortcut: lê o texto; quando a lista virar campo do arquivo (formato novo), ler o campo.
+    private static HashSet<int> FreeTunnelPanels(WindTunnelDirection t)
+    {
+        var line = t.Messages?.FirstOrDefault(m => m.StartsWith("Panos soltos", StringComparison.Ordinal));
+        var i = line?.IndexOf("): ", StringComparison.Ordinal) ?? -1;
+        if (line is null || i < 0) return [];
+        var list = line[(i + 3)..].Split('.')[0];
+        return list.Split(',').Select(x => int.TryParse(x.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1).Where(n => n > 0).ToHashSet();
+    }
+
+    // Líquido do pano solto vem contra a normal do contorno (OpenFoamWindCases.AsTable): troca o sinal quando ela aponta
+    // para dentro. Parede (normal quase horizontal): fora é longe do centro dos panos rodados; cobertura: fora é para cima.
+    private static double TableSignCp(StructuralModel model, WindTunnelDirection t, int id, double cp)
+    {
+        if (model.FindLoadPanel(id) is not { } panel) return cp;
+        var pts = t.Panels.Select(p => model.FindLoadPanel(p.Panel)).OfType<LoadPanel>().SelectMany(p => p.Outline).ToList();
+        var center = new Vector3((pts.Min(p => p.X) + pts.Max(p => p.X)) / 2, (pts.Min(p => p.Y) + pts.Max(p => p.Y)) / 2, (pts.Min(p => p.Z) + pts.Max(p => p.Z)) / 2);
+        var normal = PlaneGeometry.Normal(panel.Outline);
+        if (Math.Abs(normal.Z) >= 0.05) return normal.Z >= 0 ? cp : -cp;
+        var c = panel.Outline.Aggregate(Vector3.Zero, (s, v) => s + v) * (1.0 / panel.Outline.Count);
+        return Vector3.Dot(normal, c - center) >= 0 ? cp : -cp;
+    }
+
     internal static MemorialChapter? WindTunnel(StructuralModel model)
     {
         var runs = model.WindTunnel.Where(t => t.Validate().Count == 0).OrderBy(t => t.Direction).ToList();
@@ -610,15 +634,19 @@ public static partial class ProjectMemorial
         var ce = NormCe(model, runs.Select(t => t.Direction).ToList());
         var rows = new List<IReadOnlyList<string>>();
         var failing = new HashSet<int>();
+        var anyFree = false;
         foreach (var t in runs)
         {
+            var free = FreeTunnelPanels(t);
+            anyFree |= free.Count > 0;
             foreach (var p in t.Panels.OrderBy(p => p.Panel))
             {
                 var norm = ce?.GetValueOrDefault((t.Direction, p.Panel));
+                var cp = free.Contains(p.Panel) ? TableSignCp(model, t, p.Panel, p.Cp) : p.Cp;
                 // Pressão do túnel menor que a da norma (sucção menor em módulo ou sinal oposto): fica destacada.
-                if (norm is { } e && (Math.Sign(p.Cp) != Math.Sign(e) || Math.Abs(p.Cp) < Math.Abs(e) - 0.1))
+                if (norm is { } e && (Math.Sign(cp) != Math.Sign(e) || Math.Abs(cp) < Math.Abs(e) - 0.1))
                     failing.Add(rows.Count);
-                rows.Add([N(t.Direction, "0") + "°", p.Panel.ToString(PtBr), N(p.Cp, "+0.00;−0.00"), N(p.StandardDeviation, "0.00"),
+                rows.Add([N(t.Direction, "0") + "°", p.Panel.ToString(PtBr) + (free.Contains(p.Panel) ? " (solto)" : ""), N(cp, "+0.00;−0.00"), N(p.StandardDeviation, "0.00"),
                     norm is { } v ? N(v, "+0.00;−0.00") : "—"]);
             }
         }
@@ -627,6 +655,9 @@ public static partial class ProjectMemorial
         if (failing.Count > 0)
             paragraphs.Add("Em destaque, os panos em que o túnel dá carga menor que a da norma (sinal oposto ou módulo menor por mais de 0,1). " +
                            "Para esses panos, confira qual valor adotar.");
+        if (anyFree)
+            paragraphs.Add("Pano solto (ar dos dois lados: platibanda, marquise ou parede de edificação aberta) traz o Cp líquido, fora menos dentro, " +
+                           "no sentido da tabela: positivo empurra para dentro da edificação.");
         if (ce is null)
             paragraphs.Add("Sem Ce da norma para comparar: faltam os dados de vento do projeto ou o gerador não trata esta geometria.");
         var messages = runs.SelectMany(t => (t.Messages ?? []).Select(m => $"{N(t.Direction, "0")}°: {m}")).ToList();

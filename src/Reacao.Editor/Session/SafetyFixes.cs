@@ -280,8 +280,16 @@ public static class SafetyFixes
         new(1714, 67, m => m.Foundations.Where(f => f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "sapatas de divisa e associadas: verifique de novo e refaça as barras (com o pilar de divisa tracionado, o peso da sapata era comparado só com a tração, sem o braço da viga alavanca: 45 no lugar de 54 kN num exemplo; a sapata invertida, a viga com tração embaixo e a associada com os pilares tracionados ficavam sem verificação; e a fundação do pilar interno não contava o alívio que a viga alavanca traz)"),
         new(1730, 67, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Beam).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas de concreto: verifique de novo e refaça as barras (a tração normal não entrava no ponto de corte das barras nem na ancoragem do apoio de extremidade, que pede (aℓ/d)·Vd + Nd, NBR 6118:2023, 18.3.2.4; e a barra que descia para a segunda camada podia deixar a armadura abaixo da pedida sem aviso)"),
         new(1730, 67, DeepBeams, "vigas-parede com torção: verifique de novo (as bielas não somavam a compressão da torção, NBR 6118:2023, 17.7.2.2, e a viga saía como atendida)"),
+        new(1785, 67, ConstrainedSupports, "apoios em nó ligado a corpo rígido, diafragma ou igualdade de graus: calcule e verifique de novo as fundações e o que usa a reação (a força que os nós dependentes passam ao nó apoiado ficava fora da reação, sem aviso: num pórtico com 14 kN horizontais, a soma das reações dava 5,8 kN)"),
         new(1778, 67, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column && x.Section.Area < 0.036 - 1e-9).Select(x => new EntityRef(EntityKind.Member, x.Id)), "pilares de concreto com menos de 360 cm² de seção: aumente a seção e verifique de novo (a área mínima da NBR 6118:2023, 13.2.3, não era cobrada, e um pilar de 14 × 20 cm passava)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
+    // Nó apoiado que é parte de uma restrição (corpo rígido, diafragma ou igualdade de graus).
+    private static IEnumerable<EntityRef> ConstrainedSupports(StructuralModel m)
+    {
+        var linked = m.RigidBodies.SelectMany(c => c.Nodes).Concat(m.Diaphragms.SelectMany(c => c.Nodes)).Concat(m.EqualConstraints.SelectMany(c => c.Nodes)).Select(n => n.Id).ToHashSet();
+        return m.Supports.Where(s => linked.Contains(s.Node.Id)).Select(s => new EntityRef(EntityKind.Node, s.Node.Id)).Distinct();
+    }
+
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
     private static readonly HashSet<string> Library = ["Tee", "SeatedAngle", "StiffenedSeat", "SeatTee", "MomentFlangePlates", "MomentFlangeTees", "HaunchedKnee", "ApexHaunch", "Gusset", "Brace"];

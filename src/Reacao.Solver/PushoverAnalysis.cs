@@ -66,6 +66,18 @@ public sealed record PushoverOptions
     /// de carga mede só o padrão. Nulo = sem carga constante.
     /// </summary>
     public LoadCase? ConstantLoad { get; init; }
+
+    /// <summary>
+    /// 2ª ordem (P-Delta): cada trecho entre eventos usa K + K_g com o esforço normal do estado no começo dele (carga
+    /// constante mais o padrão até ali), e a carga constante entra no seu próprio equilíbrio de 2ª ordem. Com o normal
+    /// mudando ao longo do empurrão, cada trecho avança no máximo 1/<see cref="SecondOrderSteps"/> do deslocamento de
+    /// controle. Quando a rigidez tangente deixa de ser positiva (pico da curva de capacidade), a análise para como
+    /// mecanismo: o fator de carga do último evento é a carga limite de 2ª ordem.
+    /// </summary>
+    public bool SecondOrder { get; init; }
+
+    /// <summary>Número mínimo de trechos da 2ª ordem entre a partida e o deslocamento de controle.</summary>
+    public int SecondOrderSteps { get; init; } = 50;
 }
 
 /// <summary>Estado de uma rótula: esforço atual e deformação plástica acumulada (com sinal).</summary>
@@ -135,6 +147,19 @@ public static class PushoverAnalysis
         {
             // Carga constante elástica (todas as rótulas rígidas): é o estado de partida do empurrão.
             var initial = Solve(model, constantLoad, states);
+            for (var pass = 0; options.SecondOrder && pass < 30; pass++)
+            {
+                // Equilíbrio de 2ª ordem da carga constante: K + K_g(N) com o normal da passada anterior.
+                var next = Solve(model, constantLoad, states, Axials(model, [(initial, 1.0)]));
+                var moved = model.Nodes.Max(n => Math.Abs(next.Displacement(n.Id).Ux - initial.Displacement(n.Id).Ux)
+                    + Math.Abs(next.Displacement(n.Id).Uy - initial.Displacement(n.Id).Uy) + Math.Abs(next.Displacement(n.Id).Uz - initial.Displacement(n.Id).Uz));
+                initial = next;
+                if (moved <= 1e-12)
+                {
+                    break;
+                }
+            }
+
             foreach (var s in states)
             {
                 s.Force = EndForce(initial, s.Hinge);
@@ -153,6 +178,7 @@ public static class PushoverAnalysis
         }
 
         var direction = Math.Sign(options.TargetDisplacement - control);
+        var secondStep = options.SecondOrder ? Math.Abs(options.TargetDisplacement - control) / Math.Max(1, options.SecondOrderSteps) : double.PositiveInfinity;
 
         void Record(string what) => steps.Add(new PushoverStep(
             what,
@@ -166,9 +192,10 @@ public static class PushoverAnalysis
         {
             AnalysisScope.Step(iteration, 0);
             AnalysisResult increment;
+            var axial = options.SecondOrder ? Axials(model, parts.Select(p => (p.Item1, p.Item2))) : null;
             try
             {
-                increment = Solve(model, pattern, states);
+                increment = Solve(model, pattern, states, axial);
             }
             catch (MechanismException mechanism)
             {
@@ -185,7 +212,7 @@ public static class PushoverAnalysis
             // nó); ṁ sai da condição ṁ = sinal·M0·f'(N)·Ṅ, com Ṅ somando o incremento do carregamento e o efeito
             // dos pares de todas as rótulas (superposição).
             var coupled = states.Where(s => s.Segment >= 0 && s.Hinge.Interaction is not null).ToArray();
-            var unit = coupled.Select(s => Solve(model, UnitCouple(s.Hinge), states)).ToArray();
+            var unit = coupled.Select(s => Solve(model, UnitCouple(s.Hinge), states, axial)).ToArray();
             var couple = new double[coupled.Length];
             double Total(Func<AnalysisResult, double> value)
             {
@@ -264,6 +291,12 @@ public static class PushoverAnalysis
             var step = (options.TargetDisplacement - control) / controlRate;
             var what = "Deslocamento de controle atingido.";
             Track? trigger = null;
+            if (secondStep / Math.Abs(controlRate) < step)
+            {
+                step = secondStep / Math.Abs(controlRate);
+                what = "Passo da 2ª ordem.";
+            }
+
             if (options.MaxLoadFactor - lambda < step)
             {
                 step = options.MaxLoadFactor - lambda;
@@ -297,6 +330,11 @@ public static class PushoverAnalysis
             if (trigger is null)
             {
                 Record(what);
+                if (what == "Passo da 2ª ordem.")
+                {
+                    continue;
+                }
+
                 finished = true;
                 break;
             }
@@ -334,7 +372,7 @@ public static class PushoverAnalysis
             var dropTo = trigger.Sign * trigger.Hinge.Curve[trigger.Segment + 1].Force;
             var savedSegment = trigger.Segment + 1;
             trigger.Segment = -1;
-            var elastic = Solve(model, pattern, states);
+            var elastic = Solve(model, pattern, states, options.SecondOrder ? Axials(model, parts.Select(p => (p.Item1, p.Item2))) : null);
             var rate = EndForce(elastic, trigger.Hinge);
             if (Math.Abs(rate) < 1e-14)
             {
@@ -364,7 +402,14 @@ public static class PushoverAnalysis
         return steps;
     }
 
-    private static AnalysisResult Solve(StructuralModel model, LoadCase pattern, Track[] states)
+    /// <summary>Esforço normal de cada barra (meio do vão, tração positiva) somando as partes com os fatores.</summary>
+    private static Dictionary<int, double> Axials(StructuralModel model, IEnumerable<(AnalysisResult Result, double Factor)> parts)
+    {
+        var list = parts.ToList();
+        return model.Members.ToDictionary(m => m.Id, m => list.Sum(p => p.Factor * p.Result.AxialForceAt(m.Id, m.Length / 2)));
+    }
+
+    private static AnalysisResult Solve(StructuralModel model, LoadCase pattern, Track[] states, IReadOnlyDictionary<int, double>? axial = null)
     {
         var connections = new Dictionary<int, (EndConnection Start, EndConnection End)>();
         foreach (var group in states.Where(s => s.Segment >= 0).GroupBy(s => s.Hinge.Member))
@@ -384,7 +429,7 @@ public static class PushoverAnalysis
         }
 
         return LinearStaticAnalysis.RunOnce(
-            model, pattern, new LinearStaticAnalysis.SolveOptions { Connections = connections }, out _);
+            model, pattern, new LinearStaticAnalysis.SolveOptions { Connections = connections, AxialForces = axial }, out _);
     }
 
     private static double EndForce(AnalysisResult r, PlasticHinge hinge)
