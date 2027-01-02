@@ -103,6 +103,10 @@ public sealed class SteelBuildingTests(ITestOutputHelper output)
         Assert.Equal(350, crit.Design.Deflection!.Total!.Ratio);
         Assert.Equal("15", s.Criterion!.Options!["composite.stud.count"]); // 4,5 m / 0,3 m
         Assert.Equal("3", d.DesignCriteria.Single(c => c.Name == "Prédio · vigas principais").Options!["composite.slab.kind"]);
+        // Armadura que cruza a viga (L.5.3.4 a L.5.3.6) e contraflecha do concreto fresco (Tabela B.1, δ_0) já no critério.
+        Assert.Equal("1.38", crit.Options[CompositeBeamKeys.TransverseSteel]);
+        Assert.Equal("3.35", d.DesignCriteria.Single(c => c.Name == "Prédio · vigas principais").Options![CompositeBeamKeys.TransverseSteel]);
+        Assert.Equal("true", crit.Options[CompositeBeamKeys.CamberFresh]);
         // Principal travada nas secundárias, continua entre as partes.
         var main = d.Members.Values.Where(m => C(m) == "Prédio · vigas principais" && m.Start.Y == 0 && m.Start.Z == 3.5 && m.Start.X < 8).OrderBy(m => m.Start.X).ToList();
         Assert.Equal(3, main.Count);

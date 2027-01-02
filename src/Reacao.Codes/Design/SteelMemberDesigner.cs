@@ -100,13 +100,22 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             deflection.AddRange(ColumnDrift.Check(model, member, forces, columns.Value));
             if (mixedScale is not null && deflection.Count > 0 && result.Checks.Any(c => c.Id == "nbr8800.mista"))
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_FLECHA", "Viga mista: flecha com a inércia efetiva de longa duração, I_ef,ℓ, em toda a combinação de serviço, a favor da segurança na viga escorada. Na não escorada, a flecha do peso próprio e do concreto fresco é a do perfil sozinho, conferida à parte.", Nbr8800.Ref("L.5.2"))).ToList() };
-            // Não escorada (L.5.2.3): o peso próprio e o concreto fresco fletem o perfil sozinho, e não a seção mista. O arquivo não
-            // guarda a contraflecha, então a soma acima do limite é pendência com o valor dela, e não reprovação.
+            // Não escorada (L.5.2.3): o peso próprio e o concreto fresco fletem o perfil sozinho, e não a seção mista. Sem a
+            // contraflecha no critério, a soma acima do limite é pendência com o valor dela, e não reprovação.
             if (mixedScale is { } ms && deflection.FirstOrDefault(c => c.Id == "nbr8800.flecha.total")?.Trail is { } total
                 && result.Checks.FirstOrDefault(c => c.Id == "nbr8800.mista.construcao")?.Trail.Symbols.FirstOrDefault(s => s.Name == "δ_c") is { } fresh
                 && total.Symbols.FirstOrDefault(s => s.Name == "δ_lim") is { } allowed
-                && Math.Abs(total.Value) + fresh.Value * (1 - ms.Factor) is var sum && sum > allowed.Value)
-                result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.UnshoredCamber, $"Viga mista não escorada: com o peso próprio e o concreto fresco no perfil sozinho ({fresh.Value * 1000:0.#} mm), a flecha total chega a {sum * 1000:0.#} mm, acima do limite de {allowed.Value * 1000:0.#} mm. Preveja contraflecha de pelo menos {Math.Ceiling((sum - allowed.Value) * 1000 - 1e-6):0} mm, ou escore a viga na concretagem e marque isso no critério.", Nbr8800.Ref("L.5.2.3"))).ToList() };
+                && Math.Abs(total.Value) + fresh.Value * (1 - ms.Factor) is var sum)
+            {
+                // Contraflecha do concreto fresco gravada no critério: δ_0 da Tabela B.1, descontada da soma.
+                // Só o que falta para o limite, ao milímetro para cima, e nunca acima de δ_c (ao milímetro para baixo).
+                var camber = model.EffectiveDesignOptions(member).TryGetValue(CompositeBeamKeys.CamberFresh, out var cf) && bool.TryParse(cf, out var on) && on && sum > allowed.Value
+                    ? Math.Min(Math.Ceiling((sum - allowed.Value) * 1000 - 1e-6), Math.Floor(fresh.Value * 1000 + 1e-9)) / 1000 : 0;
+                if (camber > 0)
+                    result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_CONTRAFLECHA_ADOTADA", $"Viga mista não escorada com contraflecha de {camber * 1000:0} mm (o que falta para o limite, até a flecha do peso próprio e do concreto fresco no perfil sozinho, {fresh.Value * 1000:0.#} mm): especifique na fabricação. Flecha total descontada: {(sum - camber) * 1000:0.#} mm, limite {allowed.Value * 1000:0.#} mm.", Nbr8800.Ref("L.5.2.3"))).ToList() };
+                if (sum - camber > allowed.Value)
+                    result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.UnshoredCamber, $"Viga mista não escorada: com o peso próprio e o concreto fresco no perfil sozinho ({fresh.Value * 1000:0.#} mm), a flecha total chega a {sum * 1000:0.#} mm, acima do limite de {allowed.Value * 1000:0.#} mm. Preveja contraflecha de pelo menos {Math.Ceiling((sum - camber - allowed.Value) * 1000 - 1e-6):0} mm, ou escore a viga na concretagem e marque isso no critério (ou marque a contraflecha do concreto fresco).", Nbr8800.Ref("L.5.2.3"))).ToList() };
+            }
             var notes = result.Notes.Concat(PendingChecks.ActiveDeflectionNote(model, member)).ToList();
             // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
             // Contravento, tirante e pilar não têm flecha na Tabela B.1 (o pilar tem o deslocamento lateral, ColumnDrift): a nota
@@ -988,7 +997,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var crossing = given is not null ? "Viga mista: a"
                 : vsd > seamMax ? "Viga mista: o concreto da laje não leva o cisalhamento longitudinal, com qualquer armadura: aumente a laje ou reduza os conectores. A"
                 : $"Viga mista: a laje precisa de {needed * 1e4:0.##} cm²/m de CA-50 cruzando a viga, em cima mais embaixo, ancorados dos dois lados (cisalhamento longitudinal, L.5.3.4 a L.5.3.6); informe a armadura no critério para verificá-la. A";
-            notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", crossing + " fissuração do concreto não é verificada pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
+            // Com a armadura informada e sem momento negativo (biapoiada), a fissuração sobre o apoio e o negativo não se aplicam:
+            // a nota fica como aviso, não pendência. O aproveitamento do negativo vai a 1 % do positivo, ruído da análise.
+            var hogs = line.Min(f => f.My) < -0.01 * top;
+            notes.Add(new(CriteriaIssueKind.Note, given is not null && !hogs ? "VIGA_MISTA_NOTAS" : "VIGA_MISTA_OMISSOES", crossing + " fissuração do concreto não é verificada pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
         }
 
         // Furos das ligações na mesa tracionada (5.4.2.6): limite do momento de maior inércia na seção de cada linha de furos.
