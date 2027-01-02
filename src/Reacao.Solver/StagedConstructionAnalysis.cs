@@ -368,7 +368,8 @@ public static class StagedConstructionAnalysis
         IReadOnlyDictionary<SolidElement, TimeProperties>? solidProperties = null)
     {
         TimeProperties.CheckAging(aging);
-        if (model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both }))
+        if (model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both })
+            || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both))
         {
             throw new NotSupportedException("A construção em etapas com fluência não aceita barras de um só sentido nem base que descola.");
         }
