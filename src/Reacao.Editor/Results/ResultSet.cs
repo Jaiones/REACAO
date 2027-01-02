@@ -295,7 +295,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(DefaultClassMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -461,6 +461,26 @@ public static class AnalysisRunner
             $"Fachada(s) sem vento: {what}. O vento que bate nelas não tem onde agir, e a força dessas direções sai só com as outras faces. Contra a segurança: lance os panos dessas fachadas, inclua-os nos panos do vento e gere o vento de novo; fachada aberta entra como pano com abertura dominante.", [])];
     }
 
+    /// <summary>
+    /// Casos sem classe própria de γ (permanente) ou de ψ (uso), que nas combinações da NBR 8681 levam a classe de maior
+    /// coeficiente (CLASSE_PADRAO). Pela verificação da própria norma (PADRAO_GAMMA, PADRAO_PSI); vazio se todos têm classe.
+    /// </summary>
+    public static IReadOnlyList<string> CasesWithDefaultClass(StructuralModel model)
+    {
+        var rules = Reacao.Codes.Nbr.Nbr8681.Edition2025;
+        return rules.Check(model, model.Criteria ?? rules.NewCriteria())
+            .Where(i => i.Id is "PADRAO_GAMMA" or "PADRAO_PSI")
+            .Select(i => model.LoadCases.FirstOrDefault(c => i.Message.StartsWith($"Caso \"{c.Name}\":", StringComparison.Ordinal))?.Name)
+            .OfType<string>().Distinct().ToList();
+    }
+
+    private static IEnumerable<ResultMessage> DefaultClassMessages(StructuralModel model)
+    {
+        var names = CasesWithDefaultClass(model);
+        return names.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "CLASSE_PADRAO",
+            $"Caso(s) sem classe própria: {string.Join(", ", names)}. Nas combinações eles levam os maiores coeficientes da NBR 8681 (permanente: γg 1,5 de elementos construtivos em geral; uso: ψ de bibliotecas, arquivos, depósitos, oficinas e garagens), a favor da segurança, mas sem casar com a obra. Escolha a classe em Tabelas > Casos (colunas Classe γ e Classe ψ), ou a classe de ψ das cargas de uso em Critérios, e gere as combinações de novo.", [])];
+    }
+
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
     {
         var bare = UnloadedWindPanels(model);
@@ -569,7 +589,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(DefaultClassMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
