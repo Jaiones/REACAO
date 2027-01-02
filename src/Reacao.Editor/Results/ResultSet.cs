@@ -625,6 +625,11 @@ public static class AnalysisRunner
                 $"Vigas {string.Join(", ", wide)}: chegam na direção fina de um pilar alongado e contam com a largura toda dele, o que diminui o momento no vão. A opção \"Faixa efetiva no pilar alongado\" (Configuração > Análise) usa só a faixa que trabalha com a viga.",
                 wide.Select(id => new EntityRef(EntityKind.Member, id)).ToList()));
 
+        if (SkewFrames(model) is { Count: > 0 } skew)
+            messages.Add(new ResultMessage(MessageSeverity.Warning, "FLEXAO_EIXOS_NAO_PRINCIPAIS",
+                $"Barras de pórtico em cantoneira ou Z: o cálculo flete a seção nos eixos dela, e não nos principais. Com carga no eixo da aba ou da alma a flecha real sai maior que a mostrada, 1,5 a 1,8 vez na cantoneira e 2,2 a 2,4 no Z (biapoiada, perfis do catálogo), e os esforços no eixo fraco ficam de fora. Terça travada pela telha flete no eixo da alma e não tem esse erro. Barras: {string.Join(", ", skew.Take(10))}{(skew.Count > 10 ? $" e mais {skew.Count - 10}" : "")}.",
+                [.. skew.Select(id => new EntityRef(EntityKind.Member, id))]));
+
         // Formato 7: panos de carga, disposição considerada no cálculo e placas-objeto viram entrada do solver no
         // modelo de análise do núcleo (ADR 0050); o modelo do usuário não muda (ADR 0031).
         if (Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model))
@@ -1197,6 +1202,26 @@ public static class AnalysisRunner
             $"{(soft.Count == 1 ? "Um pilar de concreto recebe" : $"{soft.Count} pilares de concreto recebem")} só vigas rotuladas e {(soft.Count == 1 ? "trabalha" : "trabalham")} em balanço, com a rigidez à flexão acima de 0,4·EcIc. "
             + "O 0,8 da NBR 6118:2023, 15.7.3, vale para pilares de pórtico; no engastado só na base, El Debs (Concreto pré-moldado, 2000, 3.7) usa 0,4, e com 0,8 o γz e os deslocamentos saem menores, contra a segurança. "
             + "Se nada mais trava o prédio, digite 0,4 nos pilares, na configuração do concreto, e calcule de novo.", [.. soft.Select(m => new EntityRef(EntityKind.Member, m.Id))]);
+    }
+
+    /// <summary>
+    /// Barras de pórtico com perfil de catálogo de eixos não principais (produto de inércia acima de 0,1% de Ix + Iy):
+    /// cantoneira e Z. A treliça só leva força normal e fica de fora.
+    /// </summary>
+    internal static List<int> SkewFrames(StructuralModel model)
+    {
+        var skew = new Dictionary<string, bool>();
+        bool Skew(Section section)
+        {
+            if ((section.Profile?.Designation ?? section.Name) is not { } key)
+                return false;
+            if (skew.TryGetValue(key, out var known))
+                return known;
+            var p = ProfileCatalogs.FindAll(key).FirstOrDefault()?.Section.Properties;
+            return skew[key] = p is not null && Math.Abs(p.Ixy) > 1e-3 * (p.Ix + p.Iy);
+        }
+
+        return [.. model.Members.Where(m => m.Behavior == MemberBehavior.Frame && Skew(m.Section)).Select(m => m.Id).Distinct().Order()];
     }
 
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)
