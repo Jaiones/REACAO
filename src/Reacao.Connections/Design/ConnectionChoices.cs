@@ -39,7 +39,11 @@ public static class ConnectionChoices
     /// pela conta fechada; os tipos que só se verificam pelos elementos finitos entram só quando nenhum outro atende ou
     /// com <paramref name="mesh"/>, porque cada malha leva dezenas de segundos.
     /// </summary>
-    public static IReadOnlyList<RankedConnection> Rank(StructuralModel model, IDesignForces forces, Junction j, bool mesh = false)
+    public static IReadOnlyList<RankedConnection> Rank(StructuralModel model, IDesignForces forces, Junction j, bool mesh = false) => Ranking(model, forces, j, mesh, false);
+
+    /// <param name="first">Quando só a malha resolve, para no primeiro tipo que atende, do mais leve ao mais pesado: a proposta
+    /// do projeto só usa ele (os 12 consolos do galpão com ponte rodavam 4 malhas cada um).</param>
+    private static IReadOnlyList<RankedConnection> Ranking(StructuralModel model, IDesignForces forces, Junction j, bool mesh, bool first)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
@@ -64,8 +68,8 @@ public static class ConnectionChoices
             var top = false;
             if (x.Reason is null && (withMesh || !meshOnly.Contains(x.Name)) && ConnectionGenerator.Rigid(beam, j.Node, x.Rigid) == x.Rigid && Rungs(model, x.Connection) is { } rungs)
             {
-                var first = rungs.FirstOrDefault(r => ConnectionChecks.Alone(model, r, forces, closedFormFirst: true).Trail?.Verdict is { Ok: true });
-                (x, top) = (x with { Connection = first ?? rungs[^1] }, first is null);
+                var rung = rungs.FirstOrDefault(r => ConnectionChecks.Alone(model, r, forces, closedFormFirst: true).Trail?.Verdict is { Ok: true });
+                (x, top) = (x with { Connection = rung ?? rungs[^1] }, rung is null);
             }
 
             var mass = ConnectionQuantities.Of(model.WithConnections([x.Connection])).SteelMass;
@@ -86,7 +90,16 @@ public static class ConnectionChoices
         }
 
         var ranked = candidates.AsParallel().AsOrdered().Select(x => Check(x, mesh)).ToList();
-        if (!mesh && !ranked.Any(r => r.Ok) && meshOnly.Count > 0)
+        if (!mesh && !ranked.Any(r => r.Ok) && first)
+        {
+            foreach (var i in Enumerable.Range(0, ranked.Count).Where(i => meshOnly.Contains(ranked[i].Name)).OrderBy(i => ranked[i].Mass).ToList())
+            {
+                ranked[i] = Check(candidates[i], true);
+                if (ranked[i].Ok)
+                    break;
+            }
+        }
+        else if (!mesh && !ranked.Any(r => r.Ok) && meshOnly.Count > 0)
         {
             ranked = [.. candidates.Zip(ranked).AsParallel().AsOrdered().Select(p => meshOnly.Contains(p.First.Name) ? Check(p.First, true) : p.Second)];
         }
@@ -136,7 +149,7 @@ public static class ConnectionChoices
         // confirmado pela verificação completa (galpão com cargas ×3: 241 s antes, cada degrau reprovado custa 20 a 30 s).
         // Um irmão com menos esforço pode ficar um degrau acima do mínimo dele, como na padronização.
         var done = 0;
-        var results = junctions.AsParallel().WithCancellation(cancel).Select(j => (j, Ranked: Rank(loaded, forces, j))).ToList()
+        var results = junctions.AsParallel().WithCancellation(cancel).Select(j => (j, Ranked: Ranking(loaded, forces, j, mesh: false, first: true))).ToList()
             .GroupBy(x => Twin(model, x.j)).AsParallel().WithCancellation(cancel).SelectMany(group =>
             {
                 var members = group.OrderByDescending(x => Height(model, x.Ranked)).ToList();
@@ -160,7 +173,8 @@ public static class ConnectionChoices
                 var around = model.Connections.Concat(chosen).Where(c => c.Node == j.Node).ToList();
                 if (around.Count == 0 || !Crosses(model, around, best))
                     chosen.Add(best);
-                else if (ranked.Where(r => r.Ok).Select(r => r.Connection).Where(c => !Crosses(model, around, c)).Select(c => Confirmed(c))
+                else if ((ranked.Any(r => r.Ok && ConnectionChecks.MeshOnly(model, forces, r.Connection)) ? Rank(loaded, forces, j) : ranked)
+                    .Where(r => r.Ok).Select(r => r.Connection).Where(c => !Crosses(model, around, c)).Select(c => Confirmed(c))
                     .FirstOrDefault(c => c is not null && !Crosses(model, around, c)) is { } other)
                     chosen.Add(other);
                 else

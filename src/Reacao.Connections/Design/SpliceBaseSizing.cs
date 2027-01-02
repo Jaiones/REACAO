@@ -57,8 +57,9 @@ public static class SpliceBaseSizing
     /// fraco e torção, <see cref="ConnectionChecks.MeshFailures"/>): a peça que falhou engrossa até passar.
     public static ColumnBaseConnection Size(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
-        var x = Closed(model, forces, ColumnBaseDesign.WithWeldLeg(model, forces, c));
-        for (var round = 0; round < 12 && Passes(model, forces, x); round++)
+        var tests = new BaseTests(model, forces, c);
+        var x = Closed(tests, ColumnBaseDesign.WithWeldLeg(model, forces, c, tests.Ends));
+        for (var round = 0; round < 12 && tests.Passes(x); round++)
         {
             var failures = ConnectionChecks.MeshFailures(model, forces, x);
             if (failures.Count == 0)
@@ -80,7 +81,7 @@ public static class SpliceBaseSizing
                 _ when thicker > 0 => With(x, plate: thicker),
                 _ => null,
             };
-            if (next is null || !Passes(model, forces, next))
+            if (next is null || !tests.Passes(next))
             {
                 break;
             }
@@ -105,13 +106,13 @@ public static class SpliceBaseSizing
         };
     }
 
-    private static ColumnBaseConnection Closed(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    private static ColumnBaseConnection Closed(BaseTests tests, ColumnBaseConnection c)
     {
-        var bf = model.Members.FirstOrDefault(m => m.Id == c.Column) is { } column ? ConnectionChecks.BaseShape(column)?.Bf : null;
+        var bf = tests.Model.Members.FirstOrDefault(m => m.Id == c.Column) is { } column ? ConnectionChecks.BaseShape(column)?.Bf : null;
         ColumnBaseConnection last = c;
         foreach (var x in BaseLadder(c))
         {
-            var check = Check(model, forces, x);
+            var check = tests.Check(x);
             if (check is { Result.Ok: true })
             {
                 return x;
@@ -120,7 +121,7 @@ public static class SpliceBaseSizing
             // Os dentes só entram quando a cortante passa do atrito; o mais raso que passar (dente fundo pede chapa grossa).
             // O dente que a base já tem e não leva a cortante dá lugar ao seguinte da série.
             if (bf is { } w && check is { } k && k.Shear > k.Result.ShearResistance
-                && Lugs(w).Where(l => c.ShearLug is not { } own || l.Depth >= own.Depth && l.Thickness >= own.Thickness).Select(l => WithLug(x, l)).FirstOrDefault(y => Passes(model, forces, y)) is { } lugged)
+                && Lugs(w).Where(l => c.ShearLug is not { } own || l.Depth >= own.Depth && l.Thickness >= own.Thickness).Select(l => WithLug(x, l)).FirstOrDefault(tests.Passes) is { } lugged)
             {
                 return lugged;
             }
@@ -169,35 +170,51 @@ public static class SpliceBaseSizing
             WeldLeg = c.WeldLeg,
         };
 
-    private static ColumnBaseCheck? Check(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
-    {
-        try
-        {
-            return ColumnBaseDesign.Governing(model, forces, c).Check;
-        }
-        catch (ArgumentException)
-        {
-            return null;
-        }
-    }
-
     /// <summary>A emenda ou a base passa na conta fechada que a escada usa; <see cref="Size(StructuralModel, IDesignForces, ColumnBaseConnection)"/> devolve o último degrau mesmo quando nenhum passa.</summary>
     internal static bool Holds(StructuralModel model, IDesignForces forces, SteelConnection c) => c switch
     {
-        ColumnBaseConnection b => Passes(model, forces, b),
+        ColumnBaseConnection b => new BaseTests(model, forces, b).Passes(b),
         SpliceConnection s => SpliceDesign.Governing(model, forces, s).Trail is { Verdict.Ok: true },
         _ => true,
     };
 
-    private static bool Passes(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    /// <summary>
+    /// A conta fechada das bases da escada com os mesmos esforços, lidos uma vez. A combinação que reprovou um degrau vai na
+    /// frente no seguinte, e o degrau que ela reprova não passa pelas outras: no galpão com ponte rolante são 12 mil
+    /// combinações por degrau. O que passa nelas ainda passa por todas.
+    /// </summary>
+    private sealed class BaseTests(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
     {
-        try
+        private readonly List<MemberEndForces> _worst = [];
+
+        public StructuralModel Model => model;
+
+        public IReadOnlyList<MemberEndForces> Ends { get; } = ConnectionForces.At(model, forces, c, ForceFilter.All);
+
+        public bool Passes(ColumnBaseConnection x) => Check(x) is { Result.Ok: true };
+
+        /// <summary>A combinação que governa; nulo se a base não cabe (6.7.2.2-c): o próximo degrau tenta.</summary>
+        public ColumnBaseCheck? Check(ColumnBaseConnection x)
         {
-            return ColumnBaseDesign.Governing(model, forces, c).Check is { Result.Ok: true };
-        }
-        catch (ArgumentException)
-        {
-            return false; // 6.7.2.2-c: a base não cabe; o próximo degrau tenta.
+            try
+            {
+                if (_worst.Count > 0 && ColumnBaseDesign.Governing(model, forces, x, _worst).Check is { Result.Ok: false } known)
+                {
+                    return known;
+                }
+
+                var check = ColumnBaseDesign.Governing(model, forces, x, Ends).Check;
+                if (check is { Result.Ok: false })
+                {
+                    _worst.Add(Ends.First(e => e.Combination == check.Combination));
+                }
+
+                return check;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
         }
     }
 

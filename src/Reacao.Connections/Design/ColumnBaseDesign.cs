@@ -62,9 +62,11 @@ public static class ColumnBaseDesign
     /// Verifica a base em todas as combinações últimas e devolve a de maior aproveitamento (as que não atendem vêm
     /// antes). N (tração positiva) vira N_Sd de compressão positiva; o momento é o do eixo de maior inércia.
     /// </summary>
-    public static (ColumnBaseCheck? Check, string? Problem) Governing(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    public static (ColumnBaseCheck? Check, string? Problem) Governing(StructuralModel model, IDesignForces forces, ColumnBaseConnection c) => Governing(model, forces, c, null);
+
+    internal static (ColumnBaseCheck? Check, string? Problem) Governing(StructuralModel model, IDesignForces forces, ColumnBaseConnection c, IReadOnlyList<MemberEndForces>? ends)
     {
-        var (checks, problem) = Each(model, forces, c);
+        var (checks, problem) = Each(model, forces, c, ends);
         var governing = checks.OrderBy(x => x.Result.Ok ? 1 : 0).ThenByDescending(x => x.Result.Trail.Verdict?.Utilization ?? 0).FirstOrDefault();
         if (governing is not null && c.ShearLug is { } lug && governing.Result.Trail.Find(LugWeldId) is null)
         {
@@ -110,7 +112,8 @@ public static class ColumnBaseDesign
     }
 
     /// <summary>A base em cada combinação última, ou o motivo de não verificar (lista vazia).</summary>
-    internal static (IReadOnlyList<ColumnBaseCheck> Checks, string? Problem) Each(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    /// <param name="ends">Esforços no pé do pilar já lidos (a escada verifica centenas de bases com os mesmos); nulo lê todos.</param>
+    internal static (IReadOnlyList<ColumnBaseCheck> Checks, string? Problem) Each(StructuralModel model, IDesignForces forces, ColumnBaseConnection c, IReadOnlyList<MemberEndForces>? ends = null)
     {
         var (b, problem) = Build(model, c);
         if (b is null)
@@ -122,7 +125,7 @@ public static class ColumnBaseDesign
         List<ColumnBaseCheck> checks;
         try
         {
-            checks = ConnectionForces.At(model, forces, c, ForceFilter.All)
+            checks = (ends ?? ConnectionForces.At(model, forces, c, ForceFilter.All))
                 .Select(e =>
                 {
                     var f = e.Forces;
@@ -167,9 +170,9 @@ public static class ColumnBaseDesign
     /// A menor perna da série, a partir da gravada, que passa na conta fechada (<see cref="WithWeld"/>) em todas as combinações
     /// últimas; sem nenhuma que passe, a maior. Não depende da placa nem dos chumbadores.
     /// </summary>
-    internal static ColumnBaseConnection WithWeldLeg(StructuralModel model, IDesignForces forces, ColumnBaseConnection c)
+    internal static ColumnBaseConnection WithWeldLeg(StructuralModel model, IDesignForces forces, ColumnBaseConnection c, IReadOnlyList<MemberEndForces>? ends = null)
     {
-        bool Holds(ColumnBaseConnection x) => Each(model, forces, x).Checks.All(k => k.Result.Trail.Find(ColumnWeldId) is not { Verdict.Ok: false });
+        bool Holds(ColumnBaseConnection x) => Each(model, forces, x, ends).Checks.All(k => k.Result.Trail.Find(ColumnWeldId) is not { Verdict.Ok: false });
         return WeldLegs.Where(a => a > c.WeldLeg + 1e-9).Select(a => c with { WeldLeg = a }).Prepend(c).FirstOrDefault(Holds) ?? c with { WeldLeg = Math.Max(c.WeldLeg, WeldLegs[^1]) };
     }
 
