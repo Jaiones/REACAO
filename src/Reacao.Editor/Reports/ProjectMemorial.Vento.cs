@@ -230,6 +230,11 @@ public static partial class ProjectMemorial
             "3) Ce médio: o pano recebe a média do coeficiente na sua área, ponderada pela área de cada zona e, nas paredes, por q(z) na altura; o q médio da tabela é essa média de q. Quando a coluna \"Zona\" traz um ajuste do Reação (canto reentrante, cumeeira paralela ao lado menor, túnel virtual), ele está descrito nas limitações e na ADR 0120 e é a favor da segurança em relação à tabela pura.",
             $"4) Pressão no pano: p = q médio·(Ce médio − Cpi), positiva empurrando para dentro, em cada caso de Cpi ({string.Join("; ", m.Cpi.Select(c => N(c)))}).",
         };
+        // Formato 65 (ADR 0122): o pano que toca mais de uma zona leva a carga em degraus; o p médio sozinho escondia a borda
+        // mais carregada e, no galpão IBLab a 90°, a troca de sinal dentro do pano (01/01/2027).
+        if (Banded(model).Any())
+            text.Add("5) Faixas: no pano que toca mais de uma zona, a carga não é a média, mas uma faixa por zona, com o Ce e o q dela; " +
+                     "a média dessas faixas, pela área, dá o p do item 4. A tabela \"Faixas das zonas nos panos\" traz, por caso, onde cada faixa começa ao longo do eixo e a pressão nela.");
         if (m.Panels.FirstOrDefault(t => t.Kind.StartsWith("parede", StringComparison.Ordinal) && t.Ce > 0) is { } ex && m.Cpi.Count > 0)
         {
             var cpi = m.Cpi.Min();
@@ -249,6 +254,21 @@ public static partial class ProjectMemorial
             new MemorialTable("Coeficientes por pano e direção", ["Direção", "Pano", "Tipo", "Tabela", "Zona", "Ce médio", "q médio (kN/m²)"],
                 memorial.Panels.Select(t => (IReadOnlyList<string>)[N(t.Direction, "0") + "°", t.Panel.ToString(PtBr), t.Kind, t.Source, t.Zones,
                     N(t.Ce, "0.###"), N(t.Q, "0.###")]).ToList()),
+            .. Banded(model).Any() ? [BandsTable(model)] : Array.Empty<MemorialTable>(),
         ];
     }
+
+    // As cargas gravadas nos casos de vento (o que entrou no cálculo), não as do gerador de hoje.
+    private static IEnumerable<(LoadCase Case, PanelLoad Load)> Banded(StructuralModel model) =>
+        model.LoadCases.Where(c => c.WindOrigin is not null).SelectMany(c => c.PanelLoads.Where(l => l.Bands is not null).Select(l => (c, l)));
+
+    internal static MemorialTable BandsTable(StructuralModel model) =>
+        new("Faixas das zonas nos panos", ["Caso", "Pano", "Eixo", "Faixas: início (m) e pressão (kN/m²)", "Média (kN/m²)"],
+            Banded(model).Select(x => (IReadOnlyList<string>)[x.Case.Name, x.Load.Panel.ToString(PtBr), Axis(x.Load.Bands!.Axis),
+                string.Join("; ", x.Load.Bands!.Steps.Select(st => $"{N(st.From, "0.##")}: {N(st.Value * x.Load.Value / x.Load.Bands.Reference, "+0.000;−0.000")}")),
+                N(x.Load.Value, "+0.000;−0.000")]).ToList());
+
+    private static string Axis(Vector3 a) =>
+        Math.Abs(a.X) > 0.999 ? (a.X > 0 ? "+X" : "−X") : Math.Abs(a.Y) > 0.999 ? (a.Y > 0 ? "+Y" : "−Y") : Math.Abs(a.Z) > 0.999 ? (a.Z > 0 ? "+Z" : "−Z")
+        : $"({N(a.X, "0.##")}; {N(a.Y, "0.##")}; {N(a.Z, "0.##")})";
 }
