@@ -1,0 +1,1 @@
+- [x] Forças localizadas (NBR 8800:2024, 5.7): o I de mesas inclinadas passa a ser verificado nos nós e no vão, com a espessura média da mesa; o U e o I monossimétrico só ficam com a pendência quando alguma mesa recebe força.

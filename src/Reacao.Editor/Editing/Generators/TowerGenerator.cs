@@ -124,6 +124,16 @@ public static partial class GeneratorEdits
                     MemberRole.Beam => horizontal,
                     _ => brace,
                 }, material, l.Role == MemberRole.Brace && !crossed ? MemberKind.Truss : MemberKind.Frame, l.Role).Apply(d);
+                // Torre quadrada: abas da montante paralelas às faces, com o vértice para fora. No eixo padrão a montante
+                // afunilada sai a 45° das faces e nenhuma chapa de nó encosta nela.
+                if (sides == 4 && l.Role == MemberRole.Column && d.Members.TryGetValue(id, out var post))
+                {
+                    var axes = post.LocalAxes();
+                    var (ix, iy) = (baseCenter.X - l.Start.X, baseCenter.Y - l.Start.Y);
+                    var inward = Math.Atan2(ix * axes[2, 0] + iy * axes[2, 1], ix * axes[1, 0] + iy * axes[1, 1]);
+                    d = d with { Members = d.Members.SetItem(id, post.With(rollAngle: inward - Math.PI / 4)) };
+                }
+
                 if (crossed && l.Role == MemberRole.Brace && d.Members.TryGetValue(id, out var half))
                     d = d with { Members = d.Members.SetItem(id, half.WithConnections(EndConnection.Pinned, half.ConnectionAtEnd)) };
             }
