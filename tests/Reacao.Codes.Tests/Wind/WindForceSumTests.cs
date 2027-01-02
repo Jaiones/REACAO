@@ -63,7 +63,7 @@ public class WindForceSumTests
 
         var walls = Code.Coefficients.Walls(6, 20, 40);
         var roof = Code.Coefficients.TwoSlopeRoof(6, 20, 40, 0).Ce;
-        var fy = (walls.A90 - walls.B90) * MeanQ(6, BuildingClass.B) * 40 * 6 + 2 * 1.2 * Q(7, BuildingClass.B) * 40;
+        var fy = (walls.A90 - walls.B90) * MeanQ(6, BuildingClass.B) * 40 * 6 + 2 * (2 * (0.3 * 3.4 + 1.7 * 2.1 + 2 * 1.7) + 32 * 1.2) * Q(7, BuildingClass.B);   // pontas livres: EN 1991-1-4:2005, Tabela 7.9
         // Pressão positiva empurra para baixo: Fz = −Σ (Ce − Cpi)·q·A. O q da cobertura é o do ponto mais alto (7 m, topo da
         // platibanda), a favor da segurança; as tabelas usam h = 6 m.
         var fz = -((roof["90:EFI"] + 0.3) + (roof["90:GHJ"] + 0.3)) * Q(7, BuildingClass.B) * 400;

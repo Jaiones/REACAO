@@ -45,8 +45,16 @@ public class WindEdgeCaseTests
         var without = Run(Box(false));
         var q7 = 0.613 * Math.Pow(30 * 0.94 * 0.98 * Math.Pow(0.7, 0.105), 2) / 1000;
         Assert.Equal(0.4344, q7, 4);
-        Assert.Equal(-1.2 * q7, Load(with, 6), 4);   // força +Y = −valor na normal −Y
-        Assert.Equal(1.2 * q7, Load(with, 7), 4);
+        // Pontas (EN 1991-1-4:2005, 7.4.1, Tabela 7.9, φ = 1, h = 1 m): em x = 0 a platibanda 8 faz canto de retorno
+        // (2,1 até 0,3 m, 1,8 até 2 m, 1,4 até 4 m); em x = 40, ponta livre com ℓ/h = 40 (3,4, 2,1 e 1,7); 1,2 no resto.
+        // Média: (0,3·2,1 + 1,7·1,8 + 2·1,4 + 0,3·3,4 + 1,7·2,1 + 2·1,7 + 32·1,2)/40 = 1,322 = 1,2·1,10167.
+        var mean = (0.3 * 2.1 + 1.7 * 1.8 + 2 * 1.4 + 0.3 * 3.4 + 1.7 * 2.1 + 2 * 1.7 + 32 * 1.2) / 40;
+        Assert.Equal(-mean * q7, Load(with, 6), 4);   // força +Y = −valor na normal −Y
+        Assert.Equal(mean * q7, Load(with, 7), 4);
+        var bands = with.Case.PanelLoads.Single(l => l.Panel == 6).Bands!;
+        Assert.Equal(-2.1 * q7, bands.At(0.1 * Math.Sign(bands.Axis.X)), 4);
+        Assert.Equal(-1.2 * q7, bands.At(20 * Math.Sign(bands.Axis.X)), 4);
+        Assert.Equal(-3.4 * q7, bands.At(39.9 * Math.Sign(bands.Axis.X)), 4);
         Assert.DoesNotContain(with.Case.PanelLoads, l => l.Panel == 8);
         foreach (var panel in new[] { 1, 2, 3, 4 })
             Assert.Equal(Load(without, panel), Load(with, panel), 9);
@@ -257,8 +265,8 @@ public class WindEdgeCaseTests
 
     /// <summary>
     /// Platibanda da mesma casa de 40 × 20 × 6 m dividida em 50 panos de 0,8 m × 1 m na face de barlavento. O ℓ da
-    /// Tabela 23 é o da platibanda inteira (ℓ/ha = 40: Cf = 1,2), não o do pano (ℓ/ha = 0,8, fora da tabela): cada pano
-    /// recebe 1,2·q com q no topo (7 m, q = 0,4344 kN/m², conta do teste acima). Antes cada pano ficava sem vento.
+    /// Tabela 23 é o da platibanda inteira (ℓ/ha = 40: Cf = 1,2), não o do pano (ℓ/ha = 0,8, fora da tabela): o meio recebe
+    /// 1,2·q com q no topo (7 m, q = 0,4344 kN/m², conta do teste acima), e as pontas mais. Antes cada pano ficava sem vento.
     /// </summary>
     [Fact]
     public void Platibanda_em_panos_curtos_usa_o_comprimento_inteiro()
@@ -274,7 +282,15 @@ public class WindEdgeCaseTests
         var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.B, 3, [-0.3], directions: [90]);
         var q7 = 0.613 * Math.Pow(30 * 0.94 * 0.98 * Math.Pow(0.7, 0.105), 2) / 1000;
         var c = g.Cases.Single();
-        for (var k = 0; k < 50; k++) Assert.Equal(-1.2 * q7, Load(c, 10 + k), 4);
+        // Sem platibanda nas faces vizinhas, as duas pontas são livres (EN 1991-1-4:2005, Tabela 7.9, ℓ/h = 40): 3,4 até
+        // 0,3 m, 2,1 até 2 m, 1,7 até 4 m e 1,2 no resto; cada pano leva a média no seu trecho.
+        static double Cp(double d) => d < 0.3 ? 3.4 : d < 2 ? 2.1 : d < 4 ? 1.7 : 1.2;
+        for (var k = 0; k < 50; k++)
+        {
+            var avg = Enumerable.Range(0, 8000).Average(i => { var x = 0.8 * k + (i + 0.5) * 0.8 / 8000; return Math.Max(Cp(x), Cp(40 - x)); });
+            Assert.Equal(-avg * q7, Load(c, 10 + k), 3);
+        }
+        Assert.Equal(-1.2 * q7, Load(c, 35), 4);
         Assert.DoesNotContain(g.Warnings, w => w.Contains("sem vento"));
     }
 

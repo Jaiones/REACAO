@@ -381,7 +381,7 @@ public static class WindCaseGenerator
         if (lanterns.Count > 0)
             warnings.AddPt($"Lanternim: {lanterns.Count} face(s) vertical(is) acima da cobertura, dentro da planta, com o Ce da zona do telhado onde estão; o Cpe médio −2,0 da cobertura do lanternim (Nota 2 da Tabela 7) é só para telhas e fixações e não entra. No túnel virtual (lanternim de 4 m com faces de 1,5 m, malha média), a 90° a água de sotavento do lanternim deu −0,54 contra −0,40 do GHJ; confira pelo túnel virtual OpenFOAM.");
         if (parapets.Count > 0)
-            warnings.AddPt($"Platibanda: {parapets.Count} pano(s) acima da cobertura recebem a força de muro (7.1, Tabela 23) com q no topo, sem Cpi, no sentido do vento; a de sotavento também (sem abrigo, a favor da segurança) e a paralela ao vento não recebe. Os Cpe médios junto à platibanda não entram.");
+            warnings.AddPt($"Platibanda: {parapets.Count} pano(s) acima da cobertura recebem a força de muro (7.1, Tabela 23) com q no topo, sem Cpi, no sentido do vento; a de sotavento também (sem abrigo, a favor da segurança) e a paralela ao vento não recebe. Perto das pontas a força cresce (até 0,3·h, 2·h e 4·h da ponta), pela EN 1991-1-4, Tabela 7.9, que a NBR 6123 não traz. Os Cpe médios da cobertura junto à platibanda não entram (a platibanda alivia a sucção local da borda).");
         bool RidgeAlong(bool alongX) => roofs.All(r => Math.Abs(Horizontal(Up(r.Normal), alongX).Along) < 0.05);
         var ridgeOk = multi is null && RidgeAlong(longAlongX);
         // Cumeeira paralela ao lado menor: as Tabelas 7 e 8 pedem a cumeeira ao longo de a. Aproximação (ADR 0120): a tabela
@@ -716,7 +716,7 @@ public static class WindCaseGenerator
             }
             // Platibanda batida pelo vento (normal na direção do vento): F = Cf·q·ℓ·ha com q no topo (7.1, Tabela 23, muro no
             // solo, que aqui é a cobertura), no sentido do vento, a de barlavento e a de sotavento; a paralela não recebe.
-            var parapetLoads = new List<(LoadPanel Panel, double Value)>();
+            var parapetLoads = new List<(LoadPanel Panel, double Value, PanelLoadBands? Bands)>();
             foreach (var (panel, normal, _) in parapets)
             {
                 if (Math.Abs(Vector3.Dot(normal, w)) < 0.5) continue;
@@ -725,11 +725,21 @@ public static class WindCaseGenerator
                 // ficava abaixo de ℓ/ha = 1 e sem vento.
                 var line = parapets.Where(j => Vector3.Dot(j.Normal, normal) * Vector3.Dot(j.Normal, normal) > 0.99
                     && Math.Abs(Vector3.Dot(j.Center - panel.Outline[0], normal)) < 1e-3).SelectMany(j => j.Panel.Outline).ToList();
-                var length = line.Max(p => Vector3.Dot(p, across)) - line.Min(p => Vector3.Dot(p, across));
+                var (lo, hi) = (line.Min(p => Vector3.Dot(p, across)), line.Max(p => Vector3.Dot(p, across)));
+                var length = hi - lo;
                 var top = o.Max(p => p.Z);
-                var cf = ParapetCf(code, length, top - o.Min(p => p.Z), warnings);
-                if (cf > 0) parapetLoads.Add((panel, cf * Q(top) * Vector3.Dot(w, normal)));
-                trace.Add(new WindPanelTrace(direction, panel.Id, "platibanda", $"{code.Designation}:{code.Edition}, 7.1, Tabela 23 (Cf de muro, sem Cpi)", "muro", cf, Q(top)));
+                var ha = top - o.Min(p => p.Z);
+                var cf = ParapetCf(code, length, ha, warnings);
+                if (cf > 0)
+                {
+                    // Ponta que encontra a platibanda da face vizinha tem canto de retorno; senão é ponta livre.
+                    bool Returns(double at) => parapets.Any(j => Math.Abs(Vector3.Dot(j.Normal, across)) > 0.99 && Math.Abs(Vector3.Dot(j.Center, across) - at) < 0.05);
+                    var (steps, mean) = ParapetEndZones(lo, hi, ha, Returns(lo), Returns(hi), o.Min(p => Vector3.Dot(p, across)), o.Max(p => Vector3.Dot(p, across)));
+                    var value = cf * Q(top) * Vector3.Dot(w, normal);
+                    parapetLoads.Add((panel, value * mean, steps.Count < 2 ? null
+                        : new PanelLoadBands(across, steps.Select(z => new PanelLoadBand(z.From, value * z.Factor)).ToList(), value * mean)));
+                }
+                trace.Add(new WindPanelTrace(direction, panel.Id, "platibanda", $"{code.Designation}:{code.Edition}, 7.1, Tabela 23 (Cf de muro, sem Cpi); pontas pela EN 1991-1-4, Tabela 7.9", "muro", cf, Q(top)));
             }
 
             // Excentricidade (6.1.4): cada pano recebe a média da pressão linear, que aplicada no centro dele torce menos que
@@ -856,7 +866,7 @@ public static class WindCaseGenerator
                         });
                 }
 
-                foreach (var (panel, value) in parapetLoads) load.Add(new PanelLoad(panel.Id, value, LoadDirection.LocalZ));
+                foreach (var (panel, value, bands) in parapetLoads) load.Add(new PanelLoad(panel.Id, value, LoadDirection.LocalZ) { Bands = bands });
 
                 cases.Add(new WindCase(load, direction, c));
                 // Pano é carga uniforme: a fachada inteira num pano só perde a variação e a torção.
@@ -911,6 +921,38 @@ public static class WindCaseGenerator
             foreach (var i in g) result[i.Panel] = r;
         }
         return result;
+    }
+
+    /// <summary>
+    /// Faixas da platibanda ao longo do comprimento, como fator sobre o Cf da Tabela 23 (que vale no meio dela): a NBR 6123
+    /// não traz a concentração nas pontas; vem da EN 1991-1-4:2005, 7.4.1, Tabela 7.9 e Figura 7.19 (muro e platibanda
+    /// cheios, φ = 1): zona A até 0,3·h da ponta, B até 2·h, C até 4·h e D no resto, com D = 1,2. Canto de retorno:
+    /// 2,1/1,8/1,4; ponta livre: 2,3/1,4/1,2 com ℓ/h ≤ 3, 2,9/1,8/1,4 com 5 e 3,4/2,1/1,7 com 10 ou mais (linear entre elas).
+    /// Devolve os degraus no trecho [from, to] do pano (posição ao longo do eixo) e o fator médio nele.
+    /// </summary>
+    private static (List<(double From, double Factor)> Steps, double Mean) ParapetEndZones(double lo, double hi, double h, bool returnLo, bool returnHi, double from, double to)
+    {
+        var ratio = (hi - lo) / h;
+        double[] Row(bool ret) => ret ? [2.1, 1.8, 1.4]
+            : ratio <= 3 ? [2.3, 1.4, 1.2]
+            : ratio <= 5 ? Lerp([2.3, 1.4, 1.2], [2.9, 1.8, 1.4], (ratio - 3) / 2)
+            : ratio < 10 ? Lerp([2.9, 1.8, 1.4], [3.4, 2.1, 1.7], (ratio - 5) / 5)
+            : [3.4, 2.1, 1.7];
+        static double[] Lerp(double[] a, double[] b, double t) => [.. a.Zip(b, (x, y) => x + (y - x) * t)];
+        var (rowLo, rowHi) = (Row(returnLo), Row(returnHi));
+        double Zone(double[] row, double d) => (d < 0.3 * h ? row[0] : d < 2 * h ? row[1] : d < 4 * h ? row[2] : 1.2) / 1.2;
+        double Factor(double x) => Math.Max(Zone(rowLo, x - lo), Zone(rowHi, hi - x));
+        var cuts = new[] { 0.3, 2.0, 4.0 }.SelectMany(k => new[] { lo + k * h, hi - k * h })
+            .Where(x => x > from + 1e-9 && x < to - 1e-9).Append(from).Append(to).Distinct().Order().ToList();
+        var steps = new List<(double From, double Factor)>();
+        var sum = 0.0;
+        for (var i = 0; i + 1 < cuts.Count; i++)
+        {
+            var f = Factor((cuts[i] + cuts[i + 1]) / 2);
+            sum += f * (cuts[i + 1] - cuts[i]);
+            if (steps.Count == 0 || Math.Abs(steps[^1].Factor - f) > 1e-12) steps.Add((cuts[i], f));
+        }
+        return (steps, to - from > 1e-9 ? sum / (to - from) : Factor(from));
     }
 
     private static double ParapetCf(Nbr6123 code, double length, double height, List<string> warnings)
