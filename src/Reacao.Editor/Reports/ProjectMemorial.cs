@@ -619,6 +619,18 @@ public static partial class ProjectMemorial
     // Casos do túnel gravados e, por caso, os panos que ficaram com o Ce da tabela (OpenFoamWindCases, opção tableFloor:
     // "... no lugar do túnel nos panos: 3, 5."). shortcut: lê a descrição; se a lista virar campo do arquivo, ler o campo.
     private const string TableFloorPanels = " no lugar do túnel nos panos: ";
+    private const string OppositePanels = " no caso alternativo, com o sinal da tabela nos panos: ";
+
+    // Panos com o Ce da tabela no caso alternativo "(OpenFOAM, tabela)" de cada direção (túnel maior e de sinal contrário).
+    private static List<(double Direction, HashSet<int> Panels)> OppositeCases(StructuralModel model) =>
+        model.LoadCases.Where(c => c.Nature == LoadNature.Wind && c.WindOrigin is not null && c.Name.EndsWith("(OpenFOAM, tabela)", StringComparison.Ordinal))
+            .Select(c =>
+            {
+                var i = c.Description?.IndexOf(OppositePanels, StringComparison.Ordinal) ?? -1;
+                var set = i < 0 ? [] : c.Description![(i + OppositePanels.Length)..].Split('.')[0].Split(',')
+                    .Select(x => int.TryParse(x.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1).Where(n => n > 0).ToHashSet();
+                return (c.WindOrigin!.Direction, set);
+            }).ToList();
 
     private static List<(double Direction, double Cpi, HashSet<int> Table)> TunnelCases(StructuralModel model) =>
         model.LoadCases.Where(c => c.Nature == LoadNature.Wind && c.WindOrigin is not null && c.Name.EndsWith("(OpenFOAM)", StringComparison.Ordinal))
@@ -673,6 +685,7 @@ public static partial class ProjectMemorial
         var failing = new HashSet<int>();
         var anyFree = false;
         var applied = TunnelCases(model);
+        var opposite = OppositeCases(model);
         foreach (var t in runs)
         {
             var free = FreeTunnelPanels(t);
@@ -686,7 +699,10 @@ public static partial class ProjectMemorial
                     failing.Add(rows.Count);
                 IReadOnlyList<string> row = [N(t.Direction, "0") + "°", p.Panel.ToString(PtBr) + (free.Contains(p.Panel) ? " (solto)" : ""), N(cp, "+0.00;−0.00"), N(p.StandardDeviation, "0.00"),
                     norm is { } v ? N(v, "+0.00;−0.00") : "—"];
-                rows.Add(applied.Count > 0 ? [.. row, Adopted(applied, t.Direction, p.Panel)] : row);
+                var origin = Adopted(applied, t.Direction, p.Panel);
+                if (opposite.Any(o => Math.Abs(o.Direction - t.Direction) < 1e-6 && o.Panels.Contains(p.Panel)))
+                    origin += "; NBR 6123 no caso alternativo";
+                rows.Add(applied.Count > 0 ? [.. row, origin] : row);
             }
         }
 
@@ -696,6 +712,10 @@ public static partial class ProjectMemorial
             paragraphs.Add("Nos casos de vento gerados, os panos marcados com NBR 6123 na coluna \"Carga aplicada\" receberam o Ce da tabela, " +
                            "porque ele dá carga maior que o Cp do túnel naquele Cpi (|Ce − Cpi| > |Cp − Cpi|). O túnel, por ser RANS " +
                            "permanente, dá menos sucção que a norma depois das quinas e a sotavento.");
+        if (opposite.Count > 0)
+            paragraphs.Add("Onde o túnel dá carga maior e de sinal contrário ao da tabela, o caso principal fica com o túnel e um caso " +
+                           "alternativo da mesma direção e Cpi, terminado em \"(OpenFOAM, tabela)\", leva o Ce da tabela nesses panos " +
+                           "(\"NBR 6123 no caso alternativo\" na coluna \"Carga aplicada\").");
         if (failing.Count > 0)
             paragraphs.Add("Em destaque, os panos em que o túnel dá carga menor que a da norma (sinal oposto ou módulo menor por mais de 0,1). " +
                            "Para esses panos, confira qual valor adotar.");
@@ -981,9 +1001,11 @@ public static partial class ProjectMemorial
             {
                 PunchingCase.Capital => ", com capitel",
                 PunchingCase.Openings => ", com aberturas",
+                PunchingCase.Band => ", sob viga-faixa",
+                PunchingCase.BandTied => ", sob viga-faixa, com os estribos dela (τRd3)",
                 _ => "",
             });
-            tables.Add(new MemorialTable("Punção nos pilares sem viga no nó",
+            tables.Add(new MemorialTable("Punção nos pilares sem viga no nó ou sob viga-faixa",
                 ["Pilar", "Laje", "Posição", "Combinação", "FSd (kN)", "τSd / τRd2 em C (MPa)", "τSd / τRd1 em C' (MPa)", "Asw por contorno (cm²)", "Conectores", "Situação"],
                 punching.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [r.Column.ToString(PtBr), PlateName(r.Plate), "", "", "", "", "", "", "", e] :
                     [r.Column.ToString(PtBr), PlateName(r.Plate), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),

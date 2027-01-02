@@ -48,6 +48,9 @@
   "strips.tie.spacing": "Tie beams every (m)",
   "strips.tie.span": "To the interior foundation (m)",
   "strips.tie.span.hint": "From the wall axis to the axis of the foundation that holds the other end of the beam.",
+  "strips.tie.inner": "Interior foundation (nodes or SC)",
+  "strips.tie.inner.hint": "What holds the other end of the tie beams: the nodes of columns with a saved foundation (5; 8) or another strip footing (SC2). When given, that foundation is checked with the force of the tie beams.",
+  "strips.error.inner": "Interior foundation of the tie beams: type the column nodes (5; 8) or another strip footing (SC2).",
   "strips.tie.width": "Tie beam width (m)",
   "strips.tie.height": "Tie beam height (m)",
   "strips.tie.bars": "Bars of each tie beam: {0}."

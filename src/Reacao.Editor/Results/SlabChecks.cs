@@ -114,8 +114,8 @@ public sealed record PunchingRow(int Column, int Plate, PunchingPosition Positio
 
 public enum PunchingPosition { Interior, Edge, Corner }
 
-/// <summary>Como o pilar interno foi verificado: sem nada, com capitel ou ábaco (19.5.2.5) ou com aberturas a menos de 8d (19.5.2.6).</summary>
-public enum PunchingCase { Plain, Capital, Openings }
+/// <summary>Como o pilar foi verificado: sem nada, com capitel ou ábaco (19.5.2.5), com aberturas a menos de 8d (19.5.2.6) ou sob viga-faixa bem mais larga que ele, sem ou com os estribos dela (<see cref="PunchingResult.TauRd1"/> é então o τRd3).</summary>
+public enum PunchingCase { Plain, Capital, Openings, Band, BandTied }
 
 /// <summary>Uma direção da nervurada em duas direções: altura útil (m), momentos (kN·m) e cortante (kN) por nervura, armaduras em m².</summary>
 public sealed record RibSteel(double D, double MdPositive, double AsPositive, double MdNegative, double AsNegative, double Vd);
@@ -189,7 +189,7 @@ public static partial class SlabChecks
                 .Where(x => x.Item1 is not null).Select(x => x.Item2 / (Math.PI * x.Item1!.Diameter * x.Item1.Diameter / 4 / x.Item1.Spacing)).DefaultIfEmpty(0).Max() }
             : r).ToList();
 
-    /// <summary>Punção nos pilares de concreto que apoiam as lajes sem viga chegando no nó.</summary>
+    /// <summary>Punção nos pilares de concreto que apoiam as lajes sem viga chegando no nó ou sob viga-faixa (<see cref="BandAt"/>).</summary>
     public static IReadOnlyList<PunchingRow> PunchingChecks(StructuralModel document, ResultSet set)
     {
         var rows = new List<PunchingRow>();
@@ -207,15 +207,17 @@ public static partial class SlabChecks
             var columns = touching.Where(m => IsColumn(document, m)).ToList();
             // Pilar de aço ou madeira direto na laje: a punção existe, mas o contorno do perfil ou da placa não é conhecido.
             var other = touching.FirstOrDefault(m => !ConcreteMemberDesigner.IsConcrete(m.Material) && document.EffectiveDesign(m).Role == MemberRole.Column);
-            // Com viga chegando no nó, a laje apoia na viga: não é punção.
-            if ((columns.Count == 0 && other is null) || touching.Any(m => m != other && !IsColumn(document, m)))
+            // Com viga chegando no nó, a laje apoia na viga: não é punção. Só a viga-faixa, bem mais larga que o pilar, ainda pode ser furada por ele.
+            var band = touching.Any(m => m != other && !IsColumn(document, m)) ? BandAt(document, node, touching) : null;
+            if ((columns.Count == 0 && other is null) || (band is null && touching.Any(m => m != other && !IsColumn(document, m))))
                 continue;
-            slabs ??= [.. Slabs(document).Select(p => (Plate: p, Flexure: FlexureOf(document, set, p, out var perShell), PerShell: perShell)).Where(s => s.Flexure.Ok),
+            slabs ??= band is not null ? null : [.. Slabs(document).Select(p => (Plate: p, Flexure: FlexureOf(document, set, p, out var perShell), PerShell: perShell)).Where(s => s.Flexure.Ok),
                 .. SolidZones(document, set)];
             // As placas que se encontram no pilar trabalham como uma laje só: um contorno crítico, com a força inteira.
-            var around = slabs.Where(s => OnPlane(s.Plate, node)).ToList();
+            var around = band is not null ? band.Plates.Select(p => (Plate: p with { Thickness = band.H }, Flexure: new SlabFlexureRow(p.Id, "", band.H, band.D, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null) { DepthY = band.D },
+                PerShell: new Dictionary<int, (double Bx, double By, double Tx, double Ty)>())).ToList() : slabs!.Where(s => OnPlane(s.Plate, node)).ToList();
             // Nervurada, treliçada ou steel deck direto no pilar: só a região maciça em volta dele leva a punção.
-            if (document.Plates.FirstOrDefault(p => p is { Kind: PlateKind.Slab, System.IsSolid: false } && OnPlane(p, node) && around.All(s => s.Plate.Id != p.Id)) is { } hollow)
+            if (band is null && document.Plates.FirstOrDefault(p => p is { Kind: PlateKind.Slab, System.IsSolid: false } && OnPlane(p, node) && around.All(s => s.Plate.Id != p.Id)) is { } hollow)
             {
                 rows.Add(new((other ?? columns[0]).Id, hollow.Id, PunchingPosition.Interior, "", 0, 0, 0, new PunchingResult(0, 0, 0, 0, 0), 0) { Error = NoSolidZoneText });
                 continue;
@@ -226,7 +228,7 @@ public static partial class SlabChecks
             var plate = around[0].Plate;
             var thickness = around.Min(s => s.Plate.Thickness);
             var thinnest = around.MinBy(s => s.Flexure.D + (s.Flexure.DepthY ?? s.Flexure.D - Bar));
-            var concrete = new ConcreteDesignParameters(around.Min(s => Fck(s.Plate.Material)!.Value));
+            var concrete = new ConcreteDesignParameters(around.Select(s => Fck(s.Plate.Material)!.Value).Concat(band?.Wide.Select(m => Fck(m.Material)!.Value) ?? []).Min());
             var dx = thinnest.Flexure.D;
             var dy = thinnest.Flexure.DepthY ?? dx - Bar;
             // De que lado do nó está cada pilar, pela cota da outra ponta: a barra pode ter sido lançada de cima para baixo.
@@ -258,7 +260,7 @@ public static partial class SlabChecks
             var center = new Vector3(node.X, node.Y, node.Z);
             // A caixa da seção em L ou T não tem o centro no nó, que é o centroide.
             (double X, double Y) Boxed(Vector3 p) => plan(p) is var q ? (q.X - (b.YMin + b.YMax) / 2, q.Y - (b.ZMin + b.ZMax) / 2) : default;
-            if (around.Any(s => s.Plate.System is { IsSolid: false }) && !Covered([.. around.Select(s => s.Plate)], node, column, c1, c2, dx + dy))
+            if (band is null && around.Any(s => s.Plate.System is { IsSolid: false }) && !Covered([.. around.Select(s => s.Plate)], node, column, c1, c2, dx + dy))
             {
                 rows.Add(Fail(column.Id, string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                     $"A região maciça da nervurada precisa passar da face do pilar pelo menos {dx + dy:0.00} m (2d), até o contorno C' da punção: aumente-a. Punção não verificada.")));
@@ -268,11 +270,16 @@ public static partial class SlabChecks
             var (position, edges) = PositionOf(around.Select(s => s.Plate).ToList(), node, corners is null ? plan : Boxed, c1, c2, 2 * (dx + dy) / 2);
             var perShell = around.SelectMany(s => s.PerShell).ToDictionary(kv => kv.Key, kv => kv.Value);
             var (rhoTop, rhoBottom) = (Rho(set.Plumb, node, perShell, thinnest.Flexure, dx, dy, false), Rho(set.Plumb, node, perShell, thinnest.Flexure, dx, dy, true));
+            if (band is not null)
+                (rhoTop, rhoBottom) = (BandRho(document, band, column, forces, false), BandRho(document, band, column, forces, true));
+            var share = band is null ? (Y: 1.0, Z: 1.0) : SectionAxes(column) is var (ly, lz) ? (Y: BandShare(band, column, ly), Z: BandShare(band, column, lz)) : default;
+            var (depth, tied) = band is null ? (1, 0) : BandDepth(document, band, node, column, c1, c2);
+            var ties = band is null ? 0 : tied * BandTies(document, band, node, column, forces);
             var piles = below is null ? document.PileGroups.SelectMany(g => g.Nodes, (g, id) => (g.Diameter, Node: document.Nodes.FirstOrDefault(n => n.Id == id)))
                 .Where(p => p.Node is not null && around.Any(s => OnPlane(s.Plate, p.Node))).ToList() : [];
             // Capitel ou ábaco em volta do pilar interno; senão, aberturas a menos de 8d do contorno C, em qualquer pilar.
             // shortcut: capitel só quando está inteiro numa placa; repartido entre placas fica de fora, a favor da segurança.
-            var capital = position == PunchingPosition.Interior && around.Count == 1 ? Capital(plate, node, corners is null ? plan : Boxed, c1, c2, dx) : null;
+            var capital = band is null && position == PunchingPosition.Interior && around.Count == 1 ? Capital(plate, node, corners is null ? plan : Boxed, c1, c2, dx) : null;
             var openings = capital is null
                 ? around.SelectMany(s => Openings(s.Plate, corners is null ? plan : Boxed, c1, c2, (dx + dy) / 2)).ToArray() : [];
             if (corners is not null && (capital is not null || openings.Length > 0))
@@ -288,10 +295,10 @@ public static partial class SlabChecks
             }
 
             SlabOpening[] turned = [.. openings.Select(o => new SlabOpening(o.MinY, o.MinX, o.MaxY, o.MaxX))]; // x ao longo de c2
-            var kind = capital is not null ? PunchingCase.Capital : openings.Length > 0 ? PunchingCase.Openings : PunchingCase.Plain;
+            var kind = band is not null ? PunchingCase.Band : capital is not null ? PunchingCase.Capital : openings.Length > 0 ? PunchingCase.Openings : PunchingCase.Plain;
             // Laje protendida: os cabos inclinados que atravessam C' aliviam a força (19.5.5). Só no pilar interno; na borda
             // e no canto o contorno reduzido e a ancoragem perto pedem outro traçado, e a conta fica a favor da segurança.
-            var lift = position == PunchingPosition.Interior && corners is null ? around.Sum(s => TendonLift(s.Plate, plan, p1, p2, (dx + dy) / 2)) : 0;
+            var lift = band is null && position == PunchingPosition.Interior && corners is null ? around.Sum(s => TendonLift(s.Plate, plan, p1, p2, (dx + dy) / 2)) : 0;
             PunchingRow? worst = null;
             PunchingResult? steel = null; // a maior armadura pode ser de outra combinação: a mínima segue FSd, não τSd/τRd1
             string? missing = ultimate.Count == 0 ? "Não há combinações últimas nos resultados: punção não verificada." : null;
@@ -307,7 +314,7 @@ public static partial class SlabChecks
 
                 // Força dos pilares na laje, para cima positiva: o de baixo comprimido empurra para cima e o de cima, para baixo.
                 // Na transição e no radier ela sai negativa, e a face tracionada é a de baixo.
-                var upward = (top?.N ?? 0) - (bottom?.N ?? 0);
+                var upward = (top?.N ?? 0) - (bottom?.N ?? 0) - (band is null ? 0 : NarrowReactions(band, forces, combination, node));
                 var reaction = Math.Abs(upward);
                 var (rhoX, rhoY) = upward < 0 ? rhoBottom : rhoTop;
                 var tendons = upward < 0 ? 0 : lift; // o cabo que sobe junto ao pilar só alivia a laje que apoia nele
@@ -315,11 +322,12 @@ public static partial class SlabChecks
                     piles.Select(p => (At: plan(new(p.Node!.X, p.Node.Y, p.Node.Z)), p.Diameter, p.Node)).Select(p => new RaftPile(p.At.X, p.At.Y, p.Diameter, 0, PileReaction(set, combination, p.Node.Id) ?? 0, 0)),
                     (dx + dy) / 2).Sum(p => Math.Max(p.Design, 0));
                 var fsd = Math.Max(0, reaction - tendons - relief);
-                var msd1 = Math.Abs((bottom?.Mz ?? 0) - (top?.Mz ?? 0));
-                var msd2 = Math.Abs((bottom?.My ?? 0) - (top?.My ?? 0));
+                var msd1 = share.Y * Math.Abs((bottom?.Mz ?? 0) - (top?.Mz ?? 0));
+                var msd2 = share.Z * Math.Abs((bottom?.My ?? 0) - (top?.My ?? 0));
                 // Sentido do momento no plano perpendicular à borda: positivo quando a carga da laje cai para dentro do pilar, como
                 // sob a gravidade; negativo, quando o vento o inverte e ele se soma à excentricidade do contorno reduzido.
                 var (slabX, slabY) = plan(center + Unbalanced(forces, new[] { below, above }.OfType<Member>(), combination, node) * (upward < 0 ? -1 : 1));
+                (slabX, slabY) = (share.Y * slabX, share.Z * slabY);
                 double Sense(double moment, (bool AlongC1, int Inward) e) => e.Inward * (e.AlongC1 ? slabX : slabY) > 0 ? moment : -moment;
                 (PunchingResult Result, double Utilization) At(double force) => position switch
                 {
@@ -350,14 +358,32 @@ public static partial class SlabChecks
                     (result, u) = (result with { TauSdC = face.TauSdC }, Math.Max(u, face.TauSdC / face.TauRd2));
                 }
 
+                // Viga-faixa: a parte de C' que sai dela passa pela laje, mais fina. A armadura dos conectores é a da laje lisa e não serve aqui.
+                if (band is not null)
+                {
+                    result = result with { TauSdC1 = result.TauSdC1 / depth, AswRequired = 0, Steel = null };
+                    u = Plain(result).Item2;
+                }
+
                 if (result.AswRequired > (steel?.AswRequired ?? 0))
                     steel = result;
                 if (worst is null || u > worst.Utilization)
                     worst = new PunchingRow(column.Id, plate.Id, position, combination, reaction, msd1, msd2, result, u, kind, tendons) { PileRelief = relief };
             }
 
+            // Os estribos da faixa que cruzam o contorno entram como armadura de punção quando o concreto só não basta (19.5.3.3), Asw/(sr·u) = ties.
+            if (band is not null && ties > 0 && worst is { Result: { } plain } && plain.TauSdC1 > plain.TauRd1)
+            {
+                // τRd3 = 0,10/0,13 da parte do concreto de τRd1 mais a dos estribos.
+                plain = plain with { TauRd1 = Math.Max(plain.TauRd1, plain.TauRd1 / 1.3 + Punching.TauRd3(band.D, 0, 0, concrete, ties * 0.5 * band.D, 0.5 * band.D, 1, Punching.Fywd(band.H, studs: false))) };
+                worst = worst with { Result = plain, Utilization = Plain(plain).Item2, Case = PunchingCase.BandTied };
+            }
+
             if (missing is not null)
                 rows.Add(Fail(column.Id, missing));
+            else if (band is not null && worst is { Result: { CrushingOk: true } over } && over.TauSdC1 > over.TauRd1)
+                rows.Add(worst with { Error = string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                    $"Punção na viga-faixa: a 2d do pilar, τSd = {over.TauSdC1 / 1000:0.00} MPa passa de {(worst.Case == PunchingCase.BandTied ? "τRd3" : "τRd1")} = {over.TauRd1 / 1000:0.00} MPa ({(worst.Case == PunchingCase.BandTied ? "19.5.3.3, com os estribos da faixa" : "19.5.3.2; os estribos da faixa não contam, por estarem a mais de 0,75d ou com ramos a mais de 2d")}). Aumente os estribos da faixa junto ao pilar, a altura dela, a região maciça ou o pilar.") });
             else if (worst is not null)
                 rows.Add(steel is null ? worst : worst with
                 {
@@ -368,6 +394,141 @@ public static partial class SlabChecks
         }
 
         return rows;
+    }
+
+    // Vigas de concreto do nó, as que passam dos dois lados do pilar pelo menos d/2 (Wide), a menor altura delas e a altura útil média, e as lajes do nó.
+    private sealed record Band(List<Member> Beams, List<Member> Wide, List<Plate> Plates, double H, double D);
+
+    // Até d/2 de sobra, a fissura a 45° corta a viga de lado a lado e quem governa é a cortante dela. Com mais, o pilar pode furar a faixa.
+    private static Band? BandAt(StructuralModel document, Node node, IReadOnlyList<Member> touching)
+    {
+        if (touching.FirstOrDefault(m => document.EffectiveDesign(m).Role == MemberRole.Column && m.Section.Bounds is not null) is not { } column)
+            return null;
+        double Depth(Member m, double h) => h - ConcreteCriteria.For(document, m).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) - 0.0063 - Bar;
+        var beams = touching.Where(m => document.EffectiveDesign(m).Role != MemberRole.Column && ConcreteMemberDesigner.IsConcrete(m.Material) && Math.Abs(m.End.Z - m.Start.Z) < 0.01 && Fck(m.Material) is not null).ToList();
+        var wide = beams.Where(m => ConcreteMemberDesigner.WebOf(m) is var (b, h) && (b - Across(column, Side(m))) / 2 >= Depth(m, h) / 2).ToList();
+        if (wide.Count == 0)
+            return null;
+        var plates = document.Plates.Where(p => p.Kind == PlateKind.Slab && ConcreteMemberDesigner.IsConcrete(p.Material) && Fck(p.Material) is not null && OnPlane(p, node)).ToList();
+        var low = wide.MinBy(m => ConcreteMemberDesigner.WebOf(m)!.Value.H)!;
+        var height = ConcreteMemberDesigner.WebOf(low)!.Value.H;
+        return plates.Count == 0 ? null : new(beams, wide, plates, height, Depth(low, height));
+    }
+
+    /// <summary>Pilares com viga-faixa em cima, em que a punção não era verificada nem avisada (para o aviso ao abrir).</summary>
+    internal static IEnumerable<int> ColumnsUnderBands(StructuralModel document)
+    {
+        var at = document.Members.SelectMany(m => new[] { (Node: m.Start, Member: m), (Node: m.End, Member: m) }).ToLookup(x => x.Node, x => x.Member);
+        return at.Where(g => BandAt(document, g.Key, [.. g]) is not null).Select(g => g.First(m => document.EffectiveDesign(m).Role == MemberRole.Column).Id).Distinct();
+    }
+
+    private static Vector3 Side(Member beam) => new Vector3(beam.Start.Y - beam.End.Y, beam.End.X - beam.Start.X, 0).Normalized();
+
+    private static (Vector3 Y, Vector3 Z) SectionAxes(Member m) => m.LocalAxes() is var a ? (new(a[1, 0], a[1, 1], a[1, 2]), new(a[2, 0], a[2, 1], a[2, 2])) : default;
+
+    // Largura do pilar na direção dada.
+    private static double Across(Member column, Vector3 side) => (SectionAxes(column), column.Section.Bounds!) is var ((y, z), b)
+        ? Math.Abs(Vector3.Dot(side, y)) * (b.YMax - b.YMin) + Math.Abs(Vector3.Dot(side, z)) * (b.ZMax - b.ZMin) : 0;
+
+    // Taxa da face tracionada em cada direção do pilar: a das barras da viga-faixa na largura dela; sem faixa na direção, a mínima de 0,15 %.
+    private static (double X, double Y) BandRho(StructuralModel document, Band band, Member column, ResultDesignForces forces, bool bottom)
+    {
+        double Of(Vector3 axis) => band.Wide.Where(m => Math.Abs(Vector3.Dot(Side(m), axis)) < 0.7)
+            .Select(m => ConcreteMemberDesigner.SavedBeamDetail(document, m.Id, forces) is { } x ? ((bottom ? x.Bottom : x.Top)?.Area ?? 0) / (x.Width * band.D) : 0)
+            .DefaultIfEmpty(0).Min() is var rho ? Math.Max(rho, 0.0015) : 0;
+        var (y, z) = SectionAxes(column);
+        return (Of(y), Of(z));
+    }
+
+    // Estribos da viga-faixa por área de planta (m²/m²) até C', a menor das faixas do nó; zero com passo acima de 0,75d ou ramos a mais de 2d,
+    // quando não servem de armadura de punção (19.5.3.3 e 19.5.3.4).
+    private static double BandTies(StructuralModel document, Band band, Node node, Member column, ResultDesignForces forces) => band.Wide.Select(m =>
+    {
+        if (ConcreteMemberDesigner.SavedBeamDetail(document, m.Id, forces) is not { Stirrups: { } tie } detail || Fck(m.Material) is not { } fck)
+            return 0;
+        var near = ConcreteMemberDesigner.StirrupBands(detail, m.Length, new ConcreteDesignParameters(fck));
+        var reach = column.Section.Bounds is { } b ? Math.Max(b.YMax - b.YMin, b.ZMax - b.ZMin) / 2 + 2 * band.D : 0;
+        var spacing = near.Where(z => m.Start == node ? z.From < reach : z.To > m.Length - reach).Select(z => z.Spacing).DefaultIfEmpty(double.PositiveInfinity).Max();
+        return spacing <= 0.75 * band.D + 1e-9 && detail.Width / Math.Max(tie.Legs - 1, 1) <= 2 * band.D ? tie.Legs * Math.PI * tie.Diameter * tie.Diameter / 4 / (spacing * detail.Width) : 0;
+    }).DefaultIfEmpty(0).Min();
+
+    // O que as vigas comuns do nó (as que não são faixa) levam direto ao pilar pela alma, para baixo positivo: a cortante delas é verificada na
+    // própria viga, e essa parte não atravessa o contorno da punção. Vz no começo é a reação para cima na viga; no fim, com o sinal trocado.
+    private static double NarrowReactions(Band band, ResultDesignForces forces, string combination, Node node) => band.Beams.Where(m => !band.Wide.Contains(m))
+        .Sum(m => (forces.ForcesAt(m.Id, combination, m.Start == node ? 0 : m.Length)?.Vz ?? 0) * (m.Start == node ? 1 : -1) * Math.Sign(m.LocalAxes()[2, 2]));
+
+    // Parte do momento do pilar que passa pelo contorno da punção, no plano do eixo dado. Sem viga nele, toda (o K da Tabela 19.2 tira o que a flexão
+    // da laje leva). Com viga, só a das barras fora da largura do pilar: as outras entram nele por flexão. Viga da largura do pilar, nada.
+    private static double BandShare(Band band, Member column, Vector3 axis) => band.Beams.Where(m => Math.Abs(Vector3.Dot(Side(m), axis)) < 0.7)
+        .Select(m => band.Wide.Contains(m) ? 1 - Across(column, Side(m)) / ConcreteMemberDesigner.WebOf(m)!.Value.B : 0).DefaultIfEmpty(1).Max();
+
+    // Altura útil média no contorno C' (a 2d da faixa), sobre a da faixa: dentro das vigas-faixa, a delas; fora, a da laje maciça ou da
+    // região maciça, a das nervuras na proporção bw/s na bidirecional, e nenhuma nas outras lajes de nervura nem nas vigas comuns, que já levam a força delas (NarrowReactions). O trecho fora das lajes não conta.
+    // Tied: a parte do contorno dentro das vigas-faixa, a que os estribos delas cruzam.
+    private static (double Depth, double Tied) BandDepth(StructuralModel document, Band band, Node node, Member column, double c1, double c2)
+    {
+        var ((y, z), b, reach) = (SectionAxes(column), column.Section.Bounds!, 2 * band.D);
+        var center = new Vector3(node.X, node.Y, node.Z);
+        var points = new List<(double Y, double Z, double Length)>();
+        const int Parts = 24;
+        foreach (var sign in new[] { -1, 1 })
+            for (var i = 0; i < Parts; i++)
+            {
+                var t = (i + 0.5) / Parts - 0.5;
+                points.Add((t * c1, sign * (c2 / 2 + reach), c1 / Parts));
+                points.Add((sign * (c1 / 2 + reach), t * c2, c2 / Parts));
+                var angle = (t + 0.5) * Math.PI / 2;
+                foreach (var other in new[] { -1, 1 })
+                    points.Add((sign * (c1 / 2 + reach * Math.Cos(angle)), other * (c2 / 2 + reach * Math.Sin(angle)), reach * Math.PI / 2 / Parts));
+            }
+
+        var (length, area, tied) = (0.0, 0.0, 0.0);
+        foreach (var q in points)
+        {
+            var p = center + y * ((b.YMin + b.YMax) / 2 + q.Y) + z * ((b.ZMin + b.ZMax) / 2 + q.Z);
+            if (band.Plates.FirstOrDefault(s => Inside(s.Outline, p, PlaneGeometry.Normal(s.Outline))) is not { } plate)
+                continue;
+            length += q.Length;
+            if (band.Beams.Any(m => !band.Wide.Contains(m) && InBeam(m, p)))
+                continue;
+            var within = band.Wide.Any(m => InBeam(m, p));
+            tied += within ? q.Length : 0;
+            area += q.Length * (within ? band.D : Math.Min(band.D, SlabDepth(plate, p)));
+        }
+
+        return length > 0 && area > 0 ? (area / length / band.D, tied / length) : (1, 0);
+
+        double SlabDepth(Plate plate, Vector3 p)
+        {
+            var (h, part) = plate.System is null or { IsSolid: true } ? (plate.Thickness, 1.0)
+                : InSolid(plate, p) ? (plate.System.TotalHeight ?? plate.Thickness, 1)
+                : plate.System is { Type: SlabType.Ribbed, TwoWay: true, TotalHeight: { } total, RibSpacing: > 0 and var s } sys ? (total, SlabTypeDesign.MinimumWidth(sys)!.Value / s) : (0, 0);
+            return part * Math.Max(0, h - Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab) - Bar);
+        }
+    }
+
+    private static bool InSolid(Plate plate, Vector3 p) =>
+        (plate.Regions ?? []).Any(g => g.Kind == SlabRegionKind.Solid && Inside(g.Outline, p, PlaneGeometry.Normal(plate.Outline)));
+
+    // Ponto do plano da laje dentro da largura da viga, com o deslocamento lateral dela.
+    private static bool InBeam(Member m, Vector3 p)
+    {
+        var (a, e, side) = (m.StartPoint, m.EndPoint, Side(m));
+        var along = new Vector3(e.X - a.X, e.Y - a.Y, 0);
+        var t = ((p.X - a.X) * along.X + (p.Y - a.Y) * along.Y) / along.Length;
+        return t >= -0.01 && t <= along.Length + 0.01 && Math.Abs((p.X - a.X) * side.X + (p.Y - a.Y) * side.Y) <= (ConcreteMemberDesigner.WebOf(m)?.B ?? 0) / 2 + Tolerance;
+    }
+
+    /// <summary>
+    /// Nós com carga concentrada na mesa da nervurada: no plano da laje, sem barra nem apoio no nó, fora da região maciça e das vigas.
+    /// A carga vai para a grelha ou a casca, e a mesa entre as nervuras não é verificada sob ela.
+    /// </summary>
+    internal static IEnumerable<Node> FlangePointLoads(StructuralModel document, Plate plate)
+    {
+        var nodes = document.LoadCases.SelectMany(c => c.NodalLoads).Where(l => l.Fx != 0 || l.Fy != 0 || l.Fz != 0 || l.Mx != 0 || l.My != 0 || l.Mz != 0).Select(l => l.Node).Distinct()
+            .Where(n => OnPlane(plate, n) && !InSolid(plate, new(n.X, n.Y, n.Z))).ToList();
+        return nodes.Count == 0 ? nodes : nodes.Where(n => !document.Supports.Any(s => s.Node == n) && !document.Members.Any(m => m.Start == n || m.End == n
+            || (Math.Abs(m.Start.Z - n.Z) < 0.01 && Math.Abs(m.End.Z - n.Z) < 0.01 && InBeam(m, new(n.X, n.Y, n.Z)))));
     }
 
     private const string NoSolidZoneText = "Laje nervurada, treliçada ou steel deck direto no pilar, sem região maciça de nervurada em duas direções que atenda à flexão em volta dele: punção não verificada.";
@@ -566,6 +727,8 @@ public static partial class SlabChecks
                 ? [("MACICO_MALHA_GROSSA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"A malha da região maciça chega a {side:0.00} m, mais que a altura útil ({row.D:0.00} m): a cortante junto aos pilares sai abaixo da real, até a metade. Calcule de novo com a malha desta laje em até {Math.Floor(row.D * 20) / 20:0.00} m."))] : Array.Empty<(string, string)>(),
             .. row.Flange is not null && document.LoadCases.Any(c => c.PlateLineLoads.Any(l => l.Plate == plate.Id))
                 ? [("MESA_CARGA_LINEAR", "A flexão da mesa entre as nervuras (13.2.4.2) foi verificada só com as cargas por área: confira à mão a mesa sob as paredes lançadas na laje.")] : Array.Empty<(string, string)>(),
+            .. FlangePointLoads(document, plate).ToList() is { Count: > 0 } points
+                ? [("MESA_CARGA_CONCENTRADA", $"Há força concentrada na mesa, entre as vigas ({(points.Count == 1 ? "nó" : "nós")} {string.Join(", ", points.Take(5).Select(n => n.Id))}{(points.Count > 5 ? " e outros" : "")}): a flexão e a punção da mesa sob ela não são verificadas (13.2.4.2 e 19.5). Confira à mão ou ponha uma região maciça ou uma viga ali.")] : Array.Empty<(string, string)>(),
             .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false } ? [("VIGOTA_ENGASTADA", FixedJoistText)] : Array.Empty<(string, string)>(),
             .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, Filler: null } open
                 ? [("ENCHIMENTO_SEM_PESO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"O enchimento desta laje não foi escolhido e o peso próprio conta só o concreto. Com lajota cerâmica faltam cerca de {SlabTypeDesign.FillerWeight(open with { Filler = "Lajota H8 30x20" }):0.00} kN/m²; com EPS, quase nada. Escolha o enchimento nas propriedades da laje."))] : Array.Empty<(string, string)>(),
@@ -842,7 +1005,9 @@ public static partial class SlabChecks
             }
         }
 
-        if (mPos == 0 && mNeg == 0 && yPos == 0 && yNeg == 0)
+        // Toda coberta pela região maciça, não sobra nervura: valem as contas dela, mais abaixo.
+        var ribless = mPos == 0 && mNeg == 0 && yPos == 0 && yNeg == 0;
+        if (ribless && Math.Max(solidTop, solidBottom) <= 0)
             return Fail("A laje não tem esforços no cálculo (grelha ou casca).");
 
         var concrete = new ConcreteDesignParameters(fck);
@@ -920,8 +1085,8 @@ public static partial class SlabChecks
 
         return new RibbedSlabRow(plate.Id, name, sys.Type, count, d, Math.Max(mPos, yPos),
             Math.Max(x.Steel.AsPositive, y.Steel?.AsPositive ?? 0), Math.Min(mNeg, yNeg), Math.Max(x.Steel.AsNegative, y.Steel?.AsNegative ?? 0),
-            Math.Max(v, vy), shear, aswPerS, SlabTypeDesign.Geometry(sys).Ok, solidOk && x.Ok && (count > 0 || y.Ok), null,
-            solidM, solidV, solidAs, solidAsBottom) { Ways = count == 0 ? (x.Steel, y.Steel!) : null, Flange = ConcreteMemberDesigner.RibbedFlange(document, plate), CoarseSolid = coarse };
+            Math.Max(v, vy), shear, ribless ? null : aswPerS, SlabTypeDesign.Geometry(sys).Ok, solidOk && x.Ok && (count > 0 || y.Ok), null,
+            solidM, solidV, solidAs, solidAsBottom) { Ways = count == 0 ? (x.Steel, y.Steel!) : null, Flange = ribless ? null : ConcreteMemberDesigner.RibbedFlange(document, plate), CoarseSolid = coarse };
     }
 
     // Distância da face de cima ao centro do T da nervura.

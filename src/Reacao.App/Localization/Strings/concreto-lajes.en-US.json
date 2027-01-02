@@ -53,6 +53,8 @@
   "slab.type.PrecastJoist": "precast joist",
   "slab.punching.Capital": "drop panel",
   "slab.punching.Openings": "openings",
+  "slab.punching.Band": "wide band beam",
+  "slab.punching.BandTied": "wide band beam, with its stirrups (τRd3)",
   "concrete.status.other": "Slabs, punching and foundations: {0} to review (Element status tab).",
   "slab.status.punching": "Punching: the strut at the column face fails",
   "slab.status.punchingSteel": "Punching: needs reinforcement",

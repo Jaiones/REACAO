@@ -1,0 +1,1 @@
+- [x] Calcular sem combinações, com a NBR 8681 recusando a geração (caso com classe de ψ que pede o nível avançado do critério): a mensagem do cálculo passa a dizer por quê e onde corrigir; antes o cálculo seguia sem combinação e a verificação ficava vazia, sem aviso.
