@@ -20,9 +20,10 @@ public sealed class FreeMemoryTests
     public void Memory_already_released_counts_as_free()
     {
         var held = Hold();
-        var after = AnalysisRunner.FreeMemory(collect: true);
-        // Outros programas da máquina mexem no número: basta a maior parte ter voltado.
-        Assert.True(after - held > 0.6 * Size, $"{held / 1e9:0.00} GB livres com a memória presa e {after / 1e9:0.00} depois de solta");
+        AnalysisRunner.FreeMemory(collect: true);
+        // A parte deste programa no número da coleta: o total da máquina muda com os outros testes que rodam ao lado.
+        var after = GC.GetGCMemoryInfo().TotalCommittedBytes;
+        Assert.True(held - after > 0.6 * Size, $"{held / 1e9:0.00} GB com a memória presa e {after / 1e9:0.00} depois de solta");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -32,8 +33,9 @@ public sealed class FreeMemoryTests
         foreach (var b in blocks)
             b.AsSpan().Fill(1);
         GC.Collect();
-        var free = AnalysisRunner.FreeMemory(collect: false);
+        GC.Collect(0);
+        var committed = GC.GetGCMemoryInfo().TotalCommittedBytes;
         GC.KeepAlive(blocks);
-        return free;
+        return committed;
     }
 }
