@@ -870,6 +870,13 @@ public static class ConnectionChecks
     /// </remarks>
     internal static CalcStep? WebPull(StructuralModel model, IDesignForces forces, ShearPlateConnection c, double scale)
     {
+        // Parede do tubo: a mesma conta da cartela soldada nele, só com a normal da viga, e o limite de esbeltez da parede.
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } column && TubeColumn(column) is not null
+            && model.Members.FirstOrDefault(m => m.Id == c.SupportedMember) is { } beam)
+        {
+            return BracingDesign.ChordWall(model, forces, ConnectionTemplates.ToGeneric(model, c), [beam], scale: scale);
+        }
+
         if (c.Face == SupportFace.ColumnFlange || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support
             || Dimension(support, "tw") is not { } tw || Dimension(support, "d") is not { } d || Dimension(support, "tf") is not { } tf)
         {
@@ -951,6 +958,26 @@ public static class ConnectionChecks
         };
     }
 
+    /// <summary>A seção do pilar tubular (circular ou retangular) quase em pé; nula nas outras barras.</summary>
+    internal static BraceSection? TubeColumn(Member m) =>
+        Math.Abs(m.End.Z - m.Start.Z) >= 0.9 * m.Length && BracingDesign.Section(m) is { Tube: true } s ? s : null;
+
+    /// <summary>Do eixo do pilar tubular à face em que a viga chega (m): raio, ou meia altura ou meia largura do retangular.</summary>
+    internal static double TubeFace(Member column, BraceSection tube, Vector3 beam)
+    {
+        var (width, height) = TubeSide(column, beam);
+        return (tube.Shape == BraceShape.RectangularTube && width > height ? tube.Depth : tube.Width) / 2;
+    }
+
+    /// <summary>Componentes da direção da viga na largura e na altura da seção do pilar, em valor absoluto.</summary>
+    internal static (double Width, double Height) TubeSide(Member column, Vector3 beam)
+    {
+        var r = column.LocalAxes();
+        var y = Math.Abs(beam.X * r[1, 0] + beam.Y * r[1, 1] + beam.Z * r[1, 2]);
+        var z = Math.Abs(beam.X * r[2, 0] + beam.Y * r[2, 1] + beam.Z * r[2, 2]);
+        return column.Section.AxisOnLocalY == SectionAxis.Y ? (z, y) : (y, z);
+    }
+
     /// <summary>Altura da chapa, das cantoneiras ou do grupo de parafusos da chapa de extremidade na alma da viga (m).</summary>
     internal static double Height(SteelConnection c) => c switch
     {
@@ -1010,7 +1037,13 @@ public static class ConnectionChecks
             return (null, $"Ligação {c.Id}: a barra {beam.Id} não tem perfil I de catálogo (falta a espessura da alma).");
         }
 
-        if (Dimension(support, c.Face == SupportFace.ColumnFlange ? "tf" : "tw") is not { } ts)
+        var tube = TubeColumn(support);
+        if (tube is not null && c is not ShearPlateConnection)
+        {
+            return (null, $"Ligação {c.Id}: no pilar tubular {support.Section.Name} só a chapa de cisalhamento soldada na parede.");
+        }
+
+        if ((tube?.Thickness ?? Dimension(support, c.Face == SupportFace.ColumnFlange ? "tf" : "tw")) is not { } ts)
         {
             return (null, $"Ligação {c.Id}: a barra {support.Id} não tem perfil I de catálogo.");
         }
@@ -1044,7 +1077,7 @@ public static class ConnectionChecks
             return c switch
             {
                 DoubleAngleConnection a => (Notched(DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear, web), a.BeamBolts, a.Angles.LegOnBeam), null),
-                ShearPlateConnection p => (Notched(ShearPlateDesign.Check(p, tw, beam.Material, shear, web, ts, support.Material, axial), p.Bolts, p.Plate.Width), null),
+                ShearPlateConnection p => (Notched(ShearPlateDesign.Check(p, tw, beam.Material, shear, web, ts, support.Material, axial, tube is not null), p.Bolts, p.Plate.Width), null),
                 EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material, ts, support.Material, shear), null),
                 GenericConnection g => (null, $"Ligação {c.Id}: {g.Template ?? "a genérica"} se verifica pelos elementos finitos, com os esforços da combinação (Run ou a análise da janela de Ligações)."),
                 _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),

@@ -139,6 +139,16 @@ public sealed class GroupOptimizeTests : IDisposable
     }
 
     [Fact]
+    public async Task Asking_again_after_a_run_without_groups_does_not_throw()
+    {
+        var optimize = new GroupOptimizeViewModel(_s.L, new Reacao.Editor.Document.ModelDocument());
+        await optimize.RunAsync(TestContext.Current.CancellationToken);
+        optimize.Cancel();
+        await optimize.RunAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(optimize.Rows);
+    }
+
+    [Fact]
     public async Task Second_order_option_gives_a_proposal_that_passes()
     {
         // Vigas biapoiadas sem compressão: com ou sem P-Delta a proposta é a mesma e atende.
