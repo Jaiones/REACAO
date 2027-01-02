@@ -253,14 +253,8 @@ public sealed class RectangularColumnSection
             foreach (var r in _bars)
                 Add(Math.Min(Es, _fyd / Math.Max(Math.Abs(e0 + kx * r.Y + ky * r.X), 1e-12)) * r.Area, r.X, r.Y);
 
-            // [a ay ax; ay ayy axy; ax axy axx]·(e0, kx, ky) = (n, mx, my)
-            var (c1, c2, c3) = (ayy * axx - axy * axy, axy * ax - ay * axx, ay * axy - ayy * ax);
-            var det = a * c1 + ay * c2 + ax * c3;
-            if (!(Math.Abs(det) > 0))
+            if (Plane(a, ax, ay, axx, ayy, axy, n, mx, my) is not { } next)
                 return 1;
-            var next = (E: (c1 * n + c2 * mx + c3 * my) / det,
-                X: (c2 * n + (a * axx - ax * ax) * mx + (ay * ax - a * axy) * my) / det,
-                Y: (c3 * n + (ay * ax - a * axy) * mx + (a * ayy - ay * ay) * my) / det);
             var change = Math.Abs(next.E - e0) + Math.Abs(next.X - kx) * _h + Math.Abs(next.Y - ky) * _b;
             (e0, kx, ky) = next;
             var strainMax = -_bars.Min(r => e0 + kx * r.Y + ky * r.X);
@@ -271,6 +265,46 @@ public sealed class RectangularColumnSection
         }
 
         return 1;
+    }
+
+    // [a ay ax; ay ayy axy; ax axy axx]·(e0, kx, ky) = (n, mx, my): a deformação plana que equilibra os esforços com essas rigidezes.
+    private static (double E, double X, double Y)? Plane(double a, double ax, double ay, double axx, double ayy, double axy, double n, double mx, double my)
+    {
+        var (c1, c2, c3) = (ayy * axx - axy * axy, axy * ax - ay * axx, ay * axy - ayy * ax);
+        var det = a * c1 + ay * c2 + ax * c3;
+        return !(Math.Abs(det) > 0) ? null : ((c1 * n + c2 * mx + c3 * my) / det,
+            (c2 * n + (a * axx - ax * ax) * mx + (ay * ax - a * axy) * my) / det,
+            (c3 * n + (ay * ax - a * axy) * mx + (a * ayy - ay * ay) * my) / det);
+    }
+
+    /// <summary>
+    /// Barra mais tracionada em serviço e a tensão dela no estádio II (17.3.3.2): concreto elástico só na compressão e αe = 15.
+    /// kN/m²; zero com todas comprimidas.
+    /// </summary>
+    public (ReinforcingBar Bar, double Stress) CrackedStress(double n, double mx, double my)
+    {
+        (double E, double X, double Y) plane = default;
+        double Strain(double x, double y) => plane.E + plane.X * y + plane.Y * x;
+        // A fibra entra ou sai conforme o sinal da deformação, até nenhuma mudar; a primeira volta é o estádio I.
+        for (var step = 0; step < 100; step++)
+        {
+            double a = 0, ax = 0, ay = 0, axx = 0, ayy = 0, axy = 0;
+            void Add(double k, double x, double y) => (a, ax, ay, axx, ayy, axy) = (a + k, ax + k * x, ay + k * y, axx + k * x * x, ayy + k * y * y, axy + k * x * y);
+            for (var i = 0; i < _a.Length; i++)
+                if (step == 0 || Strain(_x[i], _y[i]) > 0)
+                    Add(Es / 15 * _a[i], _x[i], _y[i]);
+            foreach (var r in _bars)
+                Add(Es * r.Area, r.X, r.Y);
+            if (Plane(a, ax, ay, axx, ayy, axy, n, mx, my) is not { } next)
+                break;
+            var change = Math.Abs(next.E - plane.E) + Math.Abs(next.X - plane.X) * _h + Math.Abs(next.Y - plane.Y) * _b;
+            plane = next;
+            if (change < 1e-9)
+                break;
+        }
+
+        var bar = _bars.MinBy(r => Strain(r.X, r.Y))!;
+        return (bar, Math.Max(0, -Es * Strain(bar.X, bar.Y)));
     }
 
     /// <summary>A maior <see cref="SteelTension(double, double, double)"/> dos esforços dados; para na primeira barra que escoa.</summary>

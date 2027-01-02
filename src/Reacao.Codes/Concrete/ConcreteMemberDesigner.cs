@@ -809,6 +809,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         return FlangedFlexure(flange, sign > 0, b, h, d, edge, md, concrete).As;
     }
 
+    private static List<(string Combination, SectionForces F)> ServiceStations(StructuralModel model, Member m, IDesignForces forces)
+    {
+        var available = forces.Combinations.Where(c => !c.Ultimate).Select(c => c.Name).ToHashSet();
+        return [.. model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent && available.Contains(c.Name)).SelectMany(c => forces.Stations(m.Id, c.Name).Select(f => (c.Name, f)))];
+    }
+
     // Abertura de fissuras da viga (17.3.3.2) na combinação frequente, nas duas faces: As do ELU em barras da bitola que
     // a BarChoice escolhe, σs no estádio II (na T com a mesa comprimida, largura da mesa) e Acr até 7,5φ do eixo das
     // barras; limite da Tabela 13.4 pela classe de agressividade do critério.
@@ -1713,6 +1719,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         (double Area, RectangularColumnSection Section, IReadOnlyList<ReinforcingBar> Bars)? adoptedBars = null;
         var over = !(worstSteel <= 0.04 * ac * (1 + 1e-9));
         Detailing.AdoptedBars? chosen;
+        MemberCheck? cracking = null;
         {
             var needed = over ? Math.Max(0.02 * ac, least) : worstSteel!.Value;
             var saved = model.Reinforcements.FirstOrDefault(r => r.Member == m.Id);
@@ -1757,6 +1764,17 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             }
 
             var fixedBars = saved?.Longitudinal is { } l ? new Detailing.AdoptedBars(l.Count, l.Diameter) : null;
+            // Fissuração (17.3.3.2) na combinação frequente, com a barra mais tracionada e a Acr inteira dela, a favor da segurança.
+            // shortcut: sem a 2ª ordem local em serviço, que só pesa em pilar esbelto; somar se um λ > 60 chegar perto do limite.
+            var frequent = ServiceStations(model, m, forces);
+            (string Combination, SectionForces At, double Stress, double Width)? Crack((double Area, RectangularColumnSection Section, IReadOnlyList<ReinforcingBar> Bars, (BeamTorsionResult, double)?) p, double phi) =>
+                frequent.SelectMany(f => p.Section.Senses.Select(q =>
+                {
+                    var (bar, stress) = p.Section.CrackedStress(-f.F.N, q.X * f.F.My, q.Y * f.F.Mz);
+                    double Side(double size, double at) => Math.Min(Math.Min(7.5 * phi, size / 2 - Math.Abs(at)) + 7.5 * phi, size / 2);
+                    return (f.Combination, f.F, stress, stress > 0 ? BeamCracking.Width(phi, stress, bar.Area / (Side(b, bar.X) * Side(h, bar.Y)), concrete).Wk : 0);
+                })).Cast<(string, SectionForces, double Stress, double Width)?>().MaxBy(x => x!.Value.Width);
+
             // As do cálculo supõe 8 barras no contorno: menos barras, nos cantos, resistem com menos aço. Cada arranjo é testado no lugar, da
             // área mínima para cima; a combinação que reprovou o anterior vem primeiro, porque costuma reprovar o seguinte.
             var (tested, first) = (new Dictionary<Detailing.AdoptedBars, bool>(), 0);
@@ -1764,7 +1782,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             {
                 if (tested.TryGetValue(x, out var known))
                     return known;
-                return tested[x] = Placed(x) is { } p && Enumerable.Range(0, demands.Count).All(i =>
+                return tested[x] = Placed(x) is { } p && !(Crack(p, x.Diameter)?.Width > criteria.CrackWidthLimit) && Enumerable.Range(0, demands.Count).All(i =>
                 {
                     var at = (first + i) % demands.Count;
                     var ok = demands[at].Moments(p.Area, p.Bars) is { } cases && cases.All(c => p.Section.Senses.All(q => p.Section.Below(demands[at].Nd, q.X * c.Y, q.Y * c.Z, 1)
@@ -1782,6 +1800,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var grown = false;
             while (fixedBars is null && current is { } c1 && effort.U > 1 && AutoColumnBars(model, m, b, h, circle, c1.Area * (1 + 1e-6), criteria, full: true) is { } more && Placed(more) is { } next && next.Area > c1.Area)
                 (chosen, current, effort, grown) = (more, next, Effort(next.Area, next.Section, next.Bars), true);
+
+            if (current is { } placed && chosen is { } cage && Crack(placed, cage.Diameter) is { Width: > 0 } open)
+            {
+                var limit = criteria.CrackWidthLimit;
+                cracking = new MemberCheck("FISSURACAO", "Abertura de fissuras", Norm with { Item = "17.3.3.2 e Tabela 13.4" }, open.Combination, open.At.X, open.Width / limit,
+                    Step("FISSURACAO", "Abertura de fissuras na barra mais tracionada do pilar", "wk ≤ wk,lim", open.Width / limit,
+                        Sym("N", open.At.N, "kN", "normal da combinação frequente (tração positiva)"), Sym("My", open.At.My, "kN·m", "momento em torno de y"), Sym("Mz", open.At.Mz, "kN·m", "momento em torno de z"),
+                        Sym("φ", cage.Diameter, "m", "bitola das barras"), Sym("σs", open.Stress, "kN/m²", "tensão no aço no estádio II (αe = 15)"), Sym("wk", open.Width, "m", "abertura característica"),
+                        Sym("wk,lim", limit, "m", limit < BeamCracking.Limit(criteria.Exposure) ? "limite do critério, abaixo do da Tabela 13.4" : "limite da Tabela 13.4"))) { Forces = open.At };
+            }
 
             var fits = current is { } c2 && effort.U <= 1 && c2.Area >= least - 1e-12;
             // Acima de 4 % sem barras que passem, fica o resultado do cálculo: As/As,máx.
@@ -1810,6 +1838,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         ColumnDemands.AddOrUpdate(worst.Trail, demands);
         List<MemberCheck> checks = [worst];
+        if (cracking is not null)
+            checks.Add(cracking);
         if (ac < MinColumnArea - 1e-9)
             checks.Add(new MemberCheck("AREA_MINIMA_PILAR", "Área mínima da seção do pilar", Norm with { Item = "13.2.3" }, worst.Combination, worst.X, MinColumnArea / ac,
                 Step("AREA_MINIMA_PILAR", "Área da seção transversal", "Ac ≥ 360 cm²", MinColumnArea / ac, Sym("Ac", ac * 1e4, "cm²", "área da seção"), Sym("Ac,mín", MinColumnArea * 1e4, "cm²", "13.2.3"))) { Forces = worst.Forces });

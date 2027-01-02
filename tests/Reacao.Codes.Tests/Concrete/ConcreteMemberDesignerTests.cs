@@ -928,6 +928,29 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Column_with_a_large_service_moment_checks_the_crack_width_and_picks_bars_that_meet_it()
+    {
+        // 17.3.3.2 no pilar 40 × 40 com pouca normal: 4 φ 25 gravados passam no ELU e abrem mais que 0,3 mm (Tabela 13.4); nas automáticas
+        // o programa procura as que atendem aos dois.
+        MemberCheckResult Of(BarSet? saved)
+        {
+            var model = Model(0.40, 0.40, MemberRole.Column, 4);
+            model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceFrequent });
+            if (saved is { } s)
+                model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = s }];
+            return Assert.Single(new ConcreteMemberDesigner().Check(model, new TwoCombinations([new(0, -40, 0, 0, 0, 140, 0), new(4, -40, 0, 0, 0, 140, 0)], [new(0, -28, 0, 0, 0, 100, 0), new(4, -28, 0, 0, 0, 100, 0)])));
+        }
+
+        static MemberCheck Get(MemberCheckResult r, string id) => r.Checks.Single(c => c.Id == id);
+        var thick = Of(new BarSet(4, 0.025));
+        Assert.True(Get(thick, "FLEXO_COMPRESSAO").Ok);
+        Assert.InRange(Get(thick, "FISSURACAO").Utilization, 1.001, 2);
+        var auto = Of(null);
+        Assert.InRange(Get(auto, "FISSURACAO").Utilization, 0.1, 1);
+        Assert.True(Get(auto, "FLEXO_COMPRESSAO").Ok);
+    }
+
+    [Fact]
     public void Pilar_centrado_verifica_o_momento_minimo_em_cada_direcao_isolada()
     {
         // NBR 6118:2023, 15.3.2 e Figuras 11.3 e 15.2: a seção precisa englobar a envoltória mínima, elipse que passa por
