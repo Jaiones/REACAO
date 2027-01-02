@@ -2,6 +2,7 @@ using System.Globalization;
 using Reacao.Codes.Design;
 using Reacao.Connections.Design;
 using Reacao.Core.Model;
+using Reacao.Editor.Document;
 using Reacao.Editor.Results;
 using Xunit;
 
@@ -116,7 +117,8 @@ public sealed class TubeGeometrySweepTests : IDisposable
         Assert.True(vm.Registry.Run("model.connections"));
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);
         await vm.RunAnalysisAsync();
-        var results = ConnectionChecks.Run(vm.LastResults.Model!, new ResultDesignForces(vm.LastResults));
+        // Modelo do documento, como a tela de ligações: a P-Delta da passarela divide barras no modelo dos resultados.
+        var results = ConnectionChecks.Run(ModelBridge.ToModel(vm.Session.Document), new ResultDesignForces(vm.LastResults));
         var bad = results.Where(c => (c.Problem is not null || c.Trail?.Verdict?.Ok != true) && !MultiplanarPending.Only(c))
             .GroupBy(c => $"{(c.Connection as GenericConnection)?.Template} {c.Problem}{c.Trail?.All().Where(x => x.Verdict is { Ok: false } && x.Steps.Count == 0).OrderByDescending(x => x.Verdict!.Utilization).FirstOrDefault()?.Title}")
             .Select(k => $"{k.Key} ×{k.Count()} nós {string.Join(",", k.Select(c => c.Connection.Node))}").ToList();
