@@ -196,6 +196,40 @@ public class ColdFormedMemberDesignerTests
         Assert.Contains(web.Notes, n => n.Id == "NBR14762_APOIO_PELA_ALMA");
     }
 
+    private sealed class EndsBySide(NetSectionData start, NetSectionData end) : INetSections
+    {
+        public NetSectionData? At(int member, bool atStart) => atStart ? start : end;
+    }
+
+    /// <summary>
+    /// Flexo-tração (NBR 14762:2010, 9.9) numa terça de 6 m em dois trechos da mesma peça: a área líquida vale só na ponta
+    /// que tem a ligação, e o nó do meio, onde a terça segue reta, leva a seção bruta (9.6.2, A_n0 = A).
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, true)] // momento no nó do meio (x = 0 do segundo trecho), ligação na outra ponta
+    [InlineData(3.0, false)] // momento na ponta ligada (x = 3 do trecho, não 6 da peça)
+    public void Flexotracao_da_peca_usa_o_furo_so_na_ponta_ligada(double at, bool plain)
+    {
+        var area = Ue.Properties.Area;
+        var tw = Ue.Dimensions["t"] / 1000;
+        var cleat = new NetSectionData(0.0135, [new NetChain([tw, tw], [])]) { BoltDiameter = 0.012, Gauge = 0.06 };
+        var model = new StructuralModel();
+        var (section, steel) = (Ue.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial());
+        var mid = model.AddNode(2, 3, 0, 0);
+        var role = new MemberDesign { Role = MemberRole.Purlin, LateralBuckling = new() { Top = new() { BracePositions = [2.0, 4.0] }, Bottom = new() { BracePositions = [2.0, 4.0] } } };
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), mid, section, steel) { Design = role });
+        model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 0), section, steel) { Design = role });
+        model.SetPiece(new MemberPiece("Terça", [1, 2]));
+        var forces = new Forces([new(0, 10, 0, 0, 0, at == 0 ? 2 : 0, 0), new(3, 10, 0, 0, 0, at == 0 ? 0 : 2, 0)]);
+
+        var r = new SteelMemberDesigner(new EndsBySide(new NetSectionData(0, []), cleat)).Check(model, forces, [2]).Single();
+
+        var net = 2.5 * 0.012 / (area / tw - 0.06) * 0.9 * (area - 2 * 0.0135 * tw) * 450e3 / 1.65;
+        var nRd = plain ? Math.Min(area * 345e3 / 1.10, area * 450e3 / 1.65) : net;
+        Assert.Equal(10 / net, r.Checks.Single(x => x.Id == "nbr14762.tracao").Utilization, 6); // a ponta ligada governa a tração pura
+        Assert.Equal(10 / nRd + r.Checks.Single(x => x.Id == "nbr14762.flexao.x").Utilization, r.Checks.Single(x => x.Id == "nbr14762.interacao").Utilization, 6);
+    }
+
     [Fact]
     public void Terca_com_telha_na_mesa_de_cima_usa_o_Anexo_F_na_succao()
     {

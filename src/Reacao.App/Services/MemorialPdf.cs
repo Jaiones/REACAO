@@ -261,8 +261,12 @@ public static partial class MemorialPdf
                     case Heading h:
                         if (h.Level == 1 && cover)
                         {
-                            // Título da capa, mais abaixo e maior.
-                            _y = 220;
+                            // Título da capa, mais abaixo e maior; sobe o que for preciso para a capa caber numa página (premissas
+                            // longas do galpão IBLab jogavam duas linhas numa página 2 quase vazia, 01/01/2027).
+                            var coverFont = new SKFont(_regular, 11f);
+                            var rest = blocks.Skip(i + 1).TakeWhile(x => x is not CoverEnd).OfType<Para>()
+                                .Sum(x => 6 + Wrap(x.Text, coverFont, PageWidth - 2 * Margin - (x.Bullet ? 12 : 0)).Count * 11f * 1.3f);
+                            _y = Math.Clamp(Bottom - 24 * 1.3f - 24 - rest, Margin, 220); // título de 24 pt e o espaço abaixo dele
                             Text(h.Text, Margin, PageWidth - Margin, new SKFont(_boldFace, 24), SKColors.Black);
                             _y += 24;
                             break;

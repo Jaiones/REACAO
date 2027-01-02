@@ -130,7 +130,31 @@ public class WindMultiSpanTests
 
         var with = Run(m, 0); // vento de −X: α = 180°
         var ce180 = Nbr6123.Edition2023.Coefficients.MultiSpan(MultiSpanRoof.VerticalFace, theta, 180).Ce;
-        Assert.Equal(ce180["z*"], Ce(m, with, 10, UpOf(m, 10)), 6);
+        Assert.Equal(Math.Min(ce180["z*"], -0.65), Ce(m, with, 10, UpOf(m, 10)), 6); // túnel (decisão de 01/01/2027)
+        Assert.Equal(ce180["d*"], Ce(m, with, 12, UpOf(m, 12)), 6);                   // tramo do meio: tabela
+        Assert.Equal(Math.Min(ce180["b*"], -0.30), Ce(m, with, 14, UpOf(m, 14)), 6);
+    }
+
+    /// <summary>
+    /// Shed de dois tramos com o vento pelas costas das faces verticais (vento a 0°, α = 180° da Tabela 12). O túnel virtual
+    /// (malha média, 10H) deu −0,64 na água de barlavento (z*, pano 10) e −0,26 na do último tramo (b*, pano 12), contra −0,2 e
+    /// −0,1 da tabela; por decisão do João (01/01/2027) elas levam −0,65 e −0,30. As faces verticais seguem a tabela (x* −0,4 e
+    /// a* −0,2; túnel −0,37 e −0,24).
+    /// </summary>
+    [Fact]
+    public void SawtoothWithWindOnItsBackTakesTheTunnelSuction()
+    {
+        var m = Sawtooth(2);
+        var theta = Math.Atan(2.0 / 10) * 180 / Math.PI;
+        var ce180 = Nbr6123.Edition2023.Coefficients.MultiSpan(MultiSpanRoof.VerticalFace, theta, 180).Ce;
+        Assert.Equal(-0.2, ce180["z*"], 6);
+        Assert.Equal(-0.1, ce180["b*"], 6);
+        var g = Run(m, 0);
+        Assert.Equal(-0.65, Ce(m, g, 10, UpOf(m, 10)), 6);
+        Assert.Equal(-0.30, Ce(m, g, 12, UpOf(m, 12)), 6);
+        Assert.Equal(ce180["x*"], Ce(m, g, 11, new Vector3(1, 0, 0)), 6);
+        Assert.Equal(ce180["a*"], Ce(m, g, 13, new Vector3(1, 0, 0)), 6);
+        Assert.Contains("(−0,65 e −0,30)", g.Memorial!.ToText());
     }
 
     /// <summary>

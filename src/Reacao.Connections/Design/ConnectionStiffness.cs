@@ -1,3 +1,4 @@
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 
 namespace Reacao.Connections.Design;
@@ -18,7 +19,8 @@ public static class ConnectionStiffness
 
     /// <summary>
     /// S_j,ini (kN·m/rad, com E do modelo em kN/m² e medidas em m), ou o motivo de não calcular. Cantoneiras de alma,
-    /// chapa de cisalhamento e chapa de extremidade mais baixa que a viga devolvem <see cref="Flexible"/>.
+    /// chapa de cisalhamento, chapa de extremidade mais baixa que a viga e a da altura dela em ponta rotulada, se a chapa é
+    /// dúctil, devolvem <see cref="Flexible"/>.
     /// </summary>
     public static (double? Initial, string? Problem) Initial(StructuralModel model, SteelConnection c)
     {
@@ -65,6 +67,15 @@ public static class ConnectionStiffness
         }
 
         if (p.Plate.Height < db - 1e-9)
+        {
+            return (null, Flexible);
+        }
+
+        // Ponta rotulada pelo usuário com chapa que escoa antes dos parafusos (EN 1993-1-8:2005, 6.4.2(2)): gira sem perder a
+        // cortante, como a chapa de extremidade da altura da viga que o SCI P358 trata como ligação simples. A mola aí punha
+        // na ponta um momento que a verificação da articulada não aceita.
+        if (Released(beam, c.Node)
+            && p.Plate.Thickness <= 0.36 * p.Bolts.Diameter * Math.Sqrt(ConnectionMaterials.Bolt(p.Bolts.Grade).Fub / ConnectionMaterials.Steel(p.Plate.Steel).Fy))
         {
             return (null, Flexible);
         }
@@ -124,5 +135,12 @@ public static class ConnectionStiffness
             1.6 * 0.75 * ab / lb,
         };
         return (column.Material.ElasticModulus * z * z / k.Sum(x => 1 / x), null);
+    }
+
+    /// <summary>A ponta da viga no nó está rotulada no eixo forte.</summary>
+    private static bool Released(Member beam, int node)
+    {
+        var end = beam.Start.Id == node ? beam.ConnectionAtStart : beam.ConnectionAtEnd;
+        return (beam.Section.AxisOnLocalY == SectionAxis.Y ? end.Mz : end.My) == 0;
     }
 }

@@ -32,6 +32,8 @@ namespace Reacao.Codes.Design;
 /// </summary>
 public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMemberDesigner
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Lazy<Reacao.Core.Preprocessing.AnalysisModel?>> Loaded = new();
+
     /// <inheritdoc />
     public IReadOnlyList<MemberCheckResult> Check(
         StructuralModel model,
@@ -44,7 +46,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         // Cargas dos panos levadas às barras, para a massa do piso da vibração; montado só se alguma viga precisar.
-        var loaded = new Lazy<Reacao.Core.Preprocessing.AnalysisModel?>(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null);
+        // O mesmo cálculo serve a todas as verificações: a troca pelo perfil mais leve verifica dezenas de modelos que só mudam
+        // de perfil, e refazia a divisão dos panos em cada um (minutos num prédio de 6 pavimentos).
+        var loaded = Loaded.GetValue(forces.Analysis, _ => new(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null));
         var columns = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
         var net = netSections is null ? null : new ContinuousEnds(model, netSections);
         // A contenção é da NBR 8800: a peça travada em perfil formado a frio fica fora.
@@ -100,13 +104,22 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             deflection.AddRange(ColumnDrift.Check(model, member, forces, columns.Value));
             if (mixedScale is not null && deflection.Count > 0 && result.Checks.Any(c => c.Id == "nbr8800.mista"))
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_FLECHA", "Viga mista: flecha com a inércia efetiva de longa duração, I_ef,ℓ, em toda a combinação de serviço, a favor da segurança na viga escorada. Na não escorada, a flecha do peso próprio e do concreto fresco é a do perfil sozinho, conferida à parte.", Nbr8800.Ref("L.5.2"))).ToList() };
-            // Não escorada (L.5.2.3): o peso próprio e o concreto fresco fletem o perfil sozinho, e não a seção mista. O arquivo não
-            // guarda a contraflecha, então a soma acima do limite é pendência com o valor dela, e não reprovação.
+            // Não escorada (L.5.2.3): o peso próprio e o concreto fresco fletem o perfil sozinho, e não a seção mista. Sem a
+            // contraflecha no critério, a soma acima do limite é pendência com o valor dela, e não reprovação.
             if (mixedScale is { } ms && deflection.FirstOrDefault(c => c.Id == "nbr8800.flecha.total")?.Trail is { } total
                 && result.Checks.FirstOrDefault(c => c.Id == "nbr8800.mista.construcao")?.Trail.Symbols.FirstOrDefault(s => s.Name == "δ_c") is { } fresh
                 && total.Symbols.FirstOrDefault(s => s.Name == "δ_lim") is { } allowed
-                && Math.Abs(total.Value) + fresh.Value * (1 - ms.Factor) is var sum && sum > allowed.Value)
-                result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.UnshoredCamber, $"Viga mista não escorada: com o peso próprio e o concreto fresco no perfil sozinho ({fresh.Value * 1000:0.#} mm), a flecha total chega a {sum * 1000:0.#} mm, acima do limite de {allowed.Value * 1000:0.#} mm. Preveja contraflecha de pelo menos {Math.Ceiling((sum - allowed.Value) * 1000 - 1e-6):0} mm, ou escore a viga na concretagem e marque isso no critério.", Nbr8800.Ref("L.5.2.3"))).ToList() };
+                && Math.Abs(total.Value) + fresh.Value * (1 - ms.Factor) is var sum)
+            {
+                // Contraflecha do concreto fresco gravada no critério: δ_0 da Tabela B.1, descontada da soma.
+                // Só o que falta para o limite, ao milímetro para cima, e nunca acima de δ_c (ao milímetro para baixo).
+                var camber = model.EffectiveDesignOptions(member).TryGetValue(CompositeBeamKeys.CamberFresh, out var cf) && bool.TryParse(cf, out var on) && on && sum > allowed.Value
+                    ? Math.Min(Math.Ceiling((sum - allowed.Value) * 1000 - 1e-6), Math.Floor(fresh.Value * 1000 + 1e-9)) / 1000 : 0;
+                if (camber > 0)
+                    result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_CONTRAFLECHA_ADOTADA", $"Viga mista não escorada com contraflecha de {camber * 1000:0} mm (o que falta para o limite, até a flecha do peso próprio e do concreto fresco no perfil sozinho, {fresh.Value * 1000:0.#} mm): especifique na fabricação. Flecha total descontada: {(sum - camber) * 1000:0.#} mm, limite {allowed.Value * 1000:0.#} mm.", Nbr8800.Ref("L.5.2.3"))).ToList() };
+                if (sum - camber > allowed.Value)
+                    result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, PendingChecks.UnshoredCamber, $"Viga mista não escorada: com o peso próprio e o concreto fresco no perfil sozinho ({fresh.Value * 1000:0.#} mm), a flecha total chega a {sum * 1000:0.#} mm, acima do limite de {allowed.Value * 1000:0.#} mm. Preveja contraflecha de pelo menos {Math.Ceiling((sum - camber - allowed.Value) * 1000 - 1e-6):0} mm, ou escore a viga na concretagem e marque isso no critério (ou marque a contraflecha do concreto fresco).", Nbr8800.Ref("L.5.2.3"))).ToList() };
+            }
             var notes = result.Notes.Concat(PendingChecks.ActiveDeflectionNote(model, member)).ToList();
             // Sem combinação de serviço a flecha também some: a nota diz o motivo em vez de calar (achado da frente IA).
             // Contravento, tirante e pilar não têm flecha na Tabela B.1 (o pilar tem o deslocamento lateral, ColumnDrift): a nota
@@ -170,7 +183,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 var (vibration, why) = Vibration(model, loaded, member, model.EffectiveDesignOptions(member), piece?.Length ?? member.Length);
                 if (vibration is not null)
                     deflection.Add(new MemberCheck("nbr8800.vibracao", vibration.Title, vibration.Norm!, "frequente", (piece?.Length ?? member.Length) / 2, vibration.Verdict!.Utilization, vibration));
-                else
+                else if (why.Length > 0)
                     notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", $"Vibração do piso não verificada: {why}", Nbr8800.Ref("Anexo I")));
             }
             return result with { Checks = result.Checks.Concat(local).Concat(deflection).ToList(), Notes = notes };
@@ -988,7 +1001,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var crossing = given is not null ? "Viga mista: a"
                 : vsd > seamMax ? "Viga mista: o concreto da laje não leva o cisalhamento longitudinal, com qualquer armadura: aumente a laje ou reduza os conectores. A"
                 : $"Viga mista: a laje precisa de {needed * 1e4:0.##} cm²/m de CA-50 cruzando a viga, em cima mais embaixo, ancorados dos dois lados (cisalhamento longitudinal, L.5.3.4 a L.5.3.6); informe a armadura no critério para verificá-la. A";
-            notes.Add(new(CriteriaIssueKind.Note, "VIGA_MISTA_OMISSOES", crossing + " fissuração do concreto não é verificada pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
+            // Com a armadura informada e sem momento negativo (biapoiada), a fissuração sobre o apoio e o negativo não se aplicam:
+            // a nota fica como aviso, não pendência. O aproveitamento do negativo vai a 1 % do positivo, ruído da análise.
+            var hogs = line.Min(f => f.My) < -0.01 * top;
+            notes.Add(new(CriteriaIssueKind.Note, given is not null && !hogs ? "VIGA_MISTA_NOTAS" : "VIGA_MISTA_OMISSOES", crossing + " fissuração do concreto não é verificada pela barra; o momento negativo usa o perfil sozinho.", Nbr8800.Ref("Anexo L")));
         }
 
         // Furos das ligações na mesa tracionada (5.4.2.6): limite do momento de maior inércia na seção de cada linha de furos.
@@ -1024,11 +1040,36 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         }
 
         var my = Max(f => Math.Abs(f.Mz));
+        // Viga de rolamento (critério com flecha horizontal, como o gerador de galpão grava): a força transversal da ponte
+        // age no topo do trilho, acima do centro de cisalhamento, e o modelo não tem essa torção. A mesa superior leva
+        // sozinha o momento em y: a resistência da seção vezes Z_mesa/min(Z_y; 1,5·W_y), que guarda a flambagem local da mesa.
+        var railFlange = !lying && composite is null && m.Section.Profile?.Arrangement is null && options.ContainsKey(DeflectionKeys.HorizontalRatio)
+            && profile.Shape == ProfileShape.ParallelFlangeI && profile.Section is CatalogI ri && p.Zy > 0
+            ? Math.Min(1.0, ri.Tf * ri.Bf * ri.Bf / 4 / Math.Min(p.Zy, 1.5 * p.Wy)) : 1.0;
         double? minorRd = null;
-        double MyRd() => minorRd ??= cap.Minor(null).Resistance;
+        double MyRd() => minorRd ??= cap.Minor(null).Resistance * railFlange;
         if (flex is { } fx)
             Add("nbr8800.flexao.x", "Flexão em x", Nbr8800.Ref("5.4.2"), (fx.C, fx.F), cap.Major(fx.Lb, fx.Cb, Math.Abs(fx.F.My), fx.F.My < 0).Trail);
-        if (Math.Abs(my.F.Mz) > 0)
+        if (Math.Abs(my.F.Mz) > 0 && railFlange < 1)
+        {
+            var (sd, rd) = (Math.Abs(my.F.Mz), MyRd());
+            var step = new CalcStep
+            {
+                Id = "nbr8800.flexao.y.mesa",
+                Title = "Flexão em y só na mesa superior (viga de rolamento)",
+                Formula = "M_y,Rd,mesa = (b_f² · t_f / 4) / min(Z_y; 1,5·W_y) · M_y,Rd",
+                Symbols = [new("Z_mesa/min(Z_y; 1,5·W_y)", railFlange, "", "fração da mesa superior na resistência em y"), new("M_y,Sd", sd, "kN·m", "momento solicitante em y")],
+                Value = rd,
+                Unit = "kN·m",
+                Norm = Nbr8800.Ref("5.4.2"),
+                Books = [new BookReference("fisher-dg7", "vigas de rolamento: força lateral da ponte na mesa superior")],
+                Comment = "A força transversal da ponte age no topo do trilho; sem a torção no modelo, a mesa superior resiste sozinha ao momento em y.",
+                Verdict = new TrailVerdict(sd <= rd, sd / rd),
+            };
+            step.Add(cap.Minor(sd).Trail);
+            Add("nbr8800.flexao.y", "Flexão em y", Nbr8800.Ref("5.4.2"), my, step);
+        }
+        else if (Math.Abs(my.F.Mz) > 0)
             Add("nbr8800.flexao.y", "Flexão em y", Nbr8800.Ref("5.4.2"), my, cap.Minor(Math.Abs(my.F.Mz)).Trail);
 
         var vx = Max(f => Math.Abs(f.Vz));
@@ -1996,8 +2037,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // Furos das ligações das pontas (9.6.2): com as duas no modelo vale a pior; com uma só, o critério dá a outra.
         var (netRatio, netCt) = (Ratio(TensionKeys.NetRatio), Ratio(TensionKeys.Ct));
         string? netSource = null;
-        var ends = net is null || TwinChannels(m.Section) ? []
-            : new[] { net.At(m.Id, true), net.At(m.Id, false) }.OfType<NetSectionData>()
+        NetSectionData?[] data = net is null || TwinChannels(m.Section) ? [null, null] : [net.At(m.Id, true), net.At(m.Id, false)];
+        var ends = data.OfType<NetSectionData>()
                 .Select(d => d.ColdFormed(profile.Properties.Area, shape.T, shape.Name == "cantoneira dobrada")).ToList();
         if (ends.Count == 2 || ends.Count == 1 && (netRatio ?? netCt) is not null)
         {
@@ -2026,7 +2067,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 netRatio,
                 netCt,
                 netSource,
-                UpsideDown(m));
+                UpsideDown(m),
+                // Ponta sem furo nem solda (a barra segue reta pelo nó); a desconhecida conta como ligada.
+                (data[0] is not { Plain: true }, data[1] is not { Plain: true }));
         }
         catch (ArgumentOutOfRangeException e)
         {
@@ -2411,6 +2454,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (Get(CompositeBeamKeys.SlabThickness) is not { } tc || Get(CompositeBeamKeys.BeamSpacing) is not { } b || Get(VibrationKeys.FloorWidth) is not { } width)
             return (null, "informe nos critérios a espessura da laje e a distância entre as vigas (viga mista) e a largura do piso.");
         var given = Get(VibrationKeys.FloorMass);
+        // Viga sem carga distribuída (a principal que recebe as secundárias nos nós): o modo das vigas secundárias do Anexo I
+        // não se aplica a ela. A massa saía só do peso próprio e a vibração reprovava todo W (1443 % no W 610 x 217,0).
+        if (given is null && !CarriesFloor(loaded.Value?.Model ?? model, loaded.Value?.MemberPieces, m))
+            return (null, string.Empty);
         if ((given ?? FloorMass(loaded.Value?.Model ?? model, loaded.Value?.MemberPieces, m, b)) is not { } mass)
             return (null, "sem carga vertical na viga nos casos permanentes e variáveis (carga em laje de cascas não chega à barra); informe a massa do piso no critério.");
         if (Profile(m.Section) is not var (profile, _) || profile.Shape != ProfileShape.ParallelFlangeI || m.Section.AxisOnLocalY == SectionAxis.Y
@@ -2432,6 +2479,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// distribuídas na barra (e nos trechos dela no modelo de análise) e do peso próprio, com os casos permanentes inteiros
     /// e os variáveis a 0,1, dividida pela distância entre vigas e por g. Nula sem carga.
     /// </summary>
+    /// <summary>A barra (ou um trecho dela no modelo de análise) tem carga vertical distribuída em algum caso.</summary>
+    private static bool CarriesFloor(StructuralModel model, IReadOnlyDictionary<int, IReadOnlyList<Reacao.Core.Preprocessing.MemberPiece>>? pieces, Member m)
+    {
+        var ids = pieces is not null && pieces.TryGetValue(m.Id, out var list) ? list.Select(p => p.MemberId).Append(m.Id).ToHashSet() : [m.Id];
+        return model.LoadCases.Any(c => c.UniformLoads.Any(l => ids.Contains(l.Member.Id) && l.Direction == LoadDirection.GlobalZ && l.Value != 0)
+            || c.DistributedLoads.Any(l => ids.Contains(l.Member.Id) && l.Direction == LoadDirection.GlobalZ && (l.StartValue != 0 || l.EndValue != 0)));
+    }
+
     internal static double? FloorMass(StructuralModel model, IReadOnlyDictionary<int, IReadOnlyList<Reacao.Core.Preprocessing.MemberPiece>>? pieces, Member m, double spacing)
     {
         var ids = pieces is not null && pieces.TryGetValue(m.Id, out var list) ? list.Select(p => p.MemberId).Append(m.Id).ToHashSet() : [m.Id];

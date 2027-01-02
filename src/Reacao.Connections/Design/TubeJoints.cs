@@ -43,14 +43,14 @@ public static class TubeJoints
     /// <summary>
     /// Todos os nós soldados de tubo do modelo com as seções de agora: os que já estão em
     /// <see cref="StructuralModel.Connections"/> e os que o gerador faria nos nós ainda sem ligação. Com
-    /// <paramref name="remedies"/>, os que reprovam trazem as saídas que passam.
+    /// <paramref name="remedies"/>, os que reprovam trazem as saídas que passam. Com <paramref name="nodes"/>, só esses nós.
     /// </summary>
-    public static IReadOnlyList<TubeJointResult> Check(StructuralModel model, IDesignForces forces, bool remedies = true)
+    public static IReadOnlyList<TubeJointResult> Check(StructuralModel model, IDesignForces forces, bool remedies = true, IReadOnlySet<int>? nodes = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
         static bool Joint(SteelConnection c) => c is GenericConnection { Template: nameof(BracingTemplates.TubeJoint) };
-        var joints = model.Connections.Where(Joint).Concat(BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections.Where(Joint))
+        var joints = model.Connections.Where(c => Joint(c) && nodes?.Contains(c.Node) != false).Concat(BracingTemplates.Generate(model, new ConnectionPreference(), forces, nodes: nodes, gussets: false).Connections.Where(Joint))
             .Cast<GenericConnection>().ToList();
         var results = new List<TubeJointResult>();
         foreach (var c in joints)
@@ -146,13 +146,16 @@ public static class TubeJoints
     internal static IEnumerable<(CatalogProfile Profile, BraceSection Section)> Thicker(Member tube)
     {
         if (BracingDesign.Section(tube) is not { Tube: true } cs || tube.Section.Profile is not { } reference
-            || ProfileCatalogs.WithUser.FirstOrDefault(x => x.Name == reference.Catalog) is not { } catalog)
+            || ProfileCatalogs.WithUser.FirstOrDefault(x => x.Name == reference.Catalog) is not { } catalog || !catalog.TryFind(reference.Designation, out var own))
         {
             return [];
         }
 
         var round = cs.Shape == BraceShape.CircularTube;
+        // As medidas de fora antes de montar a seção: o gerador chama isto a cada cartela que reprova, e montar o catálogo inteiro
+        // levava minutos no galpão de 10 × 20 m.
         return catalog.Profiles
+            .Where(p => p.Shape == own.Shape && Math.Abs(p.Properties.Width - own.Properties.Width) < 1e-6 && Math.Abs(p.Properties.Height - own.Properties.Height) < 1e-6)
             .Select(p => (Profile: p, Section: BracingDesign.Section(new Member(tube.Id, tube.Start, tube.End, p.ToCoreSection(), tube.Material) { Design = tube.Design })))
             .Where(x => x.Section is { } s && s.Shape == cs.Shape && Math.Abs(s.Width - cs.Width) < 1e-6
                 && (round || Math.Abs(BracingTemplates.Breadth(s) - BracingTemplates.Breadth(cs)) < 1e-6) && s.Thickness > cs.Thickness + 1e-9)

@@ -178,13 +178,16 @@ public static partial class ProjectMemorial
         if (checkedOnes.Count > 0)
         {
             (string Label, double Hi)[] bands = [("até 25 %", 0.25), ("25 a 50 %", 0.5), ("50 a 75 %", 0.75), ("75 a 90 %", 0.9), ("90 a 100 %", 1.0), ("acima de 100 %", double.PositiveInfinity)];
-            var groups = checkedOnes.GroupBy(e => e.Group).ToList();
+            // O não verificado fica fora das faixas: com 1,58 numa conta parcial, a faixa "acima de 100 %" contava 24 peças e o
+            // quadro "não atendem" 23 (Beachlife, 01/01/2027); ele já está na situação dos elementos.
+            var banded = checkedOnes.Where(e => e.Status != CheckStatus.NotChecked).ToList();
+            var groups = banded.GroupBy(e => e.Group).ToList();
             tables.Add(new MemorialTable("Elementos por faixa de aproveitamento", ["Faixa", .. groups.Select(g => g.Key)],
                 bands.Select((b, i) => (IReadOnlyList<string>)[b.Label, .. groups.Select(g => g.Count(e =>
                     e.Governing!.Utilization <= b.Hi && (i == 0 || e.Governing!.Utilization > bands[i - 1].Hi)).ToString(PtBr))]).ToList())
             {
                 // Em vermelho só com peça acima de 100 %.
-                Failing = checkedOnes.Any(e => e.Governing!.Utilization > 1.0) ? new HashSet<int> { bands.Length - 1 } : new HashSet<int>(),
+                Failing = banded.Any(e => e.Governing!.Utilization > 1.0) ? new HashSet<int> { bands.Length - 1 } : new HashSet<int>(),
             });
 
             // O mais solicitado de cada perfil (barras) e de cada grupo sem perfil (ligações, fundações, lajes).
@@ -234,7 +237,9 @@ public static partial class ProjectMemorial
         var anyFail = elements.Any(e => e.Status == CheckStatus.Fails) || chapterFails.Count > 0;
         var chapterPending = (chapters ?? []).Where(c => c.Paragraphs.Any(p => p.StartsWith("Pendência", StringComparison.Ordinal)) || c.Tables.Any(t => t.Pending.Count > 0)).Select(c => $"\"{c.Title}\"").ToList();
         var notChecked = elements.Count(e => e.Status == CheckStatus.NotChecked);
-        text.Add("Conclusão: " + (incomplete is not null ? (incomplete.StartsWith("Nada foi verificado", StringComparison.Ordinal) ? incomplete : "a verificação não está completa. " + incomplete)
+        // Verificação incompleta não esconde o que já reprova: quem lê só "gere as combinações de novo" acha que basta isso.
+        text.Add("Conclusão: " + (incomplete is not null ? (incomplete.StartsWith("Nada foi verificado", StringComparison.Ordinal) ? incomplete : "a verificação não está completa. " + incomplete
+                + (anyFail ? " E, com as combinações de agora, já há itens que não atendem (em vermelho no quadro de aproveitamentos ou nos capítulos citados acima)." : ""))
             : checkedOnes.Count == 0 ? "nenhum elemento foi verificado."
             : anyFail ? "há itens que não atendem (em vermelho no quadro de aproveitamentos ou nos capítulos citados acima); o projeto precisa ser revisto."
             : notChecked > 0 ? $"os elementos verificados atendem; {notChecked} elemento(s) ficaram sem verificação."

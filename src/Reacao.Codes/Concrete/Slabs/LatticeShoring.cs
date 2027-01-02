@@ -53,10 +53,7 @@ public static class LatticeShoring
     public static LatticeShoringResult Design(LatticeGirder girder, SlabSystem system, double span, double unitWeight = 25)
     {
         var (s, bw, h, hf) = (system.RibSpacing!.Value, system.RibWidth!.Value, system.TotalHeight!.Value, system.Topping!.Value);
-        // Enchimento pelo volume cheio (NBR 6120:2019, Tabela 1, blocos vazados); EPS não pesa.
-        var filler = system.Filler is { } name && SlabCatalog.Embedded.Find(name) is FillerBlock block
-            ? block.Material switch { "ceramico" => 12.0, "concreto" => 14.0, _ => 0.0 } : 0;
-        var g = (unitWeight * (s * hf + bw * (h - hf)) + filler * (s - bw) * (h - hf)) / s;
+        var g = unitWeight * (s * hf + bw * (h - hf)) / s + (SlabTypeDesign.FillerWeight(system) ?? 0);
         return Design(girder, s, g, span);
     }
 
