@@ -2352,7 +2352,7 @@ public static partial class BracingTemplates
             {
                 var (cs, ps) = (BracingDesign.Footprint(lower)!, BracingDesign.Section(upper)!);
                 var f = forces is null ? null : TubeBaseDesign.Governing(forces, upper, node.Id);
-                var layout = TubeCapDesign.Size(cs, ps, f?.Tension ?? 0, f?.Shear ?? 0);
+                var layout = TubeCapDesign.Size(cs, ps, f?.Tension ?? 0, f?.Compression ?? 0, f?.Shear ?? 0);
                 created.Add(TubeCap(model, next, node.Id, lower.Id, upper.Id, layout));
                 keys[next++] = $"topo-tubo|{lower.Section.Name}|{upper.Section.Name}|{layout}";
                 existing.Add((node.Id, upper.Id));

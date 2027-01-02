@@ -733,4 +733,28 @@ public class TubeTrussTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
             [new SectionForces(0, -100, 0, 0, 0, 4, 0), new SectionForces(1, -100, 0, 0, 0, 4, 0)];
     }
+
+    /// <summary>
+    /// Chapa de topo do montante: faixas engastadas entre as paredes (à mão). Tubo de 100 × 4 sobre tubo de 200 × 8, chapa de
+    /// 12,5 mm: m = 100 − 8 − 50 = 42 mm, q = t_p²·f_y/(2·m) = 465 kN/m, 4 lados de 96 mm, N_Rd = 465·0,384/1,10 = 162 kN.
+    /// Paredes que coincidem passam a força pelo escoamento delas.
+    /// </summary>
+    [Fact]
+    public void Chapa_de_topo_do_montante_leva_a_forca_pela_flexao()
+    {
+        static BraceSection Box(double b, double t) => new(BraceShape.RectangularTube, 4 * t * (b - t), b, t, 0, b);
+        const double plate = 0.0125, fy = 250e3;
+        var expected = plate * plate * fy / (2 * 0.042) * 4 * 0.096 / 1.10;
+        Assert.Equal(expected, TubeCapDesign.TransferResistance(Box(0.2, 0.008), Box(0.1, 0.004), plate), 0.01 * expected);
+        Assert.Equal(4 * 0.096 * 0.004 * fy / 1.10, TubeCapDesign.TransferResistance(Box(0.1, 0.004), Box(0.1, 0.004), plate), 0.01 * 350);
+
+        // Pilar I: as paredes do tubo cruzam a alma ou ficam ao lado dela; a chapa mais grossa leva mais.
+        var column = new BraceSection(BraceShape.ISection, 0.005, 0.3, 0.006, 0, 0.1, 0.009);
+        Assert.True(TubeCapDesign.TransferResistance(column, Box(0.1, 0.004), 0.019) > TubeCapDesign.TransferResistance(column, Box(0.1, 0.004), plate));
+
+        var l = new TubeCapLayout(0.23, plate, 0.006, 0.006);
+        Assert.True(TubeCapDesign.Check(Box(0.2, 0.008), Box(0.1, 0.004), l, 0, 0.95 * expected, 0).Verdict!.Ok);
+        Assert.False(TubeCapDesign.Check(Box(0.2, 0.008), Box(0.1, 0.004), l, 0, 1.05 * expected, 0).Verdict!.Ok);
+        Assert.True(TubeCapDesign.Size(Box(0.2, 0.008), Box(0.1, 0.004), 0, 1.05 * expected, 0).Plate > plate);
+    }
 }

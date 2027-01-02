@@ -2410,7 +2410,7 @@ public static class BracingDesign
             if (BracingTemplates.ReadTubeCap(model, c) is { } cap)
             {
                 var f = TubeBaseDesign.Governing(forces, cap.Post, c.Node);
-                return (f.Combination.Length > 0 ? f.Combination : null, TubeCapDesign.Check(Footprint(cap.Column)!, Section(cap.Post)!, cap.Layout, f.Tension, f.Shear, c.Id), null);
+                return (f.Combination.Length > 0 ? f.Combination : null, TubeCapDesign.Check(Footprint(cap.Column)!, Section(cap.Post)!, cap.Layout, f.Tension, f.Compression, f.Shear, c.Id), null);
             }
 
             if (BracingTemplates.ReadTubeJoint(model, c) is { } joint)
