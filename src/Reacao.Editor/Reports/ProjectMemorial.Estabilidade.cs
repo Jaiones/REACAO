@@ -31,10 +31,10 @@ public static partial class ProjectMemorial
         static double Value(string b2, string gz) =>
             double.TryParse(b2 == "—" ? gz : b2, System.Globalization.NumberStyles.Float, PtBr, out var v) ? v : double.NaN;
         // Os pavimentos de cada combinação e direção saem em paralelo (uma por vez levava ~4 s no prédio de 8 pavimentos).
-        var storeys = new[] { StoreyBuilder.For(model, 0), StoreyBuilder.For(model, 1) };
+        var storeys = new[] { StoreyBuilder.For(set, 0), StoreyBuilder.For(set, 1) };
         var built = forces.Combinations.Where(c => c.Ultimate && states.ContainsKey(c.Name))
             .SelectMany(c => new[] { 0, 1 }.Select(axis => (c, axis))).AsParallel().AsOrdered()
-            .Select(p => (p.c, p.axis, Input: storeys[p.axis](states[p.c.Name]))).ToList();
+            .Select(p => (p.c, p.axis, Input: storeys[p.axis](p.c.Name, states[p.c.Name]))).ToList();
         foreach (var group in built.GroupBy(b => b.c))
         {
             var c = group.Key;
@@ -70,6 +70,8 @@ public static partial class ProjectMemorial
                     if (drifts.Count > 0)
                     {
                         var r = GlobalStability.Sway(drifts, set.Sway is not null);
+                        if (drifts.Any(d => d.SecondOrderDrift is not null))
+                            notes.Add("B2: razão u₂/u₁ medida entre a P-Delta e a 1ª ordem (NBR 8800, 4.10.4.8).");
                         (b2, sway) = (N(r.B2.Max(), "0.000"), r.Class switch
                         {
                             SwayClass.Small => "pequena",

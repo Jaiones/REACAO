@@ -107,12 +107,12 @@ public sealed partial class GlobalStabilityViewModel : Document
                 var forces = new ResultDesignForces(set);
                 var states = set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
                 var cases = set.States.Where(s => s.Kind == ResultKind.Case && s.State is not null).ToDictionary(s => s.Name, s => s.State!);
-                var storeys = new[] { StoreyBuilder.For(model, 0), StoreyBuilder.For(model, 1) };
+                var storeys = new[] { StoreyBuilder.For(set, 0), StoreyBuilder.For(set, 1) };
                 foreach (var c in forces.Combinations.Where(c => c.Ultimate))
                 {
                     foreach (var axis in new[] { 0, 1 })
                     {
-                        if (storeys[axis](states[c.Name]) is { } input)
+                        if (storeys[axis](c.Name, states[c.Name]) is { } input)
                             list.Add(RowOf(c.Name, axis == 0 ? "X" : "Y", input, StoreyBuilder.CharacteristicVerticalLoad(model, input, c.Name, states[c.Name], cases), set.Sway is not null));
                     }
                 }

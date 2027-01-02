@@ -174,7 +174,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 var (vibration, why) = Vibration(model, loaded, member, model.EffectiveDesignOptions(member), piece?.Length ?? member.Length);
                 if (vibration is not null)
                     deflection.Add(new MemberCheck("nbr8800.vibracao", vibration.Title, vibration.Norm!, "frequente", (piece?.Length ?? member.Length) / 2, vibration.Verdict!.Utilization, vibration));
-                else
+                else if (why.Length > 0)
                     notes.Add(new(CriteriaIssueKind.Note, "VIBRACAO_NAO_VERIFICADA", $"Vibração do piso não verificada: {why}", Nbr8800.Ref("Anexo I")));
             }
             return result with { Checks = result.Checks.Concat(local).Concat(deflection).ToList(), Notes = notes };
@@ -2442,6 +2442,10 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (Get(CompositeBeamKeys.SlabThickness) is not { } tc || Get(CompositeBeamKeys.BeamSpacing) is not { } b || Get(VibrationKeys.FloorWidth) is not { } width)
             return (null, "informe nos critérios a espessura da laje e a distância entre as vigas (viga mista) e a largura do piso.");
         var given = Get(VibrationKeys.FloorMass);
+        // Viga sem carga distribuída (a principal que recebe as secundárias nos nós): o modo das vigas secundárias do Anexo I
+        // não se aplica a ela. A massa saía só do peso próprio e a vibração reprovava todo W (1443 % no W 610 x 217,0).
+        if (given is null && !CarriesFloor(loaded.Value?.Model ?? model, loaded.Value?.MemberPieces, m))
+            return (null, string.Empty);
         if ((given ?? FloorMass(loaded.Value?.Model ?? model, loaded.Value?.MemberPieces, m, b)) is not { } mass)
             return (null, "sem carga vertical na viga nos casos permanentes e variáveis (carga em laje de cascas não chega à barra); informe a massa do piso no critério.");
         if (Profile(m.Section) is not var (profile, _) || profile.Shape != ProfileShape.ParallelFlangeI || m.Section.AxisOnLocalY == SectionAxis.Y
@@ -2463,6 +2467,14 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// distribuídas na barra (e nos trechos dela no modelo de análise) e do peso próprio, com os casos permanentes inteiros
     /// e os variáveis a 0,1, dividida pela distância entre vigas e por g. Nula sem carga.
     /// </summary>
+    /// <summary>A barra (ou um trecho dela no modelo de análise) tem carga vertical distribuída em algum caso.</summary>
+    private static bool CarriesFloor(StructuralModel model, IReadOnlyDictionary<int, IReadOnlyList<Reacao.Core.Preprocessing.MemberPiece>>? pieces, Member m)
+    {
+        var ids = pieces is not null && pieces.TryGetValue(m.Id, out var list) ? list.Select(p => p.MemberId).Append(m.Id).ToHashSet() : [m.Id];
+        return model.LoadCases.Any(c => c.UniformLoads.Any(l => ids.Contains(l.Member.Id) && l.Direction == LoadDirection.GlobalZ && l.Value != 0)
+            || c.DistributedLoads.Any(l => ids.Contains(l.Member.Id) && l.Direction == LoadDirection.GlobalZ && (l.StartValue != 0 || l.EndValue != 0)));
+    }
+
     internal static double? FloorMass(StructuralModel model, IReadOnlyDictionary<int, IReadOnlyList<Reacao.Core.Preprocessing.MemberPiece>>? pieces, Member m, double spacing)
     {
         var ids = pieces is not null && pieces.TryGetValue(m.Id, out var list) ? list.Select(p => p.MemberId).Append(m.Id).ToHashSet() : [m.Id];

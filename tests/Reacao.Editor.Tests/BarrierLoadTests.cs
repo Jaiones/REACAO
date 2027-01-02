@@ -66,11 +66,32 @@ public class BarrierLoadTests
     public void Assistant_takes_the_force_from_table_12()
     {
         var d = Balcony();
-        var change = Assert.Single(new BarrierLoadOp([3], "escadas-panoramicas").Describe(d));
+        var change = Assert.Single(new BarrierLoadOp([3], "escadas-panoramicas", CargaVertical: 0).Describe(d));
         Assert.Contains("2 kN/m para fora a 1.1 m", change.Depois);
         Assert.Contains("torção de 2.2 kN·m/m", change.Depois);
         Assert.Throws<ProposalException>(() => new BarrierLoadOp([3], "varanda").Describe(d));
         Assert.Throws<ProposalException>(() => new BarrierLoadOp([3]).Describe(d));
         Assert.Throws<ProposalException>(() => new BarrierLoadOp([9], Forca: 1).Describe(d));
+    }
+
+    /// <summary>
+    /// Sacada residencial (NBR 6120:2019, Tabela 10, nota de balcões e varandas): além da força horizontal, 2 kN/m verticais na
+    /// borda. Conta à mão na viga 3, de 4 m: 2 · 4 = 8 kN para baixo nas reações, com os 4 kN para fora e 4,4 kN·m de torção.
+    /// Sem a carga vertical informada, a proposta avisa.
+    /// </summary>
+    [Fact]
+    public void Balcony_edge_also_takes_the_vertical_line_load()
+    {
+        var d = Balcony();
+        Assert.Contains(new BarrierLoadOp([3], "areas-privativas").Describe(d), c => c.Alvo == "aviso" && c.Depois.Contains("2 kN/m vertical"));
+        var op = new BarrierLoadOp([3], "areas-privativas", CargaVertical: 2);
+        Assert.DoesNotContain(op.Describe(d), c => c.Alvo == "aviso");
+        var model = ModelBridge.ToModel(op.ToEdit(d).Apply(d));
+        var result = Reacao.Solver.LinearStaticAnalysis.Run(model, model.LoadCases.Single(x => x.Name == "Guarda-corpo"));
+        var r = result.Reactions.Where(x => x.NodeId is 3 or 4).ToList();
+        Assert.Equal(8.0, r.Sum(x => x.Fz), 6);
+        Assert.Equal(-4.0, r.Sum(x => x.Fy), 6);
+        Assert.Equal(4.4, r.Sum(x => x.Mx), 6);
+        Assert.Throws<ProposalException>(() => new BarrierLoadOp([3], "areas-privativas", CargaVertical: -1).Describe(d));
     }
 }

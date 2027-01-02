@@ -24,11 +24,16 @@ jobs:
         parte: [motor, aplicativo, galeria, longos, resto]
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read # a seção "## Resultados" da descrição
     env:
       motor: Reacao.Solver.Tests Reacao.Connections.Tests Reacao.Mcp.Tests
       aplicativo: Reacao.App.Tests
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # o commit de antes, para o passo "Resultados"
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -56,6 +61,26 @@ jobs:
       - name: Testes lentos
         if: always()
         run: sed -nE 's/^ *(Passed|Failed) (.*\[([2-9]|[1-9][0-9]+) m( .*)?\]).*$/::warning title=Teste com mais de 2 min::\2/p' test.log
+      # O que o PR muda no aproveitamento das peças (docs/vigia-de-resultados.md). Na parte "galeria", a mais curta. Mudança só passa
+      # explicada na descrição do PR; a descrição é lida na hora, então corrigi-la e repetir a parte que falhou basta.
+      - name: Resultados
+        if: matrix.parte == 'galeria' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          scripts/resultados.sh HEAD^1 | tee resultados.log && exit 0
+          grep -q '^Agora:' resultados.log || { echo '::error title=Resultados::A comparação não chegou a rodar; veja o erro no log desta parte.'; exit 1; }
+          { echo '### O que mudou nos resultados'; echo '```'; cat resultados.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # A lista vai na própria anotação (%0A é a quebra de linha dela); inteira, no resumo da execução.
+          lista=$(sed '1,/^Agora:/d' resultados.log | head -n 60 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')
+          if gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .body | grep -q '^## Resultados'; then
+            echo "::warning title=Resultados::O PR muda o aproveitamento de peças, com explicação na descrição.%0A$lista"
+          else
+            echo "::error title=Resultados::O PR muda o aproveitamento de peças:%0A${lista}%0ASe não era para mudar, corrija. Se é de propósito: 1) escreva na descrição do PR uma seção '## Resultados' com o que mudou e por quê; 2) repita só esta parte, sem commit novo, em 'Re-run failed jobs' ou com: gh api -X POST repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/rerun-failed-jobs%0AMais em docs/vigia-de-resultados.md."
+            exit 1
+          fi
       # Add-in do Revit (ADR 0180): fora da solução; aqui só compila contra as referências da API.
       - if: matrix.parte == 'resto'
         run: dotnet build src/Reacao.Revit -c Release
