@@ -70,6 +70,12 @@ public interface IDesignForces
     bool? SecondOrder => null;
 
     /// <summary>
+    /// Flecha imediata da barra na combinação de serviço com a grelha inteira recalculada pela rigidez fissurada das vigas de
+    /// concreto de <paramref name="document"/>, até convergir; nula quando a fonte não faz essa conta.
+    /// </summary>
+    CrackedDeflection? CrackedDeflection(StructuralModel document, int memberId, string combination) => null;
+
+    /// <summary>
     /// Pior B_2 das combinações últimas e a classe de deslocabilidade (NBR 8800:2024, 4.10.4), na análise linear; nulo
     /// sem pavimentos ou sem a informação. B_2 infinito: recusado em alguma combinação (instável em 1ª ordem).
     /// </summary>
@@ -92,6 +98,11 @@ public interface IDesignForces
     /// vale para a outra. Sem um cálculo por trás, a própria fonte.
     /// </summary>
     object Analysis => this;
+
+    /// <summary>
+    /// Esforços do pilar 1 na fundação, nos eixos a e b dela, como na verificação dela; nulo quando a fonte não tem reações de apoio.
+    /// </summary>
+    IReadOnlyList<Concrete.Foundations.FoundationLoad>? FoundationLoads(Reacao.Core.Model.StructuralModel model, Reacao.Core.Model.Foundation foundation) => null;
 
     /// <summary>
     /// Barras do vão em que <see cref="Deflection"/> é medida, em ordem de uma ponta à outra, com o comprimento de cada uma e se
@@ -126,6 +137,12 @@ public interface IDesignForces
     /// <see cref="Stations"/> (aí o Cb fica 1).
     /// </summary>
     SectionForces? ForcesAt(int memberId, string combination, double x) => null;
+
+    /// <summary>
+    /// Os mesmos esforços com a viga alavanca da fundação na altura dada (m), para experimentar sem calcular tudo de novo; nulo quando a
+    /// fonte não sabe refazer a parcela dela.
+    /// </summary>
+    IDesignForces? WithLeverHeight(int foundation, double height) => null;
 }
 
 /// <summary>
@@ -229,3 +246,6 @@ internal static class MemberChecksRunner
         }
     }
 }
+
+/// <summary>Flecha imediata da grelha fissurada (m), voltas do cálculo, se convergiu e a maior mudança de rigidez na última volta.</summary>
+public sealed record CrackedDeflection(double Value, int Iterations, bool Converged, double Change);

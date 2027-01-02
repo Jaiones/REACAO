@@ -539,7 +539,7 @@ internal sealed class LayeredPart : ElementPart
             var mean = new double[8];
             var area = _points.Sum(p => p.Weight);
             var forces = new double[8];
-            var d = new double[8, 8];
+            var d = kl is null ? null : new double[8, 8];
             double Homogeneous(int r, int c) => r < 6 && c < 6 ? _elastic[r, c] : r == c ? _shearRigidity : 0;
             for (var p = 0; p < _points.Length; p++)
             {
@@ -552,11 +552,14 @@ internal sealed class LayeredPart : ElementPart
                     {
                         mean[r] += elastic.Section[r, c] * strains[c] * weight / area;
                         forces[r] += (elastic.Section[r, c] - Homogeneous(r, c)) * strains[c];
-                        d[r, c] = elastic.Section[r, c] - (1 - 1e-7) * Homogeneous(r, c);
+                        if (d is not null)
+                        {
+                            d[r, c] = elastic.Section[r, c] - (1 - 1e-7) * Homogeneous(r, c);
+                        }
                     }
                 }
 
-                if (kl is not null)
+                if (d is not null)
                 {
                     AddPoint(WithShear(b, shear!), weight, forces, d, fl, kl);
                     continue;

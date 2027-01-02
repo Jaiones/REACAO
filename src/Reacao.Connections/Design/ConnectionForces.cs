@@ -68,6 +68,7 @@ public static class ConnectionForces
 
         var ultimate = forces.Combinations.Where(x => x.Ultimate).Select(x => x.Name).ToList();
         var result = new List<MemberEndForces>();
+        var carried = Carried(model, c);
         foreach (var id in new[] { c.SupportedMember, c.SupportingMember }.Distinct().Order())
         {
             var m = model.Members.FirstOrDefault(x => x.Id == id);
@@ -89,7 +90,8 @@ public static class ConnectionForces
                 continue;
             }
 
-            result.AddRange(Filter(c.SupportingMember == 0 ? AtSupport(model, forces, m, c.Node) : ultimate.Select(name => End(forces, m, c.Node, name)).OfType<MemberEndForces>().ToList(),
+            result.AddRange(Filter(c.SupportingMember == 0 ? AtSupport(model, forces, m, c.Node)
+                : ultimate.Select(name => End(forces, m, c.Node, name) is { } end ? id == c.SupportedMember ? Plus(model, forces, m, c.Node, end, carried) : end : null).OfType<MemberEndForces>().ToList(),
                 filter, fraction, minimum));
         }
 
@@ -109,10 +111,6 @@ public static class ConnectionForces
         var based = model.Connections.Where(c => c.Node == node && c.SupportingMember == 0).Select(c => c.SupportedMember).ToHashSet();
         var others = model.Members.Where(m => m.Id != column.Id && (m.Start.Id == node || m.End.Id == node)
             && m.Material.Kind is MaterialKind.Steel or MaterialKind.Unspecified && !based.Contains(m.Id)).ToList();
-        var r = column.LocalAxes();
-        Vector3 Axis(int i) => new(r[i, 0], r[i, 1], r[i, 2]);
-        var (x, y, z) = (Axis(0), Axis(1), Axis(2));
-        var sign = column.Start.Id == node ? 1 : -1;
         var result = new List<MemberEndForces>();
         var segments = Segments(model, column, node);
         foreach (var name in forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name))
@@ -122,18 +120,7 @@ public static class ConnectionForces
                 continue;
             }
 
-            var f = own.Forces;
-            foreach (var e in others.Select(m => End(forces, m, node, name)).OfType<MemberEndForces>())
-            {
-                // Inverso de ConnectionFem.At: (N, −Vy, −Vz) e (T, −My, Mz) no nó inicial, o oposto no final.
-                var load = ConnectionFem.At(model, node, e);
-                var (p, m) = (load.Force * sign, load.Moment * sign);
-                f = f with
-                {
-                    N = f.N + Vector3.Dot(p, x), Vy = f.Vy - Vector3.Dot(p, y), Vz = f.Vz - Vector3.Dot(p, z),
-                    T = f.T + Vector3.Dot(m, x), My = f.My - Vector3.Dot(m, y), Mz = f.Mz + Vector3.Dot(m, z),
-                };
-            }
+            var f = Plus(model, forces, column, node, own, others).Forces;
 
             // Cada trecho do pilar aplica menos que o de baixo: a diferença entrou no nó entre os dois.
             var feet = new List<(double, Vector3)>();
@@ -151,6 +138,62 @@ public static class ConnectionForces
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// As barras presas na própria viga no nó (diagonal com a cartela soldada na viga, barra redonda que fura a alma dela):
+    /// a força delas entra na viga e passa ao apoio pela ligação da viga, somada à da ponta. Vazio na emenda e na base.
+    /// </summary>
+    /// <remarks>shortcut: um nível só (a barra presa numa barra presa na viga não soma); descer a cadeia se aparecer um caso.</remarks>
+    internal static IReadOnlyList<Member> Carried(StructuralModel model, SteelConnection c)
+    {
+        if (c.SupportingMember == 0 || c is SpliceConnection || model.Members.FirstOrDefault(m => m.Id == c.SupportedMember) is not { } beam)
+        {
+            return [];
+        }
+
+        var ids = model.Connections.Where(x => x.Node == c.Node && x.Id != c.Id && x.SupportingMember == beam.Id && x is not SpliceConnection)
+            .SelectMany(x => new[] { x.SupportedMember }.Concat((x as GenericConnection)?.OtherMembers ?? []))
+            .Where(id => id != beam.Id && id != c.SupportingMember).ToHashSet();
+        if (ids.Count > 0)
+        {
+            // A terça ainda sem ligação apoia na viga e equilibra a diagonal da cobertura: sem ela, a diagonal puxaria a viga de lado.
+            ids.UnionWith(model.Members.Where(m => m.Design?.Role == MemberRole.Purlin && (m.Start.Id == c.Node || m.End.Id == c.Node)
+                && !model.Connections.Any(x => x.Node == c.Node && (x.SupportedMember == m.Id || (x as GenericConnection)?.OtherMembers?.Contains(m.Id) == true))).Select(m => m.Id));
+        }
+
+        var own = (beam.EndPoint - beam.StartPoint).Normalized();
+        // A continuação da viga do outro lado do nó tem a ligação dela.
+        return ids.Count == 0 ? [] : [.. model.Members.Where(m => ids.Contains(m.Id) && (m.Start.Id == c.Node || m.End.Id == c.Node)
+            && Math.Abs(Vector3.Dot((m.EndPoint - m.StartPoint).Normalized(), own)) < 0.99)];
+    }
+
+    /// <summary>A ponta de <paramref name="m"/> com a força e o momento de <paramref name="others"/> no nó, nos eixos locais e sinais dela.</summary>
+    private static MemberEndForces Plus(StructuralModel model, IDesignForces forces, Member m, int node, MemberEndForces own, IReadOnlyList<Member> others)
+    {
+        if (others.Count == 0)
+        {
+            return own;
+        }
+
+        var r = m.LocalAxes();
+        Vector3 Axis(int i) => new(r[i, 0], r[i, 1], r[i, 2]);
+        var (x, y, z) = (Axis(0), Axis(1), Axis(2));
+        var sign = m.Start.Id == node ? 1 : -1;
+        var f = own.Forces;
+        foreach (var e in others.Select(o => End(forces, o, node, own.Combination)).OfType<MemberEndForces>())
+        {
+            // Inverso de ConnectionFem.At: (N, −Vy, −Vz) e (T, −My, Mz) no nó inicial, o oposto no final.
+            var load = ConnectionFem.At(model, node, e);
+            var (p, q) = (load.Force * sign, load.Moment * sign);
+            f = f with
+            {
+                N = f.N + Vector3.Dot(p, x), Vy = f.Vy - Vector3.Dot(p, y), Vz = f.Vz - Vector3.Dot(p, z),
+                T = f.T + Vector3.Dot(q, x), My = f.My - Vector3.Dot(q, y), Mz = f.Mz + Vector3.Dot(q, z),
+            };
+        }
+
+        return own with { Forces = f };
     }
 
     /// <summary>O pilar e os trechos em linha acima dele que começam até duas alturas do perfil (ou 0,3 m) do nó, com a altura de cada um.</summary>

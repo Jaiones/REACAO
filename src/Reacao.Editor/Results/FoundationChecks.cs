@@ -360,13 +360,15 @@ public static class FoundationChecks
     /// <exception cref="KeyNotFoundException">O nó não tem apoio.</exception>
     public static SupportReaction Reaction(ResultSet set, IResultState state, string combination, int node) => LeverFrames.Of(set).Reaction(state, combination, node);
 
-    private static Func<int, IReadOnlyList<FoundationLoad>> Loads(StructuralModel model, Foundation f, ResultSet set, ResultDesignForces forces)
+    internal static Func<int, IReadOnlyList<FoundationLoad>> Loads(StructuralModel model, Foundation f, ResultSet set, ResultDesignForces forces)
     {
         var increase = Criteria(model.DesignCriteria).WindSoilIncrease;
         var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
         // Os esforços do nó nos eixos do modelo, para as sapatas de divisa que se apoiam nesta fundação.
         IReadOnlyList<FoundationLoad> Raw(int node) => At(node, (_, n, ma, mb) => (ma, mb), 1, 0);
-        return node => WithLevers(model, f, node, At(node, (at, n, ma, mb) => AtCenter(f, node, at, set.Model, n, ma, mb), cos, sin), Raw);
+        // O dimensionamento verifica dezenas de tamanhos com os mesmos esforços: cada nó é lido uma vez.
+        var known = new System.Collections.Concurrent.ConcurrentDictionary<int, IReadOnlyList<FoundationLoad>>();
+        return node => known.GetOrAdd(node, _ => WithLevers(model, f, node, At(node, (at, n, ma, mb) => AtCenter(f, node, at, set.Model, n, ma, mb), cos, sin), Raw));
 
         IReadOnlyList<FoundationLoad> At(int node, Func<(double X, double Y), double, double, double, (double Ma, double Mb)> center, double cos, double sin)
         {

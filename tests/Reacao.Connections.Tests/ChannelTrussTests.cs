@@ -324,8 +324,8 @@ public class ChannelTrussTests
         }
 
         var results = ConnectionChecks.Run(model, forces);
-        // Mais em pé (1 m para 0,5), a cartela entre as abas não cresce até os 45 kN de 6.1.5.2: a solda reprova (1,19), e só ela.
-        Assert.All(results, r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok == rise < 1, r.Problem ?? string.Join(" | ", r.Trail!.All().Where(x => x.Verdict is { Ok: false }).Select(x => $"{x.Title} {x.Verdict!.Utilization:0.00}"))));
+        // Mais em pé (1 m para 0,5), a cartela entre as abas não cresce até os 45 kN de 6.1.5.2 (a solda dava 1,19): cresce a perna do filete.
+        Assert.All(results, r => Assert.True(r.Problem is null && r.Trail!.Verdict!.Ok, r.Problem ?? string.Join(" | ", r.Trail!.All().Where(x => x.Verdict is { Ok: false }).Select(x => $"{x.Title} {x.Verdict!.Utilization:0.00}"))));
         // Cartela aparada: o centro da solda sai da linha da diagonal, e a solda leva N·e. Solda tratada como linha (método
         // elástico: Blodgett, Design of Welded Structures, 1966, 7.4; Salmon, Johnson e Malhas, Steel Structures, 5ª ed., 5.17):
         // cada um dos dois cordões de comprimento L leva M/2 com W = L²/6, pico 3·M/L² por metro, somado ao N/(2·L) da normal;

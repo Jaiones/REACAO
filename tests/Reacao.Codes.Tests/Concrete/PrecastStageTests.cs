@@ -146,6 +146,33 @@ public sealed class PrecastStageTests
     }
 
     [Fact]
+    public void Loose_piece_follows_the_geometric_limits_of_6_1_6()
+    {
+        // Peça de 30 × 40 em 6 m: 6/0,3 = 20 e 6·0,4/0,3² = 27, longe dos limites; a laje e a capa não contam.
+        Assert.DoesNotContain(Check(Beam(0, 0, false, Height)).Notes, n => n.Id == "PECA_SOLTA_ESTABILIDADE");
+
+        // Seção 12 × 60 em 8 m, pré-moldada sem capa: 8/0,12 = 66,7 e 8·0,6/0,12² = 333. Moldada no local, a conta não se aplica.
+        IEnumerable<CriteriaIssue> Thin(MaterialKind kind)
+        {
+            var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial() with { Kind = kind };
+            var m = new StructuralModel();
+            var (a, e) = (m.AddNode(1, 0, 0, 3), m.AddNode(2, 8, 0, 3));
+            m.AddMember(new Member(1, a, e, new RectangleSection(0.12, 0.6).ToCoreSection(), c30) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            m.AddSupport(Support.Pinned(a));
+            m.AddSupport(Support.Pinned(e));
+            var pp = m.AddLoadCase(new LoadCase("PP", true));
+            foreach (var (name, kindOf) in new[] { ("ELU", CombinationKind.UltimateNormal), ("QP", CombinationKind.ServiceQuasiPermanent), ("FREQ", CombinationKind.ServiceFrequent) })
+                m.AddCombination(new LoadCombination(name, [(pp, 1.0)]) { Kind = kindOf });
+            return new ConcreteMemberDesigner().Check(m, new Uniform(m, 0, 0)).Single().Notes;
+        }
+
+        var note = Assert.Single(Thin(MaterialKind.PrecastConcrete), n => n.Id == "PECA_SOLTA_ESTABILIDADE");
+        Assert.Contains("L/bf = 67", note.Message);
+        Assert.Contains("L·h/bf² = 333", note.Message);
+        Assert.DoesNotContain(Thin(MaterialKind.CastInPlaceConcrete), n => n.Id == "PECA_SOLTA_ESTABILIDADE");
+    }
+
+    [Fact]
     public void Table_10_of_NBR_9062_and_its_inverse()
     {
         var concrete = new ConcreteDesignParameters(25);

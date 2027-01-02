@@ -328,15 +328,10 @@ public sealed partial class ConcreteMemberDesigner
             var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), asCalc, bars.Area);
             var room = f.H - f.Cover - MeshHeight(f);
             yield return new DetailingCheck("ANCORAGEM_FUNDACAO", "Altura da fundação para ancorar as esperas do pilar (barras retas, das malhas ao topo)"
-                    + (room >= need - 1e-9 ? "" : $": a fundação {f.Id} tem {100 * f.H:0} cm e com estas barras ancora com {100 * HeightToAnchor(f, need + MeshHeight(f)):0} cm; ou use no pilar barras mais finas ou em maior número, ou uma seção maior" + (Lever(f, foot.Id) is { } lever ? $". {lever}" : "")),
+                    + (room >= need - 1e-9 ? "" : $": a fundação {f.Id} tem {100 * f.H:0} cm e com estas barras ancora com {100 * HeightToAnchor(f, need + MeshHeight(f)):0} cm"),
                 f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5", need, room, "m", room >= need - 1e-9);
         }
     }
-
-    // O pilar de divisa engastado na viga alavanca leva momento dela: com a viga mais rígida, o nó gira menos e o momento cai.
-    private static string? Lever(Foundation f, int node) => f is { Kind: FoundationKind.EdgeFooting, LeverBeam: { } beam } && f.Columns[0].Node == node
-        ? $"Parte do momento deste pilar vem da viga alavanca ({100 * beam.Width:0} × {100 * beam.Height:0} cm): uma viga mais alta gira menos e costuma aliviar o pilar"
-        : null;
 
     // Aço a mais que se aceita para ter menos barras: poucas barras grossas pedem menos ganchos e estribos mais espaçados.
     private const double FewerBarsWorth = 1.10;
@@ -694,7 +689,7 @@ public sealed partial class ConcreteMemberDesigner
         // Fundações: volume (tronco de pirâmide na piramidal), fôrma das faces laterais até h0 e as mesmas barras que vão para o Revit (sem as esperas,
         // que são do pilar).
         var foundations = model.Foundations.OrderBy(f => f.Id).Select(f => new ConcreteElementQuantity(f.Id, FoundationVolume(model, f),
-            2 * (f.A + f.B) * (f.IsSloped ? f.EdgeHeight!.Value : f.H) + LeverExcess(model, f).Formwork, FoundationRebars(model, f.Id) is { } r ? ScheduleOf(r) : [])).ToList();
+            2 * (f.A + f.B) * (f.IsSloped ? f.EdgeHeight!.Value : f.H) + LeverExcess(model, f).Formwork, FoundationRebars(model, f.Id, forces, starters: false) is { } r ? ScheduleOf(r) : [])).ToList();
 
         // Paredes: fôrma nas duas faces.
         var walls = model.Plates.Where(p => p.Kind == PlateKind.Wall && IsConcrete(p.Material)).OrderBy(p => p.Id).Select(p =>

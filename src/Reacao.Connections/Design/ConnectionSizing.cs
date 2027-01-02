@@ -27,8 +27,8 @@ public static class ConnectionSizing
             _ => ConnectionDefaults.ShearPlate(model, id, node, supportingMember, supportedMember, face),
         };
 
-    /// <summary>A primeira ligação da escada que passa na cortante (kN), na ordem dos tipos dados.</summary>
-    public static SteelConnection Size(StructuralModel model, IReadOnlyList<SteelConnection> kinds, double shear)
+    /// <summary>A primeira ligação da escada que passa na cortante e na normal (kN; a normal só a chapa de cisalhamento lê), na ordem dos tipos dados.</summary>
+    public static SteelConnection Size(StructuralModel model, IReadOnlyList<SteelConnection> kinds, double shear, double axial = 0)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(kinds);
@@ -36,7 +36,7 @@ public static class ConnectionSizing
         var lowest = double.MaxValue;
         foreach (var c in kinds.SelectMany(Ladder))
         {
-            var (trail, _) = ConnectionChecks.Check(model, c, shear);
+            var (trail, _) = ConnectionChecks.Check(model, c, shear, axial);
             if (trail?.Verdict is not { } verdict)
             {
                 continue;
@@ -57,7 +57,7 @@ public static class ConnectionSizing
         // cantoneira couber na alma (até 0,8 da altura livre entre as mesas).
         if (best is not null && kinds.Count > 0 && Taller(model, best) is { } taller)
         {
-            return Size(model, [taller], shear) is var t && ConnectionChecks.Check(model, t, shear).Trail?.Verdict is { } v && v.Utilization < lowest ? t : best;
+            return Size(model, [taller], shear, axial) is var t && ConnectionChecks.Check(model, t, shear, axial).Trail?.Verdict is { } v && v.Utilization < lowest ? t : best;
         }
 
         return best ?? kinds[0];
@@ -72,13 +72,16 @@ public static class ConnectionSizing
             return null;
         }
 
-        bool Fits(BoltGroup g) => g.Rows * g.Pitch + 2 * g.EdgeDistance <= 0.8 * (d - 2 * tf) + 1e-9;
+        // Não cabendo com o passo de partida (70 mm), a 60 mm: 3·d_b até o parafuso de 20 mm e 2,7·d_b até o de 22 mm.
+        BoltGroup? More(BoltGroup g) => new[] { g.Pitch, 0.060 }.Where(p => p <= g.Pitch && g.Rows * p + 2 * g.EdgeDistance <= 0.8 * (d - 2 * tf) + 1e-9)
+            .Select(p => g with { Rows = g.Rows + 1, Pitch = p }).FirstOrDefault();
+        static double Height(BoltGroup g) => (g.Rows - 1) * g.Pitch + 2 * g.EdgeDistance;
         return c switch
         {
-            ShearPlateConnection p when Fits(p.Bolts) => new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
-                p.Plate with { Height = p.Plate.Height + p.Bolts.Pitch }, p.Bolts with { Rows = p.Bolts.Rows + 1 }, p.Weld with { Length = p.Weld.Length + p.Bolts.Pitch }),
-            DoubleAngleConnection a when Fits(a.BeamBolts) => new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
-                a.Angles with { Length = a.Angles.Length + a.BeamBolts.Pitch }, a.BeamBolts with { Rows = a.BeamBolts.Rows + 1 }, a.SupportBolts with { Rows = a.SupportBolts.Rows + 1 }),
+            ShearPlateConnection p when More(p.Bolts) is { } g => new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                p.Plate with { Height = Height(g) }, g, p.Weld with { Length = Height(g) }),
+            DoubleAngleConnection a when More(a.BeamBolts) is { } g => new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
+                a.Angles with { Length = Height(g) }, g, a.SupportBolts with { Rows = g.Rows, Pitch = g.Pitch }),
             _ => null,
         };
     }

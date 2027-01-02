@@ -505,6 +505,41 @@ public class SteelMemberDesignerTests
     }
 
     [Fact]
+    public void Torcao_na_viga_mista_interage_com_a_flexao_da_secao_mista()
+    {
+        // NBR 8800:2024, 5.5.2.2 (interação com a torção): na viga mista, a flexão entra pelo aproveitamento da seção mista, e
+        // não pelas tensões do perfil sozinho com o momento inteiro (que reprovava secundária mista com torque de resíduo).
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 9, 0, 0), W460.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam },
+            Criterion = new CriterionLink("piso")
+            {
+                Options = new Dictionary<string, string>
+                {
+                    [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.BeamSpacing] = "2.8", [CompositeBeamKeys.StudCount] = "20",
+                },
+            },
+        });
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 150, 0.02, 0, 0), new(4.5, 0, 0, 0, 0.02, 340, 0), new(9, 0, 0, -150, 0.02, 0, 0)] },
+            new DesignCombination("ELU", true));
+
+        var r = Assert.Single(new SteelMemberDesigner().Check(model, forces));
+
+        var step = Assert.Single(r.Checks, c => c.Id == "nbr8800.torcao").Trail;
+        Assert.Equal("nbr8800.torcao.interacao", step.Id);
+        double S(string n) => step.Symbols.Single(x => x.Name == n).Value;
+        var um = r.Checks.Where(c => c.Id == "nbr8800.mista" || c.Id.StartsWith("nbr8800.flexao", StringComparison.Ordinal)).Max(c => c.Utilization);
+        var fy = SteelGrades.MR250.Fy;
+        var expected = um + S("σ_w") / (fy / 1.10) + Math.Pow(S("V_Sd/V_Rd") + S("τ_T") / (0.6 * fy / 1.10), 2);
+        Assert.Equal(expected, step.Value, 9);
+        Assert.Equal(um, S("M_Sd/M_Rd"), 9);
+        // Pelas tensões do perfil sozinho, M/W_x passaria de f_y/γ_a1; pela seção mista, atende.
+        Assert.True(340 / W460.Properties.Wx > fy / 1.10);
+        Assert.True(step.Value < 1);
+    }
+
+    [Fact]
     public void Viga_mista_sem_distancia_entre_vigas_volta_com_o_campo_que_falta()
     {
         var model = new StructuralModel();

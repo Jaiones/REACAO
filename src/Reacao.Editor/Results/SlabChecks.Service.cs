@@ -196,7 +196,7 @@ public static partial class SlabChecks
         SlabServiceRow? worst = null;
         foreach (var (combination, state) in quasi)
         {
-            Func<Node, double> Relative(Reacao.Solver.IResultState s) => SupportPlane(document, plate, s) is var support ? n => s.Displacement(n.Id).Uz - support(n.X, n.Y) : _ => 0;
+            Func<Node, double> Relative(Reacao.Solver.IResultState s) => SupportPlane(document, plate, s, nodes) is var support ? n => s.Displacement(n.Id).Uz - support(n.X, n.Y) : _ => 0;
             var w = Relative(state);
             // Sem vigas dos dois lados, o nó que mais usa o limite do vão dele; com elas, o que mais desce (o vão dele entra na diagonal).
             var peak = nodes.MaxBy(n => Math.Abs(w(n)) / (chords is null ? spans?[n.Id] ?? 1 : 1))!;
@@ -264,7 +264,7 @@ public static partial class SlabChecks
         bool Level(Vector3 p) => Math.Abs(Vector3.Dot(p - o, normal)) < 0.01;
         static Vector3 P(Node n) => new(n.X, n.Y, n.Z);
         (double X, double Y) Flat(Vector3 p) => (Vector3.Dot(p - o, ax), Vector3.Dot(p - o, ay));
-        var held = document.Members.Where(m => Math.Abs(m.End.Z - m.Start.Z) > 0.9 * m.Length).Select(m => P(m.Start.Z > m.End.Z ? m.Start : m.End))
+        var held = document.Members.Where(m => Math.Abs(m.End.Z - m.Start.Z) > 0.9 * m.Length).Select(m => P(ColumnEnd(plate, m)))
             .Concat(document.Supports.Where(x => x.Fixes[2]).Select(x => P(x.Node))).Where(Level).Select(Flat).Distinct().ToList();
         // Apoio em linha: parede, ou apoios a até 1 m um do outro. Os demais são pontos.
         var close = held.SelectMany((a, i) => held.Skip(i + 1).Where(b => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) < 1).Select(b => (A: a, B: b))).ToList();
@@ -640,15 +640,21 @@ public static partial class SlabChecks
         static IEnumerable<Reacao.Codes.Trail.CalcStep> Flatten(Reacao.Codes.Trail.CalcStep step) => step.Steps.SelectMany(Flatten).Prepend(step);
     }
 
-    private static Func<double, double, double> SupportPlane(StructuralModel document, Plate plate, Reacao.Solver.IResultState state)
+    // Ponta do pilar na laje: o topo de quem a apoia ou, no radier, o pé de quem nasce nele.
+    private static Node ColumnEnd(Plate plate, Member m) => m.Start.Z > m.End.Z == plate.FoundationModulus is null ? m.Start : m.End;
+
+    private static Func<double, double, double> SupportPlane(StructuralModel document, Plate plate, Reacao.Solver.IResultState state, IReadOnlyList<Node> nodes)
     {
         var o = plate.Outline;
         var z = o.Average(p => p.Z);
         var (x0, x1, y0, y1) = (o.Min(p => p.X) - 0.5, o.Max(p => p.X) + 0.5, o.Min(p => p.Y) - 0.5, o.Max(p => p.Y) + 0.5);
         var tops = document.Members.Where(m => Math.Abs(m.End.Z - m.Start.Z) > 0.9 * m.Length)
-            .Select(m => m.Start.Z > m.End.Z ? m.Start : m.End)
+            .Select(m => ColumnEnd(plate, m))
             .Where(n => Math.Abs(n.Z - z) < 0.01 && n.X >= x0 && n.X <= x1 && n.Y >= y0 && n.Y <= y1)
             .DistinctBy(n => n.Id).Select(n => (n.X, n.Y, W: state.Displacement(n.Id).Uz)).ToList();
+        // Radier sem pilar (só paredes): a flecha é contra o plano médio dele, sem o recalque e o giro de corpo rígido.
+        if (tops.Count == 0 && plate.FoundationModulus is not null)
+            tops = nodes.Select(n => (n.X, n.Y, W: state.Displacement(n.Id).Uz)).ToList();
         if (tops.Count == 0)
             return (_, _) => 0;
         var mean = tops.Average(t => t.W);

@@ -957,6 +957,50 @@ public static class PanelMesher
         return result;
     }
 
+    /// <summary>
+    /// Divide em <paramref name="parts"/> trechos iguais as barras que ligam os mesmos dois nós (seção composta por trechos
+    /// rígidos), com os mesmos nós intermediários para todas: em <see cref="SubdivideMembers"/> a segunda barra pulava os
+    /// cortes onde a primeira já tinha posto nó, e ficava inteira. Nenhuma é dividida se alguma não puder ser (treliça, seção
+    /// variável, empenamento restringido, só tração ou compressão) ou se já houver nó na posição de um corte. Altera o modelo.
+    /// </summary>
+    public static IReadOnlyDictionary<int, IReadOnlyList<Member>> SubdivideTogether(StructuralModel model, IReadOnlyList<Member> members, int parts, double tolerance = 1e-6)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(members);
+        var result = new Dictionary<int, IReadOnlyList<Member>>();
+        if (parts <= 1 || members.Count == 0)
+        {
+            return result;
+        }
+
+        var (first, last) = (members[0].Start, members[0].End);
+        var a = new Vector3(first.X, first.Y, first.Z);
+        var axis = new Vector3(last.X, last.Y, last.Z) - a;
+        if (axis.Length <= parts * tolerance || members.Any(m => m.Behavior != MemberBehavior.Frame || m.AxialLimit != AxialLimit.None || !m.IsPrismatic
+            || m.WarpingRestraint != WarpingRestraint.None || !(m.Start == first && m.End == last || m.Start == last && m.End == first)))
+        {
+            return result;
+        }
+
+        var locator = new NodeLocator(model, tolerance);
+        var points = Enumerable.Range(1, parts - 1).Select(k => (T: (double)k / parts, P: a + axis * ((double)k / parts))).ToList();
+        if (points.Any(x => locator.Find(x.P) is not null))
+        {
+            return result;
+        }
+
+        var nextNode = model.Nodes.Max(n => n.Id) + 1;
+        var nextId = model.Members.Max(m => m.Id) + 1;
+        var nodes = points.Select(x => (x.T, Node: model.AddNode(nextNode++, x.P.X, x.P.Y, x.P.Z))).ToList();
+        foreach (var m in members)
+        {
+            var reversed = m.Start != first;
+            result[m.Id] = Split(model, m, [.. nodes.Select(x => (reversed ? 1 - x.T : x.T, x.Node))], ref nextId);
+        }
+
+        return result;
+    }
+
     /// <summary>Troca a barra pelos trechos entre os cortes (fração do eixo e nó), levando ligações, trechos rígidos, base e cargas.</summary>
     private static List<Member> Split(StructuralModel model, Member m, List<(double T, Node Node)> cuts, ref int nextId)
     {
