@@ -967,23 +967,37 @@ public sealed partial class GeneratorsViewModel : Document
     }
 
     /// <summary>
-    /// Sobrecarga de 0,25 kN/m² nos panos novos da cobertura (mínimo para coberturas comuns da ABNT NBR 8800:2008, Anexo B,
-    /// B.5.1), no primeiro caso variável ainda vazio que não é de vento; sem caso assim, nada muda. Teste do galpão 10 × 20 m:
-    /// o caso "Sobrecarga de uso" saía vazio e o cálculo rodava só com o peso próprio.
+    /// Sobrecarga de cobertura nos panos novos do telhado (ABNT NBR 6120:2019, 6.4, acesso só para manutenção): 0,5 kN/m² até 2 %
+    /// de inclinação, 0,25 kN/m² de 3 % em diante e linear entre eles (<see cref="Nbr6120Rules.RoofLiveLoad"/>; abaixo do mínimo de
+    /// 1 % da norma vale o 0,5). Vai no primeiro caso variável ainda vazio que não é de vento; sem caso assim, nada muda. Antes
+    /// eram 0,25 kN/m² fixos (mínimo da NBR 8800, Anexo B), metade da carga num telhado quase plano. <paramref name="applied"/>
+    /// lista os valores postos, em kN/m².
     /// </summary>
     private static Reacao.Editor.Document.ModelDocument RoofLiveLoad(Reacao.Editor.Document.ModelDocument before,
-        Reacao.Editor.Document.ModelDocument after, out bool applied)
+        Reacao.Editor.Document.ModelDocument after, out IReadOnlyList<double> applied)
     {
-        applied = false;
-        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline)).Select(p => p.Id).ToList();
+        applied = [];
+        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline)).ToList();
         if (roof.Count == 0
             || after.LoadCases.FirstOrDefault(c => c.Nature == LoadNature.Variable && c.WindOrigin is null && c.Loads.IsEmpty) is not { } live)
             return after;
-        applied = true;
-        return Reacao.Editor.Editing.PanelEdits.SetLoad(roof, live.Key, -0.25).Apply(after);
+        var rules = Nbr6120.Edition2019.Rules;
+        var byLoad = roof.GroupBy(p => rules.RoofLiveLoad(Math.Max(Slope(p.Outline), 1.0)).Distributed).OrderByDescending(g => g.Key).ToList();
+        applied = [.. byLoad.Select(g => g.Key)];
+        foreach (var g in byLoad)
+            after = Reacao.Editor.Editing.PanelEdits.SetLoad(g.Select(p => p.Id).ToList(), live.Key, -g.Key).Apply(after);
+        return after;
 
         static bool Vertical(IReadOnlyList<Vector3> o) =>
             o.Count < 3 || Math.Abs(Vector3.Cross(o[1] - o[0], o[2] - o[0]).Normalized().Z) < 1e-6;
+
+        // Inclinação do pano em %: 100·tan do ângulo da normal com a vertical.
+        static double Slope(IReadOnlyList<Vector3> o)
+        {
+            var n = Vector3.Cross(o[1] - o[0], o[2] - o[0]).Normalized();
+            var z = Math.Abs(n.Z);
+            return 100 * Math.Sqrt(Math.Max(0, 1 - z * z)) / z;
+        }
     }
 
     /// <summary>
@@ -1068,7 +1082,7 @@ public sealed partial class GeneratorsViewModel : Document
             {
                 var n = 0;
                 var shed = ShedCommand();
-                var roofLoad = false;
+                IReadOnlyList<double> roofLoad = [];
                 var done = _execute(shed with { Apply = d =>
                 {
                     var after = shed.Apply(d);
@@ -1076,7 +1090,7 @@ public sealed partial class GeneratorsViewModel : Document
                     n = after.Members.Count - d.Members.Count;
                     return RoofLiveLoad(d, after, out roofLoad);
                 } });
-                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n) + (roofLoad ? " " + L["gen.shed.roofLive"] : ""), false) : ("", false);
+                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n) + (roofLoad.Count > 0 ? " " + L.Format("gen.shed.roofLive", string.Join(" e ", roofLoad.Select(q => q.ToString("0.##", L.Culture)))) : ""), false) : ("", false);
                 return done;
             }
 
