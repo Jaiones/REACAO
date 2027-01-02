@@ -1,0 +1,1 @@
+- Motor: a análise de flambagem avisa (FLAMBAGEM_SECAO_ASSIMETRICA) quando há barras de pórtico de cantoneira, Z, U ou cartola, cujo fator sai até 3 a 6 vezes alto (#PR).
