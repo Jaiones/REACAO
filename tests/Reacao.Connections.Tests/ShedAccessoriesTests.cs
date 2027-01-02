@@ -241,6 +241,9 @@ public class ShedAccessoriesTests
         model.Connections = [c];
         var trail = ConnectionChecks.Run(model, new Axial(5)).Single().Trail!;
         Assert.Contains(trail.All(), s => s.Title == "Solda da terça na mesa");
+        // Mesa puxada pela sucção (NBR 8800:2024, 5.7.2): 6,25·t_f²·f_y/γ_a1, com t_f = 11,2 mm da W 410 × 46,1.
+        var flange = trail.All().Single(s => s.Title == "Flexão local da mesa da viga sob a terça");
+        Assert.Equal(6.25 * 0.0112 * 0.0112 * ConnectionMaterials.Steel(Steel).Fy / 1.10, flange.Value, 6);
         Assert.True(trail.Verdict!.Ok);
     }
 

@@ -113,7 +113,7 @@ public class ExchangeRobustnessTests
         Assert.Equal((1.0, false, PlateAlignment.Middle), (back.FindPlate(2)!.TwistFactor, back.FindPlate(2)!.Hinged, back.FindPlate(2)!.Alignment));
     }
 
-    /// <summary>Solo sob o radier (formato 69) é o apoio do prédio: sem ele na volta, o modelo fica solto.</summary>
+    /// <summary>Solo sob o radier (formato 71) é o apoio do prédio: sem ele na volta, o modelo fica solto.</summary>
     [Fact]
     public void Ifc_brings_back_the_soil_under_the_raft()
     {

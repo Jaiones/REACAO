@@ -559,8 +559,8 @@ public static partial class BracingTemplates
     /// <summary>Barra U formado a frio que cabe entre as abas do banzo U e está no plano da treliça dele.</summary>
     internal static bool Nests(Member chord, Member web, int node)
     {
-        if (BracingDesign.Section(chord) is not { Shape: BraceShape.Channel, ThinWall: true } cs
-            || BracingDesign.Section(web) is not { Shape: BraceShape.Channel, ThinWall: true } ws)
+        if (BracingDesign.Section(chord) is not { Shape: BraceShape.Channel, ThinWall: true, Lipped: false } cs
+            || BracingDesign.Section(web) is not { Shape: BraceShape.Channel, ThinWall: true, Lipped: false } ws)
         {
             return false;
         }
@@ -593,7 +593,7 @@ public static partial class BracingTemplates
         List<SteelConnection> created, Dictionary<int, string> keys, ref int next)
     {
         var channels = here.Where(m => m.Design?.Role is not (MemberRole.Purlin or MemberRole.Column)
-            && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ColdFormed: true }).ToList();
+            && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ColdFormed: true, Lipped: false }).ToList();
         if (channels.Count < 2)
         {
             return;
@@ -744,9 +744,9 @@ public static partial class BracingTemplates
         var first = true;
         // Diagonal U da mesma treliça que chega ao pilar também vai soldada pelo contorno: a cartela dela, com o nó do banzo a meio metro, cruza o banzo.
         var truss = here.Any(m => m.Design?.Role is not (MemberRole.Brace or MemberRole.Column or MemberRole.Purlin)
-            && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ThinWall: true });
+            && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ThinWall: true, Lipped: false });
         foreach (var c in here.Where(m => m.Design?.Role is not (MemberRole.Column or MemberRole.Purlin) && !held.Contains(m.Id)
-            && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ThinWall: true }
+            && BracingDesign.Section(m) is { Shape: BraceShape.Channel, ThinWall: true, Lipped: false }
             && (m.Design?.Role == MemberRole.Brace ? truss && Math.Abs(Direction(m, node).Z) < Math.Cos(15 * Math.PI / 180) : Math.Abs(Direction(m, node).Z) < Math.Sin(25 * Math.PI / 180))).ToList())
         {
             var cs = BracingDesign.Section(c)!;

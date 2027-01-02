@@ -16,7 +16,7 @@ public static class BarrierLoadEdits
     /// Cargas do guarda-corpo nas barras dadas. "Para fora" sai do centro, em planta, dos nós do modelo; barra vertical ou que
     /// passa pelo centro fica de fora.
     /// </summary>
-    public static IReadOnlyList<object> Loads(ModelDocument d, IEnumerable<int> members, double force, double height)
+    public static IReadOnlyList<object> Loads(ModelDocument d, IEnumerable<int> members, double force, double height, double vertical = 0)
     {
         var points = d.Nodes.Values.Select(n => (n.X, n.Y)).ToList();
         var (cx, cy) = ((points.Min(p => p.X) + points.Max(p => p.X)) / 2, (points.Min(p => p.Y) + points.Max(p => p.Y)) / 2);
@@ -33,6 +33,9 @@ public static class BarrierLoadEdits
                 continue;
             if (side < 0)
                 (nx, ny) = (-nx, -ny);
+            // Carga vertical na borda da sacada (NBR 6120:2019, Tabela 10, nota de balcões e varandas), para baixo.
+            if (vertical > 0)
+                list.Add(new MemberUniformLoad(m, LoadDirection.GlobalZ, -vertical));
             // Força F·n e momento h·(ẑ × n)·F = h·F·(−ny, nx, 0), nas direções globais.
             foreach (var (dir, f, t) in new[] { (LoadDirection.GlobalX, nx, -ny), (LoadDirection.GlobalY, ny, nx) })
             {
@@ -47,12 +50,12 @@ public static class BarrierLoadEdits
     }
 
     /// <summary>Põe o guarda-corpo nas barras, no caso <paramref name="caseName"/> (criado como variável, se faltar).</summary>
-    public static EditCommand Put(IReadOnlyCollection<int> members, string caseName, double force, double height = 1.1) =>
+    public static EditCommand Put(IReadOnlyCollection<int> members, string caseName, double force, double height = 1.1, double vertical = 0) =>
         new("edit.barrierLoad", d =>
         {
-            if (members.Count == 0 || caseName.Trim().Length == 0 || !(force > 0) || !double.IsFinite(force) || !(height >= 0) || !double.IsFinite(height))
+            if (members.Count == 0 || caseName.Trim().Length == 0 || !(force > 0) || !double.IsFinite(force) || !(height >= 0) || !double.IsFinite(height) || !(vertical >= 0) || !double.IsFinite(vertical))
                 return d;
-            var loads = Loads(d, members, force, height);
+            var loads = Loads(d, members, force, height, vertical);
             if (loads.Count == 0)
                 return d;
             var i = d.LoadCases.FindIndex(c => string.Equals(c.Name, caseName.Trim(), StringComparison.OrdinalIgnoreCase));

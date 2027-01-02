@@ -60,4 +60,13 @@ public sealed class DesignTools
             throw new ModelContextProtocol.McpException($"A barra {barra} não existe no modelo.");
         return ReadTools.Report(() => AssistantReports.HowToPass(document, source, barra, Math.Clamp(opcoes, 1, 6)));
     }
+
+    [McpServerTool(Name = "reacao_o_que_corrigir", ReadOnly = true, Idempotent = true)]
+    [Description("Para \"revise o projeto e diga o que corrigir\": as barras que não atendem juntas por causa (verificação que governa, item da norma e seção de agora), com o pior aproveitamento, a menor seção que faz o grupo inteiro atender com os esforços de agora (TrocarPara) e a Proposta com uma operação trocar_secao por grupo. Mostre ao usuário grupo por grupo, com a causa e o item; envie a Proposta por reacao_propor só se ele quiser (o cartão deixa aceitar por partes) e rode reacao_analisar_proposta antes de aprovar, porque a seção nova muda os esforços. Grupo sem troca traz o Aviso do que fazer. Fundações que não atendem vêm em grupos com Elemento \"fundação\" (a sapata isolada com dimensionar_sapatas; as outras só o aviso). GruposFora conta os grupos que não couberam: diga quantos. Repita os números como vierem.")]
+    public static FixesReport Fixes([Description("Quantos grupos, dos maiores para os menores (padrão 12)")] int grupos = 12,
+        [Description(ReadTools.PathHelp)] string? path = null)
+    {
+        var (document, source) = ReadTools.Open(path);
+        return ReadTools.Report(() => AssistantReports.Fixes(document, source, Math.Clamp(grupos, 1, 40)));
+    }
 }

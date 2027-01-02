@@ -238,9 +238,17 @@ public sealed class Member
     public int Id { get; }
     public Node Start { get; }
     public Node End { get; }
-    public Section Section { get; }
+    public Section Section { get; private set; }
     public Material Material { get; }
     public MemberBehavior Behavior { get; }
+
+    /// <summary>A mesma barra com outra seção, sem mexer nesta.</summary>
+    public Member WithSection(Section section)
+    {
+        var copy = (Member)MemberwiseClone();
+        copy.Section = section;
+        return copy;
+    }
 
     /// <summary>Giro da seção em torno do eixo local x, em radianos.</summary>
     public double RollAngle { get; init; }

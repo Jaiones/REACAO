@@ -1,4 +1,4 @@
-# ADR 0292 — Formato 69: laje apoiada no solo (radier)
+# ADR 0292 — Formato 71: laje apoiada no solo (radier)
 
 - Situação: proposta (aguarda revisão do João)
 - Data: 2027-01-02
@@ -22,6 +22,6 @@ precisava pôr molas à mão, e nada conferia a tensão no solo.
 
 ## Consequências
 
-- Laje sem os campos sai como antes. Programa anterior recusa o formato 69. O 68 é da sapata corrida.
+- Laje sem os campos sai como antes. Programa anterior recusa o formato 71.
 - O coeficiente é digitado: o programa não o tira da sondagem nem o varia entre centro e borda.
 - A punção não desconta a reação do solo dentro de C', a favor da segurança.

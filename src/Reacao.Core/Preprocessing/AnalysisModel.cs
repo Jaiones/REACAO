@@ -112,6 +112,7 @@ public sealed class AnalysisModel
         StairReactions(copy, lost);
         ApplyPlacements(copy, notes);
         SharedWeight(copy, notes);
+        JoistEdgeShare.Apply(copy, notes);
         var plateShells = new Dictionary<int, IReadOnlyList<int>>();
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
         var plateSolid = new Dictionary<int, IReadOnlyList<int>>();
@@ -429,6 +430,18 @@ public sealed class AnalysisModel
                 : load.At(Vector3.Dot(sh.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).Aggregate((x, y) => x + y) * (1.0 / sh.Nodes.Count), b.Axis));
             var banded = under.Sum(x => At(x.Shell) * x.Shell.Area);
             var fix = load.Bands is not null && Math.Abs(banded) > 1e-12 ? load.Value * covered / banded : 1;
+            // Pano inteiro sobre uma laje (base de caixa d'água, equipamento): os elementos com centro dentro somam outra área
+            // que a do pano, conforme a malha, e a força ia até 40 % abaixo ou acima de q·A. Com o pano todo na laje, vale q·A.
+            var onSlab = covered > 0 && model.Plates.Any(pl => pl.Outline.Count >= 3
+                && Math.Abs(Vector3.Dot(PlaneGeometry.Normal(pl.Outline), PlaneGeometry.Normal(panel.Outline))) > 1 - 1e-6
+                && panel.Outline.All(p => Math.Abs(Vector3.Dot(p - pl.Outline[0], PlaneGeometry.Normal(pl.Outline))) <= tolerance
+                    && OnOutline(pl, p, PlaneGeometry.Normal(pl.Outline))));
+            if (onSlab)
+            {
+                fix *= area / covered;
+                covered = area;
+            }
+
             foreach (var (shell, sign) in under)
             {
                 var value = At(shell) * fix;

@@ -247,7 +247,7 @@ public sealed partial class MemberChecksViewModel : Document
                 return;
             FillSlabs(slabs, ribbed, punching);
             FillDeck(deck);
-            FillService(service);
+            FillService([.. service, .. ribbed.Select(r => r.Service).OfType<SlabServiceRow>()]);
             FillPrestress(prestress);
             _slabStatus = SlabStatus(slabs, ribbed, punching, deck, service, prestress);
             if (IsConcrete)

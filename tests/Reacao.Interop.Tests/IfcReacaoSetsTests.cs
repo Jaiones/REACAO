@@ -55,7 +55,7 @@ public sealed class IfcReacaoSetsTests
     [Fact]
     public void Real_model_details_come_back()
     {
-        var model = new StructuralModel { SavedFixLevel = 7 };
+        var model = new StructuralModel { SavedFixLevel = new(7, "1810 1812b") };
         model.Analysis = model.Analysis with { PDelta = new PDeltaSettings { Enabled = true, MaxIterations = 30 } };
         var criterion = new DesignCriterion("Pilar enterrado", MaterialKind.CastInPlaceConcrete, MemberDesign.Default with { Role = MemberRole.Column });
         model.SetDesignCriterion(criterion);
@@ -89,7 +89,7 @@ public sealed class IfcReacaoSetsTests
         Assert.Same(cases["G"], cases["Imp G"].Imperfection?.Source);
         Assert.Equal((LoadDirection.GlobalX, 1 / 333.0), (cases["Imp G"].Imperfection!.Direction, cases["Imp G"].Imperfection!.Angle));
         Assert.Equal(model.Analysis.PDelta, back.Analysis.PDelta);
-        Assert.Equal(7, back.SavedFixLevel);
+        Assert.Equal(new SafetyFixLevel(7, "1810 1812b"), back.SavedFixLevel);
         Assert.Equal(criterion, Assert.Single(back.DesignCriteria));
         Assert.Equal("Térreo", Assert.Single(back.Levels).Name);
 

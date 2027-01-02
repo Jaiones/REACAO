@@ -50,7 +50,11 @@ public sealed class ShedNavesTests
         var posts = d.Members.Values.Where(m => m.Criterion?.Name == "Mezanino · pilares").ToList();
         // 3 pórticos × 3 trechos da principal (6 m em 2,5 m no máximo) + 2 módulos × 4 secundárias.
         Assert.Equal(3 * 3 + 2 * 4, floor.Count);
-        Assert.Equal(3, posts.Count);
+        // 3 pilares, todos num vão com X: cada um partido 5 cm acima da base, no pé do X.
+        Assert.Equal(6, posts.Count);
+        Assert.Equal(3, posts.Count(m => Math.Abs(Math.Max(m.Start.Z, m.End.Z) - 0.05) < 1e-9));
+        Assert.All(d.Members.Values.Where(m => m.Design?.Role is MemberRole.Brace or MemberRole.Tie && Math.Abs(m.Start.X - 6) < 1e-9 && Math.Abs(m.End.X - 6) < 1e-9),
+            m => Assert.Equal(0.05, Math.Min(m.Start.Z, m.End.Z), 9));
         Assert.All(floor, m => Assert.Equal(3.5, m.Start.Z, 6));
         Assert.Equal(350, d.DesignCriteria.Single(c => c.Name == "Mezanino · vigas secundárias").Design.Deflection!.Total!.Ratio);
         Assert.Equal(9, floor.Count(m => m.Criterion!.Name == "Mezanino · vigas principais"));

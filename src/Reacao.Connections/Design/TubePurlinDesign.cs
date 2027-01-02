@@ -56,15 +56,22 @@ public static class TubePurlinDesign
     }
 
     /// <summary>
-    /// Terça de tubo retangular soldada direto na mesa de viga I: só os dois filetes ao longo da largura da mesa, com a
-    /// resultante de reação, axial e cortante lateral (a mesa da viga não é verificada à flexão local).
+    /// Terça de tubo retangular soldada direto na mesa de viga I: os dois filetes ao longo da largura da mesa, com a
+    /// resultante de reação, axial e cortante lateral, e a mesa à flexão local (NBR 8800:2024, 5.7.2), que a sucção puxa na
+    /// largura toda. <paramref name="end"/>: distância da terça à ponta da viga.
     /// </summary>
-    public static CalcStep CheckOnFlange(TubePurlinLayout l, double reaction, double axial, double lateral, int id = 0)
+    // shortcut: a reação entra em módulo, também quando empurra a mesa (a favor da segurança); separar o sinal se reprovar à toa.
+    public static CalcStep CheckOnFlange(TubePurlinLayout l, double reaction, double axial, double lateral, int id = 0, ISection? chord = null, SteelGrade? steel = null, double end = double.PositiveInfinity)
     {
         ArgumentNullException.ThrowIfNull(l);
         var root = new CalcStep { Id = "ligacao.terca-tubo", Title = $"Ligação {id}: terça de tubo sobre a mesa da viga" };
         var force = Math.Sqrt(reaction * reaction + axial * axial + lateral * lateral);
         root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, 2 * l.Contact, BracingDesign.Fw, force: force).Trail.Titled("Solda da terça na mesa"));
+        if (chord is not null && steel is not null)
+        {
+            root.Add(Nbr8800LocalForces.FlangeBending(chord, steel, l.Contact, end, Math.Abs(reaction)).Titled("Flexão local da mesa da viga sob a terça"));
+        }
+
         return Parts.Close(root);
     }
 

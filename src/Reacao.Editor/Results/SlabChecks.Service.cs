@@ -14,6 +14,12 @@ namespace Reacao.Editor.Results;
 public sealed record SlabServiceRow(int Plate, string Name, double Lx, double ElasticDeflection, double StiffnessFactor, double CreepFactor,
     double Deflection, double DeflectionLimit, double MaQuasiPermanent, double MaFrequent, double Diameter, double Wk, double WkLimit, string? Error)
 {
+    /// <summary>
+    /// Nervurada: onde está a fissura que governa (vão ou apoio da nervura, ou região maciça), que diz a unidade de
+    /// <see cref="MaFrequent"/> (por nervura ou por metro); nulo na maciça.
+    /// </summary>
+    public string? CrackAt { get; init; }
+
     /// <summary>Parcela da flecha depois da construção da parede (Tabela 13.3), m; nula sem o limite no critério.</summary>
     public double? WallDeflection { get; init; }
 
@@ -69,7 +75,7 @@ public static partial class SlabChecks
 
     private static SlabServiceRow ServiceOf(StructuralModel document, ResultSet set, Plate plate, SlabFlexureRow? flexure, Func<int, double?> beams)
     {
-        var name = plate.Name ?? "";
+        var name = NameOf(document, plate);
         SlabServiceRow Fail(string error) => new(plate.Id, name, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
         if (flexure is not { Ok: true } || Fck(plate.Material) is not { } fck)
             return Fail(flexure?.Error ?? "Sem resultados.");
@@ -229,7 +235,7 @@ public static partial class SlabChecks
                     wall = alone;
             }
 
-            var row = new SlabServiceRow(plate.Id, plate.Name ?? "", lx, parts.Slab + parts.Beam, factor, creep, total, limit, moment, 0, 0, 0, 0, null)
+            var row = new SlabServiceRow(plate.Id, NameOf(document, plate), lx, parts.Slab + parts.Beam, factor, creep, total, limit, moment, 0, 0, 0, 0, null)
             {
                 SlabDeflection = slab, SlabLimit = slabLimit, WallDeflection = wall?.Late, WallLimit = wall?.Limit,
                 Camber = !criteria.SlabCamber ? 0 : Math.Max(BeamDeflection.Camber(total, limit, setSpan), chord is not null ? BeamDeflection.Camber(slab!.Value, slabLimit!.Value, chord.Span) : 0),
@@ -428,7 +434,7 @@ public static partial class SlabChecks
     private static SlabServiceRow RibbedServiceOf(StructuralModel document, ResultSet set, Plate plate, RibbedSlabRow row, IReadOnlyList<int>? ribIds,
         StructuralModel? ribModel, double topping, Func<int, double?> beams)
     {
-        var name = plate.Name ?? "";
+        var name = NameOf(document, plate);
         SlabServiceRow Fail(string error) => new(plate.Id, name, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
         if (Fck(plate.Material) is not { } fck || plate.System is not { RibSpacing: { } s, RibWidth: { } bw, TotalHeight: { } h, Topping: { } hf })
             return Fail("Laje sem os dados da nervura.");
@@ -498,13 +504,18 @@ public static partial class SlabChecks
             };
 
             var (critical, governing) = CriticalSection(document, plate, criteria);
+            // Na grelha, nervura a nervura com a carga virtual no meio do vão; o balanço e o critério da seção crítica seguem como na casca.
+            double Cracking(string combination, Reacao.Solver.IResultState state, double fraction, int section) =>
+                gridNodes.Count > 0 && section == 0 && governing > 0
+                    ? SlabCracking.RibFactor(ribIds!.Select(id => forces.Stations(id, combination).Select(f => (f.X, topping * f.My)).ToList()), m => Stiffness(fraction)(m, true))
+                    : SlabCracking.Factor(Patches(combination, state, fraction), Stiffness(fraction), 0, section);
             var worstDeflection = DeflectionOf(document, set, plate, qps, nodes, span, beams, (combination, state) =>
-                (SlabCracking.Factor(Patches(combination, state, criteria.SlabCrackingMoment), Stiffness(criteria.SlabCrackingMoment), 0, critical),
-                    SlabCracking.Factor(Patches(combination, state, EarlyFraction(criteria)), Stiffness(EarlyFraction(criteria)), 0, governing), MaxPositive(combination, state)),
+                (Cracking(combination, state, criteria.SlabCrackingMoment, critical), Cracking(combination, state, EarlyFraction(criteria), governing), MaxPositive(combination, state)),
                 gridNodes.Count > 0 ? ribs : null);
 
             // Fissura na nervura: σs no estádio II com a mesa comprimida; Acr = bw × (h − d + 7,5φ), sem passar da metade da altura.
             var (mf, wk, bar) = (0.0, 0.0, ConcreteMemberDesigner.RibBars(document, plate, row.AsPositive).Phi);
+            string? at = null;
             foreach (var (combination, fr) in frs)
             {
                 foreach (var (m, way) in new[] { (MaxPositive(combination.Name, fr, true), wayX), (MaxPositive(combination.Name, fr, false), wayY) })
@@ -517,7 +528,7 @@ public static partial class SlabChecks
                     var acr = bw * Math.Min(h - way.D + 7.5 * phi, h / 2);
                     var w = BeamCracking.Width(phi, BeamCracking.SteelStress(s, way.D, area, m), area / acr, concrete).Wk;
                     if (w > wk)
-                        (mf, wk, bar) = (m, w, phi);
+                        (mf, wk, bar, at) = (m, w, phi, "vão da nervura");
                 }
 
                 // Sobre os apoios a mesa é a tracionada: a armadura de cima do entre-eixo, com a área de envolvimento na mesa e no
@@ -531,7 +542,7 @@ public static partial class SlabChecks
                     var acr = s * Math.Min(deep, hf) + bw * Math.Max(deep - hf, 0);
                     var w = BeamCracking.Width(layer.Diameter, BeamCracking.SteelStress(SlabTypeDesign.MinimumWidth(plate.System)!.Value, way.D, area, m), area / acr, concrete).Wk;
                     if (w > wk)
-                        (mf, wk, bar) = (-m, w, layer.Diameter);
+                        (mf, wk, bar, at) = (-m, w, layer.Diameter, "apoio da nervura");
                 }
             }
 
@@ -556,11 +567,11 @@ public static partial class SlabChecks
                         var (phi, area) = ownBars ? (layer.Diameter, layer.AreaPerMeter) : (ConcreteMemberDesigner.RibBars(document, plate, way.AsPositive).Phi, way.AsPositive / s);
                         var w = BeamCracking.Width(phi, BeamCracking.SteelStress(1, row.D, area, m), area / Math.Min(h - row.D + 7.5 * phi, h / 2), concrete).Wk;
                         if (w > wk)
-                            (mf, wk, bar) = (sign * m, w, phi);
+                            (mf, wk, bar, at) = (sign * m, w, phi, sign > 0 ? "região maciça, face de baixo, por m" : "região maciça, face de cima, por m");
                     }
             }
 
-            return worstDeflection with { MaFrequent = mf, Diameter = bar, Wk = wk, WkLimit = criteria.CrackWidthLimit };
+            return worstDeflection with { MaFrequent = mf, Diameter = bar, Wk = wk, WkLimit = criteria.CrackWidthLimit, CrackAt = at };
         }
         catch (Exception e) when (e is ArgumentException or KeyNotFoundException or NotSupportedException)
         {
@@ -703,15 +714,17 @@ public static partial class SlabChecks
     /// <summary>
     /// Laje em balanço para o γn da Tabela 13.2: uma borda só com viga e nenhum outro apoio fora da linha dela, seja um nó
     /// apoiado, um pilar ou tirante, uma viga que sai da borda de apoio (mesmo em balanço) ou uma laje vizinha, encostada noutra
-    /// borda, que se apoia noutro lugar.
+    /// borda, que se apoia noutro lugar. Sem viga em borda nenhuma, a raiz é a borda em comum com a laje ou a parede que a segura.
     /// </summary>
     internal static bool IsOverhang(StructuralModel document, Plate plate)
     {
-        if (SupportedEdges(document, plate) is not [var (a, b)])
+        var supported = SupportedEdges(document, plate);
+        if ((supported.Count == 0 ? SlabRoot(document, plate) : supported is [var only] ? only : null) is not var (a, b))
             return false;
         bool OnRoot(Vector3 v) => OffLine(a, b, v) < 0.01;
         bool Away(Node n) => !OnRoot(new(n.X, n.Y, n.Z)) && OnPlane(plate, n);
-        if (document.Supports.Any(s => Away(s.Node)))
+        if (document.Supports.Any(s => Away(s.Node)) || WallsUnder(document, plate).Any(w => SharesEdge(plate.Outline, w.Outline, (p, q) => OnRoot(p) && OnRoot(q))
+                || w.Outline.Any(v => Away(new Node(0, v.X, v.Y, v.Z)))))
             return false;
         // Barra fora da linha de apoio que toca ou cruza a laje e chega ao chão pelas outras barras. O pilarete que só sobe da
         // laje e a viga de ponta solta não apoiam.
@@ -738,11 +751,36 @@ public static partial class SlabChecks
                 continue;
             // Sacada ao lado de sacada, na mesma viga ou em volta do canto, e o pedaço de canto sem viga seguem em balanço.
             var edges = SupportedEdges(document, other);
-            if (edges.Count > 1 || edges is [var (c, d)] && !OnRoot(c) && Math.Abs((b.X - a.X) * (d.Y - c.Y) - (b.Y - a.Y) * (d.X - c.X)) < 1e-3 * Distance2(a, b) * Distance2(c, d))
+            if (edges.Count > 1 || edges.Count == 0 && Held(document, other, OnRoot) || edges is [var (c, d)] && !OnRoot(c) && Math.Abs((b.X - a.X) * (d.Y - c.Y) - (b.Y - a.Y) * (d.X - c.X)) < 1e-3 * Distance2(a, b) * Distance2(c, d))
                 return false;
         }
 
         return true;
+    }
+
+    // Paredes que chegam por baixo ao plano da laje; a que só sobe dela (guarda-corpo) não apoia.
+    private static IEnumerable<Plate> WallsUnder(StructuralModel document, Plate plate) =>
+        document.Plates.Where(w => w.Kind == PlateKind.Wall && w.Outline.Min(v => v.Z) < plate.Outline[0].Z - 0.01);
+
+    // Laje com pilar, nó apoiado ou parede embaixo, fora a reta pulada.
+    private static bool Held(StructuralModel document, Plate plate, Func<Vector3, bool> skip) =>
+        document.Supports.Select(s => s.Node).Concat(ColumnsOn(document, plate).Where(c => c.Members.Any(m => Other(m, c.Node).Z < c.Node.Z)).Select(c => c.Node))
+            .Any(n => OnPlane(plate, n) && !skip(new(n.X, n.Y, n.Z)))
+        || WallsUnder(document, plate).Any(w => SharesEdge(plate.Outline, w.Outline, (p, q) => skip(p) && skip(q)));
+
+    /// <summary>Balanço preso só na laje vizinha ou numa parede, sem viga na borda em comum.</summary>
+    internal static bool HangsFromSlab(StructuralModel document, Plate plate) => SupportedEdges(document, plate).Count == 0 && IsOverhang(document, plate);
+
+    // Borda, numa reta só, em que a laje sem vigas encosta nas vizinhas apoiadas (em viga, pilar, parede ou apoio) ou numa parede embaixo; nula com mais de uma reta.
+    // shortcut: a sacada presa noutra sacada também sem viga não acha a raiz; seguir a cadeia de lajes se isso aparecer.
+    private static (Vector3 P, Vector3 Q)? SlabRoot(StructuralModel document, Plate plate)
+    {
+        var o = plate.Outline;
+        var held = document.Plates.Where(p => p.Id != plate.Id && p.Kind == PlateKind.Slab && SharesEdge(o, p.Outline, (_, _) => false)
+            && (SupportedEdges(document, p).Count > 0 || Held(document, p, _ => false))).Concat(WallsUnder(document, plate)).ToList();
+        var edges = Enumerable.Range(0, o.Count).Select(i => (P: o[i], Q: o[(i + 1) % o.Count]))
+            .Where(e => Distance2(e.P, e.Q) > 0.01 && held.Any(p => SharesEdge([e.P, e.Q], p.Outline, (_, _) => false))).ToList();
+        return edges.Count > 0 && edges.All(e => OffLine(edges[0].P, edges[0].Q, e.P) < 0.01 && OffLine(edges[0].P, edges[0].Q, e.Q) < 0.01) ? edges[0] : null;
     }
 
     /// <summary>

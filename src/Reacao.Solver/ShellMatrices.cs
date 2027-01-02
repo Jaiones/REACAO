@@ -448,6 +448,8 @@ internal sealed class ShellMatrices : IShellMatrices
             }
         }
 
+        // Empenado: as forças ficam nas projeções dos nós no plano médio, como nas cargas de pressão.
+        AddWarpMoments(global);
         return global;
     }
 

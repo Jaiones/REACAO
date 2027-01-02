@@ -91,6 +91,20 @@ public static partial class AssistantReports
     /// largura, um lado por vez, do menor acréscimo de área para o maior.
     /// A massa é a do concreto da barra (peso específico do material).
     /// </summary>
+    /// <summary>Pilar pela função ou, sem ela, em pé.</summary>
+    internal static bool IsColumn(Core.Model.Member member) => member.Design?.Role == Core.Model.MemberRole.Column
+        || (member.Design?.Role is null or Core.Model.MemberRole.Generic && Math.Abs(member.End.Z - member.Start.Z) > 0.9 * Math.Sqrt(Math.Pow(member.End.X - member.Start.X, 2)
+            + Math.Pow(member.End.Y - member.Start.Y, 2) + Math.Pow(member.End.Z - member.Start.Z, 2)));
+
+    /// <summary>
+    /// Seções retangulares a tentar, da menor área para a maior: a altura sobe de 5 em 5 cm até 40 cm a mais; no pilar
+    /// cresce também a largura, um lado por vez.
+    /// </summary>
+    internal static IEnumerable<(int B, int H)> ConcreteSizes(Core.Model.Member member, int b, int h) =>
+        Enumerable.Range(1, 8).Select(k => (b, h: h + 5 * k))
+            .Concat(IsColumn(member) ? Enumerable.Range(1, 8).Select(k => (b: b + 5 * k, h)) : [])
+            .OrderBy(x => x.b * x.h).ThenBy(x => x.b);
+
     /// <summary>
     /// Lados, em cm, de uma seção retangular: "Ret b x h" ou, na seção só por propriedades (a que vem do Eberick, como
     /// "V 15x50" ou "P X 25x50"), pelo retângulo envolvente, quando a área é a dele e os lados são centímetros inteiros.
@@ -120,13 +134,8 @@ public static partial class AssistantReports
         var tried = 0;
         var sameFailure = 0;
         string? stuck = null;
-        // Pilar (pela função ou em pé): os dois lados podem crescer, do menor acréscimo de área para o maior.
-        var column = member.Design?.Role == Core.Model.MemberRole.Column
-            || (member.Design?.Role is null or Core.Model.MemberRole.Generic && Math.Abs(member.End.Z - member.Start.Z) > 0.9 * length);
-        var sizes = Enumerable.Range(1, 8).Select(k => (b, h: h + 5 * k))
-            .Concat(column ? Enumerable.Range(1, 8).Select(k => (b: b + 5 * k, h)) : [])
-            .OrderBy(x => x.b * x.h).ThenBy(x => x.b);
-        foreach (var (width, depth) in sizes)
+        var column = IsColumn(member);
+        foreach (var (width, depth) in ConcreteSizes(member, b, h))
         {
             if (options.Count >= Math.Max(1, opcoes) || tried >= MaxRecalculations)
                 break;

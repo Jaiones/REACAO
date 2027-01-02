@@ -199,6 +199,10 @@ namespace Reacao.Core.IO;
 /// quando é de 6 mm.
 /// </para>
 /// <para>
+/// Versão 68 (ADR 0291): correções contra a segurança sem número que o projeto já tem (<c>fixes</c>, nomes), ao lado do
+/// <c>fixLevel</c>; omitida quando não há.
+/// </para>
+/// <para>
 /// Versão 67 (ADR 0290): pré-laje treliçada com capa (<c>slabSystem.type</c> <c>PrecastPlank</c>, com <c>direction</c>, <c>topping</c>,
 /// <c>product</c> e <c>ribSpacing</c> = distância entre treliças).
 /// </para>
@@ -224,7 +228,7 @@ namespace Reacao.Core.IO;
 /// <c>height</c>, m), omitida quando nula, e as barras dela em <c>foundations[].bars</c>, nas posições que começam com "viga".
 /// </para>
 /// <para>
-/// Versão 69 (ADR 0292): radier, laje sobre o solo: coeficiente de reação (<c>plates[].foundationModulus</c>, kN/m³) e tensão
+/// Versão 71 (ADR 0292): radier, laje sobre o solo: coeficiente de reação (<c>plates[].foundationModulus</c>, kN/m³) e tensão
 /// admissível (<c>plates[].soilPressure</c>, kN/m²), omitidos quando nulos.
 /// </para>
 /// <para>
@@ -260,7 +264,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 69;
+    public const int FormatVersion = 71;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -397,7 +401,8 @@ public static class ModelFile
                 .Select(ConnectionDto.From).ToList() is { Count: > 0 } connections ? connections : null,
             Stairs = model.Stairs.Count == 0 ? null : model.Stairs.Select(StairDto.From).ToList(),
             LoadReductionFloors = model.LoadReductionFloors.Count == 0 ? null : model.LoadReductionFloors.OrderByDescending(f => f.Elevation).ToList(),
-            FixLevel = model.SavedFixLevel,
+            FixLevel = model.SavedFixLevel?.Level,
+            Fixes = model.SavedFixLevel is { Later.Length: > 0 } fixes ? fixes.LaterNames.ToList() : null,
             Assistant = model.AssistantLog.Count == 0 ? null : model.AssistantLog.ToList(),
             BracingPairs = model.BracingPairs.Count == 0 ? null : model.BracingPairs.Select(p => new[] { p.MemberA, p.MemberB }).ToList(),
             DesignCriteria = model.DesignCriteria.Count == 0
@@ -1144,7 +1149,7 @@ public static class ModelFile
             }
 
             model.SavedFixLevel = file.FixLevel is not { } level ? null
-                : level >= 0 ? level : throw new InvalidDataException($"Nível de correções (fixLevel) negativo: {level}.");
+                : level >= 0 ? new SafetyFixLevel(level, SafetyFixLevel.Join(file.Fixes ?? [])) : throw new InvalidDataException($"Nível de correções (fixLevel) negativo: {level}.");
 
             foreach (var p in file.BracingPairs ?? new())
             {
@@ -1425,6 +1430,9 @@ public static class ModelFile
 
         /// <summary>Nível das correções contra a segurança (formato 50); omitido quando nulo.</summary>
         public int? FixLevel { get; set; }
+
+        /// <summary>Correções sem número que o projeto já tem (formato 68); omitido quando vazio.</summary>
+        public List<string>? Fixes { get; set; }
 
         /// <summary>Bloco provisório da interface (ADR 0021), só lido; nunca gravado.</summary>
         public LegacyProjectDto? Projeto { get; set; }

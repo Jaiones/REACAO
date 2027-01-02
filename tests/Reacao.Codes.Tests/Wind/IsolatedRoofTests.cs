@@ -61,6 +61,12 @@ public class IsolatedRoofTests
         Assert.Equal(1.525 * q, Down(model, l1, 1), 6);
         Assert.Equal(0.575 * q, Down(model, l1, 2), 6);
         Assert.Equal(-1.525 * q, Down(model, l2, 1), 6);
+        // Variação linear da Tabela 24 em oito faixas de 1,25 m ao longo do vento (formato 65): a primeira faixa do beiral de
+        // barlavento leva a média dela, 2,0 − 1,9·0,625/10 = 1,88125, e não a do pano.
+        var edge = l1.PanelLoads.Single(l => l.Panel == 1);
+        var n1 = PlaneGeometry.Normal(model.FindLoadPanel(1)!.Outline);
+        Assert.Equal(1.88125 * q, -edge.At(0.5) * Vector3.Dot(n1, n1.Z >= 0 ? n1 : n1 * -1), 6);
+        Assert.Equal(4, edge.Bands!.Steps.Count);
         Assert.Contains(g.Warnings, w => w.StartsWith("Vento a 0°: paralelo à geratriz, atrito"));
         Assert.Contains(g.Warnings, w => w.StartsWith("Atrito da cobertura isolada com coeficiente"));
         // O memorial mostra o coeficiente adotado.
