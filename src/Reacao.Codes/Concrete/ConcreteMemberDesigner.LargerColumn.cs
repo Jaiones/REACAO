@@ -60,8 +60,14 @@ public sealed partial class ConcreteMemberDesigner
         if (model.Reinforcements.Any(x => x.Member == m.Id) && Passes(b, h))
             return Note($"A seção de {Size(b, h)} atende com a armadura automática: o que não passa são as barras gravadas.");
 
-        // O lado de hoje e os múltiplos de 5 cm acima dele, até o dobro do maior lado (60 cm no mínimo).
+        // Até o dobro do maior lado (60 cm no mínimo).
         var top = Math.Max(2 * Math.Max(b, h), 0.60);
+        // As barras do lance de cima já passam sozinhas do máximo da seção dele: nenhuma seção deste baixa a taxa na emenda.
+        if (r.Checks.Any(c => c.Id == "AS_MAXIMA_EMENDA" && c.Utilization > 1) && OnlyLap() && Above(model, m) is { } over
+            && ColumnFrame(model, over.Id, forces)?.Detail.Checks.Any(c => c.Id == "AS_MAXIMA" && !c.Ok) == true)
+            return Note(None());
+
+        // O lado de hoje e os múltiplos de 5 cm acima dele.
         double[] Sides(double from) => [from, .. Enumerable.Range(1, (int)Math.Round(top / 0.05)).Select(i => i * 0.05).Where(v => v > from + 1e-6)];
         // Menor lado da lista que passa, um a um: a seção maior resiste mais, mas também atrai mais momento, e uma que passa pode vir antes de outra que não passa.
         static double? Least(double[] sides, Func<double, bool> passes) => sides.Cast<double?>().FirstOrDefault(v => passes(v!.Value));
@@ -107,7 +113,8 @@ public sealed partial class ConcreteMemberDesigner
                 : " Com ela as barras não ancoram, nem com seção maior: falta altura na fundação ou na viga."), found);
 
         // A taxa no pé do lance de cima usa a seção dele: aumentar só este não a baixa.
-        string None() => Above(model, m) is { } up && r.Checks.Where(c => c.Utilization > 1 && BySection(c.Id)).All(c => c.Id == "AS_MAXIMA_EMENDA")
+        bool OnlyLap() => r.Checks.Where(c => c.Utilization > 1 && BySection(c.Id)).All(c => c.Id == "AS_MAXIMA_EMENDA");
+        string None() => Above(model, m) is { } up && OnlyLap()
             ? $"O excesso de armadura na emenda é no pé do lance de cima (barra {up.Id}), e aumentar só este pilar de {Size(b, h)} não resolve: aumente o lance de cima, e este junto, e calcule de novo."
             : $"Este pilar de {Size(b, h)} não passa, e nenhuma seção com lados até {Cm(top)} cm resolve, porque o pilar mais rígido também atrai mais momento: reveja o travamento do pilar, as cargas e as peças que chegam nele.";
     }
