@@ -595,6 +595,33 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         return checks;
     }
 
+    /// <summary>
+    /// Ecs·Ic/(EI)eq da viga de concreto na combinação de serviço, a mesma conta da verificação de flecha (Branson ponderado da
+    /// Figura 17.3, NBR 6118:2023, 17.3.2.1.1), sem as outras verificações: para a grelha fissurada. A armadura (a adotada, ou a
+    /// do ELU) sai de <paramref name="forces"/>; os momentos de serviço, de <paramref name="service"/>, quando dado. Nulo se a barra
+    /// não é viga de concreto retangular, T ou L com fck de 20 a 90 MPa, ou se a conta recusa a seção.
+    /// </summary>
+    public static double? CrackedFactor(StructuralModel model, int memberId, IDesignForces forces, string combination, IDesignForces? service = null)
+    {
+        var m = model.GetMember(memberId);
+        if (model.EffectiveDesign(m).Role == MemberRole.Column || WebOf(m) is not var (b, h) || Fck(m.Material) is not (>= 20 and <= 90 and var fck))
+            return null;
+        ConcreteCriteria rules;
+        try { rules = ConcreteCriteria.For(model, m); }
+        catch (FormatException) { return null; }
+        var (low, up) = CrossOffsets(model, m, forces);
+        var edge = rules.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015 + Math.Max(low, up);
+        if (h <= 2 * edge + 1e-9)
+            return null;
+        try
+        {
+            var ultimate = UltimateStations(model, m, forces, forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name), rules).Lists.SelectMany(l => l.Stations).Select(s => s.My);
+            return BeamStiffness(m, b, h, FlangeOf(m), h - edge, edge, new ConcreteDesignParameters(fck), ultimate, model, forces, rules, combination, serviceForces: service) is { } own
+                && own.Equivalent([.. own.Service.Select(s => s.My)]) is var e ? own.Ecs * e.Span.Ic / e.EI : null;
+        }
+        catch (ArgumentException) { return null; }
+    }
+
     // Vão de uma viga em serviço: momentos da combinação ao longo dele, armadura, fluência e a rigidez equivalente para um diagrama.
     private sealed record BeamServiceSpan(IReadOnlyList<(int Member, double Length, bool Along)> Span, List<(int Member, double X, double My)> Service, double Length, double Ecs, bool Overhang,
         double RhoCompression, double Creep)
@@ -607,13 +634,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     private static BeamServiceSpan? BeamStiffness(Member m, double b, double h, Flange? flange, double d, double edge, ConcreteDesignParameters concrete,
-        IEnumerable<double> ultimateMy, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, string qp)
+        IEnumerable<double> ultimateMy, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, string qp, IDesignForces? serviceForces = null)
     {
         // O vão da flecha pode ter várias barras (viga dividida por um pilar que nasce nela ou por viga que se apoia nela): o
         // limite, os momentos e a armadura são os do vão inteiro, como a flecha medida.
         var span = forces.DeflectionSpan(m.Id) ?? [(m.Id, m.Length, true)];
         List<T> InSpan<T>(Func<int, IEnumerable<T>> of) => [.. span.SelectMany(p => p.Along ? of(p.Member) : of(p.Member).Reverse())];
-        var service = InSpan(id => forces.Stations(id, qp).Select(s => (Member: id, s.X, s.My)));
+        var service = InSpan(id => (serviceForces ?? forces).Stations(id, qp).Select(s => (Member: id, s.X, s.My)));
         if (service.Count == 0)
             return null;
         var (L, ecs) = (span.Sum(p => p.Length), m.Material.ElasticModulus);
