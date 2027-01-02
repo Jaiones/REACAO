@@ -454,6 +454,77 @@ public static class PurlinTemplates
         return (a, b, s, new PurlinSpliceLayout(g.Rows, g.Diameter, g.Pitch, g.EndDistance, plates[0].Thickness));
     }
 
+    /// <summary>
+    /// Terças em perfil I (uma, ou duas em linha) assentadas na mesa do apoio I e parafusadas mesa com mesa, cada uma cortada a
+    /// <see cref="PurlinLayout.Gap"/> do eixo do apoio. Como na chapa de apoio, a terça fica no eixo do nó e os parafusos, na face do apoio.
+    /// </summary>
+    public static GenericConnection FlangePurlin(StructuralModel model, int id, int node, int support, IReadOnlyList<int> purlins, FlangePurlinLayout l)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(purlins);
+        ArgumentNullException.ThrowIfNull(l);
+        var a = model.Members.FirstOrDefault(m => m.Id == support) ?? throw new ArgumentException($"Barra {support} fora do modelo.");
+        var ops = new List<ConnectionOperation>();
+        foreach (var p in purlins.Select(i => model.Members.FirstOrDefault(m => m.Id == i) ?? throw new ArgumentException($"Barra {i} fora do modelo.")))
+        {
+            if (!SitsOnFlange(model, node, p, a))
+            {
+                throw new ArgumentException($"A terça {p.Id} e o apoio {a.Id} precisam ser perfis I de catálogo, mesa com mesa.");
+            }
+
+            var (plane, up, top) = WebPlane(model, node, p, a);
+            var at = plane == PartPlane.XY ? new PartPlacement(p.Id, l.Lever, up * top, 0, PartPlane.XZ) : new PartPlacement(p.Id, l.Lever, 0, up * top, PartPlane.XY);
+            ops.Add(new CutOperation(ops.Count + 1, p.Id, PurlinLayout.Gap) { Name = $"Corte da terça {p.Id}" });
+            ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, l.Grade, 2, 1, l.Gauge, 0, (ConnectionChecks.Dimension(p, "bf")!.Value - l.Gauge) / 2, l.EndDistance, ThreadsInShearPlane: true),
+                at, new[] { -p.Id, -support }) { Name = $"Parafusos da terça {p.Id}" });
+        }
+
+        return new GenericConnection(id, node, support, purlins[0], SupportFace.ColumnFlange, ops, otherMembers: purlins.Skip(1).ToList()) { Template = nameof(FlangePurlin) };
+    }
+
+    /// <summary>A mesa da terça I assenta na mesa do apoio I: a alma da terça fica na direção da alma do apoio, e não sobre as bordas das mesas dele.</summary>
+    internal static bool SitsOnFlange(StructuralModel model, int node, Member purlin, Member support)
+    {
+        if (!FlangePurlinDesign.Fits(purlin) || !FlangePurlinDesign.Fits(support) || Math.Abs(Vector3.Dot(Direction(purlin, node), Direction(support, node))) > 0.1)
+        {
+            return false;
+        }
+
+        static Vector3 Web(Member m)
+        {
+            var r = m.LocalAxes();
+            var i = m.Section.AxisOnLocalY == SectionAxis.Y ? 1 : 2;
+            return new(r[i, 0], r[i, 1], r[i, 2]);
+        }
+
+        return Math.Abs(Vector3.Dot(Web(purlin), Web(support))) > 0.95;
+    }
+
+    /// <summary>As terças e as medidas de uma ligação montada por <see cref="FlangePurlin"/>; vazia se não for uma.</summary>
+    public static IReadOnlyList<(Member Purlin, Member Support, FlangePurlinLayout Layout)> ReadFlange(StructuralModel model, GenericConnection c)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(c);
+        if (c.Template != nameof(FlangePurlin) || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support || !FlangePurlinDesign.Fits(support))
+        {
+            return [];
+        }
+
+        var reads = new List<(Member, Member, FlangePurlinLayout)>();
+        foreach (var id in new[] { c.SupportedMember }.Concat(c.OtherMembers ?? []))
+        {
+            if (model.Members.FirstOrDefault(m => m.Id == id) is not { } p || !FlangePurlinDesign.Fits(p)
+                || c.Operations.OfType<BoltOperation>().FirstOrDefault(b => b.Enabled && b.Parts.Contains(-id)) is not { } b)
+            {
+                return [];
+            }
+
+            reads.Add((p, support, new FlangePurlinLayout(b.Layout.Grade, b.Layout.Diameter, b.Layout.Pitch, b.At.X)));
+        }
+
+        return reads;
+    }
+
     /// <summary>Nomes das duas abas do apoio parafusado: a leitura reconhece a chapa dobrada pelo nome.</summary>
     private static readonly Dictionary<PurlinSeat, (string Standing, string Lying)> SeatNames = new()
     {
@@ -526,7 +597,7 @@ public static class PurlinTemplates
     }
 
     /// <summary>
-    /// Terças (papel de terça, U ou Z formado a frio) chegando a uma barra I quase perpendicular: uma chapa por apoio,
+    /// Terças (papel de terça, U ou Z formado a frio, U laminado ou perfil I) chegando a uma barra I quase perpendicular: uma chapa por apoio,
     /// com até duas terças em linha. Pula terças já ligadas.
     /// </summary>
     public static IEnumerable<(int Node, int Support, IReadOnlyList<Member> Purlins)> Find(StructuralModel model, int node, ISet<(int Node, int Member)> existing)
@@ -534,7 +605,7 @@ public static class PurlinTemplates
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(existing);
         var here = model.Members.Where(m => m.Start.Id == node || m.End.Id == node).OrderBy(m => m.Id).ToList();
-        var purlins = here.Where(m => m.Design?.Role == MemberRole.Purlin && PurlinDesign.Section(m) is not null && !existing.Contains((node, m.Id))).ToList();
+        var purlins = here.Where(m => m.Design?.Role == MemberRole.Purlin && (PurlinDesign.Section(m) is not null || FlangePurlinDesign.Fits(m)) && !existing.Contains((node, m.Id))).ToList();
         // No beiral (pilar e tesoura no nó) a terça se apoia na tesoura: a barra mais deitada primeiro.
         // Apoio: perfil I, ou banzo de treliça em cantoneira (simples ou 2L) ou tubo, com a chapa na face de cima.
         // Diagonal ou tirante (a mão-francesa que trava o banzo de baixo e chega na terça) não apoia a terça: a ligação dela é a cartela.

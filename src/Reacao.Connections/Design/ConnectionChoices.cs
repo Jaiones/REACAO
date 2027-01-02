@@ -208,6 +208,7 @@ public static class ConnectionChoices
         }
 
         cancel.ThrowIfCancellationRequested();
+        var failed = new List<SteelConnection>();
         if (rest)
         {
             var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max();
@@ -231,7 +232,10 @@ public static class ConnectionChoices
                     // Nó com diagonais em vários planos fica pendente: uma chapa só não recebe todas.
                     chosen.Add(gusset);
                 else
+                {
                     unresolved.Add(check.Problem is { } problem ? new UnresolvedJunction(c.Node, c.SupportedMember, problem) : Failure(c, check.Trail!));
+                    failed.Add(c);
+                }
             }
         }
 
@@ -247,21 +251,27 @@ public static class ConnectionChoices
             }
         }
 
-        // Ponta de barra de perfil composto que nenhum modelo pronto liga (2L em Z, 2U): aviso, e não omissão em
-        // silêncio (galpão de Pinheiro, 27/12: 9 das 33 barras da tesoura).
-        var made = model.Connections.Concat(chosen).ToList();
-        bool Covered(int node, int member) => made.Any(c => c.Node == node
-            && (c.SupportedMember == member || c.SupportingMember == member || c is GenericConnection { OtherMembers: { } others } && others.Contains(member)));
-        // A barra que segue em linha pelo nó (viga contínua) não tem ponta ali.
-        IEnumerable<Member> At(int k) => model.Members.Where(o => (o.Start.Id == k || o.End.Id == k) && o.Material.Kind == MaterialKind.Steel);
-        foreach (var m in model.Members.Where(m => m.Material.Kind == MaterialKind.Steel && m.Section.Profile?.Arrangement is not null && BracingDesign.Footprint(m) is null).OrderBy(m => m.Id))
+        // Ponta de barra que nenhum modelo pronto ligou (perfil composto, terça I no banzo de tubo): aviso, e não omissão em
+        // silêncio (galpão de Pinheiro, 27/12: 9 das 33 barras da tesoura; galpão com módulo de 8 m, 02/01: as terças todas).
+        var made = model.Connections.Concat(chosen);
+        // As barras da ligação que não atende já têm o aviso dela.
+        var covered = made.Concat(failed).SelectMany(c => new[] { c.SupportedMember, c.SupportingMember }.Concat((c as GenericConnection)?.OtherMembers ?? []).Select(m => (c.Node, m)))
+            .Concat(unresolved.Select(u => (u.Node, u.Member))).ToHashSet();
+        var at = model.Members.Where(m => m.Material.Kind == MaterialKind.Steel).SelectMany(m => new[] { m.Start.Id, m.End.Id }.Select(k => (k, m))).ToLookup(x => x.k, x => x.m);
+        // A barra que segue pelo nó (viga contínua, banzo que dobra pouco) não tem ponta ali; a terça que segue sobre o apoio ainda se prende nele.
+        bool Continues(Member m, int k) => at[k].Any(o => o != m && o.Section.Name == m.Section.Name
+                && Vector3.Dot(Model.BracingTemplates.Direction(o, k), Model.BracingTemplates.Direction(m, k)) < -Math.Cos(Model.BracingTemplates.Kink))
+            && !(m.Design?.Role == MemberRole.Purlin && at[k].Any(o => o.Design?.Role is not (MemberRole.Purlin or MemberRole.Brace or MemberRole.Tie)));
+        // O pilar por último, e só no nó ainda sem aviso: a viga sem ligação nele já diz o que falta.
+        static bool Upright(Member m) => Math.Abs(m.End.Z - m.Start.Z) >= 0.9 * m.Length;
+        foreach (var m in model.Members.Where(m => m.Material.Kind == MaterialKind.Steel).OrderBy(Upright).ThenBy(m => m.Id))
         {
-            foreach (var node in new[] { m.Start.Id, m.End.Id }.Where(k => !Covered(k, m.Id) && !unresolved.Any(u => u.Node == k && u.Member == m.Id)
-                && At(k).Any(o => o != m) && !At(k).Any(o => o != m && o.Section.Name == m.Section.Name
-                    && Vector3.Dot(Model.BracingTemplates.Direction(o, k), Model.BracingTemplates.Direction(m, k)) < -0.999)))
+            foreach (var node in new[] { m.Start.Id, m.End.Id }.Where(k => !covered.Contains((k, m.Id)) && at[k].Any(o => o != m) && !Continues(m, k)
+                && !(Upright(m) && unresolved.Any(u => u.Node == k))))
             {
-                unresolved.Add(new UnresolvedJunction(node, m.Id,
-                    $"ligação não proposta: {m.Section.Name} é perfil composto que nenhum modelo pronto liga (na cartela, só duas cantoneiras costas com costas ou pelos vértices); modele a ligação"));
+                unresolved.Add(new UnresolvedJunction(node, m.Id, m.Section.Profile?.Arrangement is not null && BracingDesign.Footprint(m) is null
+                    ? $"ligação não proposta: {m.Section.Name} é perfil composto que nenhum modelo pronto liga (na cartela, só duas cantoneiras costas com costas ou pelos vértices); modele a ligação"
+                    : $"ligação não proposta: nenhum modelo pronto liga {m.Section.Name} a {string.Join(" e ", at[node].Where(o => o != m).Select(o => o.Section.Name).Distinct().Take(2))} neste nó; modele a ligação"));
             }
         }
 
