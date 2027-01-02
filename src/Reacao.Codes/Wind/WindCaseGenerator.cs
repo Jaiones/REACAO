@@ -1078,8 +1078,19 @@ public static class WindCaseGenerator
                 load.Description = string.Create(PtBr, $"{code.Designation}:{code.Edition}, gerado pelo Reação: cobertura isolada, vento a {direction:0}°, carregamento {loading} (Tabela {(oneSlope ? "24" : "25")}), q = {q:0.###} kN/m².");
                 foreach (var (panel, normal, _) in roofs)
                 {
+                    var sgn = Math.Sign(Vector3.Dot(normal, Up(normal)));
                     var pushDown = AreaAverage(panel.Outline, p => q * down(panel, normal, p));
-                    load.Add(new PanelLoad(panel.Id, -pushDown * Math.Sign(Vector3.Dot(normal, Up(normal))), LoadDirection.LocalZ));
+                    // Tabela 24: variação linear de barlavento a sotavento em oito faixas (formato 65), para a terça da borda não
+                    // ficar com a média do pano.
+                    PanelLoadBands? bands = null;
+                    if (oneSlope && Bands(panel.Outline, w, start, Enumerable.Range(1, 7).Select(i => depth * i / 8),
+                            p => (q * down(panel, normal, p), 0, 0)) is { } parts)
+                    {
+                        pushDown = parts.Sum(x => x.Avg.S0 * x.Area) / parts.Sum(x => x.Area);
+                        if (pushDown != 0)
+                            bands = new PanelLoadBands(w, parts.Select(x => new PanelLoadBand(start + x.From, -x.Avg.S0 * sgn)).ToList(), -pushDown * sgn);
+                    }
+                    load.Add(new PanelLoad(panel.Id, -pushDown * sgn, LoadDirection.LocalZ) { Bands = bands });
                     trace.Add(new WindPanelTrace(direction, panel.Id, "cobertura isolada", $"Tabela {(oneSlope ? "24" : "25")}", $"carregamento {loading}", pushDown / q, q));
                 }
                 cases.Add(new WindCase(load, direction, 0));
