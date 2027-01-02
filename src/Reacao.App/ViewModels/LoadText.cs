@@ -6,7 +6,17 @@ namespace Reacao.App.ViewModels;
 /// <summary>Texto curto de uma carga do núcleo para listas ("Barra 3 · uniforme qZ −5 kN/m"), em kN e m.</summary>
 public static class LoadText
 {
-    public static string Describe(object load, Localizer l)
+    public static string Describe(object load, Localizer l) => load switch
+    {
+        PlatePressure { Source: { } s } => s,
+        PanelLoad { Source: { } s } => s,
+        PlateLineLoad { Source: { } s } => s,
+        MemberUniformLoad { Source: { } s } => s,
+        MemberDistributedLoad { Source: { } s } => s,
+        _ => null,
+    } is { } source ? $"{Plain(load, l)} · {source.Name}" : Plain(load, l);
+
+    private static string Plain(object load, Localizer l)
     {
         var c = l.Culture;
         string N(double v) => v.ToString("0.###", c);

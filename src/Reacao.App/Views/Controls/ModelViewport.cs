@@ -336,6 +336,12 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             return;
         var l = Localizer.Instance;
         var white = Brushes.White;
+        if (_vm.Display.LoadLabels is not null)
+        {
+            DrawHoverNote(ctx, hover, notes); // a legenda das cores é a lista da conferência
+            return;
+        }
+
         if (_vm.Display.StressLegend is { } smax)
         {
             DrawStressLegend(ctx, smax);
@@ -886,7 +892,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                 text = l["slab.type." + plate.Type] + " · " + text;
             if (load != 0)
                 text += $" · {Math.Abs(load).ToString("0.##", l.Culture)} kN/m²";
-            if (Fit(text, letter, Typeface.Default) is { } detail)
+            if (_vm.Display.LoadLabels is { } loads)
+                text = loads.GetValueOrDefault((false, id), "");
+            if (text.Length > 0 && Fit(text, letter, Typeface.Default) is { } detail)
                 Annotate(ctx, layout, detail, c, 0, new Point(-detail.Width / 2, up));
         }
     }
@@ -1048,12 +1056,17 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var pts = points.Select(P).ToList();
             var selected = _vm.Interaction.Selection.Panels.Contains(id);
             var hovered = IsHover(_vm.Hover, PickKind.Panel, id);
-            ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : pen, Poly(pts));
+            var plain = _vm.Display.PanelColorOverride?.TryGetValue(id, out var pc) == true
+                ? new SolidColorBrush(Color.FromArgb(150, (byte)(pc >> 16), (byte)(pc >> 8), (byte)pc)) : fill;
+            ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : plain, selected ? selPen : pen, Poly(pts));
             var c = new Point(pts.Average(p => p.X), pts.Average(p => p.Y));
             var text = load == 0
                 ? $"P{id}"
                 : $"P{id} · {Math.Abs(load).ToString("0.##", Localizer.Instance.Culture)} kN/m²"; // shortcut: kN/m² fixo, sem unidade de exibição para carga por área
-            var ft = new FormattedText(text, Localizer.Instance.Culture, FlowDirection.LeftToRight, Typeface.Default, 11, new SolidColorBrush(color));
+            if (_vm.Display.LoadLabels is { } loads)
+                text = loads.GetValueOrDefault((true, id), ""); // o pano gêmeo, sem carga aqui, escreveria o nome por cima
+            var ft = new FormattedText(text, Localizer.Instance.Culture, FlowDirection.LeftToRight, Typeface.Default, 11,
+                _vm.Display.LoadLabels is null ? new SolidColorBrush(color) : Brush("R.Text", Colors.White));
             ctx.DrawText(ft, c - new Vector(ft.Width / 2, ft.Height / 2) + new Vector(0, 14));
         }
 

@@ -11,6 +11,8 @@ public static partial class BuiltInCommands
         Ready(r, "loads.surface", RibbonTab.Loads, "apply", "loadSurface", () => shell.StartTool(ViewModels.ToolMode.ShellLoad));
         Ready(r, "loads.slabLine", RibbonTab.Loads, "apply", "wall", () => shell.StartTool(ViewModels.ToolMode.SlabLine));
         Ready(r, "loads.thermal", RibbonTab.Loads, "apply", "thermal", shell.StartTemperatureLoad);
+        Ready(r, "loads.library", RibbonTab.Loads, "apply", "loadSurface", () => shell.OpenLoadLibrary(audit: false));
+        Ready(r, "loads.audit", RibbonTab.Loads, "apply", "loadCase", () => shell.OpenLoadLibrary(audit: true));
         Ready(r, "loads.manager", RibbonTab.Loads, "cases", "loadCase", shell.OpenLoadCases);
         Ready(r, "loads.cases", RibbonTab.Loads, "cases", "loadCase", () => shell.OpenTables(ViewModels.Panes.TableTab.Cases));
         Ready(r, "loads.combinations", RibbonTab.Loads, "cases", "combination", () => shell.OpenTables(ViewModels.Panes.TableTab.Combinations));

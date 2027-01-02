@@ -63,6 +63,14 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private IReadOnlyDictionary<int, uint>? _plateColorOverride;
 
+    /// <summary>Cor de cada pano de carga (conferência das cargas); nula usa a cor do caso.</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<int, uint>? _panelColorOverride;
+
+    /// <summary>Texto da carga em cada laje ou pano na conferência das cargas; não nulo, o modelo está pintado por carga.</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<(bool Panel, int Id), string>? _loadLabels;
+
     /// <summary>Texto de cada barra ao passar o mouse (aproveitamento e verificação que governa); nulo sem verificação.</summary>
     [ObservableProperty]
     private IReadOnlyDictionary<int, string>? _memberHoverNotes;

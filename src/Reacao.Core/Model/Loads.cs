@@ -39,7 +39,11 @@ public sealed record NodalLoad(
 /// Somente para direções globais: quando verdadeiro, o valor é por unidade de comprimento projetado
 /// no plano perpendicular à direção da carga (por exemplo, sobrecarga em cobertura inclinada).
 /// </param>
-public sealed record MemberUniformLoad(Member Member, LoadDirection Direction, double Value, bool Projected = false);
+public sealed record MemberUniformLoad(Member Member, LoadDirection Direction, double Value, bool Projected = false)
+{
+    /// <summary>Item da biblioteca de cargas que deu a carga (formato 74, ADR 0297); nulo = digitada.</summary>
+    public LoadSource? Source { get; init; }
+}
 
 /// <summary>
 /// Carga distribuída com variação linear (trapezoidal ou triangular) num trecho da barra.
@@ -56,7 +60,11 @@ public sealed record MemberDistributedLoad(
     double EndValue,
     double StartPosition = 0.0,
     double? EndPosition = null,
-    bool Projected = false);
+    bool Projected = false)
+{
+    /// <summary>Item da biblioteca de cargas que deu a carga (formato 74, ADR 0297); nulo = digitada.</summary>
+    public LoadSource? Source { get; init; }
+}
 
 /// <summary>Força concentrada aplicada na barra a uma distância <paramref name="Position"/> da extremidade inicial.</summary>
 public sealed record MemberPointLoad(Member Member, LoadDirection Direction, double Value, double Position);

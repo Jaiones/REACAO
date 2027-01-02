@@ -299,6 +299,9 @@ public sealed record PlatePressure(int Plate, double Value, ShellLoadDirection D
     /// <summary>Cota Z do nível da terra ou da água, m; sem <see cref="Gradient"/> não conta.</summary>
     public double? Surface { get; init; }
 
+    /// <summary>Item da biblioteca de cargas que deu a carga (formato 74, ADR 0297); nulo = digitada.</summary>
+    public LoadSource? Source { get; init; }
+
     /// <summary>Carga na cota <paramref name="z"/>, kN/m².</summary>
     public double At(double z) => Value + (Gradient is { } g ? g * Math.Max(0, (Surface ?? 0) - z) : 0);
 
@@ -314,6 +317,9 @@ public sealed record PlateLineLoad(int Plate, Vector3 Start, Vector3 End, double
 {
     /// <summary>Comprimento da linha (m).</summary>
     public double Length => (End - Start).Length;
+
+    /// <summary>Item da biblioteca de cargas que deu a carga (formato 74, ADR 0297); nulo = digitada.</summary>
+    public LoadSource? Source { get; init; }
 }
 
 /// <summary>Como o pano de carga leva a carga às barras.</summary>
@@ -378,11 +384,15 @@ public sealed record PanelLoad(int Panel, double Value, LoadDirection Direction 
     /// </summary>
     public PanelLoadBands? Bands { get; init; }
 
+    /// <summary>Item da biblioteca de cargas que deu a carga (formato 74, ADR 0297); nulo = digitada.</summary>
+    public LoadSource? Source { get; init; }
+
     /// <summary>Pressão no ponto <paramref name="position"/> (coordenada ao longo do eixo das faixas), na escala de <see cref="Value"/>.</summary>
     public double At(double position) => Bands is { } b ? b.At(position) * Value / b.Reference : Value;
 
     public bool Equals(PanelLoad? other) =>
-        other is not null && Panel == other.Panel && Value.Equals(other.Value) && Direction == other.Direction && Equals(Bands, other.Bands);
+        other is not null && Panel == other.Panel && Value.Equals(other.Value) && Direction == other.Direction && Equals(Bands, other.Bands)
+        && Equals(Source, other.Source);
 
     public override int GetHashCode() => HashCode.Combine(Panel, Value, Direction);
 }

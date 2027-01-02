@@ -240,6 +240,11 @@ namespace Reacao.Core.IO;
 /// <c>height</c>, m), omitida quando nula, e as barras dela em <c>foundations[].bars</c>, nas posições que começam com "viga".
 /// </para>
 /// <para>
+/// Versão 74 (ADR 0297): item da biblioteca de cargas que deu a carga (<c>source</c>: <c>item</c>, <c>name</c>, <c>weight</c>,
+/// <c>unit</c> e <c>factor</c>) nas cargas de laje, de pano, em linha na laje e distribuídas em barra; omitido na carga digitada.
+/// O cálculo não usa o campo.
+/// </para>
+/// <para>
 /// Versão 73 (ADR 0296): produto de inércia da seção nos eixos locais (<c>sections[].productOfInertia</c>, m⁴), omitido quando
 /// zero. Cantoneira e Z passam a fletir nos eixos principais; arquivo antigo tira o valor do catálogo no cálculo.
 /// </para>
@@ -280,7 +285,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 73;
+    public const int FormatVersion = 74;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -515,9 +520,9 @@ public static class ModelFile
                 WindOrigin = lc.WindOrigin,
                 Color = lc.Color,
                 NodalLoads = lc.NodalLoads.Select(l => new NodalDto(l.Node.Id, new[] { l.Fx, l.Fy, l.Fz, l.Mx, l.My, l.Mz })).ToList(),
-                UniformLoads = lc.UniformLoads.Select(l => new UniformDto(l.Member.Id, l.Direction, l.Value, l.Projected)).ToList(),
+                UniformLoads = lc.UniformLoads.Select(l => new UniformDto(l.Member.Id, l.Direction, l.Value, l.Projected, l.Source)).ToList(),
                 DistributedLoads = lc.DistributedLoads
-                    .Select(l => new DistributedDto(l.Member.Id, l.Direction, l.StartValue, l.EndValue, l.StartPosition, l.EndPosition, l.Projected)).ToList(),
+                    .Select(l => new DistributedDto(l.Member.Id, l.Direction, l.StartValue, l.EndValue, l.StartPosition, l.EndPosition, l.Projected, l.Source)).ToList(),
                 PointLoads = lc.PointLoads.Select(l => new PointDto(l.Member.Id, l.Direction, l.Value, l.Position)).ToList(),
                 PointMoments = lc.PointMoments.Select(l => new PointDto(l.Member.Id, l.Direction, l.Value, l.Position)).ToList(),
                 DistributedMoments = lc.DistributedMoments
@@ -537,7 +542,7 @@ public static class ModelFile
                     .Select(l => new ShellEdgeDto(l.Shell.Id, l.Edge, Full(l.Force), l.ForceAtEnd is { } f ? Full(f) : null)).ToList(),
                 PlatePressures = lc.PlatePressures.Where(l => model.FindPlate(l.Plate) is not null).ToList() is { Count: > 0 } pp ? pp : null,
                 PlateLineLoads = lc.PlateLineLoads.Where(l => model.FindPlate(l.Plate) is not null)
-                    .Select(l => new PlateLineDto(l.Plate, Full(l.Start), Full(l.End), l.Value)).ToList() is { Count: > 0 } ll ? ll : null,
+                    .Select(l => new PlateLineDto(l.Plate, Full(l.Start), Full(l.End), l.Value, l.Source)).ToList() is { Count: > 0 } ll ? ll : null,
                 PanelLoads = lc.PanelLoads.Where(l => model.FindLoadPanel(l.Panel) is not null).ToList() is { Count: > 0 } pl ? pl : null,
                 StairLoads = lc.StairLoads.Where(l => model.Stairs.Any(s => s.Id == l.Stair)).ToList() is { Count: > 0 } sl ? sl : null,
             }).ToList(),
@@ -833,13 +838,13 @@ public static class ModelFile
 
                 foreach (var l in c.UniformLoads)
                 {
-                    lc.Add(new MemberUniformLoad(model.GetMember(l.Member), l.Direction, l.Value, l.Projected));
+                    lc.Add(new MemberUniformLoad(model.GetMember(l.Member), l.Direction, l.Value, l.Projected) { Source = l.Source });
                 }
 
                 foreach (var l in c.DistributedLoads)
                 {
                     lc.Add(new MemberDistributedLoad(
-                        model.GetMember(l.Member), l.Direction, l.StartValue, l.EndValue, l.StartPosition, l.EndPosition, l.Projected));
+                        model.GetMember(l.Member), l.Direction, l.StartValue, l.EndValue, l.StartPosition, l.EndPosition, l.Projected) { Source = l.Source });
                 }
 
                 foreach (var l in c.PointLoads)
@@ -921,7 +926,7 @@ public static class ModelFile
 
                 foreach (var l in c.PlateLineLoads ?? new())
                 {
-                    lc.Add(new PlateLineLoad(l.Plate, Vector(l.Start), Vector(l.End), l.Value));
+                    lc.Add(new PlateLineLoad(l.Plate, Vector(l.Start), Vector(l.End), l.Value) { Source = l.Source });
                 }
 
                 foreach (var l in c.StairLoads ?? new())
@@ -2512,14 +2517,15 @@ public static class ModelFile
             };
     }
 
-    private sealed record PlateLineDto(int Plate, double[] Start, double[] End, double Value);
+    private sealed record PlateLineDto(int Plate, double[] Start, double[] End, double Value, LoadSource? Source = null);
 
     private sealed record NodalDto(int Node, double[] Values);
 
-    private sealed record UniformDto(int Member, LoadDirection Direction, double Value, bool Projected);
+    private sealed record UniformDto(int Member, LoadDirection Direction, double Value, bool Projected, LoadSource? Source = null);
 
     private sealed record DistributedDto(
-        int Member, LoadDirection Direction, double StartValue, double EndValue, double StartPosition, double? EndPosition, bool Projected);
+        int Member, LoadDirection Direction, double StartValue, double EndValue, double StartPosition, double? EndPosition, bool Projected,
+        LoadSource? Source = null);
 
     private sealed record PointDto(int Member, LoadDirection Direction, double Value, double Position);
 

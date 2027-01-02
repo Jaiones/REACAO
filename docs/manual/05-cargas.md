@@ -18,6 +18,35 @@ Em **Cargas > Aplicar**:
 
 ![Carga na barra](imagens/carga-barra.png)
 
+### Biblioteca de cargas (NBR 6120)
+
+**Cargas > Biblioteca** abre, embaixo do desenho, as cargas da NBR 6120:2019 já cadastradas: uso da edificação
+(dormitório, sala, escritório, depósito…), paredes, pisos, telhas, forros, enchimentos e armazenagem.
+
+1. Escolha a carga pela lista ou pela busca.
+2. Selecione no modelo as lajes, os panos ou as vigas. Em viga, diga a altura da parede ou a largura de influência;
+   material por volume pede a espessura.
+3. Escolha o caso e clique em **Lançar na seleção**. A carga se soma às que já existem; marque **Trocar a carga que já
+   está no caso** para substituir.
+
+Em **Cadastrar carga minha** você guarda as suas, que valem em todos os projetos do computador.
+
+### Conferir as cargas lançadas
+
+**Cargas > Conferir cargas** pinta o modelo com uma cor por carga e escreve o valor em cada laje, pano e viga. A lista
+é a legenda: traz a carga, o caso, a quantidade, a área ou o comprimento e o total em kN. Clique numa linha para
+selecionar no desenho onde ela está. A coluna Situação aponta:
+
+- **Conferir: sem carga**: laje ou pano sem carga nenhuma dessa natureza. O pano de telhado que só leva vento não é
+  apontado quando a carga está nas terças ou vigas do meio dele.
+- **Conferir: valor mudado**: veio da biblioteca e alguém mudou o valor.
+- **Sem item da biblioteca**: foi digitada. Escolha um item na Biblioteca e use **Identificar como…** para dar nome a
+  ela, sem mudar o valor.
+
+Peso próprio, vento, sismo e imperfeições ficam de fora.
+
+![Conferência das cargas](imagens/conferir-cargas.png)
+
 ### Peso das paredes, pelo IFC de arquitetura
 
 Com o IFC importado em Máscaras e as vigas e lajes já lançadas, **Propor carga das paredes** (painel Máscaras) leva o

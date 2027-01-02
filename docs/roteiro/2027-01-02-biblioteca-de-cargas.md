@@ -1,0 +1,1 @@
+- [x] Biblioteca de cargas (ADR 0297, formato 74): **Cargas > Biblioteca** traz as cargas da NBR 6120:2019 por uso, parede, piso, telha, forro e armazenagem, mais as do usuário, e lança na seleção. **Conferir cargas** pinta o modelo por carga e lista o que está em cada laje, pano e viga, com o que foi digitado, o que difere da tabela e o que está sem carga.
