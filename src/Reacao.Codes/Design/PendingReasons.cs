@@ -31,6 +31,7 @@ public static class PendingReasons
         ["DESLIZAMENTO"] = U("Informe o atrito da base com o solo na fundação."),
         ["ATERRO_NAO_INFORMADO"] = D("Informe a altura do aterro sobre a fundação."),
         ["COBRIMENTO_PILAR_SOLO"] = D("Confira o cobrimento de 45 mm do trecho do pilar enterrado no detalhamento."),
+        ["PILAR_COMPOSTO_NA_FUNDACAO"] = U("Confira à mão a fundação entre as lâminas do pilar: a estaca sob o vazio ou a tração em cima entre as mesas do U."),
         ["VIGA_ALAVANCA"] = D("Grave a seção e as barras da viga alavanca na fundação de divisa (janela de Fundações)."),
         ["TRAVESSA_REACAO"] = U("Informe na aba Sapata corrida a fundação interna das travessas, ou confira à mão a fundação interna em que as travessas da sapata corrida se apoiam: a carga permanente dela tem que segurar a força para cima."),
         ["CORTANTE_PILAR_CIRCULAR"] = U("Confira a cortante do pilar circular à mão."),

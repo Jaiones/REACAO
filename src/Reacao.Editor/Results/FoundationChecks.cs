@@ -44,8 +44,8 @@ public static class FoundationChecks
     /// </summary>
     public static MemberCheckResult Check(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads,
         IReadOnlyList<(int A, int B, double Depth)>? overlaps = null, IReadOnlyList<(int Lower, int Upper, double Drop, double Gap)>? steps = null) =>
-        WithHooks(model, f, WithSteps(f.Id, steps ?? Steps(model), WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
-            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model))));
+        WithComposite(model, f, WithHooks(model, f, WithSteps(f.Id, steps ?? Steps(model), WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
+            HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model)))));
 
     /// <summary>
     /// Com a fundação baixa para ancorar as barras do pilar de concreto, a nota ANCORAGEM_ESPERAS com a altura que resolve. Quem reprova é o
@@ -61,6 +61,27 @@ public static class FoundationChecks
             $"As barras do pilar não ancoram na altura da fundação: h = {100 * f.H:0} cm, com o cobrimento e as malhas. Use h = {100 * ConcreteMemberDesigner.HeightToAnchor(f, starters):0} cm; as barras automáticas do pilar se ajustam a ela, e as gravadas ficam."),
             new NormReference("ABNT NBR 6118", "2023", f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5"))] };
     }
+
+    // O retângulo equivalente do pilar em L, T ou U (FoundationColumn.Equal) não vê o vazio entre as lâminas: no U largo a base trabalha
+    // entre as mesas, com tração em cima, e a estaca sob o vazio leva a biela para dentro. Esses casos ficam à mão.
+    private static MemberCheckResult WithComposite(StructuralModel model, Foundation f, MemberCheckResult result)
+    {
+        if (result.Checks.Count == 0 || f.Columns.Select(c => (At: c, Member: Composite(model, c.Node))).FirstOrDefault(x => x.Member is not null) is not { Member: { } column, At: var at })
+            return result;
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        var cap = f.Kind == FoundationKind.PileCap;
+        var gap = ConcreteMemberDesigner.CompositeGap(column);
+        // shortcut: aba pela caixa do pilar no centro da base; com mesas de topo a topo da base, sempre sai pendente.
+        if (!(cap ? f.Piles?.Any(p => ConcreteMemberDesigner.InCompositeNotch(column, f.OffsetX + p.X * cos - p.Y * sin, f.OffsetY + p.X * sin + p.Y * cos)) == true
+            : gap > Math.Min(f.A - at.Ap, f.B - at.Bp)))
+            return result;
+        return result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "PILAR_COMPOSTO_NA_FUNDACAO",
+            cap ? $"Há estaca sob o vazio do pilar {column.Id} ({column.Section.Name}), entre as lâminas: a biela dela vai às lâminas em volta, e o modelo do programa, com o pilar cheio no centro, não a representa. Confira o bloco à mão."
+            : $"O vão livre entre as mesas do pilar {column.Id} ({column.Section.Name}), {gap.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} m, é maior que duas abas da sapata: entre elas a base traciona em cima, e essa armadura não é calculada. Confira à mão.",
+            new NormReference("ABNT NBR 6118", "2023", cap ? "22.7.4" : "22.6.2"))] };
+    }
+
+    private static Member? Composite(StructuralModel model, int node) => model.Members.FirstOrDefault(m => (m.Start.Id == node || m.End.Id == node) && ConcreteMemberDesigner.IsComposite(m));
 
     // Tirantes nos lados do bloco: os ganchos que não acharam lugar entre as barras do lado vizinho.
     private static MemberCheckResult WithHooks(StructuralModel model, Foundation f, MemberCheckResult result) =>

@@ -1,3 +1,5 @@
+using Reacao.Catalogs;
+using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using Reacao.Editor.Results;
 using Xunit;
@@ -61,6 +63,32 @@ public sealed class FoundationOverlapTests
         var note = Assert.Single(FoundationChecks.Check(m, m.Foundations[0], _ => []).Notes, n => n.Id == "FUNDACOES_COTAS");
         Assert.Contains("só para solo resistente ou rocha", note.Message);
         Assert.Contains("87 cm", note.Message);
+    }
+
+    private static MemberCheckResult UnderColumn(string name, Foundation foundation)
+    {
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse(name, out var profile));
+        var m = Two(5);
+        m.AddNode(3, 0, 0, 3);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), profile!.ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()));
+        return FoundationChecks.Check(m, foundation, _ => [new("1", true, 500), new("s", false, 350)]);
+    }
+
+    [Fact]
+    public void A_wide_U_on_a_short_footing_and_a_pile_under_the_void_stay_pending()
+    {
+        // U 20 × 140 com mesas de 60 × 20: 1,00 m livre entre as mesas. Abas de 0,30 m: entre elas a base traciona em cima.
+        bool Pending(MemberCheckResult r) => r.Notes.Any(n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
+        var f = Two(5).Foundations[0] with { A = 2.0, B = 2.0, H = 0.6, Columns = [new(1, 1.4, 0.6)], SoilPressure = 300 };
+        Assert.True(Pending(UnderColumn("U 20x140 mesa 60x20", f)));
+        Assert.False(Pending(UnderColumn("U 20x140 mesa 60x20", f with { A = 2.6, B = 2.6, H = 0.8 })));
+
+        // Bloco com duas estacas: no centroide do pilar, sob o vazio do U, ou fora da caixa dele. Mais perto que um quarto do lado não há biela.
+        Foundation Cap(double at) => new(1, FoundationKind.PileCap, [new FoundationColumn(1, 1.4, 0.6)], 2.4, 2.4, 0.8, 0.05, 30_000)
+            { Piles = [new(at, 0), new(-at, 0)], PileDiameter = 0.3, PileCapacity = 600 };
+        Assert.True(Pending(UnderColumn("U 20x140 mesa 60x20", Cap(0.4))));
+        Assert.Contains(UnderColumn("U 20x140 mesa 60x20", Cap(0.25)).Notes, n => n.Id == "ESTACAS_SOB_O_PILAR");
+        Assert.False(Pending(UnderColumn("U 20x140 mesa 60x20", Cap(0.9))));
     }
 
     [Fact]

@@ -907,6 +907,50 @@ public class ConcreteMemberDesignerTests
     }
 
     [Fact]
+    public void Column_governed_by_its_tension_steel_uses_the_smaller_axial_force_at_the_top()
+    {
+        // Solução fechada (17.2.2): pilar 40 × 40 pouco comprimido, com o momento no topo. A normal do topo, sem o peso do lance, alivia
+        // menos o aço tracionado: a seção do topo, com 30 kN, pede mais que a mesma com os 60 kN do pé. λ = 52 < λ1 com e1/h alto: sem 2ª ordem.
+        static MemberCheck Check(double top) => new ConcreteMemberDesigner().Check(Model(0.40, 0.40, MemberRole.Column, 6),
+            new Forces([new(0, -60, 0, 0, 0, 0, 0), new(6, -top, 0, 0, 0, 150, 0)])).Single().Checks.Single(c => c.Id == "FLEXO_COMPRESSAO");
+        static double Get(MemberCheck k, string n) => k.Trail.Symbols.Single(x => x.Name == n).Value;
+        var (light, even) = (Check(30), Check(60));
+        Assert.Equal(30, Get(light, "Nd"), 9);
+        Assert.Equal(6, light.X, 9);
+        // A As achada com 30 kN é justa para o topo, e sobra para a normal do pé.
+        var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
+        var (x, a) = (0.20 - edge, Get(light, "As") * 1e-4 / 8);
+        var section = new RectangularColumnSection(0.40, 0.40, [new(-x, -x, a), new(x, -x, a), new(x, x, a), new(-x, x, a),
+            new(0, -x, a), new(0, x, a), new(-x, 0, a), new(x, 0, a)], new ConcreteDesignParameters(30));
+        Assert.InRange(section.Utilization(30, 150, 0), 0.98, 1 + 1e-9);
+        Assert.InRange(section.Utilization(60, 150, 0), 0, 0.98);
+        Assert.True(Get(light, "As") > 1.02 * Get(even, "As"), $"{Get(light, "As")} {Get(even, "As")}");
+    }
+
+    [Fact]
+    public void Column_with_a_large_service_moment_checks_the_crack_width_and_picks_bars_that_meet_it()
+    {
+        // 17.3.3.2 no pilar 40 × 40 com pouca normal: 4 φ 25 gravados passam no ELU e abrem mais que 0,3 mm (Tabela 13.4); nas automáticas
+        // o programa procura as que atendem aos dois.
+        MemberCheckResult Of(BarSet? saved)
+        {
+            var model = Model(0.40, 0.40, MemberRole.Column, 4);
+            model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceFrequent });
+            if (saved is { } s)
+                model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = s }];
+            return Assert.Single(new ConcreteMemberDesigner().Check(model, new TwoCombinations([new(0, -40, 0, 0, 0, 140, 0), new(4, -40, 0, 0, 0, 140, 0)], [new(0, -28, 0, 0, 0, 100, 0), new(4, -28, 0, 0, 0, 100, 0)])));
+        }
+
+        static MemberCheck Get(MemberCheckResult r, string id) => r.Checks.Single(c => c.Id == id);
+        var thick = Of(new BarSet(4, 0.025));
+        Assert.True(Get(thick, "FLEXO_COMPRESSAO").Ok);
+        Assert.InRange(Get(thick, "FISSURACAO").Utilization, 1.001, 2);
+        var auto = Of(null);
+        Assert.InRange(Get(auto, "FISSURACAO").Utilization, 0.1, 1);
+        Assert.True(Get(auto, "FLEXO_COMPRESSAO").Ok);
+    }
+
+    [Fact]
     public void Pilar_centrado_verifica_o_momento_minimo_em_cada_direcao_isolada()
     {
         // NBR 6118:2023, 15.3.2 e Figuras 11.3 e 15.2: a seção precisa englobar a envoltória mínima, elipse que passa por
