@@ -1901,6 +1901,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     var section = Section(b, h, edge, Math.Max(adopted - (twist?.Result.Asl ?? 0), 0), concrete, circle);
                     effort = Effort(adopted, section, null);
                 }
+                // Com λ > 90 a rigidez, e com ela o momento total, sai das barras: mostra o das adotadas, o mesmo do aproveitamento.
+                if (adoptedBars is { } shown && demands.First(d => d.Combination == worst.Combination && d.Nd == worst.Trail.Symbols.First(x => x.Name == "Nd").Value)
+                        .Moments(shown.Area, shown.Bars) is { } totals)
+                    worst.Trail.Symbols = [.. worst.Trail.Symbols.Select(x => x.Name switch
+                    {
+                        "Md,tot,y" => x with { Value = totals.Max(c => c.Y) },
+                        "Md,tot,z" => x with { Value = totals.Max(c => c.Z) },
+                        _ => x,
+                    })];
                 worst.Trail.Value = effort.U;
                 worst.Trail.Verdict = new TrailVerdict(effort.U <= 1, effort.U);
                 worst.Trail.Symbols = [.. worst.Trail.Symbols, Sym("η", effort.U, "", $"esforço sobre a resistência com As (pior combinação: {effort.Combination})"),
