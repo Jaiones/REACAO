@@ -224,9 +224,15 @@ public sealed partial class ConcreteMemberDesigner
     /// No pilar reprovam as verificações do detalhamento que não fecham, como a armadura máxima na emenda.
     /// As barras que se cruzam no nó (<see cref="BarClashes"/>) saem numa nota, que não é pendência: afastam-se na montagem.
     /// </summary>
-    public static IReadOnlyList<MemberCheckResult> WithDetailing(IReadOnlyList<MemberCheckResult> results, StructuralModel model, IDesignForces forces, IEnumerable<SpacingIssue> issues)
+    /// <param name="clashes">false pula os cruzamentos de barras (só nota, e detalha o modelo inteiro): para quem confere poucas
+    /// peças várias vezes, como a revisão do assistente que tenta seções.</param>
+    public static IReadOnlyList<MemberCheckResult> WithDetailing(IReadOnlyList<MemberCheckResult> results, StructuralModel model, IDesignForces forces, IEnumerable<SpacingIssue> issues,
+        bool clashes = true) =>
+        WithDetailing(results, model, forces, issues, clashes ? BarClashes(model, forces).ToLookup(c => c.Member) : Array.Empty<BarClash>().ToLookup(c => c.Member));
+
+    private static IReadOnlyList<MemberCheckResult> WithDetailing(IReadOnlyList<MemberCheckResult> results, StructuralModel model, IDesignForces forces, IEnumerable<SpacingIssue> issues,
+        ILookup<int, BarClash> clashes)
     {
-        var clashes = BarClashes(model, forces).ToLookup(c => c.Member);
         return [.. WithSpacing(results, issues).AsParallel().AsOrdered().Select(r =>
         {
             if (clashes[r.MemberId].MaxBy(c => c.Overlap) is { } worst)
