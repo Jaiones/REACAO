@@ -126,9 +126,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             // Contravento, tirante e pilar não têm flecha na Tabela B.1 (o pilar tem o deslocamento lateral, ColumnDrift): a nota
             // neles só poluía a lista (centenas no galpão treliçado de teste, 25/12).
             if (deflection.Count == 0 && model.EffectiveDesign(member).Role is not (MemberRole.Brace or MemberRole.Tie or MemberRole.Column))
-                notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
-                    ? "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela B.1 sugere L/350 em vigas de piso e L/250 em terças) ou sem a flecha da combinação de serviço."
-                    : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr8800.Ref("Anexo B")));
+                // Sem nenhuma combinação de serviço é pendência (SEM_SERVICO, como no concreto), não "atende" com nota.
+                notes.Add(forces.Combinations.Any(c => !c.Ultimate) ? new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA",
+                    "Flecha não verificada: sem limite de flecha nos critérios da barra (a Tabela B.1 sugere L/350 em vigas de piso e L/250 em terças) ou sem a flecha da combinação de serviço.", Nbr8800.Ref("Anexo B")) : new(CriteriaIssueKind.Note, "SEM_SERVICO", "Flecha não verificada: não há combinação de serviço (ELS) no cálculo. Gere as combinações de serviço da NBR 8681 em Carregamentos > Combinações, ou escreva combinações à mão com nome começando por \"ELS\".", Nbr8800.Ref("Anexo B")));
             // Laje (placa) apoiada na viga sem o travamento declarado: não se supõe que ela trave a mesa, porque isso pede
             // conectores ou ligação efetiva, e só vale para a mesa em contato; a nota diz onde declarar (L_b da mesa superior).
             if (result.Code == SteelDesignCode.Nbr8800 && model.EffectiveDesign(member).LateralBuckling?.Top is null

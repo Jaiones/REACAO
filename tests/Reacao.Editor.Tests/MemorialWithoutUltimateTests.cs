@@ -33,7 +33,8 @@ public sealed class MemorialWithoutUltimateTests
         Assert.Contains(doc.Outside, l => l.Contains("Sem combinação última", StringComparison.Ordinal));
     }
 
-    // Barra que atende sem limite de flecha (aqui, sem combinação de serviço) não fica laranja: o memorial conta numa linha.
+    // Barra de aço sem combinação de serviço: a flecha não foi verificada e a barra fica pendente (SEM_SERVICO, 02/01/2027),
+    // não "atende" com a contagem numa linha, que fica para a barra sem limite de flecha.
     [Fact]
     public void Memorial_counts_members_without_deflection_check()
     {
@@ -52,6 +53,7 @@ public sealed class MemorialWithoutUltimateTests
         var doc = ProjectMemorial.Build(m, set, ApostilaLevel.Technical);
 
         Assert.Contains(doc.Elements, e => e.Member == 1);
-        Assert.Contains(doc.Outside, l => l.StartsWith("1 barra(s) sem verificação de flecha", StringComparison.Ordinal));
+        Assert.Contains(doc.Elements, e => e.Member == 1 && e.Pending && e.Notes.Any(n => n.Id == "SEM_SERVICO"));
+        Assert.DoesNotContain(doc.Outside, l => l.StartsWith("1 barra(s) sem verificação de flecha", StringComparison.Ordinal));
     }
 }

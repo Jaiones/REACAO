@@ -1,0 +1,1 @@
+- [x] Pilar de concreto com λ > 90: o Md,tot do memorial e da tela passa a ser o das barras adotadas, o mesmo do aproveitamento (NBR 6118, 15.8.3.3.4). Saía o das 8 barras do pré-dimensionamento: num pilar 14 × 30 com λ = 107, 11,51 kN·m em vez de 10,61, e a conta à mão dava 1,08 onde o aproveitamento é 1,00. O aproveitamento já estava certo.
