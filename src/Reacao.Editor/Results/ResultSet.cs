@@ -478,7 +478,7 @@ public static class AnalysisRunner
     {
         var names = CasesWithDefaultClass(model);
         return names.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "CLASSE_PADRAO",
-            $"Caso(s) sem classe própria: {string.Join(", ", names)}. Nas combinações eles levam os maiores coeficientes da NBR 8681 (permanente: γg 1,5 de elementos construtivos em geral; uso: ψ de bibliotecas, arquivos, depósitos, oficinas e garagens), a favor da segurança, mas sem casar com a obra. Escolha a classe em Tabelas > Casos (colunas Classe γ e Classe ψ), ou a classe de ψ das cargas de uso em Critérios, e gere as combinações de novo.", [])];
+            $"Caso(s) sem classe própria: {string.Join(", ", names)}. Nas combinações o permanente leva γg 1,5 (elementos construtivos em geral, o maior da NBR 8681) e o variável leva ψ0/ψ1/ψ2 de 0,8/0,7/0,6 (bibliotecas, depósitos, garagens). Contra a segurança quando o caso tem água de caixa d'água ou silo (reservatório: 1,0/1,0/1,0, nota da Tabela 6) ou ponte rolante (viga de rolamento: ψ0 1,0); nos outros, a favor, mas sem casar com a obra. Escolha a classe em Tabelas > Casos (colunas Classe γ e Classe ψ), ou a classe de ψ das cargas de uso em Critérios, e gere as combinações de novo.", [])];
     }
 
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
