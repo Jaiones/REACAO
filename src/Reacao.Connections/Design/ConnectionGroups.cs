@@ -27,7 +27,12 @@ public static class ConnectionGroups
             if (!known.TryGetValue(Key(m), out var force))
             {
                 var all = twins[Key(m)].SelectMany(x => new[] { x.Start.Id, x.End.Id }.Select(n => MinimumForce.Axial(model, forces, x, n))).ToList();
-                known[Key(m)] = force = (all.MaxBy(f => Math.Max(f.Tension, f.Compression)).Combination, all.Max(f => f.Tension), all.Max(f => f.Compression));
+                var (tension, compression) = (all.Max(f => f.Tension), all.Max(f => f.Compression));
+                // Na força mínima com tração e compressão parecidas, os dois sentidos levam ela: qual deles passa do outro muda com o vento (galpão da v1.0, mão-francesa
+                // dimensionada para 45 kN de compressão e 41 de tração reprovava quando a tração passou à frente).
+                if (Math.Min(tension, compression) > Math.Max(MinimumForce.Noise, 0.6 * Math.Max(tension, compression)) && MinimumForce.Applies(model, m) && Math.Max(tension, compression) <= MinimumForce.Of(model, forces, m).Value + 1e-9)
+                    tension = compression = Math.Max(tension, compression);
+                known[Key(m)] = force = (all.MaxBy(f => Math.Max(f.Tension, f.Compression)).Combination, tension, compression);
             }
 
             return force;

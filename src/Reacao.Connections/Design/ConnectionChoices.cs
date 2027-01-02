@@ -110,7 +110,8 @@ public static class ConnectionChoices
         // completa antes de entrar na proposta, e o próximo da lista entra se ele não passar.
         // A diagonal presa na viga junto ao pilar passa a força dela pela ligação da viga: a proposta já conta com ela,
         // mesmo antes de o contraventamento ter ligação.
-        var loaded = model.WithConnections([.. model.Connections, .. Model.BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections]);
+        var braces = Model.BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections;
+        var loaded = model.WithConnections([.. model.Connections, .. braces]);
         bool Passes(SteelConnection c) => ConnectionChecks.Alone(loaded, c, forces) is { Problem: null, Trail.Verdict.Ok: true };
         // O escolhido e, se a malha reprovar, até três degraus acima dele.
         // 'floor': degrau já confirmado num encontro de mesma geometria, de onde a subida começa se for acima deste.
@@ -160,6 +161,18 @@ public static class ConnectionChoices
             else
                 unresolved.Add(new UnresolvedJunction(j.Node, j.Supported, ranked.FirstOrDefault(r => r.Ok) is { } r
                     ? $"{r.Name} passa na conta fechada e não nos elementos finitos" : Why(ranked, j)));
+        }
+
+        // A cartela da diagonal que passa pela viga proposta entra junto, gerada de novo com a ligação escolhida no nó: sem
+        // ela, a verificação leria a viga sozinha. A que cruzaria outra peça do nó fica para o gerador de contraventamentos.
+        var hung = chosen.Where(c => ConnectionForces.Carried(loaded, c).Any(m => m.Design?.Role is MemberRole.Brace or MemberRole.Tie)).ToList();
+        if (hung.Count > 0)
+        {
+            var placed = model.Connections.Concat(chosen).ToList();
+            var again = Model.BracingTemplates.Generate(model.WithConnections(placed), new ConnectionPreference(), forces, nodes: hung.Select(c => c.Node).ToHashSet()).Connections;
+            chosen.AddRange(again.Where(b => hung.Any(c => c.Node == b.Node && c.SupportedMember == b.SupportingMember)
+                && model.Members.FirstOrDefault(m => m.Id == b.SupportedMember)?.Design?.Role is MemberRole.Brace or MemberRole.Tie
+                && !Crosses(model, [.. placed.Where(c => c.Node == b.Node)], b)).ToList());
         }
 
         cancel.ThrowIfCancellationRequested();
@@ -239,7 +252,19 @@ public static class ConnectionChoices
                 redone.Add(c.WithId(old.Id));
         }
 
-        // Toda pendente sai refeita ou apontada: emenda, contraventamento, terça e as outras que a proposta não monta também.
+        // Contraventamento, terça e corrente: o gerador refaz pelo mesmo modelo, com os esforços de agora, e só entra o que atende.
+        var others = pending.OfType<GenericConnection>().Where(c => !redone.Any(r => r.Id == c.Id)).ToList();
+        if (others.Count > 0)
+        {
+            static string Key(SteelConnection c) => $"{c.Node}|{(c as GenericConnection)?.Template}|{string.Join(",", ((c as GenericConnection)?.OtherMembers ?? []).Append(c.SupportedMember).Append(c.SupportingMember).Order())}";
+            var kept = model.WithConnections([.. model.Connections.Where(c => !gone.Contains(c.Id))]);
+            var again = Model.BracingTemplates.Generate(kept, new ConnectionPreference(), forces, nodes: others.Select(c => c.Node).ToHashSet()).Connections.ToLookup(Key);
+            redone.AddRange(others.AsParallel().AsOrdered().WithCancellation(cancel)
+                .Select(old => again[Key(old)].Select(c => (c is GenericConnection g ? Model.PurlinTemplates.Clear(kept, g, kept.Connections) : c).WithId(old.Id)).FirstOrDefault(c => ConnectionChecks.Alone(kept, c, forces) is { Problem: null, Trail.Verdict.Ok: true }))
+                .OfType<SteelConnection>());
+        }
+
+        // Toda pendente sai refeita ou apontada: emenda e as outras que a proposta não monta também.
         var ids = redone.Select(c => c.Id).ToHashSet();
         return new ConnectionProposal(redone, [.. pending.Where(p => !ids.Contains(p.Id)).Select(p =>
             fresh.Unresolved.FirstOrDefault(u => p.Node == u.Node && p.SupportedMember == u.Member)

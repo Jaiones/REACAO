@@ -155,6 +155,13 @@ public static class ConnectionForces
         var ids = model.Connections.Where(x => x.Node == c.Node && x.Id != c.Id && x.SupportingMember == beam.Id && x is not SpliceConnection)
             .SelectMany(x => new[] { x.SupportedMember }.Concat((x as GenericConnection)?.OtherMembers ?? []))
             .Where(id => id != beam.Id && id != c.SupportingMember).ToHashSet();
+        if (ids.Count > 0)
+        {
+            // A terça ainda sem ligação apoia na viga e equilibra a diagonal da cobertura: sem ela, a diagonal puxaria a viga de lado.
+            ids.UnionWith(model.Members.Where(m => m.Design?.Role == MemberRole.Purlin && (m.Start.Id == c.Node || m.End.Id == c.Node)
+                && !model.Connections.Any(x => x.Node == c.Node && (x.SupportedMember == m.Id || (x as GenericConnection)?.OtherMembers?.Contains(m.Id) == true))).Select(m => m.Id));
+        }
+
         var own = (beam.EndPoint - beam.StartPoint).Normalized();
         // A continuação da viga do outro lado do nó tem a ligação dela.
         return ids.Count == 0 ? [] : [.. model.Members.Where(m => ids.Contains(m.Id) && (m.Start.Id == c.Node || m.End.Id == c.Node)

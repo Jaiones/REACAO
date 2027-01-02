@@ -282,8 +282,9 @@ public static class ConnectionGenerator
             .Select(c =>
             {
                 var beam = model.Members.First(m => m.Id == c.SupportedMember);
-                var (v, n, _) = ConnectionChecks.ShearAndAxial(full, forces, c, beam);
-                var kind = c switch { DoubleAngleConnection => ConnectionKind.DoubleAngle, EndPlateConnection => ConnectionKind.EndPlate, _ => ConnectionKind.ShearPlate };
+                var (v, n, _) = ConnectionChecks.ShearAndAxial(full, forces, c is DoubleAngleConnection ? ConnectionDefaults.ShearPlate(model, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face) : c, beam);
+                // As cantoneiras não leem N: com a diagonal, a chapa de cisalhamento.
+                var kind = c is EndPlateConnection ? ConnectionKind.EndPlate : ConnectionKind.ShearPlate;
                 return ConnectionSizing.Size(full, [ConnectionSizing.Start(model, kind, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face)], v, n);
             }).ToDictionary(c => c.Id);
         if (resized.Count == 0)
@@ -358,7 +359,7 @@ public static class ConnectionGenerator
                 .OrderBy(m => m.Id).ToList();
             // As duas já ligadas no nó (joelhos no topo do pilar do meio de duas naves): a junta entre elas cruzaria os joelhos.
             if (here.Count != 2 || !here.All(m => Classic(m) && Rigid(m, node.Id, preference.Rigid)) || here[0].Section.Name != here[1].Section.Name
-                || here.All(m => made.Any(c => c.Node == node.Id && c.SupportedMember == m.Id)))
+                || here.All(m => model.Connections.Concat(made).Any(c => c.Node == node.Id && c.SupportedMember == m.Id)))
             {
                 continue;
             }
@@ -450,6 +451,39 @@ public static class ConnectionGenerator
             return null;
         }, anyWidth: true);
         return found;
+    }
+
+    /// <summary>
+    /// As pontas de viga articulada, no nó de um pilar, em que a diagonal fica presa na viga e a ligação dela não atende com a
+    /// força das duas nem no degrau mais pesado: viga baixa demais para os parafusos que a diagonal pede. Nós de todas as
+    /// vigas de <paramref name="beams"/>, ou só os de <paramref name="at"/>.
+    /// </summary>
+    public static IReadOnlyList<(int Node, int Beam)> OverloadedByBraces(StructuralModel model, IDesignForces forces, IReadOnlySet<int> beams, IReadOnlySet<int>? at = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        ArgumentNullException.ThrowIfNull(beams);
+        var bare = model.WithConnections([]);
+        var ends = new List<SteelConnection>();
+        var braced = model.Members.Where(m => m.Design?.Role == MemberRole.Brace).SelectMany(m => new[] { m.Start.Id, m.End.Id })
+            .Where(n => at?.Contains(n) != false).ToHashSet();
+        Generate(bare, false, braced, (id, node, support, beam, face, _) =>
+        {
+            if (beams.Contains(beam.Id) && support.Design?.Role == MemberRole.Column && !Rigid(beam, node, choice: false))
+                ends.Add(ConnectionDefaults.ShearPlate(bare, ends.Count + 1, node, support.Id, beam.Id, face));
+            return null;
+        });
+        if (ends.Count == 0)
+        {
+            return [];
+        }
+
+        var full = model.WithConnections(Model.BracingTemplates.Generate(bare, new ConnectionPreference(), forces, nodes: ends.Select(c => c.Node).ToHashSet(), firstId: ends.Count + 1).Connections);
+        return [.. ends.AsParallel().AsOrdered().Where(c => ConnectionForces.Carried(full, c).Count > 0).Where(c =>
+        {
+            var (v, n, _) = ConnectionChecks.ShearAndAxial(full, forces, c, model.Members.First(m => m.Id == c.SupportedMember));
+            return ConnectionChecks.Alone(full, ConnectionSizing.Size(full, [c], v, n), forces) is not { Problem: null, Trail.Verdict.Ok: true };
+        }).Select(c => (c.Node, c.SupportedMember))];
     }
 
     private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,

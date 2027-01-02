@@ -251,7 +251,9 @@ public static class GroupOptimizer
         static bool Room(CatalogProfile beam, CatalogProfile support, SupportFace face) =>
             new[] { Size(beam, "d"), Size(beam, "bf"), Size(support, "d"), Size(support, "tf") }.Any(double.IsNaN)
             || ConnectionGenerator.Fits(n => Size(beam, n), n => Size(support, n), face);
-        bool Beside(CatalogProfile p, int i, CatalogProfile[] others) => tight.All(j => j.Beam == i ? Room(p, others[j.Support], j.Face) : j.Support != i || Room(others[j.Beam], p, j.Face));
+        // Quem se ajusta é a viga (uma alma mais estreita custa pouco); o pilar só cresce pela viga que não achou perfil que caiba.
+        var stuck = new bool[work.Count];
+        bool Beside(CatalogProfile p, int i, CatalogProfile[] others) => tight.All(j => j.Beam == i ? Room(p, others[j.Support], j.Face) : j.Support != i || !stuck[j.Beam] || Room(others[j.Beam], p, j.Face));
         // Piso de massa por grupo vindo dos nós soldados de tubo: o banzo não afina além da parede que o nó pede.
         var tubes = work.Any(w => w.Before.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube);
         Dictionary<int, TubeJointResult>? passingJoints = null;
@@ -313,6 +315,8 @@ public static class GroupOptimizer
                         (next[i], ok[i], utilization[i]) = (found.p, true, found.Results.Max(r => r.Utilization));
                 }
 
+                stuck[i] |= analyses > 1 && ok[i] && tight.Any(j => j.Beam == i && !Room(next[i], next[j.Support], j.Face));
+
                 // Diagonal sem perfil por causa da largura do banzo: o banzo passa a ter pelo menos a largura da que atende.
                 if (!ok[i] && cap is not null && truss)
                 {
@@ -360,6 +364,38 @@ public static class GroupOptimizer
 
         var jointGroups = passingJoints is { Count: > 0 } && lastForces is not null
             ? KeepJoints(document, work, chosen, ok, utilization, passingJoints, lastForces, designer, leads, cancellationToken) : [];
+        // Viga com a diagonal presa nela junto ao pilar: a ligação dela passa a força das duas, e a viga baixa não tem alma
+        // para os parafusos. Sobe até o mais leve em que a ligação atende; sem nenhum, fica a da troca, e a verificação mostra.
+        // shortcut: esforços da última análise, como nos nós de tubo; a análise abaixo confirma.
+        for (var i = 0; i < work.Count && lastForces is not null; i++)
+        {
+            if (!ok[i] || document.Members[work[i].Group.Members[0]].Design?.Role != MemberRole.Beam)
+                continue;
+            var beams = work[i].Group.Members.ToHashSet();
+            IReadOnlyList<(int Node, int Beam)> Overloaded(CatalogProfile p, IReadOnlySet<int>? at = null)
+            {
+                var trial = chosen.ToArray();
+                trial[i] = p;
+                return ConnectionGenerator.OverloadedByBraces(ModelBridge.ToModel(ApplyAll(document, work, trial)), lastForces!, beams, at);
+            }
+
+            if (Overloaded(chosen[i]) is not { Count: > 0 } over)
+                continue;
+            var at = over.Select(x => x.Node).ToHashSet();
+            foreach (var p in work[i].Profiles.Where(p => p.MassPerMeter > chosen[i].MassPerMeter && Beside(p, i, chosen)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Overloaded(p, at).Count > 0)
+                    continue;
+                var results = Screened(ApplyAll(document, work, chosen), work[i].Group.Members, p, work[i].Axis, lastForces, designer, leads, i, cancellationToken);
+                if (results.Count != work[i].Group.Members.Count || !results.All(Passes))
+                    continue;
+                (chosen[i], utilization[i]) = (p, results.Max(r => r.Utilization));
+                jointGroups.Add(i);
+                break;
+            }
+        }
+
         current = ApplyAll(document, work, chosen);
         // Os grupos que subiram pelos nós mudam a rigidez: a última análise já não vale para os outros (na Warren o banzo ia de
         // 96 % a 109 % na P-Delta refeita). Calcula de novo e sobe o grupo que deixar de atender, até a análise confirmar.

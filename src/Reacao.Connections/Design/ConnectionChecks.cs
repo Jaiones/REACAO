@@ -276,7 +276,8 @@ public static class ConnectionChecks
         }
 
         // Peças de ligações diferentes no mesmo nó que se cruzam: a ligação não monta, mesmo passando nas contas.
-        foreach (var x in ConnectionInterference.Find(model))
+        // Com uma ligação só, as vizinhas do modelo entram pela força, e quem monta o nó confere o encaixe.
+        foreach (var x in only is null ? ConnectionInterference.Find(model) : [])
         {
             foreach (var (own, part, other, otherPart) in new[] { (x.ConnectionA, x.PartA, x.ConnectionB, x.PartB), (x.ConnectionB, x.PartB, x.ConnectionA, x.PartA) })
             {
@@ -342,7 +343,7 @@ public static class ConnectionChecks
         }
 
         // Chapa que cruza barra de outra ligação do mesmo nó (cartela no vão do U sobre as barras da treliça): não monta.
-        foreach (var (own, part, other, member, depth) in ConnectionInterference.NeighborMembers(model))
+        foreach (var (own, part, other, member, depth) in only is null ? ConnectionInterference.NeighborMembers(model) : [])
         {
             if (results.FirstOrDefault(r => r.Connection.Id == own)?.Trail is not { } t)
             {
