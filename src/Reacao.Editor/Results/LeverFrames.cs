@@ -159,7 +159,7 @@ internal sealed class LeverFrames
         return f;
     }
 
-    /// <summary>Reação da combinação no nó, com a parcela das vigas alavanca.</summary>
+    /// <summary>O que a combinação descarrega na fundação do nó, com a parcela das vigas alavanca; o empuxo entre as duas bases fica na viga.</summary>
     /// <exception cref="KeyNotFoundException">O nó não tem apoio.</exception>
     public SupportReaction Reaction(IResultState state, string combination, int node)
     {
@@ -174,12 +174,23 @@ internal sealed class LeverFrames
             r = r with { Fx = r.Fx + m * u.Fx, Fy = r.Fy + m * u.Fy, Fz = r.Fz + m * u.Fz, Mx = r.Mx + m * u.Mx, My = r.My + m * u.My, Mz = r.Mz + m * u.Mz };
         }
 
+        // O pilar de divisa empurra a base para o interno, e a viga alavanca, que liga as duas, leva o empuxo comprimida até a outra: não chega
+        // ao solo. shortcut: se o empuxo for o contrário (viga tracionada), fica no solo, a favor da segurança.
+        for (var k = 0; k < _levers.Count; k++)
+        {
+            var l = _levers[k];
+            if (l.Node != node && l.Inner != node)
+                continue;
+            var push = (l.Node == node ? 1 : -1) * Math.Max(0, Thrust(l, shares));
+            r = r with { Fx = r.Fx - push * l.Ay, Fy = r.Fy + push * l.Ax };
+        }
+
         return r;
     }
 
     /// <summary>
-    /// Momento no pé do pilar da sapata de divisa e a parcela da horizontal na base (ao longo da viga, positiva para o pilar interno) que as
-    /// vigas alavanca dão; nulo quando este pórtico não foi calculado ou a viga mudou depois do cálculo.
+    /// Momento no pé do pilar da sapata de divisa e o empuxo na base (ao longo da viga, positivo para o pilar interno, levado
+    /// até ele pela viga) que as vigas alavanca dão; nulo quando este pórtico não foi calculado ou a viga mudou depois do cálculo.
     /// </summary>
     public (double Moment, double Thrust)? At(Foundation f, string combination)
     {
@@ -189,8 +200,10 @@ internal sealed class LeverFrames
         var (own, used) = (_levers[k], _levers[k].Footing);
         if (used.LeverBeam != f.LeverBeam || used.LeverNode != f.LeverNode || used.OffsetX != f.OffsetX || used.OffsetY != f.OffsetY || used.Fck != f.Fck)
             return null;
-        // d = (−Ay, Ax); o pilar empurra a base com o oposto da reação.
-        double Push(SupportReaction? u) => u is null ? 0 : own.Ay * u.Fx - own.Ax * u.Fy;
-        return (shares[3 * k], shares.Select((m, i) => m * Push(_units[i]?.Reaction(own.Node))).Sum());
+        return (shares[3 * k], Thrust(own, shares));
     }
+
+    // d = (−Ay, Ax); o pilar empurra a base com o oposto da reação.
+    private double Thrust(Lever l, double[] shares) =>
+        shares.Select((m, i) => _units[i]?.Reaction(l.Node) is { } u ? m * (l.Ay * u.Fx - l.Ax * u.Fy) : 0).Sum();
 }

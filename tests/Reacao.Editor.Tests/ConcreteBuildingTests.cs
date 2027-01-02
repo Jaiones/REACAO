@@ -106,6 +106,17 @@ public sealed class ConcreteBuildingTests
         var wanted = System.Text.RegularExpressions.Regex.Match(Assert.Single(Notes(0.10)), @"Use h = (\d+) cm").Groups[1].Value;
         Assert.Empty(Notes(int.Parse(wanted, System.Globalization.CultureInfo.InvariantCulture) / 100.0));
         Assert.Single(Notes(int.Parse(wanted, System.Globalization.CultureInfo.InvariantCulture) / 100.0 - 0.05));
+
+        // Com as barras automáticas, que mudam com a altura, a pedida é a menor em que as que saem nela ancoram: toda altura abaixo dela reprova.
+        model.Reinforcements = [];
+        StructuralModel At(double h) => model.WithFoundations([.. model.Foundations.Select(f => f with { H = h })]);
+        bool Anchors(double h) => ConcreteMemberDesigner.DetailColumn(At(h), 1, forces)!.Checks.Single(c => c.Id == "ANCORAGEM_FUNDACAO").Ok;
+        var footing = model.Foundations.Single(f => f.Columns[0].Node == model.GetMember(1).Start.Id) with { H = 0.10 };
+        var lowest = ConcreteMemberDesigner.HeightToAnchor(footing, ConcreteMemberDesigner.StarterHeight(At(0.10), footing, forces));
+        Assert.InRange(lowest, 0.15, 0.80);
+        Assert.True(Anchors(lowest));
+        for (var h = 0.10; h < lowest - 0.01; h += 0.05)
+            Assert.False(Anchors(h), $"{h:0.00} < {lowest:0.00}");
     }
 
     [Fact]

@@ -134,4 +134,27 @@ public sealed class MidwayFailureTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Memorial_cancelado_para_mesmo_com_o_calculo_ja_guardado()
+    {
+        var path = Frame("engaste", """
+            ,{"tipo":"acrescentar_carga_barra","caso":"Q","barras":[2],"valor":-10},
+             {"tipo":"acrescentar_combinacao","nome":"ELU 1","fatores":{"Q":1.5}}
+            """);
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            Assert.NotEmpty(DesignTools.Checks(path).Barras); // o cálculo fica guardado: só a verificação do memorial falta
+            AssistantReports.Cancel.Value = new CancellationToken(canceled: true);
+            Assert.ThrowsAny<OperationCanceledException>(() => ExportTools.Export("memorial", folder, path: path));
+            Assert.Empty(Directory.GetFiles(folder));
+        }
+        finally
+        {
+            AssistantReports.Cancel.Value = default;
+            File.Delete(path);
+            Directory.Delete(folder, true);
+        }
+    }
 }

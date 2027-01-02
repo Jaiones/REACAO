@@ -182,6 +182,8 @@ public sealed partial class ConcreteModuleViewModel
                 ConcreteMemberDesigner.JoistChord(plate) is var (area, phi, count) ? _l.Format(area >= rib.AsPerRib ? "slabPlan.rib.chordEnough" : "slabPlan.rib.chord",
                     plate.System!.Product!, Num(phi * 1000, "0.0"), Num(area * 1e4), Num((rib.AsPerRib - area) * 1e4), count) : "",
                 plate.System is { PinnedRibs: true } && rib.AsTopPerRib <= 0 ? _l["slabPlan.rib.pinned"] : "",
+                ConcreteMemberDesigner.CrossRibs(plate) is { Count: > 0 } locking ? _l.Format("slabPlan.rib.locking", locking.Count == 1 ? _l["slabPlan.rib.locking.one"]
+                    : _l.Format("slabPlan.rib.locking.many", locking.Count, Num(locking.Spacing)), Num(locking.Width * 100, "0"), locking.Bars, Num(locking.Diameter * 1000, "0.#")) : "",
                 Shores("rib"),
             }.Where(t => t.Length > 0));
         else if (!SlabIsMesh)
