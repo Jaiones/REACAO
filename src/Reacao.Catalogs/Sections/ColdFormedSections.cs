@@ -26,6 +26,12 @@ public abstract class ColdFormedSectionBase : SectionShapeBase
     /// <summary>Linha média com cantos vivos, para montar seções compostas.</summary>
     internal (double X, double Y)[] MidLine => Centerline;
 
+    /// <summary>
+    /// Maior |ω| da área setorial normalizada pelo centro de torção (W_n, m²), na linha média de cantos vivos: a tensão do
+    /// empenamento é σ_w = B·W_n/C_w (Vlasov).
+    /// </summary>
+    public double NormalizedWarping => ThinWalledPath.Solve(Centerline, T).Wn;
+
     /// <summary>Comprimento desenvolvido da chapa (largura da tira antes da dobra).</summary>
     public double DevelopedLength => Outline.DevelopedLength(Centerline, T, InnerRadius);
 
@@ -33,7 +39,7 @@ public abstract class ColdFormedSectionBase : SectionShapeBase
     {
         var line = Centerline;
         var j = DevelopedLength * T * T * T / 3;
-        var (sc, cw) = ThinWalledPath.Solve(line, T);
+        var (sc, cw, _) = ThinWalledPath.Solve(line, T);
         return new Outline().AddBentPlate(line, T, InnerRadius).Build(j, cw, sc);
     }
 }

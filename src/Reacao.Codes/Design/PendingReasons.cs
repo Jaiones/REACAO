@@ -49,6 +49,7 @@ public static class PendingReasons
         [PendingChecks.ActiveDeflection] = U("Confira à mão a flecha depois da construção da parede ou tire o limite de flecha ativa do critério."),
         [PendingChecks.LocalForcesUnchecked] = U("Confira à mão a alma e a mesa sob a carga concentrada (NBR 8800 5.7) ou ponha enrijecedor."),
         [PendingChecks.TorsionWarpingUnchecked] = U("Confira a torção com empenamento à mão ou troque por perfil fechado."),
+        [PendingChecks.ShearCenterLoad] = U("Trave a barra contra o giro e marque nos critérios, ou lance o torque da carga vezes a excentricidade."),
         [PendingChecks.ColdFormedInteriorCrippling] = U("Confira o enrugamento da alma no apoio interno da terça com a interação do momento (NBR 14762, Anexo D)."),
         ["VIGA_ESTREITA"] = U("Alargue a viga para 12 cm ou justifique a largura menor (NBR 6118 13.2.2)."),
         ["PECA_SOLTA_ESTABILIDADE"] = U("Confira as alças de içamento e o travamento da viga pré-moldada até a laje prender, ou aumente a largura (NBR 9062 6.1.6)."),
