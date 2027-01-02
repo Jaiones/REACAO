@@ -1893,12 +1893,26 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// Flecha total nas combinações de serviço contra o limite da barra ou do grupo de flecha (NBR 8800, Anexo B). A
     /// flecha vem da fonte, já medida em relação à reta entre as pontas da barra ou do grupo.
     /// </summary>
+    // A área de cisalhamento que a análise usou (ResultSet.Sheared): a da seção ou, no perfil simples de catálogo, a do
+    // perfil. Seção sem catálogo ou composta: zero (a análise fica sem deformação por cortante).
+    private static double ShearAreaZ(Section s)
+    {
+        if (s.ShearAreaZ > 0)
+            return s.ShearAreaZ;
+        if (s.Profile is not { Arrangement: null } r || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == r.Catalog) is not { } catalog
+            || !catalog.TryFind(r.Designation, out var profile))
+            return 0;
+        var axis = s.AxisOnLocalY ?? (s.InertiaY >= s.InertiaZ ? SectionAxis.X : SectionAxis.Y);
+        return Reacao.Catalogs.CoreAdapters.ToCoreSection(profile, axis == SectionAxis.Y ? Reacao.Catalogs.BendingAxis.Y : Reacao.Catalogs.BendingAxis.X, shearDeformation: true).ShearAreaZ;
+    }
+
     private static IEnumerable<MemberCheck> Deflection(StructuralModel model, Member m, IDesignForces forces, DesignPiece? piece, (double Factor, double Ia, double Ief)? mixed = null)
     {
         var group = model.DeflectionGroupOf(m.Id);
         var design = model.EffectiveDesign(m);
         var limit = design.Deflection?.Total ?? group?.Limits.Total;
         var span = group is not null ? group.Members.Sum(id => model.Members.First(x => x.Id == id).Length) : piece?.Length ?? m.Length;
+        var beamLength = span;
         // Balanço: L é o dobro do comprimento (Tabela B.1) e a flecha é a da ponta livre em relação à outra ponta.
         var overhang = forces.DeflectionSpanFactor(m.Id) > 1;
         span *= forces.DeflectionSpanFactor(m.Id);
@@ -1930,14 +1944,25 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     (worst.Name, d, side) = parted;
             }
 
-            d *= ratio;
-            var steelOnly = d;
-            d = double.Hypot(d * (composite?.Factor ?? 1), side);
+            // A parcela de cortante (Timoshenko, alma do perfil) não muda com a laje: só a de flexão volta ao perfil e passa a
+            // I_ef,ℓ. Separação pela viga biapoiada com carga distribuída, δ_v/δ_f = 9,6·E·I/(G·A_v·L²) (Timoshenko e Gere,
+            // Mecânica dos Materiais, deflexão por cisalhamento): 5qL⁴/384EI contra qL²/8GA_v. Com carga concentrada ou viga
+            // contínua a parcela real de cortante é maior, e a separação fica a favor da segurança; no balanço, menor: fica sem.
+            var shear = 0.0;
+            if (composite is not null && !overhang && ShearAreaZ(m.Section) is > 0 and var av && m.Material.ShearModulus > 0 && beamLength > 0)
+            {
+                var rho = 9.6 * m.Material.ElasticModulus * composite.Value.Ia * ratio / (m.Material.ShearModulus * av * beamLength * beamLength);
+                shear = d * rho / (1 + rho);
+            }
+            d = (d - shear) * ratio;
+            var steelOnly = d + shear;
+            d = double.Hypot(d * (composite?.Factor ?? 1) + shear, side);
             var trail = new CalcStep
             {
                 Id = id,
                 Title = title,
                 Formula = composite is null ? $"{symbol} ≤ δ_lim, δ_lim = min(L/n; δ_abs)"
+                    : shear > 0 ? (side > 0 ? $"{symbol} = √(((δ_a − δ_v)·I_a/I_ef,ℓ + δ_v)² + δ_h²) ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : $"{symbol} = (δ_a − δ_v)·I_a/I_ef,ℓ + δ_v ≤ δ_lim, δ_lim = min(L/n; δ_abs)")
                     : side > 0 ? $"{symbol} = √((δ_a·I_a/I_ef,ℓ)² + δ_h²) ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : $"{symbol} = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
                 Symbols = new[]
                 {
@@ -1945,8 +1970,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     new TrailSymbol("L", span, "m", overhang ? "vão: dobro do comprimento do balanço" : group is not null ? "vão do grupo de flecha" : piece is not null ? "vão da peça" : "comprimento da barra"),
                     new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
                 }.Concat(composite is { } x
-                    ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha com o perfil sozinho (a do modelo, vezes o I_ef/I_a usado na análise)"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
-                    : []).Concat(side > 0 ? [new TrailSymbol("δ_h", side, "m", "flecha horizontal, só com o perfil")] : []).ToArray(),
+                    ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha com o perfil sozinho (a do modelo, com a parcela de flexão vezes o I_ef/I_a usado na análise)"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
+                    : []).Concat(shear > 0 ? [new TrailSymbol("δ_v", Math.Abs(shear), "m", "parcela de cortante da alma, que a laje não muda (viga biapoiada com carga distribuída)")] : [])
+                    .Concat(side > 0 ? [new TrailSymbol("δ_h", side, "m", "flecha horizontal, só com o perfil")] : []).ToArray(),
                 Value = Math.Abs(d),
                 Unit = "m",
                 Norm = reference,
