@@ -494,10 +494,15 @@ public static class BracingDesign
             OutOfPlane(root, s, l, g, plate, n, compression > 0, outShear, outMoment, torsion);
         }
 
+        if (shear > 0 || moment > 0)
+        {
+            InPlaneBending(root, s, l, g, plate, steel, n, shear, moment);
+        }
+
         // Sem perna de solda no apoio: chapa central do cruzamento, sem barra de apoio.
         if (l.SupportWeldLeg > 0)
         {
-            SupportWeld(root, l, g, n);
+            SupportWeld(root, l, g, n, shear, moment, outShear, outMoment);
         }
         return Parts.Close(root);
     }
@@ -806,12 +811,71 @@ public static class BracingDesign
     /// Testes, 27/12: a cartela aparada na bissetriz (correção 77) deixava a solda fora da linha da força, e a conta seguia
     /// concêntrica.
     /// </summary>
-    private static void SupportWeld(CalcStep root, BraceLayout l, BraceGeometry g, double n)
+    /// <remarks>
+    /// Com cortante e momento na ponta, a resultante junta as três forças, o momento no plano (|M| + |V|·u) soma a N·e e o de
+    /// fora do plano vira um binário entre os dois cordões, à distância da espessura da cartela.
+    /// </remarks>
+    private static void SupportWeld(CalcStep root, BraceLayout l, BraceGeometry g, double n, double shear = 0, double moment = 0, double outShear = 0, double outMoment = 0)
     {
-        var m = n * g.WeldArm;
-        var extra = g.SupportWeld > 0 ? 3 * m / g.SupportWeld : 0;
-        root.Add(Nbr8800Connections.FilletWeld(l.SupportWeldLeg, Nbr8800Connections.FilletEffectiveLength(g.SupportWeld, l.SupportWeldLeg), Fw, force: n / 2 + extra).Trail
-            .Titled(m > 0 ? "Solda da cartela no apoio, por cordão (resultante e momento N·e)" : "Solda da cartela no apoio, por cordão (resultante)"));
+        var u = Math.Max(g.Start - g.Free, 0);
+        var m = n * g.WeldArm + moment + shear * u;
+        var resultant = Math.Sqrt(n * n + shear * shear + outShear * outShear);
+        var extra = (g.SupportWeld > 0 ? 3 * m / g.SupportWeld : 0) + (outMoment + outShear * u) / l.Gusset;
+        var ends = shear > 0 || moment > 0 || outShear > 0 || outMoment > 0;
+        root.Add(Nbr8800Connections.FilletWeld(l.SupportWeldLeg, Nbr8800Connections.FilletEffectiveLength(g.SupportWeld, l.SupportWeldLeg), Fw, force: resultant / 2 + extra).Trail
+            .Titled(ends ? "Solda da cartela no apoio, por cordão (resultante e momentos)"
+                : m > 0 ? "Solda da cartela no apoio, por cordão (resultante e momento N·e)" : "Solda da cartela no apoio, por cordão (resultante)"));
+    }
+
+    /// <summary>
+    /// Cortante e momento da ponta no plano da cartela: a cartela na largura toda, no centro da ligação, com a normal na largura
+    /// de Whitmore (o maior aproveitamento da cartela à tração ou à compressão), e o tubo na seção dos rasgos.
+    /// </summary>
+    private static void InPlaneBending(CalcStep root, BraceSection s, BraceLayout l, BraceGeometry g, Codes.Nbr.SteelGrade plate, Codes.Nbr.SteelGrade steel, double n,
+        double shear, double moment)
+    {
+        var e = l.Welded ? g.TubeEnd + l.WeldLength / 2 : g.FirstBolt + (l.Bolts - 1) * l.Pitch / 2;
+        var m = moment + shear * e;
+        var axial = root.All().Where(x => x.Title.StartsWith("Cartela à ", StringComparison.Ordinal)).Select(x => x.Verdict?.Utilization ?? 0)
+            .Append(n / (g.Whitmore * l.Gusset * plate.Fy / Nbr8800.GammaA1)).Max();
+        // shortcut: M_Rd elástico e sem flambagem lateral (trecho livre curto); conferir λ da Tabela D.1 se a cartela livre passar de umas 20 espessuras.
+        var mrd = l.Gusset * g.GussetWidth * g.GussetWidth / 6 * plate.Fy / Nbr8800.GammaA1;
+        var value = axial + m / mrd;
+        root.Add(new CalcStep
+        {
+            Id = Prefix + ".plano-cartela",
+            Title = "Cartela com o momento no plano dela (normal e flexão)",
+            Formula = "N_Sd/N_Rd + (|M| + |V|·e)/(t·b²/6·f_y/γ_a1) ≤ 1",
+            Symbols =
+            [
+                new("N_Sd/N_Rd", axial, "", "maior da cartela na largura de Whitmore"), new("M", moment, "kN·m", "momento no plano, na ponta"), new("V", shear, "kN", "cortante no plano"),
+                new("e", e, "m", "da ponta ao centro da ligação"), new("b", g.GussetWidth, "m", "largura da cartela"),
+            ],
+            Value = value,
+            Norm = Nbr8800.Ref("5.5.1.2"),
+            Verdict = new TrailVerdict(value <= 1, value),
+        });
+        if (!s.Tube)
+            return;
+        // Tubo na ponta: o rasgo tira parede nos dois lados mais longe do eixo no plano da cartela. Inércia de parede fina.
+        var tabs = l.Welded ? 1 : l.Sandwich ? 2 : 1;
+        var slot = (l.Welded ? l.Gusset : l.Tab) + 0.002;
+        var (b, d, t) = (s.Width - s.Thickness, s.Depth - s.Thickness, s.Thickness);
+        var full = s.Shape == BraceShape.CircularTube ? Math.PI * b * b * b * t / 8 : t * b * b * b / 6 + t * d * b * b / 2;
+        var w = (full - 2 * tabs * slot * t * b * b / 4) / (s.Width / 2);
+        var net = Math.Max(s.Area - 2 * tabs * slot * t, 0);
+        var fy = steel.Fy;
+        var ratio = w > 0 && net > 0 ? n / (net * fy / Nbr8800.GammaA1) + m / (w * fy / Nbr8800.GammaA1) : double.PositiveInfinity;
+        root.Add(new CalcStep
+        {
+            Id = Prefix + ".plano-tubo",
+            Title = "Tubo na seção dos rasgos com o momento no plano da cartela",
+            Formula = "N_Sd/(A_n·f_y/γ_a1) + (|M| + |V|·e)/(W_n·f_y/γ_a1) ≤ 1",
+            Symbols = [new("A_n", net, "m²", "tubo menos os rasgos"), new("W_n", w, "m³", "módulo elástico menos os rasgos")],
+            Value = ratio,
+            Norm = Nbr8800.Ref("5.5.1.2"),
+            Verdict = new TrailVerdict(ratio <= 1, ratio),
+        });
     }
 
     // shortcut: momento fora do plano e normal somados linearmente (sem a 5.5.1.2 com flambagem da cartela); afinar se reprovar à toa.

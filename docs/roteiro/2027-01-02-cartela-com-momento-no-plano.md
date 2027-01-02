@@ -1,0 +1,1 @@
+- [x] Diagonal ou escora com cortante e momento na ponta: a cartela, o tubo na seção dos rasgos e a solda da cartela no apoio recebem o momento (antes só os parafusos ou os cordões do tubo o recebiam).
