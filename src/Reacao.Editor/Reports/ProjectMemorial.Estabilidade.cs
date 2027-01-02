@@ -137,7 +137,7 @@ public static partial class ProjectMemorial
                 .. repeated.Count == 0 ? Array.Empty<string>()
                     : [$"Mais {repeated.Count} combinação(ões) com a mesma observação de uma linha do quadro: {string.Join(", ", repeated.Take(12).Select(i => $"{rowsAll[i][0]} ({rowsAll[i][1]})"))}{(repeated.Count > 12 ? $" e mais {repeated.Count - 12}" : "")}."], // a lista inteira ocupava meia página
             ],
-            [new MemorialTable($"γz e B2: a pior combinação em cada direção (de {computed} calculadas)", ["Combinação", "Direção", "γz", "Classificação (NBR 6118)", "B2", "Deslocabilidade (NBR 8800)", "Observação"], rows) { Failing = failing }])
+            [new MemorialTable(StabilityTitle(computed, failing.Count), ["Combinação", "Direção", "γz", "Classificação (NBR 6118)", "B2", "Deslocabilidade (NBR 8800)", "Observação"], rows) { Failing = failing }])
         {
             Norms = [new NormReference("ABNT NBR 6118", "2023", "15.5.3"), new NormReference("ABNT NBR 8800", "2024", "Anexo C")],
         };
@@ -148,6 +148,10 @@ public static partial class ProjectMemorial
     /// 1,1 e 1,3 os esforços teriam de sair majorados por 0,95·γz (15.7.2), o que o cálculo não faz; acima de 1,3 só a 2ª
     /// ordem. Os efeitos locais dos pilares (15.8) seguem na verificação de cada pilar em qualquer caso.
     /// </summary>
+    // O quadro guarda também as que não passam: o título dizia só "a pior em cada direção" sobre 186 linhas (Beachlife, 01/01/2027).
+    internal static string StabilityTitle(int computed, int failing) =>
+        $"γz e B2: a pior combinação em cada direção{(failing > 0 ? " e as que não passam" : "")} (de {computed} calculadas)";
+
     internal static string? Order(StructuralModel document, ResultSet set, double maxGammaZ)
     {
         if (double.IsNaN(maxGammaZ) || set.SecondOrder is null
