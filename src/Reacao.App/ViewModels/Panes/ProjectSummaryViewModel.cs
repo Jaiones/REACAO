@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Mvvm.Controls;
 using Reacao.App.Localization;
+using Reacao.Codes;
 using Reacao.Codes.Design;
 using Reacao.Codes.Memorial;
 using Reacao.Core.Model;
@@ -16,7 +17,11 @@ namespace Reacao.App.ViewModels.Panes;
 public sealed record SummaryGroupRow(string Group, int Ok, int Pending, int Fails, int NotChecked);
 
 /// <summary>Um elemento que pede atenção (não atende, com pendência ou não verificado), com a barra ou o nó do modelo.</summary>
-public sealed record SummaryItemRow(string Status, string Name, string Governing, string Group, int? Member, int? Node);
+public sealed record SummaryItemRow(string Status, string Name, string Governing, string Group, int? Member, int? Node)
+{
+    /// <summary>Por que não atende de todo (pendência ou "não verificada") e o que fazer; vazio quando só reprova.</summary>
+    public string Why { get; init; } = "";
+}
 
 /// <summary>
 /// Resumo do projeto numa tela só, com as mesmas contas do memorial (<see cref="Reacao.Editor.Reports.ProjectMemorial"/>):
@@ -150,8 +155,28 @@ public sealed partial class ProjectSummaryViewModel : Document
             var status = e.Status == CheckStatus.Fails ? _l["summary.fails"] : e.Pending ? _l["summary.pending"] : _l["summary.notChecked"];
             var governing = e.Governing is { } gov ? $"{gov.Utilization.ToString("P0", c)} — {gov.Title}"
                 : e.Notes.FirstOrDefault()?.Message ?? "";
-            Items.Add(new SummaryItemRow(status, e.Name, governing, e.Group, e.Member, e.Node));
+            // A pendência e a recusa vêm com o motivo e o que fazer (PendingReasons): antes a linha dizia só "98 % — Abertura de
+            // fissuras" numa viga com a sobrecarga sem alternância, e o motivo ficava no memorial.
+            var why = e.Status == CheckStatus.Fails ? null
+                : e.Pending ? e.Notes.FirstOrDefault(PendingChecks.IsPending)
+                : e.Notes.FirstOrDefault(n => n.Kind == CriteriaIssueKind.Error) ?? e.Notes.FirstOrDefault();
+            Items.Add(new SummaryItemRow(status, e.Name, governing, e.Group, e.Member, e.Node)
+            {
+                Why = why is null ? "" : why.Message + (PendingReasons.IsKnown(why.Id) ? " " + PendingReasons.Of(why.Id).Action : ""),
+            });
         }
+
+        // Linhas em vermelho ou laranja dos capítulos (lajes, punção, fundações, estabilidade…): sem isso a laje com pendência
+        // só aparecia na tabela do memorial (as 16 nervuradas do prédio de Paiva). As barras já entram acima, pelos elementos.
+        foreach (var ch in doc.Chapters.Where(ch => ch.Title is not ("Resumo dos resultados" or "Armadura das vigas e dos pilares")))
+            foreach (var t in ch.Tables)
+                foreach (var i in t.Failing.Order().Concat(t.Pending.Except(t.Failing).Order()).Where(i => i < t.Rows.Count))
+                {
+                    var row = t.Rows[i];
+                    var table = t.Title.Split(" (")[0];
+                    Items.Add(new SummaryItemRow(t.Failing.Contains(i) ? _l["summary.fails"] : _l["summary.pending"], row[0],
+                        table, ch.Title, null, null) { Why = row[^1] });
+                }
 
         foreach (var line in doc.Outside)
             Pendencies.Add(line);
@@ -163,6 +188,8 @@ public sealed partial class ProjectSummaryViewModel : Document
         Conclusion = doc.Opening.SelectMany(ch => ch.Paragraphs).LastOrDefault(p => p.StartsWith("Conclusão:", StringComparison.Ordinal)) ?? "";
         var all = doc.Elements.Count;
         var fails = doc.Elements.Count(e => e.Status == CheckStatus.Fails);
-        Message = _l.Format("summary.message", all, fails, Items.Count - fails, Pendencies.Count);
+        var open = doc.Elements.Count(e => e.Status == CheckStatus.NotChecked || e.Pending);
+        var rows = Items.Count - fails - open;
+        Message = _l.Format("summary.message", all, fails, open, Pendencies.Count) + (rows > 0 ? " " + _l.Format("summary.message.rows", rows) : "");
     }
 }

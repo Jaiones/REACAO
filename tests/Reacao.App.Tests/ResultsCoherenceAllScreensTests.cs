@@ -243,7 +243,7 @@ public sealed class ResultsCoherenceAllScreensTests : IDisposable
     private static readonly Material C30 = new("C30", 26_838_405, 25, 26_838_405 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete, Fck = 30_000 };
 
     // Laje lisa 4 × 4 m sobre um pilar 30 × 30 no meio e apoios nos cantos (como o FlatSlab de SlabChecksTests).
-    private static StructuralModel FlatSlab()
+    internal static StructuralModel FlatSlab()
     {
         var m = new StructuralModel();
         m.SetPlate(new Plate(1, [new Vector3(0, 0, 0), new Vector3(4, 0, 0), new Vector3(4, 4, 0), new Vector3(0, 4, 0)], 0.16, C30, 0.5) { Name = "L1" });
@@ -264,7 +264,7 @@ public sealed class ResultsCoherenceAllScreensTests : IDisposable
     }
 
     // Steel deck de 3 × 2,4 m entre duas vigas (como o Deck de DeckSlabChecksTests: Queiroz e Pimenta, Lajes Mistas, cap. 3).
-    private static StructuralModel Deck()
+    internal static StructuralModel DeckModel()
     {
         var m = new StructuralModel();
         var steel = new Material("A572-50", 2e8, 78.5, 7.7e7);
@@ -294,7 +294,7 @@ public sealed class ResultsCoherenceAllScreensTests : IDisposable
     [AvaloniaFact]
     public async Task Punching_and_steel_deck_agree_with_the_memorial()
     {
-        foreach (var (model, what) in new[] { (FlatSlab(), "punção"), (Deck(), "steel deck") })
+        foreach (var (model, what) in new[] { (FlatSlab(), "punção"), (DeckModel(), "steel deck") })
         {
             _s.Vm.Session.OpenJson(Reacao.Core.IO.ModelFile.ToJson(model));
             _s.Vm.RunAnalysisNow();
