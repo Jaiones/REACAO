@@ -1623,7 +1623,7 @@ public sealed class AnalysisModel
     /// h/8, ... até 12,5 cm do pilar nos dois eixos da placa, somadas à grade regular sem mudá-la. Com a malha uniforme, a
     /// laje em volta do pilar leva a carga direto ao nó dele e a viga que chega ao pilar perde cortante: no teste de
     /// 12 x 12 m com vigas a cada 6 m, −43% com passo de 1 m e −12% com 0,5 m; com as linhas, menos de 5% de 0,25 a 2 m
-    /// (SlabBeamShearMeshTests). A malha de triângulos (contorno inclinado) não refina.
+    /// (SlabBeamShearMeshTests). O canto reentrante também refina, até 0,5 m. A malha de triângulos (contorno inclinado) não refina.
     /// </summary>
     private static IReadOnlyList<Vector3> ColumnRefinement(StructuralModel model, Plate plate, double tolerance, bool rings = false)
     {
@@ -1668,6 +1668,23 @@ public sealed class AnalysisModel
             foreach (var d in steps)
             {
                 points.AddRange(new[] { p + u * d, p - u * d, p + v * d, p - v * d });
+            }
+        }
+
+        // Canto reentrante (laje em L): com malha acima de 0,5 m, a meia malha até chegar a 0,5 m. Com cascas de 1 m, o negativo
+        // da nervura na linha do canto saía 40 % abaixo do da malha de 0,25 m.
+        for (var i = 0; i < o.Count; i++)
+        {
+            var (before, after) = ((o[i] - o[(i + o.Count - 1) % o.Count]).Normalized(), (o[(i + 1) % o.Count] - o[i]).Normalized());
+            if (Vector3.Dot(Vector3.Cross(before, after), normal) > -0.1)
+            {
+                continue;
+            }
+
+            for (var d = plate.MeshSize; d > 0.5 + 1e-9;)
+            {
+                d /= 2;
+                points.AddRange(new[] { o[i] + u * d, o[i] - u * d, o[i] + v * d, o[i] - v * d });
             }
         }
 
