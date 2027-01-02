@@ -119,7 +119,8 @@ public sealed record SizeFootingsOp(double Solo, double Fck, double? Aterro = nu
             // As gravadas dos nós pedidos também passam pelo ajuste (só sapata isolada de um pilar).
             model.Foundations = [.. model.Foundations.Select(f => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && wanted.Contains(f.Columns[0].Node)
                 ? f with { SoilPressure = f.SoilPressure ?? Solo, FillHeight = f.FillHeight ?? Aterro } : f), .. fresh];
-            var resized = FoundationChecks.Resize(model, set).ToDictionary(r => r.Before.Id);
+            var asked = model.Foundations.Where(f => fresh.Contains(f) || f.Columns.Count > 0 && wanted.Contains(f.Columns[0].Node)).Select(f => f.Id).ToHashSet();
+            var resized = FoundationChecks.Resize(model, set, only: asked).ToDictionary(r => r.Before.Id);
             var made = new List<Foundation>();
             foreach (var f in model.Foundations.Where(f => fresh.Contains(f) || resized.ContainsKey(f.Id) && wanted.Contains(f.Columns[0].Node)))
             {
@@ -135,6 +136,9 @@ public sealed record SizeFootingsOp(double Solo, double Fck, double? Aterro = nu
                     made.Add(r.After);
             }
 
+            var after = made.ToDictionary(f => f.Id);
+            notes.AddRange(FoundationChecks.Overlaps(model, model.Foundations.Select(f => after.GetValueOrDefault(f.Id) ?? f)).Where(o => after.ContainsKey(o.A) || after.ContainsKey(o.B))
+                .Select(o => $"sapatas {o.A} e {o.B} se invadem em planta mesmo estreitadas: pedem uma sapata associada, que o usuário escolhe na janela de Fundações"));
             if (made.Count == 0 && notes.Count == 0)
                 throw new ProposalException("Todos os apoios já têm fundação e as sapatas isoladas gravadas já são as mais econômicas: não há o que dimensionar.");
             return byDoc[key] = (made, notes);

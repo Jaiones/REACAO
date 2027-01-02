@@ -101,10 +101,11 @@ public static class FoundationChecks
     /// Pares de fundações cujos retângulos em planta (a × b, centro no primeiro pilar mais o deslocamento, eixo a girado de
     /// <see cref="Foundation.Rotation"/>) se invadem, com a menor penetração entre os eixos dos dois (m). Encostar não conta.
     /// </summary>
-    public static IReadOnlyList<(int A, int B, double Depth)> Overlaps(StructuralModel model)
+    /// <param name="foundations">As fundações no lugar das do modelo, para conferir uma proposta antes de gravar.</param>
+    public static IReadOnlyList<(int A, int B, double Depth)> Overlaps(StructuralModel model, IEnumerable<Foundation>? foundations = null)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var boxes = Boxes(model);
+        var boxes = Boxes(model, foundations ?? model.Foundations);
         var list = new List<(int, int, double)>();
         for (var i = 0; i < boxes.Count; i++)
         {
@@ -126,8 +127,8 @@ public static class FoundationChecks
     }
 
     // Os retângulos em planta, com a cota da base (sem o lastro).
-    internal static List<(int Id, (double X, double Y)[] Corners, (double, double)[] Axes, double Base, bool Shallow)> Boxes(StructuralModel model) =>
-        [.. model.Foundations.Where(f => f.Columns.Count > 0 && f.A > 0 && f.B > 0 && model.FindNode(f.Columns[0].Node) is not null)
+    internal static List<(int Id, (double X, double Y)[] Corners, (double, double)[] Axes, double Base, bool Shallow)> Boxes(StructuralModel model, IEnumerable<Foundation> foundations) =>
+        [.. foundations.Where(f => f.Columns.Count > 0 && f.A > 0 && f.B > 0 && model.FindNode(f.Columns[0].Node) is not null)
             .Select(f =>
             {
                 var n = model.GetNode(f.Columns[0].Node);
@@ -146,7 +147,7 @@ public static class FoundationChecks
     {
         ArgumentNullException.ThrowIfNull(model);
         var invaded = Overlaps(model).Select(o => (o.A, o.B)).ToHashSet();
-        var boxes = Boxes(model).Where(b => b.Shallow).ToList();
+        var boxes = Boxes(model, model.Foundations).Where(b => b.Shallow).ToList();
         var list = new List<(int, int, double, double)>();
         foreach (var (p, i) in boxes.Select((p, i) => (p, i)))
         {
@@ -196,27 +197,105 @@ public static class FoundationChecks
     /// </summary>
     /// <param name="sloped">Verdadeiro: sob pilar de concreto compara altura constante e piramidal, e a piramidal fica se poupar
     /// 10 % do concreto. Falso, ou sob pilar de aço (a placa e os chumbadores contam com o topo inteiro): mantém a forma gravada.</param>
-    public static IReadOnlyList<FootingResize> Resize(StructuralModel model, ResultSet set, bool sloped = true)
+    /// <param name="only">Só estas fundações mudam; as outras contam como vizinhas. Nulo = todas.</param>
+    /// <remarks>
+    /// As isoladas que invadiriam a vizinha são refeitas mais estreitas na direção dela e mais compridas na outra; quando nem assim cabem, a proposta fica
+    /// como era e <see cref="Overlaps"/> as acusa. A isolada fora do centro do pilar mantém o lado na direção do deslocamento, para N·e não mudar.
+    /// </remarks>
+    public static IReadOnlyList<FootingResize> Resize(StructuralModel model, ResultSet set, bool sloped = true, IReadOnlySet<int>? only = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(set);
         var forces = new ResultDesignForces(set);
         var (criteria, seismic) = (Criteria(model.DesignCriteria), HasSeismic(model));
-        // shortcut: a sapata fora do centro do pilar fica como está; mudar a base muda N·e, e o cálculo teria de ser refeito a cada medida.
-        var proposed = model.Foundations.Where(f => f.SoilPressure is not null && (f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting || f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f)))
-            .OrderBy(f => f.Id).Select(f => One(WithColumns(f, model))).OfType<FootingResize>().ToList();
-        return criteria.FootingEqualSizes > 0 ? Equal(proposed) : proposed;
+        var proposed = model.Foundations.Where(f => Mine(f) && f.SoilPressure is not null && (f.Kind is FoundationKind.EdgeFooting or FoundationKind.CombinedFooting || Isolated(f)))
+            .OrderBy(f => f.Id).Select(f => One(WithColumns(f, model), Sides(f))).OfType<FootingResize>().ToList();
+        return Apart(criteria.FootingEqualSizes > 0 ? Equal(proposed) : proposed);
+
+        bool Mine(Foundation f) => only?.Contains(f.Id) != false;
+        // shortcut: a piramidal fora do centro fica como está; a rampa do lado curto seria outra (FoundationDesigner.Slope supõe o pilar no meio).
+        static bool Isolated(Foundation f) => f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !(OffCenter(f) && f.IsSloped);
+        static bool OffCenter(Foundation f) => Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f);
+
+        // Na fora do centro, o lado na direção do deslocamento (o da divisa) não muda: nem N·e nem o modelo de análise mudam com a proposta.
+        static FootingSides Sides(Foundation f)
+        {
+            if (!OffCenter(f))
+                return FootingSides.Free;
+            var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+            var (a, b) = (Math.Abs(f.OffsetX * cos + f.OffsetY * sin) > 1e-6, Math.Abs(f.OffsetY * cos - f.OffsetX * sin) > 1e-6);
+            return new(a ? f.A : 0, b ? f.B : 0, a ? f.A : double.PositiveInfinity, b ? f.B : double.PositiveInfinity);
+        }
+
+        // Cada par que se invade reparte a distância entre os centros na razão dos lados; se um dos dois não pode estreitar, o outro cede tudo.
+        List<FootingResize> Apart(List<FootingResize> list)
+        {
+            var (free, result) = (list.ToDictionary(r => r.Before.Id), list.ToDictionary(r => r.Before.Id));
+            var known = model.Foundations.Where(f => Mine(f) && f.SoilPressure is not null && Isolated(f)).ToDictionary(f => f.Id);
+            var (limits, stuck) = (known.ToDictionary(k => k.Key, k => Sides(k.Value)), new HashSet<int>());
+            for (var pass = 0; pass < 10; pass++)
+            {
+                var now = model.Foundations.Select(f => result.GetValueOrDefault(f.Id)?.After ?? f).ToDictionary(f => f.Id);
+                var narrow = new Dictionary<int, FootingSides>();
+                foreach (var (a, b, _) in Overlaps(model, now.Values))
+                {
+                    foreach (var (id, other) in new[] { (a, b), (b, a) }.Where(p => known.ContainsKey(p.Item1) && !stuck.Contains(p.Item1)))
+                        narrow[id] = Limit(now[id], now[other], known.ContainsKey(other) && !stuck.Contains(other), narrow.GetValueOrDefault(id) ?? limits[id]);
+                }
+
+                if (narrow.Count == 0)
+                    break;
+                foreach (var (id, sides) in narrow)
+                {
+                    // Com um lado menor que 60 cm, ou abaixo do mínimo do escritório, a sapata não tem como ceder.
+                    var least = Math.Max(0.60, criteria.FootingMinSide) - 1e-9;
+                    var tried = sides == limits[id] || sides.MaxA < Math.Max(least, sides.MinA) || sides.MaxB < Math.Max(least, sides.MinB) ? null : One(WithColumns(known[id], model), sides);
+                    if (tried is { Ok: true } && sides.Holds(tried.After))
+                        (limits[id], result[id]) = (sides, tried);
+                    else if (tried is null && sides != limits[id] && sides.Holds(known[id]) && sides.MaxA >= least && sides.MaxB >= least)
+                    {
+                        limits[id] = sides; // a gravada já cabe e atende
+                        result.Remove(id);
+                    }
+                    else
+                    {
+                        stuck.Add(id);
+                        if (free.TryGetValue(id, out var wide))
+                            result[id] = wide;
+                        else
+                            result.Remove(id);
+                    }
+                }
+            }
+
+            return [.. result.Values.OrderBy(r => r.Before.Id)];
+        }
+
+        // O maior lado de f na direção em que as duas estão mais longe, com a outra ocupando a parte dela (ou inteira, se ela não cede).
+        FootingSides Limit(Foundation f, Foundation other, bool shares, FootingSides sides)
+        {
+            var (f0, o0) = (model.GetNode(f.Columns[0].Node), model.GetNode(other.Columns[0].Node));
+            var (dx, dy) = (o0.X + other.OffsetX - f0.X - f.OffsetX, o0.Y + other.OffsetY - f0.Y - f.OffsetY);
+            var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+            var (da, db) = (Math.Abs(dx * cos + dy * sin), Math.Abs(dy * cos - dx * sin));
+            var (ct, st) = (Math.Abs(Math.Cos(other.Rotation - f.Rotation)), Math.Abs(Math.Sin(other.Rotation - f.Rotation)));
+            var alongA = da >= db;
+            var (d, mine, theirs) = alongA ? (da, f.A, other.A * ct + other.B * st) : (db, f.B, other.A * st + other.B * ct);
+            var step = criteria.FootingSideStep > 0 ? criteria.FootingSideStep : 0.05;
+            var room = Math.Round(Math.Floor((shares ? 2 * d * mine / (mine + theirs) : 2 * d - theirs) / step + 1e-6) * step, 6);
+            return alongA ? sides with { MaxA = Math.Min(sides.MaxA, room) } : sides with { MaxB = Math.Min(sides.MaxB, room) };
+        }
 
         // Da maior para a menor, cada isolada toma as medidas da primeira que a cobre com diferença até a tolerância e em que ela atende; as duas seguem em
         // quem já tinha essas medidas gravadas, sem proposta. A de divisa e a associada dependem do vizinho e ficam fora.
         List<FootingResize> Equal(List<FootingResize> list)
         {
             var (result, leaders) = (list.ToDictionary(r => r.Before.Id), new List<Foundation>());
-            foreach (var f in model.Foundations.Where(f => f.SoilPressure is not null && f.Kind == FoundationKind.Footing && f.Columns.Count == 1 && !Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f))
+            foreach (var f in model.Foundations.Where(f => f.SoilPressure is not null && Isolated(f) && !OffCenter(f))
                 .Select(f => (Before: f, Target: result.GetValueOrDefault(f.Id)?.After ?? WithColumns(f, model)))
                 .OrderByDescending(x => FoundationDesigner.Volume(x.Target)).ThenBy(x => x.Before.Id))
             {
-                var leader = leaders.FirstOrDefault(l => l.IsSloped == f.Target.IsSloped && Near(l.A, f.Target.A) && Near(l.B, f.Target.B) && Near(l.H, f.Target.H) && Taken(f.Before, f.Target, l));
+                var leader = !Mine(f.Before) ? null : leaders.FirstOrDefault(l => l.IsSloped == f.Target.IsSloped && Near(l.A, f.Target.A) && Near(l.B, f.Target.B) && Near(l.H, f.Target.H) && Taken(f.Before, f.Target, l));
                 if (leader is null)
                     leaders.Add(f.Target);
             }
@@ -245,7 +324,7 @@ public static class FoundationChecks
             }
         }
 
-        FootingResize? One(Foundation f)
+        FootingResize? One(Foundation f, FootingSides sides)
         {
             var (loads, starters) = (Loads(model, f, set, forces), ConcreteMemberDesigner.StarterHeight(model, f, forces));
             if (f.Kind != FoundationKind.Footing)
@@ -258,9 +337,9 @@ public static class FoundationChecks
                 return pair.Changed && (open || pair.Ok && ConcreteMemberDesigner.FoundationVolume(model, pair.After) < ConcreteMemberDesigner.FoundationVolume(model, f) - 1e-6) ? pair : null;
             }
 
-            FootingResize Best(Foundation shape) => FoundationDesigner.Resize(shape, loads, XY(model), pedestal: f.Pedestal(model), criteria: criteria, seismic: seismic, starters: starters, trim: true);
+            FootingResize Best(Foundation shape) => FoundationDesigner.Resize(shape, loads, XY(model), pedestal: f.Pedestal(model), criteria: criteria, seismic: seismic, starters: starters, trim: true, sides: sides);
             FootingResize best;
-            if (sloped && f.Socket is null && ConcreteColumn(model, f))
+            if (sloped && f.Socket is null && !OffCenter(f) && ConcreteColumn(model, f))
             {
                 best = Best(f with { EdgeHeight = null, TopMargin = null });
                 var ramp = Best(f with { EdgeHeight = f.EdgeHeight ?? f.H });
@@ -272,9 +351,9 @@ public static class FoundationChecks
                 best = Best(f);
             }
 
-            var lacking = f.H < f.Cover + starters - 1e-9 || FoundationDesigner.WithOfficeSizes(f, criteria) != f
+            var lacking = !sides.Holds(f) || f.H < f.Cover + starters - 1e-9 || FoundationDesigner.WithOfficeSizes(f, criteria) != f
                 || FoundationDesigner.Check(f, loads, XY(model), criteria, seismic: seismic, pedestal: f.Pedestal(model)) is var now
-                    && (now.Status == CheckStatus.Fails || now.Notes.Any(n => n.Id == "SAPATA_DESLOCADA"));
+                    && (now.Status == CheckStatus.Fails || now.Status == CheckStatus.NotChecked && (best.Ok || now.Checks.Any(c => c.Id == "SOLO")) || now.Notes.Any(n => n.Id == "SAPATA_DESLOCADA"));
             return lacking || best.Ok && FoundationDesigner.Volume(best.After) < FoundationDesigner.Volume(f) - 1e-6 ? best with { Before = f } : null;
         }
     }
