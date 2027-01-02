@@ -1,0 +1,1 @@
+- [x] Ligações com uma viga de cada lado do apoio: a verificação passa a receber os esforços das duas, e a secundária contínua da altura da principal ganha chapas inteiriças por fora das mesas.

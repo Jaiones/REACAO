@@ -41,7 +41,7 @@ public enum ForceFilter
 public static class ConnectionForces
 {
     /// <summary>
-    /// Os esforços nas pontas das barras da ligação (barra apoiada e barra de apoio, a que chegar ao nó), em ordem de
+    /// Os esforços nas pontas das barras da ligação (barra apoiada, as adicionais e barra de apoio, a que chegar ao nó), em ordem de
     /// barra e depois de combinação. A barra de apoio que passa pelo nó sem terminar nele (pilar contínuo) vem com as
     /// seções logo antes e logo depois do nó (<see cref="MemberEndForces.After"/>), lidas por
     /// <see cref="IDesignForces.ForcesAt"/>; uma fonte sem essa leitura deixa a barra de fora. Na ligação com a fundação
@@ -69,7 +69,7 @@ public static class ConnectionForces
         var ultimate = forces.Combinations.Where(x => x.Ultimate).Select(x => x.Name).ToList();
         var result = new List<MemberEndForces>();
         var carried = Carried(model, c);
-        foreach (var id in new[] { c.SupportedMember, c.SupportingMember }.Distinct().Order())
+        foreach (var id in new[] { c.SupportedMember, c.SupportingMember }.Concat(Others(model, c)).Distinct().Order())
         {
             var m = model.Members.FirstOrDefault(x => x.Id == id);
             if (m is null)
@@ -222,6 +222,19 @@ public static class ConnectionForces
 
     private static MemberEndForces? End(IDesignForces forces, Member m, int node, string combination) =>
         forces.Stations(m.Id, combination) is { Count: > 0 } s ? new(m.Id, combination, m.Start.Id == node ? s[0] : s[^1]) : null;
+
+    /// <summary>As outras barras apoiadas da ligação genérica (a viga do outro lado): sem a continuação do apoio, e fora da base.</summary>
+    internal static IEnumerable<int> Others(StructuralModel model, SteelConnection c)
+    {
+        if (c is not GenericConnection { SupportingMember: not 0, OtherMembers: { Count: > 0 } others } || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support)
+        {
+            return [];
+        }
+
+        var axis = BracingTemplates.Direction(support, c.Node);
+        return others.Where(id => model.Members.FirstOrDefault(m => m.Id == id) is { } m && (m.Start.Id == c.Node || m.End.Id == c.Node)
+            && Vector3.Dot(BracingTemplates.Direction(m, c.Node), axis) > -0.999);
+    }
 
     /// <summary>Distância (m) da seção logo depois do nó, na barra contínua.</summary>
     private const double Step = 1e-6;

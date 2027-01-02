@@ -899,7 +899,8 @@ public static class ClassicTemplates
     /// Ligação rígida viga–viga (Revit "Moment connection beam to beam"): a chapa passante na alma e, nas mesas, chapas que
     /// atravessam a alma da principal e ligam as mesas das duas vigas (por cima da mesa de cima e por baixo da de baixo,
     /// duas linhas de três parafusos em cada viga), como em <see cref="MomentFlangePlates"/>. A viga B precisa caber entre
-    /// as mesas da principal com as chapas.
+    /// as mesas da principal com as chapas. Com as vigas da altura da principal (até 2 mm por face), as mesas delas são
+    /// recortadas junto às da principal, e cada chapa vai inteiriça por fora, de uma viga à outra, encostada na mesa da principal.
     /// </summary>
     /// <param name="thickness">Espessura das chapas das mesas (m).</param>
     public static GenericConnection MomentBeamToBeam(StructuralModel model, int id, int node, int supportingMember, int memberA, int memberB,
@@ -915,13 +916,24 @@ public static class ClassicTemplates
             throw new ArgumentException($"Ligação {id}: as vigas {memberA} e {memberB} precisam ter a mesma altura.");
         }
 
-        if (h + (moment ? 2 * thickness : 0) > Dim(girder, "d") - 2 * Dim(girder, "tf"))
+        // Centro das vigas acima do da principal (topo no nível, pela disposição da seção).
+        var (rise, hg, tfg) = (BeamNotch.Level(beam, node) - BeamNotch.Level(girder, node), Dim(girder, "d"), Dim(girder, "tf"));
+        var over = moment && Math.Abs(h - hg) <= 0.004 && Math.Abs(rise) < 1e-3;
+        if (!over && h + 2 * Math.Abs(rise) + (moment ? 2 * thickness : 0) > hg - 2 * tfg)
         {
             throw new ArgumentException($"Ligação {id}: a viga {memberA} não cabe entre as mesas da viga {supportingMember}.");
         }
 
         var shear = ConnectionDefaults.ShearPlate(model, id, node, supportingMember, memberA, SupportFace.ColumnWeb);
         var webBolts = shear.Bolts with { Diameter = bolt, Grade = grade };
+        // Recorte das mesas junto às da principal, como na articulada da mesma altura (BeamNotch), e onde a mesa recomeça.
+        var notch = Math.Max(Math.Max(h / 2 - (hg / 2 - tfg), tf), 0) + 0.010;
+        var start = over ? Dim(girder, "bf") / 2 + 0.010 : at + Gap;
+        if (over && shear.Plate.Height > h - 2 * notch)
+        {
+            throw new ArgumentException($"Ligação {id}: a chapa da alma não cabe entre os recortes das mesas da viga {memberA}.");
+        }
+
         // y local de cada viga: as duas metades da chapa da alma ficam do mesmo lado no espaço.
         Vector3 Y(int m) => ConnectionGeometry.Frame(model, node, new PartPlacement(m, 0, 0, 0, PartPlane.XY)).V;
         var same = Vector3.Dot(Y(memberA), Y(memberB)) > 0;
@@ -943,7 +955,14 @@ public static class ClassicTemplates
             ops.Add(PlateOperation.Rectangle(web, length, shear.Plate.Height, shear.Plate.Thickness, steel, new PartPlacement(b, at + length / 2, y, 0, PartPlane.XZ)));
             ops.Add(new WeldOperation(next++, web, supportingMember, true, shear.Weld));
             bolts.Add(new BoltOperation(-1, webBolts, new PartPlacement(b, at + length - webBolts.EndDistance, 0, 0, PartPlane.XZ), new[] { web, -b }));
-            if (moment)
+            if (over)
+            {
+                foreach (var top in new[] { true, false })
+                {
+                    ops.Add(new CopeOperation(next++, b, start - at - Gap, notch, top));
+                }
+            }
+            else if (moment)
             {
                 var flange = Gap + 2 * end + (along - 1) * pitch;
                 foreach (var z in new[] { h / 2, -h / 2 - thickness })
@@ -957,6 +976,20 @@ public static class ClassicTemplates
             }
         }
 
+        if (over)
+        {
+            var reach = start + 2 * end + (along - 1) * pitch;
+            foreach (var z in new[] { Math.Max(h, hg) / 2, -Math.Max(h, hg) / 2 - thickness })
+            {
+                var plate = ops.Count + 1;
+                ops.Add(PlateOperation.Rectangle(plate, 2 * reach, bf, thickness, steel, new PartPlacement(memberA, 0, 0, z, PartPlane.XY)));
+                foreach (var b in new[] { memberA, memberB })
+                {
+                    bolts.Add(new BoltOperation(-1, flangeBolts, new PartPlacement(b, start + end + (along - 1) * pitch / 2, 0, z < 0 ? -h / 2 : h / 2, PartPlane.XY), new[] { plate, -b }));
+                }
+            }
+        }
+
         // Rasgos na alma da principal por onde as chapas passam (formato 32), com 2 mm de folga em volta; u ao longo da
         // principal a partir do nó, v na altura. shortcut: o rasgo é só dado (relatório, IFC); a vista e a malha da alma não o
         // recortam, porque as metades da chapa param nas faces da alma.
@@ -965,7 +998,7 @@ public static class ClassicTemplates
         const double clear = 0.002;
         ops.Add(new HoleOperation(ops.Count + 1, -supportingMember, U(-tw / 2 - shear.Plate.Thickness / 2), 0, 0)
             { Width = shear.Plate.Thickness + 2 * clear, Height = shear.Plate.Height + 2 * clear });
-        if (moment)
+        if (moment && !over)
         {
             foreach (var z in new[] { h / 2 + thickness / 2, -h / 2 - thickness / 2 })
             {
