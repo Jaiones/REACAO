@@ -2,6 +2,7 @@ using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Corbels;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 using Reacao.Codes.Concrete.Stairs;
 using Reacao.Codes.Concrete.Walls;
 
@@ -15,7 +16,7 @@ public static partial class AssistantReports
         ["muro"] = ["altura", "fuste", "ponta", "talao", "base", "peso_solo", "atrito_solo", "atrito_base", "solo_admissivel", "sobrecarga?", "fck"],
         ["consolo"] = ["fd", "hd", "a", "b", "h", "d", "apoio", "fck", "carga_indireta?", "gama_n?", "tipo_apoio?", "cobrimento?"],
         ["dente_gerber"] = ["fd", "hd", "a", "suspensao", "b", "h", "d", "apoio", "fck", "gama_n?", "tipo_apoio?", "cobrimento?"],
-        ["calice"] = ["nd", "md", "vd", "h", "b", "embutimento", "altura_colarinho?", "espessura", "folga", "interface", "fck", "gama_n?"],
+        ["calice"] = ["nd", "md", "vd", "h", "b", "embutimento", "altura_colarinho?", "espessura", "folga", "interface", "fck", "gama_n?", "cobrimento?", "sapata_a?", "sapata_b?", "fundo?", "taxa?"],
         ["furo_viga"] = ["tamanho", "ate_face", "ate_apoio", "ate_proximo?", "zona_tracionada", "h", "cobrimento"],
         ["escada"] = ["vao", "espelho", "piso", "h", "revestimento", "uso", "fck", "patamar_inicio?", "patamar_fim?"],
     };
@@ -138,6 +139,17 @@ public static partial class AssistantReports
         };
         if (!keyed)
             checks.AddRange([new("Parede longitudinal como consolo, tg β até 2 (22.3.1)", R(r.TanBeta), r.AngleOk), new("Biela da parede longitudinal contra fcd1 (22.3.2), aproveitamento", R(r.StrutStress / r.StrutLimit), r.StrutOk)]);
+        var (concrete, cover, collar) = (new ConcreteDesignParameters(X("fck")), v("cobrimento", 0.03), v("altura_colarinho", embedment));
+        var bars = SocketBars.Of(r, X("h"), X("b"), embedment, X("espessura"), X("folga"), cover, kind, collar);
+        checks.Add(new("Barras do colarinho cabem na parede, com o cobrimento (7.7.5.6)", null, bars is not null));
+        var footing = double.IsFinite(X("sapata_a")) && double.IsFinite(X("sapata_b")) && double.IsFinite(X("fundo"));
+        if (footing)
+        {
+            var p = SocketFoundation.Punching(r, X("nd"), X("md"), X("vd"), X("h"), X("b"), embedment, X("espessura"), X("folga"), kind, X("sapata_a"), X("sapata_b"), X("fundo"), cover,
+                v("taxa", SocketFoundation.LeastSlabSteel), concrete);
+            checks.Add(new("Punção da sapata, no pior contorno (NBR 6118, 19.5; NBR 9062, 7.7.4.6), aproveitamento", R(p.Utilization), p.Utilization <= 1 + 1e-9));
+        }
+
         return Element("cálice de fundação", checks,
             [new("Md/(Nd·h)", R(r.Eccentricity), ""), new("γn aplicado ao colarinho (7.7.1.2)", R(gn), ""), new("Força na parede frontal, Hsfd, com γn", R(r.Front), "kN"),
              .. keyed ? [new ElementValue("Força na parede posterior, Hspd, com γn", R(r.Rear), "kN")] : Array.Empty<ElementValue>(),
@@ -145,10 +157,17 @@ public static partial class AssistantReports
              new(keyed ? "Armadura vertical em cada parede transversal" : "Armadura vertical principal em cada canto", Cm2(r.VerticalSteel), "cm²"),
              new("Estribos horizontais em cada parede, abaixo do terço de cima", Cm2(r.HorizontalStirrups), "cm²"), new("Estribos verticais em cada parede longitudinal", Cm2(r.VerticalStirrups), "cm²"),
              new(keyed ? "Comprimento para emendar a armadura do pilar com a do colarinho (7.7.5.4)" : "Comprimento para ancorar a armadura do pilar (7.7.5.4)", R(r.Anchorage), "m"),
-             new(keyed ? "Força na fundação, pela área de fora do colarinho" : "Força na fundação sob o pilar, Nbd", R(r.Base), "kN")],
-            ["flexão oblíqua: um plano por vez; calcule os dois e some as armaduras", "ancoragem ou emenda da armadura do pilar no comprimento dado", "punção e flexão da fundação (fundo de 20 cm no mínimo)",
-             "montagem, com o pilar preso por cunhas (7.7.6)", "escolha das barras"]);
+             new(keyed ? "Força na fundação, pela área de fora do colarinho" : "Força na fundação sob o pilar, Nbd", R(r.Base), "kN"),
+             .. bars is null ? Array.Empty<ElementValue>() : SocketBarValues(bars, bars.MainAnchorage(r, concrete, kind))],
+            ["flexão oblíqua: um plano por vez; calcule os dois e some as armaduras", "ancoragem ou emenda da armadura do pilar no comprimento dado", footing ? "flexão da fundação" : "punção (informe sapata_a, sapata_b e fundo) e flexão da fundação (fundo de 20 cm no mínimo)",
+             "montagem, com o pilar preso por cunhas (7.7.6)"]);
     }
+
+    private static IEnumerable<ElementValue> SocketBarValues(SocketBars b, double anchorage) =>
+        [new("Pares de quadros no terço de cima (um por fora e um por dentro)", b.TopPairs, ""), new("φ desses quadros", b.TopDiameter * 1000, "mm"), new("Espaçamento deles", R(b.TopSpacing), "m"),
+         new("Pares de quadros abaixo do terço de cima", b.LowPairs, ""), new("φ desses quadros de baixo", b.LowDiameter * 1000, "mm"), new("Espaçamento dos de baixo", R(b.LowSpacing), "m"),
+         new("Barras verticais em cada canto", b.MainPerCorner, ""), new("φ das barras de canto", b.MainDiameter * 1000, "mm"), new("Ancoragem das barras de canto na sapata, com gancho", R(anchorage), "m"),
+         new("Barras verticais em cada parede, nas duas faces", b.WallBars, ""), new("φ das barras da parede", b.WallDiameter * 1000, "mm"), new("Espaçamento das barras da parede", R(b.WallSpacing), "m")];
 
     private static ElementReport Hole(Func<string, double, double> v)
     {

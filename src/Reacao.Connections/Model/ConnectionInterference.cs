@@ -181,7 +181,6 @@ public static class ConnectionInterference
     /// </summary>
     private static bool Shared(StructuralModel model, IEnumerable<SteelConnection> node, int ca, int pa, int cb, int pb)
     {
-        static double Extended(GenericConnection c) => c.Operations.OfType<ExtendOperation>().Where(e => e.Member == c.SupportingMember).Sum(e => e.Distance);
         if (node.FirstOrDefault(c => c.Id == ca) is not GenericConnection ga || node.FirstOrDefault(c => c.Id == cb) is not GenericConnection gb
             || ga.Operations.OfType<StiffenerOperation>().FirstOrDefault(o => o.Id == pa) is not { } sa
             || gb.Operations.OfType<StiffenerOperation>().FirstOrDefault(o => o.Id == pb) is not { } sb)
@@ -189,6 +188,13 @@ public static class ConnectionInterference
             return false;
         }
 
+        return Same(ga, sa, gb, sb);
+    }
+
+    /// <summary>Enrijecedores de duas ligações do mesmo nó que são a mesma chapa: na mesma barra e na mesma altura.</summary>
+    internal static bool Same(GenericConnection ga, StiffenerOperation sa, GenericConnection gb, StiffenerOperation sb)
+    {
+        static double Extended(GenericConnection c) => c.Operations.OfType<ExtendOperation>().Where(e => e.Member == c.SupportingMember).Sum(e => e.Distance);
         return sa.Member == sb.Member && Math.Abs(sa.Position - Extended(ga) - (sb.Position - Extended(gb))) < (sa.Thickness + sb.Thickness) / 2;
     }
 

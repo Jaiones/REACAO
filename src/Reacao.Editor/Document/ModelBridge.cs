@@ -72,6 +72,7 @@ public static class ModelBridge
             NeighborBuildings = model.NeighborBuildings.ToImmutableList(),
             Foundations = model.Foundations.ToImmutableList(),
             PileGroups = model.PileGroups.ToImmutableList(),
+            StripFootings = model.StripFootings.ToImmutableList(),
             Reinforcements = model.Reinforcements.ToImmutableList(),
             SlabReinforcements = model.SlabReinforcements.ToImmutableList(),
             TimberBuiltUps = model.TimberBuiltUps.ToImmutableList(),
@@ -252,6 +253,7 @@ public static class ModelBridge
         model.NeighborBuildings = doc.NeighborBuildings;
         model.Foundations = doc.Foundations;
         model.PileGroups = doc.PileGroups;
+        model.StripFootings = doc.StripFootings;
         model.Reinforcements = doc.Reinforcements;
         model.SlabReinforcements = doc.SlabReinforcements;
         model.TimberBuiltUps = doc.TimberBuiltUps;

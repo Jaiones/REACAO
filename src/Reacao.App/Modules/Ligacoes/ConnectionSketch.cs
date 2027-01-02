@@ -146,6 +146,17 @@ public sealed class ConnectionSketch : Control
                 Beam(19.5, 34.5);
                 Box(Weld, 18, 12, 1.5, 20);
                 break;
+            case "WebContinuity":
+                Column(4);
+                Box(Plate, 4, 11, 14, 2.5);
+                Box(Plate, 4, 30.5, 14, 2.5);
+                Beam(19.5, 33);
+                Box(Plate, 11, 17, 17, 10);
+                Box(Weld, 18, 11, 1.5, 2.5);
+                Box(Weld, 18, 30.5, 1.5, 2.5);
+                Dot(25, 20);
+                Dot(25, 25);
+                break;
             case "MomentFlangePlates":
                 Column(4);
                 Beam(20, 34);

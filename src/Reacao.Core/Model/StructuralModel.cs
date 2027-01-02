@@ -114,6 +114,9 @@ public sealed class StructuralModel
     /// <summary>Estacas que trabalham em grupo (formato 44, ADR 0268), na ordem de entrada.</summary>
     public IReadOnlyList<PileGroup> PileGroups { get; set; } = Array.Empty<PileGroup>();
 
+    /// <summary>Sapatas corridas sob parede (formato 69, ADR 0293), na ordem de entrada.</summary>
+    public IReadOnlyList<StripFooting> StripFootings { get; set; } = Array.Empty<StripFooting>();
+
     /// <summary>Armaduras editadas das barras de concreto (formato 26, ADR 0250).</summary>
     public IReadOnlyList<MemberReinforcement> Reinforcements { get; set; } = Array.Empty<MemberReinforcement>();
 

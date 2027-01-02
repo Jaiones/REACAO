@@ -54,6 +54,18 @@ public sealed partial class GeneratorsViewModel
 
     partial void OnCraneSectionChanged(Section? value) => Remember(nameof(CraneSection), value);
 
+    // Com a ponte e as cargas de cobertura da galeria, o pilar W 460 x 52,0 ia a 104 % no deslocamento no nível da viga (H/500).
+    private const string CraneColumn = "W 460 x 60,0";
+
+    partial void OnShedCraneChanged(bool value)
+    {
+        if (ColumnSection?.Name != (value ? ShedFrame : CraneColumn) || Catalogued(value ? CraneColumn : ShedFrame) is not { } x)
+            return;
+        if (GablePostSection?.Name == ColumnSection.Name)
+            GablePostSection = x;
+        ColumnSection = x;
+    }
+
     private double CraneHeight => ShedCrane && Num(CraneHeightText) is > 0 and var h ? h : 0;
 
     /// <summary>Ponte pedida e com dados válidos; nulo quando desligada ou com campo inválido.</summary>

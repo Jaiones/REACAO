@@ -17,7 +17,7 @@ public sealed record PilarFundacao(int No, double Ap, double Bp);
 public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, double A, double B, double Altura, double Fck, double Cobrimento = 0.05,
     double? Solo = null, double Rotacao = 0, double[]? Deslocamento = null, int? NoAlavanca = null, double[][]? Estacas = null,
     double? DiametroEstaca = null, double? CargaEstaca = null, string? Aco = null, int? Fundacao = null, double? Aterro = null,
-    double? PesoAterro = null, double[]? VigaAlavanca = null) : ProposalOperation
+    double? PesoAterro = null, double[]? VigaAlavanca = null, double[]? Calice = null, string? InterfaceCalice = null) : ProposalOperation
 {
     public override IReadOnlyList<ProposalChange> Describe(ModelDocument d)
     {
@@ -32,6 +32,7 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
         $"{Name(f.Kind)} {F(f.A)} × {F(f.B)} × {F(f.H)} m no(s) nó(s) {string.Join(", ", f.Columns.Select(c => c.Node))}" +
         (f.Piles is { Count: > 0 } p ? $", {p.Count} estacas" : "") +
         (f.LeverBeam is { } v ? $", viga alavanca {F(v.Width)} × {F(v.Height)} m" : "") +
+        (f.Socket is { } c ? $", cálice com embutimento de {F(c.Embedment)} m, parede de {F(c.Wall)} m e folga de {F(c.Gap)} m" : "") +
         (f.Rotation != 0 ? $", lado a girado {F(Math.Round(f.Rotation * 180 / Math.PI, 3))}° a partir de +X" : "") +
         (f.OffsetX != 0 || f.OffsetY != 0 ? $", centro deslocado ({F(f.OffsetX)}; {F(f.OffsetY)}) m do pilar" : "") +
         (f.FillHeight is { } h ? $", aterro {F(h)} m" + (f.FillUnitWeight is { } w ? $" a {F(w)} kN/m³" : "") : "");
@@ -75,6 +76,15 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
 
         if (VigaAlavanca is not (null or { Length: 2 }))
             throw new ProposalException("A viga alavanca é [largura, altura], em m.");
+        if (Calice is not (null or { Length: 0 or 3 }))
+            throw new ProposalException("O cálice é [embutimento, parede, folga], em m; [] tira o que houver.");
+        var surface = Plain(InterfaceCalice ?? "rugosa") switch
+        {
+            "lisa" => SocketInterface.Smooth,
+            "rugosa" => SocketInterface.Rough,
+            "chaves" => SocketInterface.Keyed,
+            _ => throw new ProposalException($"Interface do cálice \"{InterfaceCalice}\" desconhecida: use lisa, rugosa ou chaves."),
+        };
         if (Deslocamento is not (null or { Length: 2 }) || Estacas?.Any(e => e.Length != 2) == true)
             throw new ProposalException("Deslocamento e estacas são [x, y].");
         var id = Fundacao ?? FoundationEdits.NextId(d);
@@ -97,6 +107,7 @@ public sealed record FoundationOp(string Elemento, PilarFundacao[] Pilares, doub
             PileCapacity = CargaEstaca,
             Pile = kind == FoundationKind.PileCap ? old?.Pile : null,
             Steel = Aco,
+            Socket = Calice switch { null => old?.Socket, { Length: 0 } => null, [var depth, var wall, var gap, ..] => new(depth, wall, gap, surface), _ => null },
             FillHeight = Aterro ?? old?.FillHeight,
             FillUnitWeight = PesoAterro ?? old?.FillUnitWeight,
         };

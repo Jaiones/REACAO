@@ -98,7 +98,8 @@ public sealed record SizeFootingsOp(double Solo, double Fck, double? Aterro = nu
                 throw new ProposalException($"O nó {free} não tem apoio: a sapata vai sob um pilar apoiado.");
             var model = ModelBridge.ToModel(d);
             var held = d.Foundations.SelectMany(f => f.Columns.Select(c => c.Node)).ToHashSet();
-            var wanted = (Nos ?? [.. d.Supports.Keys.Where(n => !held.Contains(n))]).Distinct().Order().ToList();
+            var strips = StripFootingChecks.FoundedNodes(model);
+            var wanted = (Nos ?? [.. d.Supports.Keys.Where(n => !held.Contains(n) && !strips.ContainsKey(n))]).Distinct().Order().ToList();
             var notes = new List<string>();
             var next = FoundationEdits.NextId(d);
             var fresh = new List<Foundation>();

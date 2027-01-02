@@ -183,6 +183,14 @@ public sealed partial class ReleasesViewModel : Document
     [RelayCommand]
     private void Pin() => SetBending(ReleaseMode.Free, start: true, end: true);
 
+    /// <summary>Apoia nos consolos as pontas que chegam a pilar de concreto; aplica na hora, porque muda também o trecho rígido.</summary>
+    [RelayCommand]
+    private void SeatOnCorbel()
+    {
+        try { Error = _execute(ReleaseEdits.OnCorbels(_ids)) ? "" : L["releases.corbel.none"]; }
+        catch (FormatException e) { Error = e.Message; } // valor inválido no critério da viga
+    }
+
     /// <summary>Tudo rígido nas duas extremidades, sem aplicar ainda.</summary>
     [RelayCommand]
     private void Fix()
