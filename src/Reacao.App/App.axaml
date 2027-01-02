@@ -99,6 +99,9 @@
     <DataTemplate DataType="panes:SeismicViewModel">
       <views:SeismicView />
     </DataTemplate>
+    <DataTemplate DataType="panes:AlignBeamsViewModel">
+      <views:AlignBeamsView />
+    </DataTemplate>
     <DataTemplate DataType="panes:VehicleImpactViewModel">
       <views:VehicleImpactView />
     </DataTemplate>

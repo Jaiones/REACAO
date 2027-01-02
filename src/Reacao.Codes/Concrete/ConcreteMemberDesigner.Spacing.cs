@@ -280,7 +280,7 @@ public sealed partial class ConcreteMemberDesigner
                         ? $"tem {height * 100:0} cm de altura, contra {d.Height * 100:0} cm desta, e as barras de baixo passam sob ela. Aumente a altura da peça {on.Id}, diminua a desta viga ou ponha um pilar no nó"
                         : "não segue dos dois lados do nó ou não cobre a altura desta, e as barras de baixo não têm concreto dela para o gancho. Confira a seção e a posição das duas ou ponha um pilar no nó";
                     return new CriteriaIssue(CriteriaIssueKind.Error, "ANCORAGEM_APOIO_PENDENTE", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-                        $"Ancoragem das barras de baixo não verificada no nó {n.Id}: a peça {on.Id}, que apoia esta viga, {why}. Pedidos {d.Result.Checks.First(c => double.IsNaN(c.Provided)).Required * 100:0.0} cm."), Norm with { Item = "18.3.2.4.1" });
+                        $"Ancoragem das barras de baixo não verificada no nó {n.Id}: a peça {on.Id}, que apoia esta viga, {why}. Pedidos {d.Result.Checks.First(c => double.IsNaN(c.Provided)).Required * 100:0.0} cm.{DappedEnd(model, m, n, on, d, forces)}"), Norm with { Item = "18.3.2.4.1" });
                 }), .. new[] { m.Start, m.End }.Where(n => ContinuesAt(model, m, n) is null && EndSupportOf(model, m, n, forces) is { Width: <= 0, Unknown: false } && (model.GetSupport(n.Id) is not null || WallBelow(model, n)) && EndShear(m, n, forces) > 0)
                     .Select(n => new CriteriaIssue(CriteriaIssueKind.Note, "ANCORAGEM_APOIO_SEM_LARGURA", $"A ancoragem das barras de baixo{(d.Envelope[n == m.Start ? 0 : ^1].MNegative < 0.02 * d.Envelope.Min(p => p.MNegative) ? " e de cima" : "")} no nó {n.Id} não foi conferida: a largura do apoio não está no modelo. Confira à mão ou lance o pilar.", Norm with { Item = "18.3.2.4.1" })), .. AlmostAligned(model, m)],
                 Checks = [.. r.Checks, .. d.Result.Checks.Where(c => !c.Ok && c.Id == "RAMOS_ESTRIBO")
@@ -311,23 +311,83 @@ public sealed partial class ConcreteMemberDesigner
         })];
     }
 
+    // A saída sem mudar as seções na ponta que passa sob a peça de apoio: um dente Gerber (22.5.2) da altura que as duas têm em comum, com a reação no
+    // eixo da peça de apoio. Vazio se ela não está assim ou se o dente não passa.
+    // shortcut: só as áreas, sem desenho nem lista de ferros, e a ponta segue pendente; gerar as barras se aparecer projeto com muitas pontas assim.
+    private static string DappedEnd(StructuralModel model, Member m, Node node, Member on, ConcreteBeamDetail d, IDesignForces forces)
+    {
+        if (WebOf(on) is not var (width, height) || IsRole(model, on, MemberRole.Column))
+            return "";
+        double Level(Member o) => (AxisOffsets(o) is var (start, end) && o.Start == node ? o.OffsetAtStart + start : o.OffsetAtEnd + end).Z;
+        var nib = Math.Min(Level(m) + d.Height / 2 - (Level(on) - height / 2), height);
+        if (nib >= d.Height - 1e-3)
+            return "";
+        var side = d.Cover + d.Stirrups.Diameter;
+        try
+        {
+            var g = Corbels.Corbel.Gerber(EndShear(m, node, forces), 0, width / 2, side + 0.05, d.Width, nib, nib - side - 0.005, width, new ConcreteDesignParameters(Fck(m.Material) ?? 25));
+            if (!g.AngleOk || !g.StrutOk)
+                return "";
+            var (phi, legs) = (d.Stirrups.Diameter, Math.Max(2, d.Stirrups.Legs));
+            return string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $" Sem mudar as seções, a ponta pode trabalhar como dente Gerber de {nib * 100:0} cm (22.5.2): {Math.Ceiling(g.Suspension / (legs * Math.PI * phi * phi / 4) - 1e-9):0} estribos φ {phi * 1000:0.#} juntos na ponta da viga ({g.Suspension * 1e4:0.00} cm², para suspender a reação toda), tirante de {g.TieSteel * 1e4:0.00} cm² no nível de baixo da peça {on.Id}, ancorado nas duas, e {g.Stitching * 1e4:0.00} cm² de costura em laços deitados. Essas barras não saem no desenho nem na lista de ferros.");
+        }
+        catch (ArgumentException)
+        {
+            return ""; // o dente não cabe: resta mudar a seção ou o apoio
+        }
+    }
+
     // Vigas da mesma largura que seguem uma da outra com um desvio pequeno em planta (planta traçada à mão, nó fora de lugar): para o detalhamento são duas
     // linhas, cada uma com gancho no apoio, e as barras das duas disputam o mesmo pilar.
     // shortcut: só avisa até 3°; juntar as duas pede a barra dobrada no nó e a corrida desdobrada no Arrange, se aparecer projeto com planta curva.
     private static IEnumerable<CriteriaIssue> AlmostAligned(StructuralModel model, Member m)
     {
         foreach (var node in new[] { m.Start, m.End })
-        {
-            if (ContinuesAt(model, m, node) is not null)
-                continue;
-            Vector3 Away(Member o) => (o.Start == node ? o.EndPoint - o.StartPoint : o.StartPoint - o.EndPoint).Normalized();
-            foreach (var o in model.Members.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material) && IsRole(model, o, MemberRole.Beam)
-                         && WebOf(o) is var (width, _) && WebOf(m) is var (own, _) && Math.Abs(width - own) < 1e-6))
-                if (Math.Acos(Math.Clamp(-Vector3.Dot(Away(m), Away(o)), -1, 1)) is var angle && angle < 3 * Math.PI / 180)
+            if (ContinuesAt(model, m, node) is null)
+                foreach (var (o, angle) in Following(model, model.Members, m, node))
                     yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_QUASE_ALINHADA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-                        $"No nó {node.Id} a viga {o.Id} segue esta com {angle * 180 / Math.PI:0.0#}° de desvio ({Math.Sin(angle) * o.Length * 100:0.0} cm na outra ponta). As duas saem separadas, com gancho no apoio. Se na obra é uma linha só, alinhe os nós para as barras passarem de um vão ao outro."),
+                        $"No nó {node.Id} a viga {o.Id} segue esta com {angle * 180 / Math.PI:0.0#}° de desvio ({Math.Sin(angle) * o.Length * 100:0.0} cm na outra ponta). As duas saem separadas, com gancho no apoio. Se na obra é uma linha só, use Alinhar vigas, na aba Modelo, para as barras passarem de um vão ao outro."),
                         Norm with { Item = "18.3.2" });
+    }
+
+    // Vigas de concreto da mesma largura que seguem esta no nó, com o desvio (rad), até 3°.
+    private static IEnumerable<(Member Beam, double Angle)> Following(StructuralModel model, IEnumerable<Member> candidates, Member m, Node node)
+    {
+        Vector3 Away(Member o) => (o.Start == node ? o.EndPoint - o.StartPoint : o.StartPoint - o.EndPoint).Normalized();
+        foreach (var o in candidates.Where(o => o.Id != m.Id && (o.Start == node || o.End == node) && IsConcrete(o.Material) && IsRole(model, o, MemberRole.Beam)
+                     && WebOf(o) is var (width, _) && WebOf(m) is var (own, _) && Math.Abs(width - own) < 1e-6))
+            if (Math.Acos(Math.Clamp(-Vector3.Dot(Away(m), Away(o)), -1, 1)) is var angle && angle < 3 * Math.PI / 180)
+                yield return (o, angle);
+    }
+
+    /// <summary>
+    /// Linhas de vigas com ao menos um encontro quase alinhado (o aviso VIGA_QUASE_ALINHADA): os números das vigas de cada linha, com as que já
+    /// seguem retas, para o comando que as alinha.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<int>> AlmostAlignedLines(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var beams = model.Members.Where(m => IsRole(model, m, MemberRole.Beam)).ToList();
+        var at = beams.SelectMany(m => new[] { (Node: m.Start.Id, Beam: m), (Node: m.End.Id, Beam: m) }).ToLookup(x => x.Node, x => x.Beam);
+        var seen = new HashSet<int>();
+        var lines = new List<IReadOnlyList<int>>();
+        foreach (var first in beams.Where(m => seen.Add(m.Id)))
+        {
+            var (line, kinked) = (new List<Member> { first }, false);
+            for (var i = 0; i < line.Count; i++)
+                foreach (var node in new[] { line[i].Start, line[i].End })
+                {
+                    var next = Following(model, at[node.Id], line[i], node).ToList();
+                    kinked |= next.Count > 0 && ContinuesAt(model, line[i], node) is null;
+                    line.AddRange(next.Select(x => x.Beam).Where(o => seen.Add(o.Id)));
+                }
+
+            if (kinked)
+                lines.Add([.. line.Select(m => m.Id).Order()]);
         }
+
+        return lines;
     }
 
     // Saída da ancoragem que não cabe no apoio de extremidade, por nó: a largura que falta.

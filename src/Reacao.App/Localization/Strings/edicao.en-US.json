@@ -466,6 +466,7 @@
   "edit.setPlate": "Change slab",
   "edit.userProfile": "Add user profile",
   "edit.addPlatePressure": "Slab load",
+  "edit.reservoirLoad": "tank on the slab",
   "edit.roofPointLoad": "roof point load on {0} member(s)",
   "edit.partitionLoad": "partitions on {0} slab(s)",
   "edit.barrierLoad": "guardrail on {0} member(s)",
