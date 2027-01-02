@@ -42,7 +42,7 @@ public static partial class ConnectionFem
         var fillets = c.Operations.OfType<WeldOperation>().Select(o => o.Id).ToHashSet();
         foreach (var weld in linear.WeldLinks.Where(l => fillets.Contains(l.Operation)).GroupBy(l => l.Operation))
         {
-            checks.Add(WeldCheck(c, linear.Result, weld.Key, weld.ToList()));
+            checks.Add(WeldCheck(model, c, linear, weld.Key, weld.ToList()));
         }
 
         // Filete sem nenhum elo na malha (as peças não se encostaram dentro da tolerância): reprova como não verificado, em vez de sumir.
@@ -177,16 +177,39 @@ public static partial class ConnectionFem
     /// Cada elo leva a força da faixa de cordão em volta dele (metade da distância aos dois vizinhos mais próximos). O
     /// filete é dúctil e redistribui o pico da análise linear (canto reentrante, ponta da mísula) ao longo do cordão:
     /// cada elo é verificado pela soma das forças e das faixas dos elos a até <see cref="WeldSpread"/> dele, como um
-    /// filete desse comprimento (θ = 0, do lado seguro).
+    /// filete desse comprimento (θ = 0, do lado seguro). No pé do pilar (ponta da barra soldada na placa com chumbadores) a
+    /// compressão passa por contato, como na conta fechada da base (<see cref="Design.ColumnBaseDesign"/>) e em AISC 360-22,
+    /// J1.4(a): o filete leva a tração e a cortante.
     /// </summary>
-    private static PartCheck WeldCheck(GenericConnection c, Solver.AnalysisResult r, int op, IReadOnlyList<FemWeldLink> links)
+    private static PartCheck WeldCheck(StructuralModel model, GenericConnection c, ConnectionFemResult fem, int op, IReadOnlyList<FemWeldLink> links)
     {
-        var w = c.Operations.OfType<WeldOperation>().First(o => o.Id == op).Weld;
+        var r = fem.Result;
+        var weld = c.Operations.OfType<WeldOperation>().First(o => o.Id == op);
+        var w = weld.Weld;
+        var (bar, plate) = weld.TargetIsMember ? (weld.Target, weld.Part) : weld.Part < 0 ? (-weld.Part, weld.Target) : (0, 0);
+        Vector3? foot = c.Operations.OfType<AnchorOperation>().Any(a => a.Parts.Contains(plate)) && model.Members.FirstOrDefault(m => m.Id == bar) is { } column
+            ? BracingTemplates.Direction(column, c.Node) : null;
+        double Force(FemWeldLink l)
+        {
+            var f = r.MemberEnd(l.Member);
+            var total = f.FxJ * f.FxJ + f.FyJ * f.FyJ + f.FzJ * f.FzJ;
+            if (foot is not { } u)
+            {
+                return Math.Sqrt(total);
+            }
+
+            var m = fem.Mesh.GetMember(l.Member);
+            var a = m.LocalAxes();
+            var normal = f.FxJ * (a[0, 0] * u.X + a[0, 1] * u.Y + a[0, 2] * u.Z) + f.FyJ * (a[1, 0] * u.X + a[1, 1] * u.Y + a[1, 2] * u.Z) + f.FzJ * (a[2, 0] * u.X + a[2, 1] * u.Y + a[2, 2] * u.Z);
+            // Tração positiva: a força na ponta J puxa no sentido de I para J.
+            var along = (m.End.X - m.Start.X) * u.X + (m.End.Y - m.Start.Y) * u.Y + (m.End.Z - m.Start.Z) * u.Z;
+            return Math.Sqrt(Math.Max(0, normal * along < 0 ? total - normal * normal : total));
+        }
+
         var each = links.Select(l =>
         {
             var near = links.Where(x => x != l).Select(x => (x.Point - l.Point).Length).Order().Take(2).ToList();
-            var f = r.MemberEnd(l.Member);
-            return (l.Point, Force: Math.Sqrt(f.FxJ * f.FxJ + f.FyJ * f.FyJ + f.FzJ * f.FzJ), Strip: near.Count == 0 ? w.Length : near.Average());
+            return (l.Point, Force: Force(l), Strip: near.Count == 0 ? w.Length : near.Average());
         }).ToList();
         var worst = 0.0;
         foreach (var l in each)

@@ -587,12 +587,12 @@ public class ColumnBaseDesignTests
         Assert.Null(SpliceBaseSizing.SuggestLug(model, new Forces(), c)); // o atrito basta
     }
 
-    private sealed class Biaxial(double weak) : IDesignForces
+    private sealed class Biaxial(double weak, double n = -100) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("C1", true) };
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
-            new[] { new SectionForces(0, -100, 0, 0, 0, 5, weak), new SectionForces(3, -100, 0, 0, 0, 0, 0) };
+            new[] { new SectionForces(0, n, 0, 0, 0, 5, weak), new SectionForces(3, n, 0, 0, 0, 0, 0) };
     }
 
     /// <summary>
@@ -611,6 +611,28 @@ public class ColumnBaseDesignTests
         Assert.True(light.Verdict!.Ok, string.Join("; ", light.All().Where(x => x.Verdict is { Ok: false }).Select(x => $"{x.Title} {x.Verdict!.Utilization:F2}")));
 
         Assert.False(Assert.Single(ConnectionChecks.Run(model, new Biaxial(60))).Trail!.Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// Na malha, como na conta fechada da base e em AISC 360-22, J1.4(a), a compressão do pilar passa por contato e o filete leva
+    /// só tração e cortante: com 1000 kN comprimindo a solda fica com menos da metade do que leva com 1000 kN puxando (antes o filete levava tudo, e o pé do pilar central
+    /// de um prédio com vãos de 9 m reprovava a 1,18 com filete de 16 mm e placa de 75 mm);
+    /// puxando, ela leva a força inteira, no mínimo 1000/(0,7071·a·L·0,6·485 MPa/1,35).
+    /// </summary>
+    [Fact]
+    public void Compressao_do_pe_do_pilar_nao_passa_pelo_filete_na_malha()
+    {
+        var (model, c) = Model();
+        double Weld(double n)
+        {
+            var trail = Assert.Single(ConnectionChecks.Run(model.WithConnections([c]), new Biaxial(3, n))).Trail!;
+            return trail.All().Where(x => x.Title.StartsWith("Solda", StringComparison.Ordinal) && x.Title.Contains("malha", StringComparison.Ordinal)).Max(x => x.Value);
+        }
+
+        var length = Assert.Single(ConnectionTemplates.ToGeneric(model, c).Operations.OfType<WeldOperation>()).Weld.Length;
+        var pulled = Weld(1000);
+        Assert.True(pulled > 1000 / (0.7071 * c.WeldLeg * length * 0.6 * 485e3 / 1.35), $"{pulled}");
+        Assert.InRange(Weld(-1000), 0, 0.4 * pulled);
     }
 
     /// <summary>
