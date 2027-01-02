@@ -182,6 +182,12 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Consolo do pilar que recebe as pontas rotuladas da viga (NBR 9062:2017, 7.3); nulo = sem consolo.</summary>
     public CorbelSeat? Corbel { get; init; }
 
+    /// <summary>Das pontas da peça pré-moldada às alças e aos apoios de transporte, m (NBR 9062:2017, 5.3.2); nulo = a distância que menos exige dela.</summary>
+    public double? LiftDistance { get; init; }
+
+    /// <summary>f_ck da peça pré-moldada no saque, MPa (NBR 9062:2017, 8.2.2.2).</summary>
+    public double EarlyFck { get; init; } = LoosePiece.LeastEarlyFck;
+
     /// <summary>δ pedido para o momento negativo das vigas contínuas nos pilares (14.6.4.3), de 0,75 a 1; 1 = sem redistribuição.</summary>
     public double Redistribution { get; init; } = 1;
 
@@ -397,6 +403,8 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
                 ? new(Within(ConcreteCriteriaKeys.CorbelHeight, 0.15, 2, 0), Within(ConcreteCriteriaKeys.CorbelDistance, 0.05, 1, CorbelSeat.UsualDistance),
                     Within(ConcreteCriteriaKeys.CorbelBearing, 0.05, 0.5, 0.10), (Corbels.CorbelSupport)((int)Within(ConcreteCriteriaKeys.CorbelSupport, 1, 6, 3) - 1))
                 : null,
+            LiftDistance = options.ContainsKey(ConcreteCriteriaKeys.LiftDistance) ? Within(ConcreteCriteriaKeys.LiftDistance, 0, 20, 0) : null,
+            EarlyFck = Within(ConcreteCriteriaKeys.EarlyFck, LoosePiece.LeastEarlyFck, 90, c.EarlyFck),
             StockLength = Within(ConcreteCriteriaKeys.StockLength, 6, 15, c.StockLength),
             StirrupTwoLegWidth = options.ContainsKey(ConcreteCriteriaKeys.StirrupTwoLegWidth) ? Within(ConcreteCriteriaKeys.StirrupTwoLegWidth, 0.15, 2, 0) : null,
             PileCap = new()

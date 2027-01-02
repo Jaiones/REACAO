@@ -297,9 +297,11 @@ public class SteelMemberDesignerTests
             },
         });
         var delta = 5 * 15 * Math.Pow(9, 4) / (384 * 200e6 * W460.Properties.Ix);
+        // A análise (Timoshenko) soma a parcela de cortante da alma, q·L²/(8·G·A_v), que a laje não muda.
+        var shear = 15 * 9.0 * 9.0 / (8 * SteelGrades.MR250.ShearModulus * W460.ToCoreSection(shearDeformation: true).ShearAreaZ);
         var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 136, 0, 0, 0), new(4.5, 0, 0, 0, 0, 306, 0), new(9, 0, 0, -136, 0, 0, 0)] },
             new DesignCombination("ELU", true), new DesignCombination("ELS", false))
-        { Deflections = c => c == "ELS" ? -delta : null };
+        { Deflections = c => c == "ELS" ? -(delta + shear) : null };
 
         var r = new SteelMemberDesigner().Check(model, forces).Single();
 
@@ -307,7 +309,7 @@ public class SteelMemberDesignerTests
             new CompositeSlab(0.10, 20e3, 21.287e6), 9, 1.4, 1.4, new StudConnector(0.0159, 415e3), 31, false));
         Assert.True(mixed.EffectiveInertiaLongTerm > W460.Properties.Ix);
         var check = r.Checks.Single(c => c.Id == "nbr8800.flecha.total");
-        Assert.Equal(delta * W460.Properties.Ix / mixed.EffectiveInertiaLongTerm / (9.0 / 350), check.Utilization, 4); // E_c do livro arredondado
+        Assert.Equal((delta * W460.Properties.Ix / mixed.EffectiveInertiaLongTerm + shear) / (9.0 / 350), check.Utilization, 4); // E_c do livro arredondado
         Assert.Contains(r.Notes, n => n.Id == "VIGA_MISTA_FLECHA");
     }
 

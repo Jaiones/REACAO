@@ -209,6 +209,8 @@ public sealed class IfcStructurePreSizeTests
         // e a viga do topo tão larga quanto ele, para as barras dobrarem dentro dela
         Assert.Equal("Ret 14x50", Section(ops, 4, 0, 2.8, 5.6));
         Assert.Contains(ops.OfType<AddMemberOp>(), o => o.Funcao == "viga" && o.Zi == 5.6 && o.Secao!.StartsWith("Ret 14x", StringComparison.Ordinal));
+        // e com 50 cm de altura, para as barras do pilar fino ancorarem no topo (no Duplex, 16 × 50 sob viga de 45 cm reprovava)
+        Assert.Contains(ops.OfType<AddMemberOp>(), o => o.Funcao == "viga" && o.Zi == 5.6 && o.Secao == "Ret 14x50");
         Assert.DoesNotContain(ops.OfType<AddMemberOp>(), o => o.Funcao == "viga" && o.Zi == 2.8 && o.Secao!.StartsWith("Ret 14x", StringComparison.Ordinal));
         // o de baixo (14 × 30 pela carga) cobre o de cima
         Assert.Equal("Ret 14x50", Section(ops, 4, 0, 0, 2.8));
