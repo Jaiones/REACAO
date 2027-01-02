@@ -815,6 +815,16 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         return [.. model.Combinations.Where(c => c.Kind == CombinationKind.ServiceFrequent && available.Contains(c.Name)).SelectMany(c => forces.Stations(m.Id, c.Name).Select(f => (c.Name, f)))];
     }
 
+    private static MemberCheck ColumnCracking(string combination, SectionForces at, double stress, double width, double phi, ConcreteCriteria criteria)
+    {
+        var limit = criteria.CrackWidthLimit;
+        return new MemberCheck("FISSURACAO", "Abertura de fissuras", Norm with { Item = "17.3.3.2 e Tabela 13.4" }, combination, at.X, width / limit,
+            Step("FISSURACAO", "Abertura de fissuras na barra mais tracionada do pilar", "wk ≤ wk,lim", width / limit,
+                Sym("N", at.N, "kN", "normal da combinação frequente (tração positiva)"), Sym("My", at.My, "kN·m", "momento em torno de y"), Sym("Mz", at.Mz, "kN·m", "momento em torno de z"),
+                Sym("φ", phi, "m", "bitola das barras"), Sym("σs", stress, "kN/m²", "tensão no aço no estádio II (αe = 15)"), Sym("wk", width, "m", "abertura característica"),
+                Sym("wk,lim", limit, "m", limit < BeamCracking.Limit(criteria.Exposure) ? "limite do critério, abaixo do da Tabela 13.4" : "limite da Tabela 13.4"))) { Forces = at };
+    }
+
     // Abertura de fissuras da viga (17.3.3.2) na combinação frequente, nas duas faces: As do ELU em barras da bitola que
     // a BarChoice escolhe, σs no estádio II (na T com a mesa comprimida, largura da mesa) e Acr até 7,5φ do eixo das
     // barras; limite da Tabela 13.4 pela classe de agressividade do critério.
@@ -1802,14 +1812,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 (chosen, current, effort, grown) = (more, next, Effort(next.Area, next.Section, next.Bars), true);
 
             if (current is { } placed && chosen is { } cage && Crack(placed, cage.Diameter) is { Width: > 0 } open)
-            {
-                var limit = criteria.CrackWidthLimit;
-                cracking = new MemberCheck("FISSURACAO", "Abertura de fissuras", Norm with { Item = "17.3.3.2 e Tabela 13.4" }, open.Combination, open.At.X, open.Width / limit,
-                    Step("FISSURACAO", "Abertura de fissuras na barra mais tracionada do pilar", "wk ≤ wk,lim", open.Width / limit,
-                        Sym("N", open.At.N, "kN", "normal da combinação frequente (tração positiva)"), Sym("My", open.At.My, "kN·m", "momento em torno de y"), Sym("Mz", open.At.Mz, "kN·m", "momento em torno de z"),
-                        Sym("φ", cage.Diameter, "m", "bitola das barras"), Sym("σs", open.Stress, "kN/m²", "tensão no aço no estádio II (αe = 15)"), Sym("wk", open.Width, "m", "abertura característica"),
-                        Sym("wk,lim", limit, "m", limit < BeamCracking.Limit(criteria.Exposure) ? "limite do critério, abaixo do da Tabela 13.4" : "limite da Tabela 13.4"))) { Forces = open.At };
-            }
+                cracking = ColumnCracking(open.Combination, open.At, open.Stress, open.Width, cage.Diameter, criteria);
 
             var fits = current is { } c2 && effort.U <= 1 && c2.Area >= least - 1e-12;
             // Acima de 4 % sem barras que passem, fica o resultado do cálculo: As/As,máx.

@@ -253,9 +253,26 @@ public sealed partial class ConcreteMemberDesigner
             return (section.Utilization(x.Strip.Nd, md, 0), md);
         }
 
+        // Fissuração (17.3.3.2) na combinação frequente: a barra mais tracionada e a Acr dela, até 7,5φ do eixo dentro do contorno.
+        // shortcut: sem a 2ª ordem local em serviço, como em Column; somar se um λ > 60 chegar perto do limite.
+        var frequent = ServiceStations(model, m, forces);
+        (string Combination, SectionForces At, double Stress, double Width)? Crack(CoreCage c)
+        {
+            var (section, reach) = (RectangularColumnSection.Composite(core.Parts, [.. c.Bars.Select(b => new ReinforcingBar(b.Y, b.Z, c.One))], concrete), 7.5 * c.Diameter);
+            return frequent.Select(f =>
+            {
+                var (bar, stress) = section.CrackedStress(-f.F.N, f.F.My, f.F.Mz);
+                double Side(double from, double to, double at) => Math.Max(0, Math.Min(to, at + reach) - Math.Max(from, at - reach));
+                return (f.Combination, f.F, stress, stress > 0 ? BeamCracking.Width(c.Diameter, stress, c.One / core.Parts.Sum(p => Side(p.Y0, p.Y1, bar.X) * Side(p.Z0, p.Z1, bar.Y)), concrete).Wk : 0);
+            }).Cast<(string, SectionForces, double Stress, double Width)?>().MaxBy(x => x!.Value.Width);
+        }
+
         var first = 0;
         bool Resists(CoreCage c, double share = 1)
         {
+            // share < 1 só mede a As pedida no ELU, para a ancoragem.
+            if (share == 1 && Crack(c)?.Width > criteria.CrackWidthLimit)
+                return false;
             if (thin.Any(x => Strip(x, c, share).U > 1))
                 return false;
             var section = Section(c, share: share);
@@ -332,6 +349,8 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         checks.AddRange(shear.Checks);
+        if (Crack(cage) is { Width: > 0 } open)
+            checks.Add(ColumnCracking(open.Combination, open.At, open.Stress, open.Width, cage.Diameter, criteria));
         if (model.Reinforcements.Any(r => r.Member == m.Id))
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "BARRAS_GRAVADAS_SEM_USO",
                 "Este pilar em L, T ou U tem barras ou estribos gravados, que o cálculo não usa: a verificação, a lista de ferros e o desenho seguem com a armadura automática."));
