@@ -672,6 +672,8 @@ public enum CraneDuty { Light, Moderate, Heavy, Severe }
                     Description = text,
                 };
                 d = d with { LoadCases = d.LoadCases.Add(c), NextLoadCaseKey = d.NextLoadCaseKey + 1 };
+                if (nature == LoadNature.Permanent)
+                    d = JoinPermanent(d, c.Key);
             }
 
             d = PanelEdits.SetLoad([id], c.Key, -value).Apply(d);
@@ -692,10 +694,24 @@ public enum CraneDuty { Light, Moderate, Heavy, Severe }
                 Nature = LoadNature.Permanent,
                 Description = $"Telha de aço de 0,5 mm na cobertura e no fechamento, {SheetingWeight:0.00} kN/m² (ABNT NBR 6120:2019, Tabela 5).",
             };
-            d = d with { LoadCases = d.LoadCases.Add(c), NextLoadCaseKey = d.NextLoadCaseKey + 1 };
+            d = JoinPermanent(d with { LoadCases = d.LoadCases.Add(c), NextLoadCaseKey = d.NextLoadCaseKey + 1 }, c.Key);
         }
 
         return PanelEdits.SetLoad(panels, c.Key, -SheetingWeight).Apply(d);
+    }
+
+    // O permanente novo atua junto com o peso próprio (grupo "Juntos"): separado, cada um entrava favorável e desfavorável
+    // por conta própria e o galpão da galeria com ponte passava de 12 mil para 19 mil combinações (3,4 GB).
+    private static ModelDocument JoinPermanent(ModelDocument d, int key)
+    {
+        if (d.LoadCases.FirstOrDefault(c => c.IncludeSelfWeight && c.Nature == LoadNature.Permanent) is not { } own)
+            return d;
+        var i = d.LoadGroups.FindIndex(g => g.CaseKeys.Contains(own.Key));
+        if (i < 0)
+            return d with { LoadGroups = d.LoadGroups.Add(new LoadGroupEntry("Permanentes", LoadGroupRelation.Together, [own.Key, key])) };
+        var group = d.LoadGroups[i];
+        return group.Relation != LoadGroupRelation.Together || group.CaseKeys.Contains(key) ? d
+            : d with { LoadGroups = d.LoadGroups.SetItem(i, group with { CaseKeys = group.CaseKeys.Add(key) }) };
     }
 
     // Viga de rolamento biapoiada em cada módulo, consolo engastado no pilar, critérios próprios e as posições da ponte.

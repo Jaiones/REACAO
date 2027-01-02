@@ -72,6 +72,7 @@ public sealed class GeneratedLoadsTests
 
         // Aviso ao abrir: o galpão gravado antes, com mezanino e telhas sem carga, é marcado; o de agora não.
         var stale = d with { LoadCases = d.LoadCases.RemoveAll(c => c.Name is GeneratorEdits.SheetingCase or GeneratorEdits.MezzanineFloorCase or GeneratorEdits.MezzanineLiveCase),
+            LoadGroups = [],
             LoadPanels = d.LoadPanels.RemoveRange(d.LoadPanels.Values.Where(p => p.Name == "Piso do mezanino").Select(p => p.Id)) };
         foreach (var name in new[] { "1840a", "1840b" })
         {

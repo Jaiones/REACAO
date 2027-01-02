@@ -292,18 +292,21 @@ public sealed partial class GeneratorsViewModel : Document
     // mais leve escolhe no módulo de 8 m; volta à Ue ao voltar o módulo, se o usuário não escolheu outra.
     private const string LongBayPurlin = "W 150 x 22,5";
 
+    // Longarina laminada do módulo longo: com o peso do fechamento (#1840) a W 150 x 22,5 deitada vai a 101 % na flecha.
+    private const string LongBayGirt = "W 150 x 29,8";
+
     private void LongBayPurlins(bool longBay)
     {
         var ue = Num(ShedNavesText) > 1 || ShedMonoSlope ? TwinPurlin : ShedPurlin;
         if (longBay && PurlinSection?.Name is ShedPurlin or TwinPurlin && Catalogued(LongBayPurlin) is { } w)
         {
             if (GirtSection?.Name is ShedGirt || GirtSection == PurlinSection)
-                GirtSection = w;
+                GirtSection = Catalogued(LongBayGirt) ?? w;
             PurlinSection = w;
         }
         else if (!longBay && PurlinSection?.Name == LongBayPurlin && Catalogued(ue) is { } p)
         {
-            if (GirtSection?.Name == LongBayPurlin && Catalogued(ShedGirt) is { } g)
+            if (GirtSection?.Name is LongBayPurlin or LongBayGirt && Catalogued(ShedGirt) is { } g)
                 GirtSection = g;
             PurlinSection = p;
         }
