@@ -453,6 +453,9 @@ public static class IfcStructureProposal
         return sections;
     }
 
+    /// <summary>Lance de pilar até esta altura (m) é arranque curto e parte de 25 × 40 (ver <see cref="ColumnSection"/>).</summary>
+    private const double ShortLift = 1.5;
+
     private static (string Section, double? Roll) ColumnSection(IfcStructureLayout layout, IfcProposedColumn c, double fck, bool thin = true)
     {
         var (area, above, position) = Influence(layout, c);
@@ -462,6 +465,11 @@ public static class IfcStructureProposal
         var (w, h) = PreDesign.Column(area, above, fck, position);
         if (Math.Min(w, h) < slender - 1e-9)
             (w, h) = PreDesign.Column(area, above, fck, position, width: slender);
+        // Arranque curto (do bloco ao baldrame, 1,20 m no Esplanades): rígido, atrai o momento do pórtico, e o 20 × 20 saía com
+        // φ25 e φ32 que não ancoravam no topo (10 dos 13 pilares reprovados); a procura da menor seção pedia 20 × 25 a 25 × 25.
+        // shortcut: 25 × 40 medido no Esplanades (25 × 30 deixava 10 pilares reprovados, 25 × 40 deixa 6); trocar pela menor seção da verificação quando a proposta calcular.
+        if (c.Top - c.Bottom <= ShortLift + 1e-9)
+            (w, h) = (Math.Max(Math.Min(w, h), 0.25), Math.Max(Math.Max(w, h), 0.40));
         var (across, along) = (Math.Min(w, h), Math.Max(w, h));
 
         // vigas no topo do lance, com a direção saindo do pilar
