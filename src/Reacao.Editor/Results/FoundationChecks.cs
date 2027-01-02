@@ -259,7 +259,7 @@ public static class FoundationChecks
 
             FootingResize Best(Foundation shape) => FoundationDesigner.Resize(shape, loads, XY(model), pedestal: f.Pedestal(model), criteria: criteria, seismic: seismic, starters: starters, trim: true);
             FootingResize best;
-            if (sloped && ConcreteColumn(model, f))
+            if (sloped && f.Socket is null && ConcreteColumn(model, f))
             {
                 best = Best(f with { EdgeHeight = null, TopMargin = null });
                 var ramp = Best(f with { EdgeHeight = f.EdgeHeight ?? f.H });
@@ -295,7 +295,8 @@ public static class FoundationChecks
             var here = members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && ConcreteMemberDesigner.IsConcrete(m.Material)).ToList();
             var lift = here.FirstOrDefault(m => (m.Start.Id == c.Node ? m.End.Z - m.Start.Z : m.Start.Z - m.End.Z) > 0.7 * m.Length);
             var contour = Composite(model, c.Node) is { } core ? ConcreteMemberDesigner.CompositeContour(core, f.Rotation) : null;
-            var known = c with { Round = false, Contour = contour is { } k ? (k.A, k.B, k.Perimeter, k.Area) : null, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support };
+            var known = c with { Round = false, Contour = contour is { } k ? (k.A, k.B, k.Perimeter, k.Area) : null, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support,
+                Fck = here.Count == 0 ? null : here.Min(m => ConcreteMemberDesigner.FckOf(m.Material) ?? double.PositiveInfinity) is var fck && double.IsFinite(fck) ? 1000 * fck : null };
             return Math.Abs(c.Ap - c.Bp) < 1e-6 && here.Select(ConcreteMemberDesigner.CircleOf).FirstOrDefault(d => d > 0 && c.Ap >= d - 1e-6 && c.Ap <= Math.Sqrt(2) * d + 1e-6) is { } diameter
                 ? known with { Ap = diameter, Bp = diameter, Round = true } : known;
         }).ToList();

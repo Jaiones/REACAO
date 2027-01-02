@@ -34,10 +34,32 @@ public sealed record FoundationColumn(int Node, double Ap, double Bp)
     [System.Text.Json.Serialization.JsonIgnore]
     public (double Modulus, double Length)? Lift { get; init; }
 
+    /// <summary>f_ck do pilar de concreto (kN/m²); nulo sem ele. Também não vai para o arquivo.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? Fck { get; init; }
+
     /// <summary>Na divisa, menor lado do pilar interno da viga alavanca (m), lido da fundação dele; nulo sem ela. Também não vai para o arquivo.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public double? LeverSupport { get; init; }
 }
+
+/// <summary>Superfície do pilar e de dentro do cálice (NBR 9062:2017, 7.7.1.3).</summary>
+public enum SocketInterface
+{
+    Smooth,
+
+    /// <summary>Rugosidade de 3 mm a cada 3 cm em todo o embutimento, nas duas superfícies.</summary>
+    Rough,
+
+    /// <summary>Chaves de cisalhamento de 1 cm a cada 5 cm, no mínimo, nas duas superfícies.</summary>
+    Keyed,
+}
+
+/// <summary>
+/// Cálice com colarinho de um pilar pré-moldado (formato 70, ADR 0294), em m: embutimento, que é também a altura do colarinho, espessura da
+/// parede e folga entre o pilar e ela.
+/// </summary>
+public sealed record FoundationSocket(double Embedment, double Wall, double Gap, SocketInterface Interface);
 
 /// <summary>Estaca do bloco: posição em planta (m) nos eixos a e b do bloco, a partir do centro.</summary>
 public sealed record FoundationPile(double X, double Y);
@@ -190,13 +212,31 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
     public IReadOnlyList<FoundationBars>? Bars { get; init; }
 
     /// <summary>
+    /// Cálice do pilar pré-moldado (sapata isolada e bloco): o nó fica no topo do colarinho, e <see cref="H"/> é a espessura sob o pilar. Nulo = sem ele.
+    /// </summary>
+    public FoundationSocket? Socket { get; init; }
+
+    /// <summary>Concreto do colarinho e do enchimento do cálice (m³), sem o trecho embutido do pilar; zero sem cálice.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double SocketVolume => Socket is { } s && Columns is [var c, ..] && Outline(c) is var o ? (o.Ap * o.Bp - c.Ap * c.Bp) * s.Embedment : 0;
+
+    /// <summary>O pilar que a fundação recebe: com cálice, o contorno de fora do colarinho.</summary>
+    public FoundationColumn Outline(FoundationColumn column)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        return Socket is { } s ? column with { Ap = column.Ap + 2 * (s.Wall + s.Gap), Bp = column.Bp + 2 * (s.Wall + s.Gap) } : column;
+    }
+
+    /// <summary>
     /// Pilarete sob pilar de aço: com aterro e o pilar ap × bp maior que o perfil (5 cm de folga de cada lado), o ap × bp
     /// é o pilarete de concreto até a placa de base, com a altura do aterro, e o nó do pilar fica no topo dele. Com ap × bp
-    /// do tamanho do perfil não há pilarete e a placa fica enterrada (<c>PlateBuried</c>). Zero e falso nos demais casos.
+    /// do tamanho do perfil não há pilarete e a placa fica enterrada (<c>PlateBuried</c>). Com cálice, a altura do colarinho. Zero e falso nos demais casos.
     /// </summary>
     public (double Height, bool PlateBuried) Pedestal(StructuralModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
+        if (Socket is { } socket)
+            return (socket.Embedment, false);
         if (FillHeight is not > 0 || Columns.Count != 1)
             return (0, false);
         var c = Columns[0];
@@ -249,6 +289,19 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
         {
             Positive(c.Ap, $"o lado ap do pilar do nó {c.Node}");
             Positive(c.Bp, $"o lado bp do pilar do nó {c.Node}");
+        }
+
+        if (Socket is { } socket)
+        {
+            if (Kind is not (FoundationKind.Footing or FoundationKind.PileCap) || EdgeHeight is not null)
+                errors.Add($"{what}: o cálice é da sapata isolada de altura constante e do bloco.");
+            if (!(socket.Embedment >= 0.40 - 1e-9 && double.IsFinite(socket.Embedment)) || !(socket.Wall >= 0.15 - 1e-9 && double.IsFinite(socket.Wall)) || !(socket.Gap >= 0 && double.IsFinite(socket.Gap))
+                || !Enum.IsDefined(socket.Interface))
+                errors.Add($"{what}: o cálice pede embutimento de 40 cm ou mais, parede de 15 cm ou mais e folga que não seja negativa (NBR 9062, 7.7.2.4 e 7.7.5.1).");
+            if (H < 0.20 - 1e-9)
+                errors.Add($"{what}: a fundação precisa de 20 cm ou mais sob o pilar no cálice (NBR 9062, 7.7.5.1).");
+            if (Columns.Any(c => Outline(c) is var o && (o.Ap > A + 1e-9 || o.Bp > B + 1e-9)))
+                errors.Add($"{what}: o colarinho do cálice não cabe na fundação.");
         }
 
         if (Kind == FoundationKind.PileCap)

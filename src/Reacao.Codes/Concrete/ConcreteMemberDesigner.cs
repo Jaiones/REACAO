@@ -171,6 +171,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (floor)
             result = result with { Notes = [.. result.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "MOMENTO_POSITIVO_MINIMO",
                 "Momento positivo do vão aumentado para o que ele teria com engastamento perfeito nos apoios internos, porque a viga contínua está sobre apoios simples, sem pilares no modelo (NBR 6118, 14.6.6.1).")] };
+        if (design.Role != MemberRole.Column && criteria.Corbel is { } seat)
+        {
+            var (corbel, notes) = CorbelCheck(model, m, forces, combinations, seat, b);
+            result = result with { Checks = corbel is null ? result.Checks : [.. result.Checks, corbel], Notes = [.. result.Notes, .. notes] };
+        }
+
         return WithAdopted(model, m, result, flexures);
     }
 
@@ -276,13 +282,21 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         // ELS de flecha e de fissuras: sem a combinação de serviço, pendência declarada em vez de sumir.
         if (BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { Count: > 0 } deflection)
+        {
             checks.AddRange(deflection);
+            // A correção viga a viga tira a fissuração de cada viga sozinha; a viga apoiada noutra ganha momento quando a de
+            // apoio fissura e desce (na grelha fissurada de uma casa de cliente, a flecha subiu até 1,75 vez).
+            if (deflection.FirstOrDefault(c => c.Id == "FLECHA") is { Utilization: >= NearDeflectionLimit } near
+                && near.Trail.Symbols.FirstOrDefault(y => y.Name == "nv") is { Value: var node } && double.IsFinite(node))
+                notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FLECHA_APOIO_EM_VIGA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+                    $"A viga se apoia noutra viga no nó {node:0} e a flecha usa {near.Utilization:P0} do limite: a correção viga a viga não conta a descida da viga de apoio fissurada, que pode levar a flecha até 1,75 vez. Ligue a grelha fissurada (concrete.crackedGrid) no critério do concreto para conferir.")));
+        }
         else
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação quase permanente calculada: a flecha (17.3.2) não foi verificada."));
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação quase permanente calculada: a flecha (17.3.2) não foi verificada." + UserCombinationsHint(model)));
         if (BeamCrackCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { } crack)
             checks.Add(crack);
         else
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada."));
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada." + UserCombinationsHint(model)));
 
         if (criteria.FireMinutes is { } burning && AboveFireScope(concrete))
             notes.Add(FirePending(burning, StrongConcrete));
@@ -420,6 +434,26 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             Norm with { Item = "14.6.6.3" });
     }
 
+    /// <summary>Aproveitamento da flecha a partir do qual a viga apoiada noutra ganha o aviso FLECHA_APOIO_EM_VIGA (1/1,75).</summary>
+    private const double NearDeflectionLimit = 0.57;
+
+    /// <summary>Nó de ponta do vão sem pilar nem apoio (a viga se apoia noutra viga), ou nulo.</summary>
+    private static int? HangingEnd(StructuralModel model, IReadOnlyList<(int Member, double Length, bool Along)> span)
+    {
+        var (first, last) = (model.GetMember(span[0].Member), model.GetMember(span[^1].Member));
+        var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
+        bool Held(Node n) => supported.Contains(n.Id) || model.Members.Any(o => IsRole(model, o, MemberRole.Column) && (o.Start.Id == n.Id || o.End.Id == n.Id) && Holds(model, o, n));
+        return new[] { span[0].Along ? first.Start : first.End, span[^1].Along ? last.End : last.Start }.FirstOrDefault(n => !Held(n))?.Id;
+    }
+
+    /// <summary>
+    /// Combinação escrita à mão não tem tipo de serviço (quase permanente ou frequente), mesmo com nome "SERV" ou "ELS": a
+    /// flecha e a fissura não a usam. Frase para somar à pendência SEM_SERVICO quando o projeto tem alguma.
+    /// </summary>
+    public static string UserCombinationsHint(StructuralModel model) => model.Combinations.Any(c => c.Kind == CombinationKind.User)
+        ? " As combinações escritas à mão não contam como quase permanente nem como frequente: gere as da NBR 8681 em Carregamentos > Combinações."
+        : "";
+
     // Flecha total da viga retangular, T ou L (17.3.2.1): elástica do cálculo na quase permanente, corrigida pela rigidez de
     // Branson (ponderada na contínua, Figura 17.3) e pela fluência; As de cada trecho é a das barras adotadas (sem
     // detalhamento, a do ELU). Na T e na L o vão tem a mesa comprimida e os apoios, a alma.
@@ -529,6 +563,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     + (grid.Converged ? "convergiu" : $"sem convergir: mudança de {grid.Change:P1} na última") + ")"),
                 Sym("δel", grid is not null ? integral : whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
                 Sym("δg", turn > 0 ? turn : double.NaN, "m", "parte da flecha elástica que vem do giro do apoio do balanço"),
+                Sym("nv", !overhang && grid is null && HangingEnd(model, span) is { } hanging ? hanging : double.NaN, "", "nó da ponta do vão apoiada em outra viga, sem pilar"),
                 Sym("kv", turn > 0 ? support.Factor : double.NaN, "", support.Member > 0 ? $"Ecs·Ic/(EI)eq do vão vizinho, barra {support.Member}" : "giro do apoio sem viga que continue o balanço"),
                 Sym("M1", m1, "kN·m", "momento no apoio inicial"), Sym("M0", m0, "kN·m", "maior momento positivo"), Sym("M2", m2, "kN·m", "momento no apoio final"),
                 Sym("Mr", middle.Mr, "kN·m", "momento de fissuração"),
@@ -1180,7 +1215,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     private static Vector3 Along(Member o, Node from)
     {
         var (a, b) = o.Start.Id == from.Id ? (o.Start, o.End) : (o.End, o.Start);
-        return new Vector3((b.X - a.X) / o.Length, (b.Y - a.Y) / o.Length, (b.Z - a.Z) / o.Length);
+        return new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z).Normalized(); // de nó a nó: com trecho rígido, maior que o.Length
     }
 
     /// <summary>
@@ -1447,8 +1482,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 var (dy, dz) = (Math.Abs(Vector3.Dot(into, y)), Math.Abs(Vector3.Dot(into, z)));
                 var face = circle ? b / 2 : Math.Min(dy > 1e-6 ? b / 2 / dy : double.PositiveInfinity, dz > 1e-6 ? h / 2 / dz : double.PositiveInfinity);
                 var given = Vector3.Dot(o.Start.Id == n.Id ? o.OffsetAtStart : o.OffsetAtEnd, into);
-                if (given < face - 0.01)
-                    beams.Add((o, into * (face + (Precast(o) ? 0.10 : 0) - given)));
+                // Com o consolo no critério, a distância é a dele; sem ele, a ponta levada até a face já basta.
+                var seat = ConcreteCriteria.For(model, o).Corbel?.Distance;
+                if (given < face + (seat ?? 0) - 0.01)
+                    beams.Add((o, into * (face + (seat ?? (Precast(o) ? CorbelSeat.UsualDistance : 0)) - given)));
             }
 
             (string Combination, double Moment, double Share)? worst = null;
@@ -1471,7 +1508,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var pt = CultureInfo.GetCultureInfo("pt-BR");
             var ids = beams.Select(x => x.Beam.Id).Order().ToList();
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_ROTULADA_NO_EIXO", string.Create(pt,
-                $"{(ids.Count == 1 ? $"A viga {ids[0]} chega rotulada" : $"As vigas {string.Join(", ", ids)} chegam rotuladas")} ao eixo do pilar no nó {n.Id}, e a reação não dá momento no pilar. Com o apoio {(beams.Any(x => Precast(x.Beam)) ? "a 10 cm da face" : "na face")} são {w.Moment:0.0} kN·m no nó ({w.Combination}), {w.Share:0.0} kN·m neste lance, que não entraram na conta."),
+                $"{(ids.Count == 1 ? $"A viga {ids[0]} chega rotulada" : $"As vigas {string.Join(", ", ids)} chegam rotuladas")} ao eixo do pilar no nó {n.Id}, e a reação não dá momento no pilar. Com o apoio {(beams.Any(x => ConcreteCriteria.For(model, x.Beam).Corbel is not null) ? "no consolo do critério" : beams.Any(x => Precast(x.Beam)) ? "a 10 cm da face" : "na face")} são {w.Moment:0.0} kN·m no nó ({w.Combination}), {w.Share:0.0} kN·m neste lance, que não entraram na conta."),
                 Norm with { Item = "11.3.3.4.3 e 14.6.6.1" });
         }
     }

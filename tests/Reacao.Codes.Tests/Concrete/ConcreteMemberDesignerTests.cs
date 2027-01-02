@@ -1348,6 +1348,18 @@ public class ConcreteMemberDesignerTests
         Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha"));
     }
 
+    [Fact]
+    public void MissingServiceWithHandWrittenCombinationsSaysTheyDoNotCount()
+    {
+        // Projeto só com combinações escritas à mão ("SERV ..." sem tipo): a flecha fica pendente e a nota diz por quê.
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        model.AddCombination(new LoadCombination("SERV G+Q", []));
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model,
+            new Frequent([new(0, 0, 0, 90, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -90, 0, 0, 0)], [])));
+        Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha") && n.Message.Contains("escritas à mão"));
+        Assert.DoesNotContain(r.Checks, k => k.Id == "FLECHA");
+    }
+
     private sealed class TwoFrequent(SectionForces[] ultimate, SectionForces[] first, SectionForces[] second) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("FREQ 1", false), new("FREQ 2", false)];
