@@ -36,8 +36,8 @@ public class JoistRebarsTests
         Assert.Equal(0.27, Math.Min(extra.Points[0].X, extra.Points[0].X + 6 * extra.Spacing * extra.Direction.X), 9);
         Assert.Equal(4.08, (extra.Points[1] - extra.Points[0]).Length, 9); // 4 cm além de cada borda
         Assert.Equal(0, extra.Points[1].X - extra.Points[0].X, 9);
-        Assert.Equal(["N1", "N4", "N4", "N5", "N6"], bars.Select(b => b.Mark));
-        Assert.All(bars.Skip(1), m => Assert.True(Math.PI * m.Diameter * m.Diameter / 4 / m.Spacing >= 0.9e-4 - 1e-9));
+        Assert.Equal(["N1", "N7", "N7", "N4", "N4", "N5", "N6"], bars.Select(b => b.Mark));
+        Assert.All(bars.Skip(3), m => Assert.True(Math.PI * m.Diameter * m.Diameter / 4 / m.Spacing >= 0.9e-4 - 1e-9));
     }
 
     // Duas biapoiadas de 4,0 m em y lado a lado na linha das vigotas (y = 4): vão de 4 m, menor lado de 3 m.
@@ -107,6 +107,27 @@ public class JoistRebarsTests
                 var (p, q) = (b.Points[0] + b.Direction * (i * b.Spacing), b.Points[1] + b.Direction * (i * b.Spacing));
                 Assert.False(Math.Max(Math.Min(p.X, q.X), 1) <= Math.Min(Math.Max(p.X, q.X), 2) && Math.Max(Math.Min(p.Y, q.Y), 1) <= Math.Min(Math.Max(p.Y, q.Y), 2));
             }
+        });
+    }
+
+    [Theory]
+    [InlineData(3.9, 0)]
+    [InlineData(4.0, 1)]
+    [InlineData(5.0, 2)]
+    [InlineData(6.0, 2)]
+    public void Cross_ribs_follow_the_usual_2_m_rule(double span, int count)
+    {
+        // Uma a 4 m e duas a 6 m (NBR 6118:1980, em Cunha, EESC-USP, 2012, p. 12), no máximo a cada 2 m; TB 12: 2 φ8 (Laje Fácil, 2007).
+        var m = Model();
+        m.SetPlate(m.Plates.First() with { Outline = [new(0, 0, 3), new(3, 0, 3), new(3, span, 3), new(0, span, 3)] });
+        var bars = ConcreteMemberDesigner.JoistRebars(m, 1, 0.80e-4, 0)!.Bars.Where(b => b.Mark[..2] == "N7").ToList();
+        Assert.Equal(count == 0 ? 0 : 2, bars.Count);
+        Assert.All(bars, b =>
+        {
+            Assert.Equal((count, 0.008), (b.Count, b.Diameter));
+            Assert.Equal(0, b.Points[1].Y - b.Points[0].Y, 9); // de través às vigotas
+            Assert.Equal(3.08, (b.Points[1] - b.Points[0]).Length, 9);
+            Assert.InRange(span / (count + 1), 1.5, 2);
         });
     }
 

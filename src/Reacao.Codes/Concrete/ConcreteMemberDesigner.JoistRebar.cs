@@ -69,7 +69,7 @@ public sealed partial class ConcreteMemberDesigner
     /// negativos na direção das vigotas, quando o cálculo os dá (vigota contínua); na biapoiada, os construtivos (<see cref="JoistCrackSteel"/>;
     /// a vizinha em <paramref name="neighbours"/>, por <see cref="WithJoists"/>, evita o N3 em dobro); N5/N6, a malha da capa (20.1: 0,9 cm²/m),
     /// emendada por traspasse sobre a viga com a da laje vizinha que também tem capa.
-    /// As vigotas ficam a meio entre-eixo da borda, como no cálculo. Nulo se a placa não é desse tipo ou falta medida.
+    /// N7, as barras das nervuras de travamento (<see cref="CrossRibs"/>). As vigotas ficam a meio entre-eixo da borda, como no cálculo. Nulo se a placa não é desse tipo ou falta medida.
     /// shortcut: vigotas pelo retângulo envolvente, sem reforço nas aberturas; trocar quando a paginação das vigotas estiver no modelo.
     /// </summary>
     public static MemberRebars? JoistRebars(StructuralModel model, int plateId, double asPerRib, double asTopPerRib,
@@ -129,6 +129,16 @@ public sealed partial class ConcreteMemberDesigner
             Joists(true);
             if (system.TwoWay)
                 Joists(false);
+        }
+
+        // Nervuras transversais de travamento da treliçada, construtivas, apoiadas na base da vigota.
+        if (CrossRibs(plate) is { Count: > 0 } cross)
+        {
+            var (step, each, phi) = (cross.Spacing, cross.Bars / 2, cross.Diameter);
+            foreach (var (z, n) in new[] { (-h / 2 + JoistBase + phi / 2, cross.Bars == 2 ? 2 : each), (h / 2 - hf - phi / 2, cross.Bars == 2 ? 0 : each) })
+                for (var k = 0; k < n; k++)
+                    Add("N7", phi, false, _ => (rect.Y0 - SlabDetailing.SupportExtension, rect.Y1 + SlabDetailing.SupportExtension),
+                        rect.X0 + step + (k - 0.5) * (cross.Width - 2 * 0.015 - phi), z, cross.Count, step);
         }
 
         // Negativos como na maciça, só na direção das vigotas.

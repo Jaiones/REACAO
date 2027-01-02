@@ -962,6 +962,7 @@ public sealed partial class GeneratorsViewModel : Document
         GablePostSection = Kept(nameof(GablePostSection)) ?? ColumnSection;
         CraneSection = Kept(nameof(CraneSection)) ?? BeamSection;
         CraneMode ??= CraneOperations[0];
+        CraneDuty ??= CraneDuties[0];
         Material = Materials.FirstOrDefault(m => m.Name == _chosenMaterial?.Name) ?? Materials.FirstOrDefault();
         ApplyFrameDefaults(); // volta o pilar do pórtico antes, para os outros padrões o reconhecerem como padrão
         ApplyKindDefaults();

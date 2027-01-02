@@ -17,6 +17,7 @@ public static partial class AssistantReports
         var result = Analyze(document);
         if (result.Model is null || !result.HasResults)
             return null;
-        return ProjectMemorial.Build(ModelOf(document), result, level).ToHtml();
+        // O Cancelar do cliente de IA para também a verificação refeita pelo memorial (minutos num galpão com ponte).
+        return ProjectMemorial.BuildWithProgress(ModelOf(document), result, level, null, null, Cancel.Value).ToHtml();
     }
 }
