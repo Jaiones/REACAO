@@ -1289,6 +1289,29 @@ public class ConcreteMemberDesignerTests
     }
 
     /// <summary>
+    /// Com λ &gt; 90 o momento total depende das barras (15.8.3.3.4): o exibido é o das adotadas, e com ele a conta à mão repete o aproveitamento.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 0.020)]
+    [InlineData(4, 0.025)]
+    public void SlenderColumnShowsTheMomentOfTheAdoptedBars(int count, double phi)
+    {
+        var model = Model(0.25, 0.25, MemberRole.Column, 7);
+        model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceQuasiPermanent });
+        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new(count, phi) }];
+        var forces = new TwoCombinations([new(0, -600, 0, 0, 0, 20, 0), new(7, -600, 0, 0, 0, 20, 0)],
+            [new(0, -350, 0, 0, 0, 10, 0), new(7, -350, 0, 0, 0, 10, 0)]);
+        var k = Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Checks.Single(x => x.Id == "FLEXO_COMPRESSAO");
+        double Get(string name) => k.Trail.Symbols.Single(x => x.Name == name).Value;
+
+        var detail = ConcreteMemberDesigner.DetailColumn(model, 1, forces, new(count, phi))!;
+        ReinforcingBar[] bars = [.. detail.Positions.Select(p => new ReinforcingBar(p.Y - 0.125, p.Z - 0.125, detail.Bars.Area / count))];
+        var section = new RectangularColumnSection(0.25, 0.25, bars, new ConcreteDesignParameters(30));
+        Assert.Equal(ColumnSecondOrder.DesignWithDiagram(section, 7, 600, 20, 20, Get("ecc,y")).MdTotal, Get("Md,tot,y"), 6);
+        Assert.Equal(k.Utilization, section.Utilization(600, Get("Md,tot,y"), Get("Md,tot,z")), 6);
+    }
+
+    /// <summary>
     /// Concreto criado fora do catálogo: com o tipo de concreto, a classe vale em qualquer palavra do nome e dá o mesmo
     /// resultado do C30 do catálogo; sem classe no nome, a barra fica não verificada com a mensagem de como corrigir.
     /// </summary>
