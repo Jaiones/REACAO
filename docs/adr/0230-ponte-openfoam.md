@@ -120,8 +120,11 @@ Fatos que pesaram:
     CE_DA_TABELA troca o aviso CARGA_MENOR_QUE_A_TABELA, e o memorial mostra a origem por pano. Sem formato novo: a
     opção fica só na tela. Vem desligada quando o projeto já tem casos do túnel gerados sem ela, para não mudar um
     projeto gravado sem o usuário pedir. A norma não exige esse piso (Seção 1, Nota 4); é escolha conservadora do
-    programa. A escolha é pelo módulo: quando o túnel dá sinal oposto com carga maior, fica o túnel, e a carga de sinal
-    contrário da tabela não entra nesse caso.
+    programa. A escolha é pelo módulo: quando o túnel dá sinal oposto com carga maior, o caso principal fica com o
+    túnel. Desde 02/01/2027 (escolha do coordenador, que o João pode mudar), um caso alternativo da mesma direção e Cpi,
+    "(OpenFOAM, tabela)", leva o Ce da tabela nesses panos, com a mensagem CASO_ALTERNATIVO. Ele só existe quando há
+    pano nessa situação; na conferência das formas comuns em malha média apareceu só no galpão de 10% a 0°, nas paredes
+    laterais depois de 20 m, com Cpi −0,3.
 
 ## Fica para depois
 

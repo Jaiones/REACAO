@@ -49,8 +49,11 @@ internal sealed class ThinWalledGraph
 
     /// <param name="ShearAreaX">Área efetiva de cisalhamento para força em x: V² / ∫ q²/t ds (energia do fluxo).</param>
     /// <param name="ShearAreaY">Idem para força em y.</param>
+    /// <param name="OpenThickness">Maior espessura dos trechos fora das células (τ = T·t/J de Saint-Venant).</param>
+    /// <param name="CellShear">Maior q/t das células por unidade de G·θ (τ = T·CellShear/J, Bredt).</param>
+    /// <param name="WarpingOrdinate">Maior |ω_n| da seção aberta (σ_w = B·ω_n/C_w).</param>
     public sealed record Result(double J, double Area, (double X, double Y) ShearCenter, double Cw, int Cells,
-        double ShearAreaX = 0, double ShearAreaY = 0);
+        double ShearAreaX = 0, double ShearAreaY = 0, double OpenThickness = 0, double CellShear = 0, double WarpingOrdinate = 0);
 
     public Result Solve()
     {
@@ -160,6 +163,14 @@ internal sealed class ThinWalledGraph
         for (var k = 0; k < m; k++) j += q0[k] * twiceArea[k];
         for (var e = 0; e < _edges.Count; e++)
             if (!onCycle[e]) j += Length(_edges[e].A, _edges[e].B) * Math.Pow(_edges[e].T, 3) / 3;
+        var cellFlow = new double[_edges.Count];
+        for (var k = 0; k < m; k++)
+            foreach (var (e, s) in cycles[k])
+                cellFlow[e] += s * q0[k];
+        double openThickness = 0, cellShear = 0;
+        for (var e = 0; e < _edges.Count; e++)
+            if (onCycle[e]) cellShear = Math.Max(cellShear, Math.Abs(cellFlow[e]) / _edges[e].T);
+            else openThickness = Math.Max(openThickness, _edges[e].T);
 
         // Centro de cisalhamento pelo fluxo de cisalhamento de duas forças unitárias.
         var det = ixx * iyy - ixy * ixy;
@@ -270,7 +281,7 @@ internal sealed class ThinWalledGraph
         var sc = (X: momentY / fyY, Y: -momentX / fxX);
 
         // Empenamento (só seções abertas): área setorial com polo no centro de cisalhamento, normalizada.
-        var cw = 0.0;
+        double cw = 0, ordinate = 0;
         if (m == 0)
         {
             var w = new double[n];
@@ -283,6 +294,7 @@ internal sealed class ThinWalledGraph
             double mean = 0;
             foreach (var (a, b, t) in _edges) mean += t * Length(a, b) * (w[a] + w[b]) / 2;
             mean /= area;
+            ordinate = w.Max(x => Math.Abs(x - mean));
             foreach (var (a, b, t) in _edges)
             {
                 double wa = w[a] - mean, wb = w[b] - mean;
@@ -290,7 +302,7 @@ internal sealed class ThinWalledGraph
             }
         }
 
-        return new Result(j, area, sc, cw, m, fxX * fxX / energyX, fyY * fyY / energyY);
+        return new Result(j, area, sc, cw, m, fxX * fxX / energyX, fyY * fyY / energyY, openThickness, cellShear, ordinate);
     }
 
     private int Other(int e, int node) => _edges[e].A == node ? _edges[e].B : _edges[e].A;

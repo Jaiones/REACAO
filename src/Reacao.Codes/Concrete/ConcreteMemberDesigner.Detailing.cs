@@ -185,7 +185,7 @@ public sealed partial class ConcreteMemberDesigner
 
         var hung = HungBeams(model, m, h, forces).ToList();
         var suspension = hung.GroupBy(x => x.Node.Id).Select(g => g.Sum(x => x.Area / x.Zone)).DefaultIfEmpty(0).Max();
-        double HungReach(Node n) => hung.Where(x => x.Node.Id == n.Id).Select(x => x.Reach).DefaultIfEmpty(0).Max();
+        double HungReach(Node n) => Math.Max(hung.Where(x => x.Node.Id == n.Id).Select(x => x.Reach).DefaultIfEmpty(0).Max(), PunchingReach(model, m, n, b, h - cover - 0.0063 - 0.010));
         double staged; // viga com capa: estribos da montagem e do contato
         try { staged = StageHoops(model, m, forces, criteria, b, h, concrete); }
         catch (ArgumentException) { return null; }
@@ -259,7 +259,8 @@ public sealed partial class ConcreteMemberDesigner
         AdoptedBars Choose(SectionForces[] governing, bool low, double other)
         {
             var vibrator = low ? 0 : criteria.VibratorGap;
-            var ms = frequent.Count > 0 ? frequent.Max(f => (low ? 1 : -1) * f.My) * (inBands && !low ? deepTop / (deepTop + deepMiddle) : 1) : 0;
+            var face = low ? 1 : -1;
+            var (ms, nt) = frequent.MaxBy(f => Pull(f, face, h)) is { } s && Pull(s, face, h) > 0 ? (face * s.My * (inBands && !low ? deepTop / (deepTop + deepMiddle) : 1), Math.Max(s.N, 0)) : (0, 0);
             // Barra fina comprimida flamba entre os estribos: na face que precisa de compressão vale o φ mínimo do critério.
             IReadOnlyList<double> Sizes(double at)
             {
@@ -275,9 +276,9 @@ public sealed partial class ConcreteMemberDesigner
                 var sizes = Sizes(at);
                 var steel = torsion.Face + Math.Max(ChordNeed(low, at), low ? Math.Max(deepTie, governing.Max(f => Need(f, low, at, other))) : TopNeed(governing.Max(f => Need(f, low, other, at))));
                 var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, sizes, criteria.MaxLayers, criteria.BeamFewestBars, vibrator);
-                var edge = cover + phiT + c.Diameter / 2;
-                if (ms > 0 && CrackWidth(c, ms, b, b, h, h - at, edge, concrete) > limit
-                    && CrackBars(steel, ms, b, b, h, h - at, edge, cover, criteria with { BarDiameters = sizes }, concrete, limit, vibrator) is { } better)
+                var place = new BarPlace(cover, phiT, Math.Max(cross.Bottom, cross.Top), criteria.Aggregate, vibrator);
+                if (ms + nt > 0 && CrackWidth(c, ms, nt, b, b, h, place, concrete).Wk > limit
+                    && CrackBars(steel, ms, nt, b, b, h, place, criteria with { BarDiameters = sizes }, concrete, limit) is { } better)
                     c = better;
                 return new AdoptedBars(Math.Max(2, c.Count), c.Diameter);
             }
@@ -399,6 +400,20 @@ public sealed partial class ConcreteMemberDesigner
         {
             return null;
         }
+    }
+
+    // Viga-faixa (sobra de pelo menos d/2 de cada lado do pilar) sob laje: o passo da ponta vai até o contorno C' da punção, a 2d do pilar, porque os
+    // estribos dela contam na resistência dele (19.5.3.3). Zero nas outras.
+    private static double PunchingReach(StructuralModel model, Member m, Node node, double b, double d)
+    {
+        if (!model.Plates.Any(p => p.Kind == PlateKind.Slab) || model.Members.FirstOrDefault(o => (o.Start == node || o.End == node) && IsConcrete(o.Material)
+                && model.EffectiveDesign(o).Role == MemberRole.Column && o.Section.Bounds is not null) is not { Section.Bounds: { } r } column)
+            return 0;
+        var side = new Vector3(m.Start.Y - m.End.Y, m.End.X - m.Start.X, 0).Normalized();
+        var axes = column.LocalAxes();
+        var (c1, c2) = (r.YMax - r.YMin, r.ZMax - r.ZMin);
+        var across = Math.Abs(Vector3.Dot(side, new(axes[1, 0], axes[1, 1], axes[1, 2]))) * c1 + Math.Abs(Vector3.Dot(side, new(axes[2, 0], axes[2, 1], axes[2, 2]))) * c2;
+        return (b - across) / 2 >= d / 2 ? Math.Max(c1, c2) / 2 + 2 * d : 0;
     }
 
     /// <summary>

@@ -28,7 +28,8 @@ public sealed class BracingWorkflowTests : IDisposable
 
         // Os X do exemplo estão em quadros fechados (pilares, viga de beiral e apoios) e completos.
         _s.Vm.Registry.Run("analysis.verify");
-        Assert.DoesNotContain(_s.Vm.Dock.Messages!.Rows, r => r.IsWarning);
+        // O único aviso é o da sobrecarga do exemplo sem classe de ψ (CLASSE_PADRAO), que não é do contraventamento.
+        Assert.DoesNotContain(_s.Vm.Dock.Messages!.Rows, r => r.IsWarning && !r.Text.StartsWith("Caso(s) sem classe própria", StringComparison.Ordinal));
         _s.Vm.Session.History.Execute(ModelEdits.DeleteMembers([ties[0]]));
         _s.Vm.Registry.Run("analysis.verify");
         Assert.Contains(_s.Vm.Dock.Messages!.Rows, r => r.IsWarning && r.Text.StartsWith("1 tirante(s) sem a outra diagonal do X", StringComparison.Ordinal));

@@ -661,13 +661,6 @@ public class PendingFeaturesBridgeTests : BridgeTestBase
         model.AddLoadCase(load);
         var run = await OpenSeesBridge.RunAsync(model, new EngineAnalysis[] { new StaticAnalysis(load) }, OpenSeesAvailability.Require(), cancellationToken: Token);
         Assert.All(n, node => Assert.Equal(-20.0 / 5000, run.Results.Statics[0].Displacements[node.Id].Uz, 1e-12));
-
-        var lifted = new StructuralModel();
-        var c = new[] { (0, 0), (1, 0), (1, 1), (0, 1) }.Select((p, i) => lifted.AddNode(i + 1, p.Item1, p.Item2, 0)).ToArray();
-        lifted.AddShell(new ShellElement(1, c[0], c[1], c[2], c[3], 0.2, Concrete) { FoundationModulus = 5000, FoundationContact = FoundationContact.BelowOnly });
-        lifted.AddSupport(Support.Fixed(c[0]));
-        var blocked = OpenSeesExporter.Export(lifted, new EngineAnalysis[] { new StaticAnalysis(new LoadCase("q", includeSelfWeight: true)) });
-        Assert.Contains(blocked.Blocking, d => (string?)d["recurso"] == "casca sobre base elástica de um só sentido");
     }
 
     /// <summary>

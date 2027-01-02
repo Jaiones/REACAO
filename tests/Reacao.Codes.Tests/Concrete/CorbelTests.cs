@@ -142,6 +142,10 @@ public class CorbelTests
         // Alça com φ de 20 mm ou mais pede 5 φ (7.3.3.4 c); em 15 cm de largura o φ para em 1/8, 18,75 mm (7.3.3.6).
         Assert.Equal(0.03 + 5 * 0.020, CorbelLayout.Of(r with { TieSteel = 12.5e-4 }, 0.25, 0.20, 0.50, 0.45, 0.15, 0.03)!.EdgeDistance, 9);
         Assert.Null(CorbelLayout.Of(r with { TieSteel = 20e-4 }, 0.25, 0.15, 0.50, 0.45, 0.15, 0.03));
+        // Pilar que só dá 30 cm à ancoragem: mais alças, porque ℓb,nec cai com As,calc/As,ef; em 10 cm nada cabe e volta o de menor aço.
+        var held = CorbelLayout.Of(r, 0.25, 0.30, 0.50, 0.45, 0.15, 0.03, (C30, 0.30))!;
+        Assert.True(held.TieAnchorage(r, C30, true) <= 0.30 && held.Count * held.Diameter * held.Diameter > l.Count * l.Diameter * l.Diameter);
+        Assert.Equal(l, CorbelLayout.Of(r, 0.25, 0.30, 0.50, 0.45, 0.15, 0.03, (C30, 0.10)));
     }
 
     [Fact]
@@ -151,5 +155,19 @@ public class CorbelTests
         var dry = Corbel.Gerber(100, 0, 0.10, 0.05, 0.20, 0.35, 0.30, 0.10, C30, support: CorbelSupport.DryJoint);
         Assert.Equal(0.8 * 1.2 * 100, dry.Horizontal, 9);
         Assert.Equal(Corbel.Gerber(100, 80, 0.10, 0.05, 0.20, 0.35, 0.30, 0.10, C30), dry);
+    }
+
+    [Fact]
+    public void Torsion_loads_one_plane_of_struts_more()
+    {
+        // 100 kN com 3 kN·m: e = 3 cm. Consolo de 30 cm, planos a 24 cm: 1 + 2·3/24 = 1,25, e no contato 30/24 = 1,25.
+        var t = Corbel.Twisted(100, 20, 4, 3, 0.16, 0.30, 0.24, 9);
+        Assert.Equal((125, 0.03), (t.Fd, t.Eccentricity));
+        // Hd = 20 + 2·4·0,16/0,24. a' = √(0,16² + 0,03²), com a torção acidental ℓ/300 (El Debs, 2000, 3.3 e 4.6.3).
+        Assert.Equal(20 + 2 * 4 * 0.16 / 0.24, t.Hd, 9);
+        Assert.Equal(0.16279, t.A, 5);
+        // e = 12 cm: governa o plano, 1 + 2·12/24 = 2; o equilíbrio dos dois planos dá Fd no de um lado e zero no outro.
+        Assert.Equal(200, Corbel.Twisted(100, 20, 0, 12, 0.16, 0.30, 0.24, 9).Fd, 9);
+        Assert.Equal(100, Corbel.Twisted(100, 20, 0, 0, 0.16, 0.30, 0.24, 9).Fd, 9);
     }
 }

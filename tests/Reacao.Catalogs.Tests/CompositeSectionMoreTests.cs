@@ -29,7 +29,7 @@ public class CompositeSectionMoreTests
         var line = u.MidLine;
         for (var i = 0; i + 1 < line.Length; i++) g.Add(line[i], line[i + 1], u.T);
         var r = g.Solve();
-        var (sc, cw) = ThinWalledPath.Solve(line, u.T);
+        var (sc, cw, _) = ThinWalledPath.Solve(line, u.T);
         Near(sc.X, r.ShearCenter.X, 1e-9);
         Near(sc.Y, r.ShearCenter.Y, 1e-9);
         Near(cw, r.Cw, 1e-9);

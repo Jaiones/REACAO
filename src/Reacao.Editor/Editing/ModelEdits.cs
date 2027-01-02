@@ -141,7 +141,9 @@ public static class ModelEdits
         if (nodes.Count == 0 && members.Count == 0)
             return d;
 
+        var chosen = members.ToHashSet();
         members.UnionWith(d.Members.Values.Where(m => nodes.Contains(m.Start.Id) || nodes.Contains(m.End.Id)).Select(m => m.Id));
+        nodes.UnionWith(Orphaned(d, chosen, members));
         var shells = d.Shells.Values.Where(s => s.Nodes.Any(n => nodes.Contains(n.Id))).Select(s => s.Id).ToHashSet();
         var solids = d.Solids.Values.Where(s => s.Nodes.Any(n => nodes.Contains(n.Id))).Select(s => s.Id).ToHashSet();
 
@@ -169,6 +171,25 @@ public static class ModelEdits
     }
 
     /// <summary>
+    /// Pontas apoiadas das barras escolhidas para apagar que ficam sem barra, casca, sólido, restrição nem canto de laje ou pano:
+    /// vão junto, com o apoio e a fundação. Apagar um pórtico do galpão deixava os três apoios e as sapatas dele sem pilar
+    /// (passeio do galpão, 02/01). Nó sem apoio fica, como antes; e quem apaga um nó leva só o apoio dele.
+    /// </summary>
+    private static IEnumerable<int> Orphaned(ModelDocument d, HashSet<int> chosen, HashSet<int> members)
+    {
+        if (chosen.Count == 0)
+            return [];
+        var ends = chosen.SelectMany(id => new[] { d.Members[id].Start.Id, d.Members[id].End.Id }).Where(d.Supports.ContainsKey).ToHashSet();
+        ends.ExceptWith(d.Members.Values.Where(m => !members.Contains(m.Id)).SelectMany(m => new[] { m.Start.Id, m.End.Id }));
+        ends.ExceptWith(d.Shells.Values.SelectMany(s => s.Nodes.Select(n => n.Id)));
+        ends.ExceptWith(d.Solids.Values.SelectMany(s => s.Nodes.Select(n => n.Id)));
+        ends.ExceptWith(d.Diaphragms.SelectMany(x => x.Nodes).Concat(d.RigidBodies.SelectMany(x => x.Nodes)).Concat(d.EqualConstraints.SelectMany(x => x.Nodes)).Select(n => n.Id));
+        var corners = d.Plates.Values.SelectMany(p => p.Outline).Concat(d.LoadPanels.Values.SelectMany(p => p.Outline)).ToList();
+        ends.RemoveWhere(id => d.Nodes[id] is var n && corners.Any(v => Math.Abs(v.X - n.X) < 1e-3 && Math.Abs(v.Y - n.Y) < 1e-3 && Math.Abs(v.Z - n.Z) < 1e-3));
+        return ends;
+    }
+
+    /// <summary>
     /// Tira o que ficou apontando para nó, barra, laje ou pano que não existe mais (as mesmas regras com que o arquivo é
     /// gravado), para a tela não trabalhar com registros soltos até salvar. Chamado a cada edição; sem nada solto,
     /// devolve o mesmo documento.
@@ -191,13 +212,18 @@ public static class ModelEdits
         if (!ReferenceEquals(tunnel, d.WindTunnel))
             tunnel = d.WindTunnel.Select(t => t with { Panels = t.Panels.Where(x => d.LoadPanels.ContainsKey(x.Panel)).ToList() }).ToImmutableList();
 
+        var strips = Keep(d.StripFootings, s => s.Wall is not { } wall || d.Plates.ContainsKey(wall));
+        bool Lost(StripFooting s) => s.Tie is { } t && (t.InnerStrip is { } i && strips.All(x => x.Id != i) || t.InnerNodes?.All(d.Nodes.ContainsKey) == false);
+        if (strips.Any(Lost))
+            strips = strips.Select(s => Lost(s) ? s with { Tie = s.Tie! with { InnerStrip = null, InnerNodes = null } } : s).ToImmutableList();
+
         var next = d with
         {
             Connections = Keep(d.Connections, ConnectionOk),
             Foundations = Keep(d.Foundations, f => f.Nodes.All(d.Nodes.ContainsKey)),
             PileGroups = d.PileGroups.All(g => g.Nodes.All(d.Supports.ContainsKey)) ? d.PileGroups
                 : d.PileGroups.Select(g => g with { Nodes = g.Nodes.Where(d.Supports.ContainsKey).ToList() }).Where(g => g.Nodes.Count >= 2).ToImmutableList(),
-            StripFootings = Keep(d.StripFootings, s => s.Wall is not { } wall || d.Plates.ContainsKey(wall)),
+            StripFootings = strips,
             Reinforcements = Keep(d.Reinforcements, r => M(r.Member)),
             SlabReinforcements = Keep(d.SlabReinforcements, r => d.Plates.ContainsKey(r.Plate)),
             TimberBuiltUps = Keep(d.TimberBuiltUps, t => M(t.Member)),

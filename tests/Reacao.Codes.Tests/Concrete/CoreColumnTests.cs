@@ -200,6 +200,52 @@ public class CoreColumnTests
         Assert.True(Math.Abs(right - wrong) > 0.05);
     }
 
+    private sealed class Service(SectionForces[] ultimate, SectionForces[] frequent) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("QP", false)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => combination == "QP" ? frequent : ultimate;
+    }
+
+    [Theory]
+    [InlineData(150)]
+    [InlineData(-150)]
+    public void Crack_width_follows_stage_two_of_the_real_section(double my)
+    {
+        // 17.3.3.2 com αe = 15 no T em pé, momento e pouca normal: a linha neutra sai do equilíbrio feito aqui por faixas horizontais da
+        // seção real (mesa em cima, comprimida com My > 0), e a tensão é a da barra mais longe dela. fctm do C30 (8.2.5) = 2,896 MPa.
+        const double cg = (0.16 * 0.40 + 0.12 * 0.70) / 0.28, n = 60;
+        var model = Model("T 20x80 mesa 80x20", 2.8, 30);
+        model.AddCombination(new LoadCombination("QP", []) { Kind = CombinationKind.ServiceFrequent });
+        var forces = new Service(Constant(2.8, -90, my: 1.4 * my), Constant(2.8, -n, my: my));
+        var r = Check(model, forces);
+        var axes = model.GetMember(1).LocalAxes();
+        var bars = ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal)
+            .Select(b => (Z: Math.Sign(my) * (axes[2, 0] * b.Points[0].X + axes[2, 1] * b.Points[0].Y), A: Math.PI * b.Diameter * b.Diameter / 4, b.Diameter)).ToList();
+        var (top, bottom) = my > 0 ? (0.80 - cg, -cg) : (cg, cg - 0.80);
+        double Wide(double z) => Math.Sign(my) * z > 0.60 - cg ? 0.80 : 0.20;
+        // Tensão do concreto 1·(z − z0) acima da linha neutra z0, e αe vezes isso nas barras.
+        (double N, double M) Sum(double z0)
+        {
+            const int strips = 8000;
+            var (dz, sum, moment) = ((top - bottom) / strips, 0.0, 0.0);
+            for (var i = 0; i < strips; i++)
+                if (bottom + (i + 0.5) * dz is var z && z > z0)
+                    (sum, moment) = (sum + Wide(z) * dz * (z - z0), moment + Wide(z) * dz * (z - z0) * z);
+            foreach (var b in bars)
+                (sum, moment) = (sum + 15 * b.A * (b.Z - z0), moment + 15 * b.A * (b.Z - z0) * b.Z);
+            return (sum, moment);
+        }
+
+        var (lo, hi) = (bottom, top - 0.01);
+        for (var i = 0; i < 50; i++)
+            if ((lo + hi) / 2 is var mid && Sum(mid) is var q && q.N > 0 && q.M / q.N < Math.Abs(my) / n) lo = mid; else hi = (lo + hi) / 2;
+        var stress = 15 * (lo - bars.Min(b => b.Z)) * Math.Abs(my) / Sum(lo).M;
+        Assert.Equal(stress, Get(r, "FISSURACAO", "σs"), 0.02 * stress);
+        var phi = bars[0].Diameter;
+        Assert.True(Get(r, "FISSURACAO", "wk") <= phi / (12.5 * 2.25) * stress / 210e6 * 3 * stress / 2896 * 1.05);
+        Assert.InRange(r.Checks.Single(c => c.Id == "FISSURACAO").Utilization, 0.01, 1);
+    }
+
     [Fact]
     public void Bars_lap_with_the_storey_above_and_thin_or_slender_plates_are_refused()
     {

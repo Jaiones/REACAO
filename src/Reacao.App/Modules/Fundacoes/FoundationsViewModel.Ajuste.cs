@@ -43,13 +43,15 @@ public sealed partial class FoundationsViewModel
         // As fundações do documento como estão agora; as reações, do último cálculo.
         _resizes = FoundationChecks.Resize(ModelBridge.ToModel(_document), set, SlopedFootings);
         string Size(Foundation f) => $"{Num(f.A)} × {Num(f.B)} × {(f.IsSloped ? Num(f.EdgeHeight!.Value) + "/" : "")}{Num(f.H)} m" + (f.LeverBeam is { } v ? _l.Format("foundations.resize.lever", Num(v.Width), Num(v.Height)) : "");
+        string Pedestal(Foundation f) => $"{Num(f.Columns[0].Ap * 100)} × {Num(f.Columns[0].Bp * 100)}";
         // Só a armadura muda: a linha diz as barras, senão parecia "2,35 → 2,35" sem mudança nenhuma.
         string Bars(Foundation f) => string.Join(", ", (f.Bars ?? []).Select(x => $"{x.Position}: {x.Count} φ {Num(x.Diameter * 1000)}"));
         foreach (var r in _resizes)
             Resizes.Add(new FootingResizeRow((Size(r.Before) == Size(r.After) && Bars(r.Before) != Bars(r.After)
                 ? _l.Format("foundations.resize.bars", r.Before.Id, Size(r.Before), Bars(r.Before), Bars(r.After))
                 : _l.Format("foundations.resize.row", r.Before.Id, Size(r.Before), Size(r.After)))
-                + (r.After.Cover == r.Before.Cover ? "" : _l.Format("foundations.resize.cover", Num(r.Before.Cover * 100), Num(r.After.Cover * 100))), r.Ok));
+                + (r.After.Cover == r.Before.Cover ? "" : _l.Format("foundations.resize.cover", Num(r.Before.Cover * 100), Num(r.After.Cover * 100)))
+                + (Pedestal(r.After) == Pedestal(r.Before) ? "" : _l.Format("foundations.resize.pedestal", Pedestal(r.Before), Pedestal(r.After))), r.Ok));
         if (_resizes.Count == 0)
             Error = _l["foundations.resize.none"];
         CanApplyResize = _run is not null && _resizes.Any(r => r.Changed);
@@ -71,6 +73,13 @@ public sealed partial class FoundationsViewModel
         if (set.Model is null)
         {
             Error = _l["foundations.error.noResults"];
+            return;
+        }
+
+        // Diz qual dado falta: "digite números" confundia quem digitou 0 no solo (passeio de erros de uso, 02/01).
+        if ((Parse(Soil) is not > 0 ? "foundations.error.soil" : Parse(Fck) is not > 0 ? "foundations.error.fck" : Parse(Cover) is not > 0 ? "foundations.error.cover" : null) is { } bad)
+        {
+            Error = _l[bad];
             return;
         }
 

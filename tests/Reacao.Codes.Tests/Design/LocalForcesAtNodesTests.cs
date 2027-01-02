@@ -93,6 +93,42 @@ public sealed class LocalForcesAtNodesTests
         Assert.True(PendingChecks.IsPending(heavy.Notes.First(n => n.Id == "ENRIJECEDOR_NECESSARIO"))); // "atende com pendência" quando o resto atende
     }
 
+    /// <summary>
+    /// U e I de mesas inclinadas num apoio do modelo sob a mesa (força na ponta): o I é verificado por 5.7.3.2-b) e 5.7.4.2-b)
+    /// com a espessura média da mesa; o U fica com a pendência. Sem força em mesa nenhuma, o U não tem o que conferir.
+    /// </summary>
+    [Fact]
+    public void I_de_mesas_inclinadas_e_verificado_e_U_so_fica_pendente_com_forca_na_mesa()
+    {
+        static CatalogProfile First(ProfileShape shape) => ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Shape == shape && p.Properties.Wx > 100e-6);
+        MemberCheckResult Run(CatalogProfile p, bool supported)
+        {
+            var model = new StructuralModel();
+            var (a, b) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 4, 0, 0));
+            Add(model, 1, a, b, p, MemberRole.Beam);
+            if (supported)
+            {
+                model.AddSupport(Support.Pinned(a));
+                model.AddSupport(Support.RollerZ(b));
+            }
+
+            return new SteelMemberDesigner().Check(model, new Forces(new() { [1] = [new(0, 0, 0, 10, 0, 0, 0), new(2, 0, 0, 0, 0, 10, 0), new(4, 0, 0, -10, 0, 0, 0)] })).Single();
+        }
+
+        var ipn = First(ProfileShape.TaperedFlangeI);
+        var t = (Reacao.Catalogs.Sections.TaperedISection)ipn.Section;
+        var r = Run(ipn, true);
+        Assert.DoesNotContain(r.Notes, n => n.Id == PendingChecks.LocalForcesUnchecked);
+        Assert.Equal(10 / (1.10 * 2.5 * (t.Tf + t.RootRadius) * 250e3 * t.Tw / 1.10), r.Checks.First(c => c.Id == "nbr8800.local.escoamento").Utilization, 6);
+        Assert.Equal(10 / (0.33 * t.Tw * t.Tw / 1.10 * Math.Sqrt(200e6 * 250e3 * t.Tf / t.Tw)), r.Checks.First(c => c.Id == "nbr8800.local.enrugamento").Utilization, 6);
+
+        var u = First(ProfileShape.TaperedFlangeChannel);
+        Assert.Contains(Run(u, true).Notes, n => n.Id == PendingChecks.LocalForcesUnchecked);
+        var loose = Run(u, false);
+        Assert.DoesNotContain(loose.Notes, n => n.Id == PendingChecks.LocalForcesUnchecked);
+        Assert.DoesNotContain(loose.Checks, c => c.Id.StartsWith("nbr8800.local.", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Terca_sobre_a_viga_comprime_a_mesa_de_cima_e_succao_traciona()
     {

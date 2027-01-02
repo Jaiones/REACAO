@@ -1,0 +1,1 @@
+- Gerador de galpão: longarinas no triângulo do oitão (e no trapézio da uma água), acima do beiral, no espaçamento da parede, entre os pilaretes que passam da altura com meio espaço de folga até a viga inclinada; os pilaretes se dividem nelas (frente Catálogo, 02/01/2027).

@@ -19,6 +19,16 @@ public sealed record StripTie(double Spacing, double Span, double Width, double 
 {
     /// <summary>Barras de uma travessa, nas posições de <see cref="LeverPositions"/>; nulo = ainda sem barras.</summary>
     public IReadOnlyList<FoundationBars>? Bars { get; init; }
+
+    /// <summary>Pilares cujas fundações seguram as travessas (números dos nós, formato 72); nulo = não informado ou <see cref="InnerStrip"/>.</summary>
+    public IReadOnlyList<int>? InnerNodes { get; init; }
+
+    /// <summary>Sapata corrida que segura as travessas (formato 72); nula = não informada ou <see cref="InnerNodes"/>.</summary>
+    public int? InnerStrip { get; init; }
+
+    /// <summary>Alguém do modelo segura a outra ponta das travessas.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Held => InnerStrip is not null || InnerNodes is { Count: > 0 };
 }
 
 /// <summary>
@@ -118,6 +128,8 @@ public sealed record StripFooting(int Id, double WallThickness, double Length, d
             if (Edge == StripEdge.None) errors.Add($"{what}: as travessas são da sapata com a parede na borda.");
             if (!(tie.Spacing > 0 && tie.Span > B && tie.Width > 0 && tie.Height > Cover + 0.05 && double.IsFinite(tie.Spacing + tie.Span + tie.Width + tie.Height)))
                 errors.Add($"{what}: confira as travessas: espaçamento, largura e altura maiores que zero, e distância à fundação interna maior que a largura da sapata.");
+            if (tie.InnerStrip == Id || tie.InnerStrip is not null && tie.InnerNodes is { Count: > 0 } || tie.InnerNodes is { } inner && inner.Distinct().Count() != inner.Count)
+                errors.Add($"{what}: as travessas vão às fundações de pilares, sem repetir, ou a outra sapata corrida.");
             foreach (var bar in tie.Bars ?? [])
                 if (!(bar.Diameter > 0 && bar.Count > 0 && bar.Spacing is null or > 0)) errors.Add($"{what}: barras das travessas inválidas.");
         }

@@ -251,6 +251,29 @@ public sealed partial class MemberChecksViewModel
         // Na faixa do aço entra só o steel deck (NBR 8800, Anexo N): no prédio de aço ele não aparecia em tela nenhuma de aço.
         : ([], [], [], SlabChecks.SteelDeck(model, set), [], []);
 
+    // A laje no 3D com a cor do memorial: vermelha com "não atende", laranja com pendência ou sem verificação completa
+    // (as tabelas do memorial pintam essas linhas de laranja), verde no resto. Antes só as barras ganhavam cor.
+    private IReadOnlyDictionary<int, uint>? PlateColorsOf(IReadOnlyList<(int Plate, string Name)> plates)
+    {
+        var fails = _l["concrete.status.kind.Fails"];
+        var error = _l["concrete.status.kind.Error"];
+        var note = _l["concrete.status.kind.Note"];
+        var byName = _slabStatus.ToLookup(s => s.Member);
+        static int Rank(uint color) => color == Bands[^1] ? 2 : color == Pending ? 1 : 0;
+        var colors = new Dictionary<int, uint>();
+        foreach (var (plate, name) in plates)
+        {
+            var rows = byName[string.IsNullOrEmpty(name) ? $"L{plate}" : name].ToList();
+            var color = rows.Any(r => r.Kind == fails) ? Bands[^1]
+                : rows.Any(r => r.Kind == error || r.Kind == note && (r.Code == "LAJE_SERVICO" || Reacao.Codes.Design.PendingChecks.Codes.Contains(r.Code))) ? Pending
+                : Bands[0];
+            if (!colors.TryGetValue(plate, out var old) || Rank(color) > Rank(old))
+                colors[plate] = color;
+        }
+
+        return colors.Count > 0 ? colors : null;
+    }
+
     /// <summary>O que falta ou não atende nas lajes e na punção do último cálculo, para o Status dos elementos.</summary>
     private IReadOnlyList<ElementStatusRow> _slabStatus = [];
 
@@ -284,7 +307,7 @@ public sealed partial class MemberChecksViewModel
         {
             Add(r.Plate, r.Name, r.Error is null ? "Fails" : "Error", "LAJE_NERVURA",
                 r.Error ?? (!r.GeometryOk ? _l["slab.ribbed.geometry"] : !r.FlexureOk ? _l["slab.status.flexure"] : r.ShearUtilization > 1 ? _l["slab.status.shear"]
-                    : r.Flange is { Ok: false } ? _l["slab.status.flange"]
+                    : r.Flange is { Ok: false } mesa ? _l[!mesa.FlexureOk ? "slab.status.flange" : mesa.Punching > 1 ? "slab.status.flangePunching" : "slab.status.flangeShear"]
                     : r.Service is { } sv ? SlabChecks.ServiceText(sv) : _l["slab.status.shear"]));
         }
 

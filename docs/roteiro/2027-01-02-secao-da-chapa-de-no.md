@@ -1,0 +1,2 @@
+- [x] Chapa de nó sem apoio (emenda do banzo de cantoneira e cruzamento do X): a seção da chapa entre as barras em linha é verificada com a força excêntrica, e o gerador engrossa a chapa quando ela não passa.
+- [x] Topo do pilarete de oitão: a chapa sai dimensionada pelo cortante e pela normal, com a força mínima de 45 kN, como a verificação já cobrava.

@@ -688,11 +688,73 @@ public class TubeTrussTests
         Assert.Equal(100 + 4 * cs.Area / w, BracingDesign.ChordCompression(m, new Bent(), a, 1, cs, BracingTemplates.Kink), 6);
     }
 
+    /// <summary>
+    /// Momento da excentricidade do nó no banzo comprimido (EN 1993-1-8:2005, 5.1.5; interação da NBR 8800:2024, 5.5.1.2).
+    /// Banzo Ø 114,3 × 4,75 e diagonais Ø 76,1 a 53,13° com ±60 kN: os pés só se afastam com e &gt; 0, e
+    /// M = ΣN·cos θ·e = 2·60·0,6·e se divide ao meio entre os dois trechos iguais do banzo, comprimidos a 120 kN. Com o banzo
+    /// tracionado (e as diagonais iguais) a norma dispensa o momento. M_Rd = Z·f_y/1,10, Z = (d³ − (d − 2t)³)/6.
+    /// </summary>
+    [Fact]
+    public void Momento_da_excentricidade_entra_no_banzo_comprimido()
+    {
+        var (model, forces) = KNode("Tubo Ø 114,30 x 4,75", "Tubo Ø 76,10 x 2,65", 60);
+        var trail = Assert.Single(TubeJoints.Check(model, forces, remedies: false)).Trail;
+        var step = trail.All().Single(x => x.Id == "ligacao.contraventamento.no-tubo.excentricidade");
+        var e = step.Symbols!.Single(x => x.Name == "e").Value;
+        Assert.InRange(e, 0.005, 0.25 * 0.1143);
+        Assert.Equal(2 * 60 * 0.6 * e / 2, step.Symbols!.Single(x => x.Name == "M_e").Value, 9);
+
+        var nrd = new SteelMemberDesigner().Check(model, forces, [1], cancellationToken: TestContext.Current.CancellationToken).SelectMany(r => r.Checks).Single(k => k.Id == "nbr8800.compressao").Trail.Value;
+        var (d, t) = (0.1143, 0.00475);
+        var mrd = (Math.Pow(d, 3) - Math.Pow(d - 2 * t, 3)) / 6 * 250e3 / 1.10;
+        Assert.InRange(120 / nrd, 0.2, 1);
+        Assert.Equal(120 / nrd + 8.0 / 9 * 2 * 60 * 0.6 * e / 2 / mrd, step.Verdict!.Utilization, 6);
+
+        var pulled = new Pulled(60);
+        var without = Assert.Single(TubeJoints.Check(model, pulled, remedies: false)).Trail;
+        Assert.DoesNotContain(without.All(), x => x.Id == step.Id);
+    }
+
+    private sealed class Pulled(double f) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            var n = memberId switch { 3 => f, 4 => -f, _ => 2 * f };
+            return [new SectionForces(0, n, 0, 0, 0, 0, 0), new SectionForces(1, n, 0, 0, 0, 0, 0)];
+        }
+    }
+
     private sealed class Bent : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU", true)];
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
             [new SectionForces(0, -100, 0, 0, 0, 4, 0), new SectionForces(1, -100, 0, 0, 0, 4, 0)];
+    }
+
+    /// <summary>
+    /// Chapa de topo do montante: faixas engastadas entre as paredes (à mão). Tubo de 100 × 4 sobre tubo de 200 × 8, chapa de
+    /// 12,5 mm: m = 100 − 8 − 50 = 42 mm, q = t_p²·f_y/(2·m) = 465 kN/m, 4 lados de 96 mm, N_Rd = 465·0,384/1,10 = 162 kN.
+    /// Paredes que coincidem passam a força pelo escoamento delas.
+    /// </summary>
+    [Fact]
+    public void Chapa_de_topo_do_montante_leva_a_forca_pela_flexao()
+    {
+        static BraceSection Box(double b, double t) => new(BraceShape.RectangularTube, 4 * t * (b - t), b, t, 0, b);
+        const double plate = 0.0125, fy = 250e3;
+        var expected = plate * plate * fy / (2 * 0.042) * 4 * 0.096 / 1.10;
+        Assert.Equal(expected, TubeCapDesign.TransferResistance(Box(0.2, 0.008), Box(0.1, 0.004), plate), 0.01 * expected);
+        Assert.Equal(4 * 0.096 * 0.004 * fy / 1.10, TubeCapDesign.TransferResistance(Box(0.1, 0.004), Box(0.1, 0.004), plate), 0.01 * 350);
+
+        // Pilar I: as paredes do tubo cruzam a alma ou ficam ao lado dela; a chapa mais grossa leva mais.
+        var column = new BraceSection(BraceShape.ISection, 0.005, 0.3, 0.006, 0, 0.1, 0.009);
+        Assert.True(TubeCapDesign.TransferResistance(column, Box(0.1, 0.004), 0.019) > TubeCapDesign.TransferResistance(column, Box(0.1, 0.004), plate));
+
+        var l = new TubeCapLayout(0.23, plate, 0.006, 0.006);
+        Assert.True(TubeCapDesign.Check(Box(0.2, 0.008), Box(0.1, 0.004), l, 0, 0.95 * expected, 0).Verdict!.Ok);
+        Assert.False(TubeCapDesign.Check(Box(0.2, 0.008), Box(0.1, 0.004), l, 0, 1.05 * expected, 0).Verdict!.Ok);
+        Assert.True(TubeCapDesign.Size(Box(0.2, 0.008), Box(0.1, 0.004), 0, 1.05 * expected, 0).Plate > plate);
     }
 }

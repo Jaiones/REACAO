@@ -122,6 +122,12 @@ public sealed class SoilRaftTests
         var punching = SlabChecks.PunchingChecks(model, set);
         Assert.Equal([1, 2], punching.Select(r => r.Column).Order());
         Assert.All(punching, r => Assert.Equal(500, Math.Abs(r.Fsd), 1.0));
+        // O solo perto do pilar alivia C'. A pressão média do radier (1000/32 kN/m²) na área de C' daria 125 kN; o contorno mais perto da
+        // face, com menos solo dentro, governa e deixa uma parte disso.
+        Assert.All(punching, r => Assert.Equal(PunchingPosition.Interior, r.Position));
+        var d = SlabChecks.Flexure(model, set).Single() is var f ? (f.D + (f.DepthY ?? f.D)) / 2 : 0;
+        var mean = 1000.0 / 32 * (0.09 + 4 * 0.3 * 2 * d + Math.PI * 4 * d * d);
+        Assert.All(punching, r => Assert.InRange(r.SoilRelief, 0.5 * mean, mean));
     }
 
     [Theory]
@@ -167,6 +173,12 @@ public sealed class SoilRaftTests
         var doc = Reacao.Editor.Editing.PlateEdits.SetSoilPressure([1], 150).Apply(Reacao.Editor.Editing.PlateEdits.SetSoilModulus([1], 20_000).Apply(ModelBridge.FromModel(m)));
         foreach (var back in new[] { ModelBridge.ToModel(doc), Reacao.Core.IO.ModelFile.FromJson(Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(doc))), Reacao.Core.IO.ModelCsv.Read(Reacao.Core.IO.ModelCsv.Write(ModelBridge.ToModel(doc))).Model! })
             Assert.Equal((20_000.0, 150.0), (back.Plates.Single().FoundationModulus, back.Plates.Single().SoilPressure));
+        // Na laje sem solo a tensão admissível traz o coeficiente da tabela (1,5 kgf/cm² → 3,1 kgf/cm³), e o memorial diz de onde ele veio.
+        var table = Reacao.Editor.Editing.PlateEdits.SetSoilPressure([1], 1.5 * 98.0665).Apply(ModelBridge.FromModel(m)).Plates[1];
+        Assert.Equal(3.1 * 9806.65, table.FoundationModulus!.Value, 1.0);
+        Assert.Equal("tabela pela σadm", SlabChecks.SoilModulusOrigin(table));
+        Assert.StartsWith("digitado (", SlabChecks.SoilModulusOrigin(doc.Plates[1]));
+        Assert.Throws<InvalidOperationException>(() => Reacao.Editor.Editing.PlateEdits.SetSoilPressure([1], 10).Apply(ModelBridge.FromModel(m)));
         var without = Reacao.Editor.Editing.PlateEdits.SetSoilModulus([1], null).Apply(doc).Plates[1];
         Assert.Equal((null, null), (without.FoundationModulus, without.SoilPressure));
     }

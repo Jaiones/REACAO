@@ -36,6 +36,19 @@ public static partial class FoundationDesigner
         return (Math.Max((m + l.N * e) / (span - e), 0), Math.Max((m - l.N * e) / (span - e), 0));
     }
 
+    /// <summary>Peso, kN, de metade do trecho da viga alavanca fora da sapata de divisa: o que pesa na fundação do pilar interno.</summary>
+    public static double LeverHalfWeight(Foundation f, Func<int, (double X, double Y)> nodeXY)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(nodeXY);
+        if (f is not { LeverBeam: { } beam, LeverNode: { } inner })
+            return 0;
+        var (p1, p2) = (nodeXY(f.Columns[0].Node), nodeXY(inner));
+        var (dx, dy, cos, sin) = (p2.X - p1.X, p2.Y - p1.Y, Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        var length = Math.Abs(dx * cos + dy * sin) >= Math.Abs(-dx * sin + dy * cos) ? f.A : f.B;
+        return ConcreteUnitWeight * beam.Width * beam.Height * Math.Max(Math.Sqrt(dx * dx + dy * dy) - length, 0) / 2;
+    }
+
     /// <summary>
     /// Barras da viga alavanca para os esforços da verificação VIGA_ALAVANCA_SECAO de <paramref name="check"/>: superior, inferior
     /// mínima, de pele acima de 60 cm e estribos na sapata e no vão. Vazia sem seção gravada, sem a verificação ou com a seção pequena demais.
@@ -144,7 +157,7 @@ public static partial class FoundationDesigner
     private static double LeverCoverage(Foundation f, IReadOnlyList<FoundationBars> top, double stirrup, LeverLoad load, double d, ConcreteDesignParameters concrete, double? below = null)
     {
         var side = AlongLever(f);
-        var gap = Math.Max(side.Length / 2 - side.Column / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY), 0);
+        var gap = Math.Max(side.Rim - side.Column / 2, 0);
         var support = Math.Min(side.Column, load.Support) / 2;
         var (from, near, far) = (gap + side.Column, load.Inner - support, load.Inner + support - f.Cover);
         var layers = top.Select(b =>
@@ -174,7 +187,7 @@ public static partial class FoundationDesigner
     /// </summary>
     private static (IReadOnlyList<FoundationBars> Bars, double Steel)? CutTop(Foundation f, AdoptedBars top, double stirrup, LeverLoad load, double d, ConcreteDesignParameters concrete)
     {
-        bool Covers(IReadOnlyList<FoundationBars> bars) => LeverCoverage(f, bars, stirrup, load, d, concrete) <= 1 + 1e-9;
+        bool Covers(IReadOnlyList<FoundationBars> bars) => LeverCoverage(f, bars, stirrup, load, d, concrete) <= 1; // sem tolerância e com o comprimento gravado: a verificação também
         FoundationBars whole = new(LeverPositions.Top, top.Diameter, top.Count);
         if (!Covers([whole]))
             return null;
@@ -182,7 +195,7 @@ public static partial class FoundationDesigner
         var limit = 0.9 * best.Steel;
         for (var n = 2; n < top.Count; n++)
         {
-            FoundationBars[] Cut(double length) => [whole with { Count = n }, new(LeverPositions.TopShort, top.Diameter, top.Count - n) { Length = length }];
+            FoundationBars[] Cut(double length) => [whole with { Count = n }, new(LeverPositions.TopShort, top.Diameter, top.Count - n) { Length = Math.Round(length, 2) }];
             // Comprimentos de 5 em 5 cm; a barra mais comprida cobre mais, e a busca é por bisseção.
             var (low, high) = (0, (int)Math.Floor(load.Inner / 0.05));
             if (!Covers(Cut(high * 0.05)))
@@ -205,11 +218,25 @@ public static partial class FoundationDesigner
     private static List<FoundationBars> TopBars(Foundation f) => [.. (f.Bars ?? []).Where(b => b.Position.Trim() is var p
         && (p.Equals(LeverPositions.Top, StringComparison.OrdinalIgnoreCase) || p.Equals(LeverPositions.TopShort, StringComparison.OrdinalIgnoreCase)))];
 
-    // Lado da sapata e do pilar na direção da viga alavanca, que é a do deslocamento do centro.
-    internal static (double Length, double Column) AlongLever(Foundation f)
+    // Lado da sapata e do pilar na direção da viga alavanca, que é a do deslocamento do centro, e a distância da borda na divisa ao nó.
+    internal static (double Length, double Column, double Rim) AlongLever(Foundation f)
     {
         var (oa, ob) = OffsetAxes(f);
-        return Math.Abs(oa) >= Math.Abs(ob) ? (f.A, f.Columns[0].Ap) : (f.B, f.Columns[0].Bp);
+        var (c, alongA) = (f.Columns[0], Math.Abs(oa) >= Math.Abs(ob));
+        var length = alongA ? f.A : f.B;
+        var rim = length / 2 - Math.Sqrt(oa * oa + ob * ob);
+        return (length, c.Equal is { } q ? Math.Min(alongA ? q.Ap : q.Bp, 2 * rim) : alongA ? c.Ap : c.Bp, rim);
+    }
+
+    /// <summary>Do nó à face do pilar do lado da divisa (m), ou à face de dentro com <paramref name="inner"/>.</summary>
+    public static double OuterReach(Foundation f, FoundationColumn column, bool inner = false)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(column);
+        var (oa, ob) = OffsetAxes(f);
+        var alongA = Math.Abs(oa) >= Math.Abs(ob);
+        var ends = column.Ends(alongA);
+        return (alongA ? oa : ob) >= 0 != inner ? -ends.From : ends.To;
     }
 
     /// <summary>

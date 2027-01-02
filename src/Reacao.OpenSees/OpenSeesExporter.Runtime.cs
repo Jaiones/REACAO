@@ -69,8 +69,10 @@ def _equilibrio(transformacao, carga, soltos):
     # Equilíbrio com a carga inteira. Devolve as barras de um só sentido frouxas; as dos pares com as duas frouxas ficam no ESTADO com
     # metade da rigidez nos dois sentidos, como no Reação, e o equilíbrio é refeito até o conjunto delas não mudar. Com pares, a primeira
     # volta é a do Reação, com todas ligadas: há casos com dois equilíbrios, um com o par pela metade e outro com uma só trabalhando.
+    # A casca de base de um só sentido descola quando o deslocamento médio dos nós se afasta da base, a mesma regra do Reação.
     metade = None if PARES and UNILATERAIS else set()
-    for _ in range(20):
+    DESCOLADAS.clear()
+    for _ in range(60):
         ESTADO.clear()
         ESTADO.update({b: 1.0 for b in UNILATERAIS} if metade is None else {b: 0.5 for b in metade})
         modelo(transformacao, None, soltos)
@@ -97,10 +99,13 @@ def _equilibrio(transformacao, carga, soltos):
         normais = {b: sentido * float((ops.eleResponse(t, 'axialForce') or ops.eleResponse(t, 'basicForce'))[0]) for b, (t, sentido) in UNILATERAIS.items()}
         frouxas = {b for b, n in normais.items() if n <= 0}
         novas = {b for par in PARES if set(par) <= frouxas for b in par}
-        if novas == metade:
+        longe = {c for c, (nos, normal) in BASES.items() if sum(ops.nodeDisp(n, g + 1) * normal[g] for n in nos for g in range(3)) > 0}
+        if novas == metade and longe == DESCOLADAS:
             return frouxas
         metade = novas
-    raise RuntimeError('o estado das barras de um só sentido ficou alternando')
+        DESCOLADAS.clear()
+        DESCOLADAS.update(longe)
+    raise RuntimeError('o estado das barras ou da base de um só sentido ficou alternando')
 
 
 def _estatica(indice, nome, segunda_ordem, carga, soltos):
@@ -426,7 +431,7 @@ def _flambagem(indice, nome, modos, carga, soltos):
     # Rigidez do mesmo modelo ('PDeltaNL': transformação P-Delta e, nas barras contínuas, elemento com P-δ) com a carga
     # vezes 0, +1 e −1. A parte ímpar, (T(+1) − T(−1))/2, é a rigidez geométrica dos esforços normais da 1ª ordem; os
     # termos dos deslocamentos antes da flambagem, pares na carga, se cancelam, como na flambagem linear do Reação.
-    if UNILATERAIS:
+    if UNILATERAIS or BASES:
         # A barra que trabalha na 1ª ordem fica com a rigidez toda nos dois sentidos, e a frouxa sai.
         frouxas = _equilibrio('Linear', carga, soltos)
         for b in UNILATERAIS:
@@ -459,6 +464,7 @@ def _executa():
     resultado = {'formato': 2, 'motor': _versoes(), 'analises': []}
     for indice, analise in enumerate(ANALISES):
         ESTADO.clear()
+        DESCOLADAS.clear()
         try:
             resultado['analises'].append(analise())
         except Exception as erro:  # o erro de uma análise não derruba as outras
@@ -680,9 +686,10 @@ proc coleta {indice {fator ""} {deformada 0}} {
 
 # Equilíbrio com a carga inteira; devolve as barras de um só sentido frouxas (ver _equilibrio no script Python).
 proc equilibrio {transformacao carga soltos} {
-    global TOLERANCIA RESTRICOES ESTADO UNILATERAIS PARES
+    global TOLERANCIA RESTRICOES ESTADO UNILATERAIS PARES BASES DESCOLADAS
+    set DESCOLADAS {}
     set metade [expr {[llength $PARES] && [dict size $UNILATERAIS] ? "todas" : ""}]
-    for {set volta 0} {$volta < 20} {incr volta} {
+    for {set volta 0} {$volta < 60} {incr volta} {
         set ESTADO [dict create]
         if {$metade eq "todas"} {
             foreach b [dict keys $UNILATERAIS] { dict set ESTADO $b 1.0 }
@@ -719,10 +726,18 @@ proc equilibrio {transformacao carga soltos} {
             if {$a in $frouxas && $b in $frouxas} { lappend novas $a $b }
         }
         set novas [lsort -integer -unique $novas]
-        if {$novas eq $metade} { return $frouxas }
+        set longe {}
+        dict for {c dados} $BASES {
+            lassign $dados nos normal
+            set w 0.0
+            foreach n $nos { foreach g {1 2 3} z $normal { set w [expr {$w + [nodeDisp $n $g] * $z}] } }
+            if {$w > 0} { lappend longe $c }
+        }
+        if {$novas eq $metade && $longe eq $DESCOLADAS} { return $frouxas }
         set metade $novas
+        set DESCOLADAS $longe
     }
-    error "o estado das barras de um só sentido ficou alternando"
+    error "o estado das barras ou da base de um só sentido ficou alternando"
 }
 
 proc estatica {indice nome segunda_ordem carga soltos} {
@@ -1031,9 +1046,9 @@ proc geometrica_cascas {n} {
 }
 
 proc flambagem {indice nome modos carga soltos} {
-    global PRECISAO_REDUZIDA ESTADO UNILATERAIS
+    global PRECISAO_REDUZIDA ESTADO UNILATERAIS BASES
     set PRECISAO_REDUZIDA 0
-    if {[dict size $UNILATERAIS] > 0} {
+    if {[dict size $UNILATERAIS] > 0 || [dict size $BASES] > 0} {
         set frouxas [equilibrio Linear $carga $soltos]
         foreach b [dict keys $UNILATERAIS] { if {![dict exists $ESTADO $b]} { dict set ESTADO $b [expr {$b in $frouxas ? 0.0 : 1.0}] } }
     }
@@ -1080,6 +1095,7 @@ proc executa {} {
     set indice 0
     foreach analise $ANALISES {
         set ::ESTADO [dict create]
+        set ::DESCOLADAS {}
         if {[catch {{*}$analise} r]} {
             lappend resultados "{\"indice\": $indice, \"ok\": false, \"erro\": [texto_json $r]}"
         } else {

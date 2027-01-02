@@ -53,6 +53,8 @@
   "slab.type.PrecastJoist": "precast joist",
   "slab.punching.Capital": "drop panel",
   "slab.punching.Openings": "openings",
+  "slab.punching.Band": "wide band beam",
+  "slab.punching.BandTied": "wide band beam, with its stirrups (τRd3)",
   "concrete.status.other": "Slabs, punching and foundations: {0} to review (Element status tab).",
   "slab.status.punching": "Punching: the strut at the column face fails",
   "slab.status.punchingSteel": "Punching: needs reinforcement",
@@ -65,6 +67,8 @@
   "slab.status.solidShear": "Slab shear without stirrups (19.4.1)",
   "slab.status.plankContact": "Plank to topping interface (NBR 9062, 6.3.3)",
   "slab.status.flange": "The flange fails in bending between the ribs (13.2.4.2): thicken the topping or reduce the rib spacing.",
+  "slab.status.flangePunching": "The flange fails in punching under the point load, taken on 5 × 5 cm (19.5): thicken the topping or add a solid region or a beam there.",
+  "slab.status.flangeShear": "The flange fails in shear next to the rib, under the wall (19.4.1): thicken the topping or put a beam or rib under it.",
   "slab.status.shear": "Rib shear fails.",
   "slab.status.deflection": "Deflection above the limit.",
   "slab.status.crack": "Crack width above the limit."

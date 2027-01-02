@@ -187,10 +187,12 @@ public static partial class OpenSeesExporter
     /// </summary>
     private const int ReacaoFoundationSegments = 32;
 
-    /// <param name="Springs">Molas da base elástica: uma por par de nós (i ≤ j), na ordem de <see cref="ShellPairs"/>; vazio sem base.</param>
+    /// <param name="Springs">Molas da base elástica: uma por par de nós (i ≤ j), na ordem de <see cref="PairsOf"/>; vazio sem base.</param>
     private sealed record ShellPlan(ShellElement Shell, int Tag, int Section, int[] Springs);
 
     private static readonly (int I, int J)[] ShellPairs = { (0, 0), (1, 1), (2, 2), (3, 3), (0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3) };
+
+    private static (int I, int J)[] PairsOf(ShellElement s) => ShellPairs.Where(p => p.J < s.Nodes.Count).ToArray();
 
     private sealed record SolidPlan(SolidElement Solid, int Tag, int Material);
 
@@ -1076,7 +1078,9 @@ public static partial class OpenSeesExporter
         /// Nó no fim do trecho rígido, preso ao nó do modelo por rigidLink; nulo sem trecho. O rigidLink é linear e não tem
         /// o momento do esforço normal no braço do trecho: na 2ª ordem e na flambagem, a parte do trecho ao longo da barra
         /// (a que tem rigidez geométrica no Reação, <c>MemberMatrices.LinkGeometric</c>) vai por um elemento com a transformação
-        /// PDelta e 10⁶ vezes a rigidez da barra; a parte transversal segue no rigidLink.
+        /// PDelta e 10⁶ vezes a rigidez da barra; a parte transversal segue no rigidLink. Trecho de até 1/50 da altura da seção
+        /// fica todo no rigidLink: o momento que falta é desprezível, e a rigidez transversal do elemento, com 1/ℓ³, tirava a
+        /// precisão do sistema inteiro (com ℓ = 0,14 mm, a 2ª ordem de um prédio divergia).
         /// </summary>
         private int? OffsetNode(Member m, Node node, Vector3 offset, MemberPlan? plan = null)
         {
@@ -1112,7 +1116,9 @@ public static partial class OpenSeesExporter
                 }, text, when);
             }
 
-            var large = plan is not null && _analyses.Any(a => a is LargeDisplacementRequest);
+            var shortest = plan is null ? 0.0 : Math.Sqrt(12 * Math.Max(plan.Iy, plan.Iz) / plan.A) / 50;
+            var reach = Math.Sqrt(offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z);
+            var large = plan is not null && reach > shortest && _analyses.Any(a => a is LargeDisplacementRequest);
             if (large)
             {
                 // Grandes deslocamentos: o rigidLink é linear e a transformação corrotacional do OpenSees 3.8 não leva em
@@ -1120,10 +1126,10 @@ public static partial class OpenSeesExporter
                 var whole = _nextElementTag++;
                 var side = Math.Abs(offset.Z) <= Math.Min(Math.Abs(offset.X), Math.Abs(offset.Y)) ? (0.0, 0.0, 1.0) : Math.Abs(offset.Y) <= Math.Abs(offset.X) ? (0.0, 1.0, 0.0) : (1.0, 0.0, 0.0);
                 _constraints.Add(new Cmd("geomTransf", new[] { S("Corotational"), I(whole), D(side.Item1), D(side.Item2), D(side.Item3) }, When: Corotational));
-                _constraints.Add(Rigid(plan!, _nodeTag[node.Id], whole, Math.Sqrt(offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z), note, Corotational));
+                _constraints.Add(Rigid(plan!, _nodeTag[node.Id], whole, reach, note, Corotational));
             }
 
-            if (plan is not { } p || !HasGeometricStiffness || inward <= 1e-9 * m.Length)
+            if (plan is not { } p || !HasGeometricStiffness || inward <= Math.Max(1e-9 * m.Length, shortest))
             {
                 _constraints.Add(Link(tag, note, large ? NotCorotational : null));
                 return tag;
@@ -1218,19 +1224,14 @@ public static partial class OpenSeesExporter
                     Block("casca triangular com torção reduzida", "No triângulo do Reação o fator de torção quase não vale (aviso NERVURADA_EM_TRIANGULOS) e no do OpenSees vale: a diferença seria do elemento.", me);
                 }
 
-                if (s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both)
-                {
-                    Block("casca sobre base elástica de um só sentido", "O Reação descola o elemento inteiro pelo deslocamento médio; a ponte exporta só a base que age nos dois sentidos.", me);
-                }
-
                 if (s.ThinPlate)
                 {
                     Block("casca de placa fina (Kirchhoff)", "Os elementos de placa fina do OpenSees (ShellDKGQ, ShellDKGT) têm outra membrana; a ponte exporta só a casca de Mindlin.", me);
                 }
 
-                if (s.IsTriangle && (_analyses.Any(a => a is BucklingRequest) || s.FoundationModulus > 0))
+                if (s.IsTriangle && _analyses.Any(a => a is BucklingRequest))
                 {
-                    Block("casca triangular na flambagem ou sobre base elástica", "A rigidez geométrica e a base que a ponte monta são do quadrilátero; o triângulo (ASDShellT3) passa nas outras análises.", me);
+                    Block("casca triangular na flambagem", "A rigidez geométrica que a ponte monta é do quadrilátero; o triângulo (ASDShellT3) passa nas outras análises.", me);
                 }
 
                 if (BlockCount != before)
@@ -1254,7 +1255,7 @@ public static partial class OpenSeesExporter
                 var springs = Array.Empty<int>();
                 if (s.FoundationModulus > 0)
                 {
-                    springs = ShellPairs.Select(_ => _nextElementTag++).ToArray();
+                    springs = PairsOf(s).Select(_ => _nextElementTag++).ToArray();
                     foreach (var n in s.Nodes.Where(n => !_shellGround.ContainsKey(n.Id)))
                     {
                         _shellGround[n.Id] = _nextNodeTag++;
