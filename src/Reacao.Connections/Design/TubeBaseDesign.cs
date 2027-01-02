@@ -298,7 +298,7 @@ public static class TubeBaseDesign
     }
 
     /// <summary>
-    /// O primeiro degrau que passa, com filete de 6 mm e, se nenhum passar, de 8, 10 e 12 mm; se nem assim, o de menor
+    /// O primeiro degrau que passa, com filete de 6 mm e, se nenhum passar, de 8 a 16 mm; se nem assim, o de menor
     /// aproveitamento.
     /// </summary>
     public static TubeBaseLayout Size(BraceSection s, BaseForces f)
@@ -306,7 +306,7 @@ public static class TubeBaseDesign
         ArgumentNullException.ThrowIfNull(f);
         TubeBaseLayout? best = null;
         var lowest = double.MaxValue;
-        foreach (var l in new[] { 0.006, 0.008, 0.010, 0.012 }.SelectMany(leg => Ladder(s, weldLeg: leg)))
+        foreach (var l in new[] { 0.006, 0.008, 0.010, 0.012, 0.014, 0.016 }.SelectMany(leg => Ladder(s, weldLeg: leg)))
         {
             var v = Check(s, l, f).Verdict!;
             if (v.Ok)

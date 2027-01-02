@@ -163,4 +163,15 @@ public class TubeColumnBeamTests
         Assert.Equal(30 / (0.6 * 345e3 * h * t / 1.10), trail.All().Single(s => s.Title == $"Cisalhamento local da {what}").Verdict!.Utilization, 1e-3);
         Assert.Equal(tp / (t * fu / (250e3 * 1.35)), trail.All().Single(s => s.Title == $"Punção da {what} pela chapa").Verdict!.Utilization, 1e-3);
     }
+
+    [Fact]
+    public void Base_engastada_de_tubo_usa_filete_de_ate_16_mm()
+    {
+        // Com 12 mm a solda chegava a 1,0x do momento do pé do pilar e a base ficava sem tipo.
+        var s = BracingDesign.Section(Model(Round, true, Square, EndConnection.Pinned, 0).Members.First())!;
+        var f = new BaseForces("ELU1", 150, 0, 40, [new("ELU1", -150, 85, 0)]);
+        var l = TubeBaseDesign.Size(s, f);
+        Assert.InRange(l.WeldLeg, 0.0121, 0.0161);
+        Assert.True(TubeBaseDesign.Check(s, l, f).Verdict!.Ok);
+    }
 }
