@@ -2419,7 +2419,7 @@ public static partial class BracingTemplates
                 && here.Where(m => m.Design?.Role != MemberRole.Purlin && !existing.Contains((node.Id, m.Id))).ToList() is { Count: >= 2 } corner
                 && corner.All(m => BracingDesign.Section(m) is { Tube: true } && !Continues(m, node.Id, model)))
             {
-                var chordEnd = corner.OrderBy(m => Math.Abs(Direction(m, node.Id).Z)).ThenByDescending(m => BracingDesign.Section(m)!.Width).First();
+                var chordEnd = corner.OrderBy(m => Math.Abs(Direction(m, node.Id).Z)).ThenByDescending(m => BracingDesign.Section(m)!.Width).ThenByDescending(m => BracingDesign.Section(m)!.Thickness).First();
                 var cs = BracingDesign.Section(chordEnd)!;
                 var webs = corner.Where(m => m != chordEnd).ToList();
                 if (webs.All(w => Weldable(chordEnd, w, node.Id) && Angle(w, chordEnd, node.Id) >= 30 * Math.PI / 180))

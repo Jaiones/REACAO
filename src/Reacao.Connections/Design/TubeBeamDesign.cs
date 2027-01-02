@@ -18,10 +18,14 @@ public static class TubeBeamDesign
 {
     private const string Prefix = "ligacao.viga-de-tubo";
 
-    /// <summary>A barra leva carga de viga: pelo uso, ou porque a cortante passa da normal. Na treliça o momento da ponta é secundário (EN 1993-1-8, 5.1.5).</summary>
+    /// <summary>
+    /// A barra leva carga de viga: pelo uso, ou, sem uso marcado, porque a cortante passa da normal. Na alma de treliça o momento da ponta
+    /// é secundário (EN 1993-1-8, 5.1.5); no montante de pórtico transversal, quem confere o momento do canto é a viga que chega no mesmo nó.
+    /// </summary>
     internal static bool Applies(IDesignForces forces, Member brace, int node) =>
         brace.Design?.Role is MemberRole.Beam or MemberRole.Column
-        || Ends(forces, brace, node).Select(e => (V: Math.Sqrt(e.F.Vy * e.F.Vy + e.F.Vz * e.F.Vz), N: Math.Abs(e.F.N))).DefaultIfEmpty().MaxBy(e => e.V) is var w && w.V > 0.5 && w.V > w.N;
+        || brace.Design?.Role != MemberRole.Brace
+            && Ends(forces, brace, node).Select(e => (V: Math.Sqrt(e.F.Vy * e.F.Vy + e.F.Vz * e.F.Vz), N: Math.Abs(e.F.N))).DefaultIfEmpty().MaxBy(e => e.V) is var w && w.V > 0.5 && w.V > w.N;
 
     private static IEnumerable<(string Name, SectionForces F)> Ends(IDesignForces forces, Member m, int node) =>
         forces.Combinations.Where(k => k.Ultimate).Select(k => (k.Name, S: forces.Stations(m.Id, k.Name))).Where(k => k.S.Count > 0)
@@ -142,11 +146,13 @@ public static class TubeBeamDesign
         return steps;
     }
 
-    /// <summary>A menor perna, a partir de <paramref name="least"/> (até 1,5·t), com que a solda da viga passa; a maior, se nenhuma.</summary>
+    /// <summary>A menor perna, a partir de <paramref name="least"/>, com que a solda da viga passa; se nenhuma, a primeira da lista que chega a 1,5·t, que já vale a parede da viga.</summary>
     internal static double WeldLeg(StructuralModel model, IDesignForces forces, Member chord, Member brace, int node, double least)
     {
         var (cs, s) = (BracingDesign.Section(chord)!, BracingDesign.Section(brace)!);
-        var legs = new[] { 0.004, 0.005, 0.006, 0.008, 0.010 }.Where(a => a >= least - 1e-9 && a <= Math.Max(least, 1.5 * s.Thickness) + 1e-9).ToList();
-        return legs.FirstOrDefault(a => Check(model, forces, chord, cs, brace, node, a, 0).All(x => x.Id != Prefix + ".solda" || x.Verdict!.Ok), legs[^1]);
+        double[] all = [0.004, 0.005, 0.006, 0.008, 0.010];
+        var most = Math.Max(least, all.Append(1.5 * s.Thickness).First(a => a >= 1.5 * s.Thickness - 1e-9));
+        var legs = all.Where(a => a >= least - 1e-9 && a <= most + 1e-9).Append(most).ToList();
+        return legs.FirstOrDefault(a => Check(model, forces, chord, cs, brace, node, a, 0).All(x => x.Id != Prefix + ".solda" || x.Verdict!.Ok), most);
     }
 }
