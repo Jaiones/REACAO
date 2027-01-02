@@ -238,6 +238,23 @@ public sealed class IfcStructurePreSizeTests
         Assert.Equal(2, ops.Count);
         Assert.Equal(ops[0].Secao, ops[1].Secao);
     }
+    /// <summary>
+    /// Arranque de 1,20 m (do bloco ao baldrame, como no Esplanades) parte de 25 × 40, e o lance de 3 m de cima segue pela carga:
+    /// o arranque rígido atrai o momento do pórtico e o 20 × 20 saía com barras que não ancoravam no topo (medido no Esplanades).
+    /// </summary>
+    [Fact]
+    public void Short_starter_column_starts_at_25_by_40()
+    {
+        IfcProposedColumn[] columns = [new("B", 0, 0, -1.2, 0), new("T", 0, 0, 0, 3), new("B", 5, 0, -1.2, 0), new("T", 5, 0, 0, 3)];
+        IfcProposedBeam[] beams = [new("B", 0, 0, 5, 0, 0, 0.2), new("T", 0, 0, 5, 0, 3, 0.2)];
+        var ops = IfcStructureProposal.Build(ModelDocument.Empty(), new IfcStructureLayout(columns, beams, [], []), IfcStructureChoice.Concrete, preSize: true)
+            .Operations.OfType<AddMemberOp>().Where(o => o.Funcao == "pilar").ToList();
+        static int[] Sides(AddMemberOp o) => [.. o.Secao!["Ret ".Length..].Split('x').Select(int.Parse).Order()];
+        var starters = ops.Where(o => Math.Abs(Math.Min(o.Zi, o.Zf) + 1.2) < 1e-9).ToList();
+        Assert.Equal(2, starters.Count);
+        Assert.All(starters, o => Assert.True(Sides(o)[0] >= 25 && Sides(o)[1] >= 40, o.Secao));
+        Assert.Contains(ops, o => Math.Abs(Math.Min(o.Zi, o.Zf)) < 1e-9 && Sides(o)[1] < 40);
+    }
 
     /// <summary>
     /// Último pavimento com pilar no batente a 0,9 m do canto (Esplanades): a ancoragem das barras dos pilares que terminam ali
