@@ -458,9 +458,9 @@ public sealed class TimberMemberDesigner : IMemberDesigner
             notes.Add(new(CriteriaIssueKind.Note, "ESFORCOS_DE_1A_ORDEM", "Esforços de análise linear (1ª ordem): confira a estabilidade global e, se a estrutura for deslocável, calcule com o botão P-Delta da aba Análise."));
         var deflection = Deflection(model, m, forces, criteria, length);
         if (deflection is null)
-            notes.Add(new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA", forces.Combinations.Any(c => !c.Ultimate)
-                ? "Flecha não verificada: sem limite de flecha nos critérios da barra (Tabela 21 como guia) ou sem a flecha da combinação de serviço."
-                : "Flecha não verificada: não há combinação de serviço (ELS) no cálculo.", Nbr7190.Ref("8.2")));
+            // Sem nenhuma combinação de serviço é pendência (SEM_SERVICO, como no concreto), não "atende" com nota.
+            notes.Add(forces.Combinations.Any(c => !c.Ultimate) ? new(CriteriaIssueKind.Note, "FLECHA_NAO_VERIFICADA",
+                "Flecha não verificada: sem limite de flecha nos critérios da barra (Tabela 21 como guia) ou sem a flecha da combinação de serviço.", Nbr7190.Ref("8.2")) : new(CriteriaIssueKind.Note, "SEM_SERVICO", "Flecha não verificada: não há combinação de serviço (ELS) no cálculo. Gere as combinações de serviço da NBR 8681 em Carregamentos > Combinações, ou escreva combinações à mão com nome começando por \"ELS\".", Nbr7190.Ref("8.2")));
         if (deflection is not null)
         {
             checks.Add(deflection);

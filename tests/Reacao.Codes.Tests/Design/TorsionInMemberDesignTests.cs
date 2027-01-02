@@ -196,6 +196,23 @@ public class TorsionInMemberDesignTests
     }
 
     [Fact]
+    public void Viga_sem_combinacao_de_servico_fica_pendente()
+    {
+        // Projeto real (02/01/2027) sem nenhuma combinação de serviço: a viga de aço saía "atende" só com nota; agora é
+        // pendência SEM_SERVICO, como no concreto (NBR 8800, Anexo B: a flecha é do estado-limite de serviço).
+        var w = ProfileCatalogs.Gerdau.TryFind("W 200 x 26,6", out var p) ? p : throw new InvalidOperationException();
+        var model = new StructuralModel();
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), w.ToCoreSection(), SteelGrades.MR250.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam, LateralBuckling = new() { Top = new() { UnbracedLength = 3 }, Bottom = new() { UnbracedLength = 3 } } },
+        });
+        var beam = Assert.Single(new SteelMemberDesigner().Check(model, new Forces([new(0, 0, 0, 1, 0, 0, 0), new(1.5, 0, 0, 0, 0, 1, 0)])));
+
+        Assert.DoesNotContain(beam.Notes, n => n.Id == "FLECHA_NAO_VERIFICADA");
+        Assert.Contains(beam.Notes, n => n.Id == "SEM_SERVICO" && PendingChecks.IsPending(n));
+    }
+
+    [Fact]
     public void Viga_sem_limite_de_flecha_avisa_que_a_flecha_nao_foi_verificada()
     {
         // Sem limite no critério a flecha não é inventada (o exemplo completo tem vigas sem limite): a barra recebe a nota,

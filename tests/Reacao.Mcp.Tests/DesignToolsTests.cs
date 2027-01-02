@@ -64,7 +64,7 @@ public sealed class DesignToolsTests
         var report = DesignTools.Checks(Save(Beam()));
 
         var row = Assert.Single(report.Barras);
-        Assert.Equal("atende", row.Situacao);
+        Assert.Equal("atende com pendência", row.Situacao); // só ELU: a flecha fica pendente (SEM_SERVICO)
         Assert.Equal("NBR 8800", row.Norma);
         Assert.Equal("ELU", row.Governa!.Combinacao);
         Assert.Null(row.Verificacoes);
