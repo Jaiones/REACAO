@@ -105,5 +105,18 @@ public sealed class SteelBuildingScreenTests : IDisposable
         static string[] Crane(Reacao.Editor.Document.ModelDocument m) => m.LoadGroups.Single(x => x.Name == "Ponte").CaseKeys
             .Select(k => m.LoadCases.Single(c => c.Key == k)).Select(c => c.Name + ":" + c.Loads.Count).ToArray();
         Assert.Equal(Crane(expected), Crane(d));
+        // Regime leve por padrão (L/750); o pesado grava L/1000 (NBR 8800:2024, Tabela B.1).
+        static double Vertical(Reacao.Editor.Document.ModelDocument m) => m.DesignCriteria.Single(c => c.Name == "Galpão · vigas de rolamento").Design.Deflection!.Total!.Ratio!.Value;
+        Assert.Equal(750, Vertical(d));
+        // Num arquivo novo: gerar de novo sobre o mesmo modelo mantém o critério já gravado.
+        using Shell other = new();
+        other.Vm.Registry.Run("file.new");
+        other.Vm.Registry.Run("model.generators");
+        g = other.Vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "shed");
+        g.ShedCrane = true;
+        g.CraneDuty = g.CraneDuties.Single(c => (GeneratorEdits.CraneDuty)c.Value == GeneratorEdits.CraneDuty.Heavy);
+        Assert.True(g.Generate());
+        Assert.Equal(1000, Vertical(other.Vm.Session.Document));
     }
 }

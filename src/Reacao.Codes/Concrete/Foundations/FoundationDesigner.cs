@@ -26,7 +26,7 @@ public sealed record FoundationLoad(string Combination, bool Ultimate, double N,
 
     /// <summary>
     /// Sapata de divisa: momento no pé do pilar (kN·m) e empuxo na base (kN, positivo para o pilar interno) do pórtico com a viga alavanca,
-    /// já somados em <see cref="Ha"/> e <see cref="Hb"/> e nos esforços do pilar. Nulo sem esse cálculo: vale a estimativa
+    /// já somados nos esforços do pilar. O empuxo fica na viga, que o leva à outra base, e não entra em <see cref="Ha"/> e <see cref="Hb"/>. Nulo sem esse cálculo: vale a estimativa
     /// de <see cref="AssociatedFootings.LeverFrame"/>.
     /// </summary>
     public (double Moment, double Thrust)? LeverFrame { get; init; }
@@ -557,10 +557,10 @@ public static partial class FoundationDesigner
             "Estacas a {0:0.##} m entre eixos, menos que {1:0.##} vezes o diâmetro ({2:0.##} m), o mínimo das configurações do concreto: afaste as estacas.", nearest, ratio, ratio * diameter));
     }
 
-    // shortcut: sem μ na fundação (formato 42), e no bloco sobre estacas, o deslizamento (NBR 6122) fica como nota; o esforço lateral nas estacas pede verificação própria.
+    // shortcut: sem μ na fundação (formato 42), e no bloco sobre estacas, o deslizamento (NBR 6122) fica como nota; o esforço lateral nas estacas só é calculado com a sondagem gravada.
     // O tombamento já aparece: TOMBAMENTO na sapata isolada; nas outras, resultante fora da base dá aproveitamento infinito.
     internal static MemberCheckResult WithSliding(MemberCheckResult r, IReadOnlyList<FoundationLoad> loads) =>
-        r.Notes.Any(n => n.Id == "DESLIZAMENTO") || r.Checks.Any(k => k.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
+        r.Notes.Any(n => n.Id is "DESLIZAMENTO" or "ESTACA_HORIZONTAL") || r.Checks.Any(k => k.Id is "DESLIZAMENTO" or "FLEXAO_ESTACA") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
             ? r
             : r with { Notes = [.. r.Notes, new(CriteriaIssueKind.Note, "DESLIZAMENTO",
                 $"Força horizontal na base (até {Math.Sqrt(h.Ha * h.Ha + h.Hb * h.Hb):0.##} kN em {h.Combination}): o deslizamento no solo e o esforço lateral nas estacas não foram verificados (NBR 6122).")] };
@@ -570,7 +570,7 @@ public static partial class FoundationDesigner
     /// Hb de cálculo, Nd já de cálculo (sem outro coeficiente), o peso da sapata e do aterro minorado por γm = 1,2 e a
     /// resistência do solo por γm = 1,4. Nulo sem força horizontal; base tracionada dá aproveitamento infinito.
     /// </summary>
-    internal static MemberCheck? Sliding(IReadOnlyList<FoundationLoad> loads, double weight, double mu, string axial = "força normal de cálculo", Func<FoundationLoad, double>? frame = null)
+    internal static MemberCheck? Sliding(IReadOnlyList<FoundationLoad> loads, double weight, double mu, string axial = "força normal de cálculo")
     {
         var pushed = loads.Where(l => l.Ultimate && Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).ToList();
         if (pushed.Count == 0)
@@ -582,7 +582,7 @@ public static partial class FoundationDesigner
             var u = resist > 0 ? h / resist : double.PositiveInfinity;
             return new MemberCheck("DESLIZAMENTO", "Deslizamento da base", Geotechnical with { Item = "6.2.1.1.2" }, l.Combination, 0, u,
                 Step("DESLIZAMENTO", "Deslizamento da base", "Hd ≤ μ·(Nd + W/1,2)/1,4", u,
-                    Sym("Hd", h, "kN", "força horizontal de cálculo"), Sym("H,alavanca", frame?.Invoke(l) is > 0 and var push ? push : double.NaN, "kN", "parte do Hd que vem do pórtico da viga alavanca com o pilar"), Sym("Nd", l.N, "kN", axial),
+                    Sym("Hd", h, "kN", "força horizontal de cálculo"), Sym("Nd", l.N, "kN", axial),
                     Sym("W", weight, "kN", "peso da sapata e do aterro"), Sym("μ", mu, "", "atrito base–solo"),
                     Sym("γm,peso", 1 / FavorableWeight, "", "minoração do peso favorável"), Sym("γm,solo", SoilResistanceFactor, "", "minoração da resistência do solo"),
                     Sym("Rd", resist, "kN", "resistência ao deslizamento")));

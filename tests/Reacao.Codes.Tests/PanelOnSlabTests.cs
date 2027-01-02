@@ -85,4 +85,19 @@ public class PanelOnSlabTests
         var r = LinearStaticAnalysis.Run(model.Model, model.Model.LoadCases[0]);
         Assert.Equal(48, r.Equilibrium.Reactions.Fz, 6);
     }
+
+    /// <summary>
+    /// Pano pequeno dentro da laje (base de uma caixa d'água de 1,3 × 1,3 m, malha de 0,5 m): os elementos com centro dentro
+    /// do pano somam outra área (1,0 m² ou 2,25 m²), e a força mudava com a malha. Vale a resultante q·A do pano:
+    /// 10 kN/m² · 1,69 m² = 16,9 kN, e nada fica fora do cálculo.
+    /// </summary>
+    [Fact]
+    public void Small_panel_inside_the_slab_keeps_its_resultant()
+    {
+        var footprint = new[] { new Vector3(2.1, 1.1, 3), new Vector3(3.4, 1.1, 3), new Vector3(3.4, 2.4, 3), new Vector3(2.1, 2.4, 3) };
+        var model = Build(new LoadPanel(1, footprint), new PanelLoad(1, -10));
+        Assert.Empty(model.LostLoads);
+        var r = LinearStaticAnalysis.Run(model.Model, model.Model.LoadCases[0]);
+        Assert.Equal(16.9, r.Equilibrium.Reactions.Fz, 6);
+    }
 }

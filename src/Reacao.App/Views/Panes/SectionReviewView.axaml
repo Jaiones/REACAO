@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:Reacao.App.ViewModels.Panes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Views.Panes.SectionReviewView"
+             x:DataType="p:SectionReviewViewModel"
+             Background="{DynamicResource R.Bg1}">
+  <!-- Conferência das seções da proposta: marcar as trocas e aplicar (um passo de desfazer). -->
+  <DockPanel Margin="12">
+    <TextBlock DockPanel.Dock="Top" Text="{l:Tr secreview.intro}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" />
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,10,0,0">
+      <Button x:Name="OkButton" Classes="accent" Content="{l:Tr secreview.apply}" IsEnabled="{Binding !IsBusy}" />
+      <Button x:Name="StopButton" Content="{l:Tr secreview.stop}" IsVisible="{Binding IsBusy}" />
+      <Button x:Name="CancelButton" Content="{l:Tr secreview.close}" />
+    </StackPanel>
+    <ProgressBar DockPanel.Dock="Bottom" IsIndeterminate="True" IsVisible="{Binding IsBusy}" Margin="0,8,0,0" />
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Message}" Classes="text2" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" />
+    <DataGrid ItemsSource="{Binding Rows}" x:CompileBindings="False" AutoGenerateColumns="False" CanUserReorderColumns="False"
+              GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24">
+      <DataGrid.Columns>
+        <DataGridTemplateColumn Header="" Width="32">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <CheckBox IsChecked="{Binding Include}" IsEnabled="{Binding CanInclude}" HorizontalAlignment="Center" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+        <DataGridTextColumn Header="{l:Tr secreview.col.member}" Binding="{Binding Name}" Width="*" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr secreview.col.before}" Binding="{Binding Before}" Width="*" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr secreview.col.after}" Binding="{Binding After}" Width="*" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr secreview.col.utilBefore}" Binding="{Binding UtilizationBefore}" Width="2*" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr secreview.col.utilAfter}" Binding="{Binding UtilizationAfter}" Width="2*" IsReadOnly="True" />
+        <DataGridTextColumn Header="{l:Tr secreview.col.status}" Binding="{Binding Status}" Width="2*" IsReadOnly="True" />
+      </DataGrid.Columns>
+    </DataGrid>
+  </DockPanel>
+</UserControl>

@@ -64,6 +64,30 @@ public class IfcStructureLayoutTests
     }
 
     /// <summary>
+    /// Duas salas encostadas com a parede do meio a 40 cm da ponta da outra (Esplanades: parede de 53 cm com a de 20 cm a 32 cm
+    /// do canto): os dois pilares deixavam entre eles um trecho de viga de 40 cm, viga-parede (ℓ/h &lt; 2, NBR 6118, 22.4.1) que
+    /// reprova. Viram um só, no encontro em T, e a viga do outro chega nele.
+    /// </summary>
+    [Fact]
+    public void Columns_closer_than_a_short_span_become_one()
+    {
+        var walls = new[] { (0.0, 0.0, 5.4, 0.0), (0, 0, 0, 4), (0, 4, 5, 4), (5, 0, 5, 4), (5.4, 0, 5.4, -4), (5.4, -4, 0, -4), (0, -4, 0, 0) }
+            .Select(w => new IfcPlanWall("Térreo", null, w.Item1, w.Item2, w.Item3, w.Item4, 0.2));
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], []) { Walls = [.. walls] };
+
+        var layout = IfcStructureLayout.Propose(plan);
+
+        var columns = layout.Columns.Select(c => (c.X, c.Y)).ToList();
+        Assert.All(columns, c => Assert.DoesNotContain(columns, o => o != c && double.Hypot(o.X - c.X, o.Y - c.Y) < 0.55));
+        Assert.Contains(columns, c => Math.Abs(c.X - 5) < 1e-6 && Math.Abs(c.Y) < 1e-6);
+        Assert.DoesNotContain(layout.Beams, b => b.Length < 0.55);
+        // a viga da parede de 4 m chega no pilar que ficou
+        Assert.Contains(layout.Beams, b => (Math.Abs(b.X1 - 5) < 1e-6 && Math.Abs(b.Y1) < 1e-6 && Math.Abs(b.Y2 + 4) < 1e-6)
+            || (Math.Abs(b.X2 - 5) < 1e-6 && Math.Abs(b.Y2) < 1e-6 && Math.Abs(b.Y1 + 4) < 1e-6));
+        Assert.Contains(layout.Warnings, w => w.Contains("viraram um só", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Prumada: o pavimento de cima repete a sala com as paredes 20 cm deslocadas e tem uma parede a mais no meio do pano.
     /// Os pilares vão para os de baixo; o pilar novo que cai sobre a viga de baixo vira aviso. Pano de 8 × 7 m avisa o vão.
     /// </summary>

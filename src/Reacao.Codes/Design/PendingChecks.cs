@@ -51,7 +51,7 @@ public static class PendingChecks
         "VIGA_ESTREITA", // viga com menos de 12 cm de largura (13.2.2)
         "PECA_SOLTA_ESTABILIDADE", // viga pré-moldada esbelta demais para o saque e a montagem sem travamento
         "INSTABILIDADE_LATERAL", // viga sem laje no modelo e larga de menos para o critério aproximado da 15.10
-        "MALHA_LAJE_GROSSA", // viga sob laje de triângulos ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
+        "MALHA_LAJE_GROSSA", // viga sob laje de triângulos acima de 0,5 m ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, sem as posições de cima gravadas
         "TIRANTE_DE_CIMA", // sapata com pilar tracionado, sem as barras de cima gravadas
         "VIGA_ALAVANCA_TRACAO", // viga alavanca com tração embaixo e sem a seção gravada: não verificada
@@ -66,7 +66,7 @@ public static class PendingChecks
         "SOBRECARGA_SEM_ALTERNANCIA", // viga contínua com sobrecarga alta em todos os vãos ao mesmo tempo (14.6.6.3)
         "VIGA_ROTULADA_NO_EIXO", // pilar com viga rotulada no eixo: o momento da reação excêntrica não está na conta
         "NO_ABRINDO", // canto de cobertura com momento que abre o nó: faltam as barras inclinadas
-        "VIGA_PARALELA_VIGOTA", // viga paralela a vigotas biapoiadas: o cálculo não leva a ela a parte da laje que a capa transmite
+        "VIGA_PARALELA_VIGOTA", // viga paralela a vigotas biapoiadas: laje fora do retângulo ou sem viga nas pontas das vigotas, em que o cálculo não leva a ela a parte da capa
         "COMPOSTA_PRESILHAS_DIMENSIONAMENTO", // coluna com presilhas: presilhas e ligações não dimensionadas
         "COMPOSTA_FLUXO_CISALHAMENTO", // composta com presilhas ou solda intermitente fletida no eixo de simetria
         "MADEIRA_LIGACAO_ESPACAMENTOS", // ligação por pinos sem espaçamentos e bordas da NBR 7190-1
@@ -137,7 +137,7 @@ public static class PendingChecks
             };
 
     /// <summary>
-    /// Viga de aço sob laje de malha grossa que não refina junto aos pilares (triângulos ou cascas à mão acima de 0,25 m):
+    /// Viga de aço sob laje de malha grossa (triângulos acima de 0,5 m ou cascas à mão acima de 0,25 m):
     /// a mesma pendência MALHA_LAJE_GROSSA da viga de concreto, porque parte da carga da laje desce direto no pilar e o
     /// momento e a cortante da viga saem abaixo do real (até 43% na cortante com 1 m).
     /// </summary>

@@ -773,6 +773,11 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             var u = d / len;
             var n = new Vector(-u.Y, u.X);
             ctx.DrawGeometry(rBrush, null, Poly([head, head - u * 9 + n * 4, head - u * 9 - n * 4]));
+            if (a.IsMoment) // momento do engaste: seta dupla, vetor pela regra da mão direita
+            {
+                var second = head - u * 8;
+                ctx.DrawGeometry(rBrush, null, Poly([second, second - u * 9 + n * 4, second - u * 9 - n * 4]));
+            }
         }
 
         var face = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);

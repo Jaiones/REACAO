@@ -110,6 +110,29 @@ public class SlabRebarsTests
         Assert.Equal(0.80, r.Bars.Single(b => b.Mark == "N4").Points[3].X, 9);
     }
 
+    /// <summary>
+    /// Só a faixa de y = 0 a 1 tem momento negativo longo (zera a 1,8 m do apoio; no resto, a 0,4 m): as barras dela vão a 1,8 + a_ℓ +
+    /// ℓb,mín, e as outras ficam na regra de 0,25·lx. Antes a faixa pior esticava a borda inteira.
+    /// </summary>
+    [Fact]
+    public void Only_the_bars_of_the_long_negative_strip_are_long()
+    {
+        var model = new StructuralModel();
+        model.SetPlate(Slab(1, 0, 4));
+        model.SetPlate(Slab(2, 4, 8));
+        model.SlabReinforcements = [.. new[] { 1, 2 }.Select(i => new SlabReinforcement(i) { TopX = new SlabBars(0.008, 0.20) })];
+        var moments = (from k in Enumerable.Range(0, 16) from j in Enumerable.Range(0, 10) let x = 0.25 + 0.5 * k let y = 0.25 + 0.5 * j
+            select new SlabMoment(new Vector3(x, y, 3), -10 + 10 * Math.Abs(x - 4) / (y < 1 ? 1.8 : 0.4), 0)).ToList();
+        var bars = ConcreteMemberDesigner.SlabRebars(model, 1, moments: moments)!.Bars.Where(b => b.Mark.StartsWith("N3", StringComparison.Ordinal)).OrderBy(b => b.Points[0].Y).ToList();
+        Assert.Equal(2, bars.Count);
+        Assert.InRange(bars[0].Points.Max(p => p.X) - 4, 1.8 + 0.10, 1.8 + 0.5);
+        Assert.Equal(1.0, bars[1].Points.Max(p => p.X) - 4, 9);
+        // Até a faixa vizinha (centro em y = 1,25) vale a longa; nenhuma barra some na divisão.
+        Assert.InRange(bars[0].Points[0].Y + (bars[0].Count - 1) * 0.20, 1.05, 1.25);
+        Assert.Equal(bars[0].Points[0].Y + bars[0].Count * 0.20, bars[1].Points[0].Y, 9);
+        Assert.InRange(bars[1].Points[0].Y + (bars[1].Count - 1) * 0.20, 4.7, 5.0);
+    }
+
     [Fact]
     public void Negative_stops_at_the_outer_edges_of_the_two_slabs()
     {

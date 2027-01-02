@@ -22,7 +22,7 @@ public enum ModelSpace
 public sealed class StructuralModel
 {
     private readonly Dictionary<int, Node> _nodes = new();
-    private readonly Dictionary<int, Member> _members = new();
+    private Dictionary<int, Member> _members = new();
     private readonly Dictionary<int, Support> _supports = new();
     private readonly List<LoadCase> _loadCases = new();
     private readonly Dictionary<int, SolidElement> _solids = new();
@@ -82,6 +82,18 @@ public sealed class StructuralModel
     {
         var copy = (StructuralModel)MemberwiseClone();
         copy.Connections = connections;
+        return copy;
+    }
+
+    /// <summary>
+    /// Cópia rasa com a barra de mesmo número trocada e sem a armadura gravada dela, para verificar outra seção sem gravá-la.
+    /// O resto são os mesmos objetos, inclusive as cargas, que seguem na barra original: não edite a cópia.
+    /// </summary>
+    public StructuralModel WithMember(Member member)
+    {
+        var copy = (StructuralModel)MemberwiseClone();
+        copy._members = new(_members) { [member.Id] = member };
+        copy.Reinforcements = [.. Reinforcements.Where(r => r.Member != member.Id)];
         return copy;
     }
 

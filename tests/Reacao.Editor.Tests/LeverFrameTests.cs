@@ -59,14 +59,19 @@ public sealed class LeverFrameTests
 
         Assert.InRange(Math.Abs(split.ForcesAt(1, "ELU", 0)!.My) + Math.Abs(split.ForcesAt(1, "ELU", 0)!.Mz), 3, 60);
         var (foundation, state) = (split.Set.Model!.Foundations[0], split.Set.States.Single(s => s.Name == "ELU").State!);
-        var r = FoundationChecks.Reaction(split.Set, state, "ELU", 1);
-        var expected = whole.Set.States.Single(s => s.Name == "ELU").State!.Reaction(7);
-        Assert.Equal(expected.Fx, r.Fx, 0.02);
-        Assert.Equal(expected.Fy, r.Fy, 0.02);
-        // O empuxo do quadro é a diferença para a reação da análise, no sentido do pilar interno.
-        var push = FoundationChecks.LeverFrame(split.Set, foundation, "ELU")!.Value.Thrust;
-        var raw = state.Reaction(1);
-        Assert.Equal((raw.Fx - r.Fx) * dx + (raw.Fy - r.Fy) * dy, push, 1e-6);
+        // No modelo com a viga, o apoio do centro da sapata segura o empuxo; nas cargas das fundações ele fica na viga, entre as duas bases.
+        (double X, double Y, double Z) Whole(int node) => whole.Set.States.Single(s => s.Name == "ELU").State!.Reaction(node) is var q ? (q.Fx, q.Fy, q.Fz) : default;
+        double Push(int i) => FoundationChecks.LeverFrame(split.Set, split.Set.Model!.Foundations[i], "ELU")!.Value.Thrust;
+        // Viga 1 no sentido +d até o pilar interno, viga 2 no sentido −d.
+        foreach (var (node, same, along) in new[] { (1, 7, Push(0)), (2, 8, -Push(1)), (3, 3, Push(1) - Push(0)) })
+        {
+            var (r, expected) = (FoundationChecks.Reaction(split.Set, state, "ELU", node), Whole(same));
+            Assert.Equal(expected.X + along * dx, r.Fx, 0.02);
+            Assert.Equal(expected.Y + along * dy, r.Fy, 0.02);
+        }
+
+        // Com o empuxo fora do solo, sobra na divisa a horizontal da análise mais a parcela da outra alavanca.
+        Assert.True(Push(0) > 1 && Push(1) > 1);
         // A viga mudada depois do cálculo não aproveita o quadro antigo.
         Assert.Null(FoundationChecks.LeverFrame(split.Set, foundation with { LeverBeam = new(0.30, 0.60) }, "ELU"));
     }

@@ -23,8 +23,8 @@ public sealed record ConcreteDesignParameters
 
     public double FckMPa { get; }
 
-    /// <summary>γc da combinação (Tabela 12.1).</summary>
-    public double GammaC { get; }
+    /// <summary>γc da combinação (Tabela 12.1); na estaca moldada no local, o da NBR 6122:2019, Tabela 4.</summary>
+    public double GammaC { get; init; }
 
     /// <summary>fck em kN/m².</summary>
     public double Fck => FckMPa * MPa;

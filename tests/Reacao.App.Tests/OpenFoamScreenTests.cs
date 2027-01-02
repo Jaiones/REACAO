@@ -59,7 +59,9 @@ public sealed class OpenFoamScreenTests : IDisposable
             EndTimes.Add(OpenFoamRunner.EndTime(foamCase));
             // Resíduo do solver como o runner informa: duas iterações, para o gráfico.
             progress?.Report(new OpenFoamProgress(foamCase.Solver, 0.5, "x") { Residuals = [(1, 1.0), (250, 0.01)] });
-            var cps = foamCase.Panels.Select(p => new PanelPressureCoefficient(p, foamCase.Direction, p == 1 ? 0.77 : -0.4, 0.01)).ToList();
+            // Sem os vizinhos (pasta "_sem"), o pano 2 perde o abrigo e a sucção sobe.
+            var bare = directory.EndsWith("_sem", StringComparison.Ordinal);
+            var cps = foamCase.Panels.Select(p => new PanelPressureCoefficient(p, foamCase.Direction, p == 1 ? 0.77 : p == 2 && bare ? -0.9 : -0.4, 0.01)).ToList();
             var stable = AllStable || foamCase.Direction == 0;
             return Task.FromResult(new OpenFoamRun(cps, stable, stable ? ["média"] : Unstable));
         }
@@ -223,7 +225,9 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.All(f.Results, r => Assert.Matches(@"^[+-]\d,\d\d$", r.Ce));
         // O falso dá −0,40 em todo pano menos o 1; a cobertura do galpão a 90° tem Ce de sucção maior que isso na tabela.
         Assert.Contains(f.Results, r => r.BelowTable);
-        Assert.DoesNotContain(f.Results, r => r.BelowTable && r.Cp.StartsWith('+'));
+        // Sinal trocado também marca: o pano 3 (barlavento a 0°, Ce +0,70) com −0,40 perde a pressão da tabela.
+        Assert.Contains(f.Results, r => r.BelowTable && r.Panel == 3 && r.Direction == "0°");
+        Assert.DoesNotContain(f.Results, r => r.BelowTable && r.Cp == r.Ce);
     }
 
     /// <summary>Só 0° foi ao túnel: 90° segue com os casos da tabela, em vez de o vento dessa direção sumir.</summary>
@@ -279,6 +283,10 @@ public sealed class OpenFoamScreenTests : IDisposable
 
         f.CaseFolder = _dir;
         f.Path = "/opt/of";
+        Assert.True(f.CloseGaps); // fresta achada: a caixa já vem marcada
+        Assert.Equal("", f.FreeWarning); // fechada a fresta, a casca fecha
+        f.CloseGaps = false;
+        Assert.StartsWith("Panos soltos no túnel", f.FreeWarning, StringComparison.Ordinal);
         f.CloseGaps = true;
         await f.RunCommand.ExecuteAsync(null);
 
@@ -286,6 +294,38 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.All(tunnel, t => Assert.StartsWith("Frestas fechadas só na geometria do túnel", t.Messages![0], StringComparison.Ordinal));
         Assert.Contains("0°: Frestas fechadas", f.Messages);
         Assert.Equal(0.25, _s.Vm.Session.Document.LoadPanels[5].Outline[0].Y, 12);
+    }
+
+    /// <summary>
+    /// Com vizinho no arquivo, a caixa "Rodar também sem os vizinhos" aparece ligada: cada direção roda duas vezes e o
+    /// pano que perde o abrigo (pano 2, −0,9 sem o vizinho contra −0,4) fica com a carga maior, com a mensagem.
+    /// </summary>
+    [Fact]
+    public async Task Neighbours_also_run_without_them_and_keep_the_larger_load()
+    {
+        var bridge = new FakeBridge { AllStable = true };
+        _s.Vm.OpenFoamBridge = bridge;
+        var model = ModelFile.FromJson(ShedWithWind());
+        model.NeighborBuildings = [new NeighborBuilding([new(-30, 0, 0), new(-20, 0, 0), new(-20, 20, 0), new(-30, 20, 0)], 8)];
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(model));
+        _s.Vm.OpenOpenFoam();
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        Assert.True(f.HasNeighbors);
+        Assert.True(f.WithoutNeighbors);
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.Equal([0.0, 0.0, 90.0, 90.0], bridge.Ran);
+        Assert.Equal("Pronto: 2 direção(ões) rodada(s).", f.Status);
+        var t = _s.Vm.Session.Document.WindTunnel;
+        Assert.Equal(2, t.Count);
+        Assert.All(t, d => Assert.Equal(-0.9, d.Panels.Single(p => p.Panel == 2).Cp, 12));
+        Assert.All(t, d => Assert.Contains(d.Messages!, m => m.StartsWith("Rodada também sem os vizinhos: sem eles a carga foi maior nos panos 2", StringComparison.Ordinal)));
+
+        bridge.Ran.Clear();
+        f.WithoutNeighbors = false;
+        await f.RunCommand.ExecuteAsync(null);
+        Assert.Equal([0.0, 90.0], bridge.Ran);
+        Assert.All(_s.Vm.Session.Document.WindTunnel, d => Assert.Equal(-0.4, d.Panels.Single(p => p.Panel == 2).Cp, 12));
     }
 
     /// <summary>"Continuar cálculo": só depois de uma rodada, segue as mesmas direções com mais iterações e regrava o Cp.</summary>

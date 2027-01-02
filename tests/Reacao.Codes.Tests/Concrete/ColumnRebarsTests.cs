@@ -249,6 +249,12 @@ public class ColumnRebarsTests
         Assert.Equal(height - 0.0725, check.Provided, 9);
         Assert.Equal(ok, check.Ok);
         Assert.Equal(!ok, check.Title.Contains($"com estas barras ancora com {100 * ConcreteMemberDesigner.HeightToAnchor(model.Foundations[0], check.Required + 0.0225):0} cm", StringComparison.Ordinal));
+        // Na divisa com viga alavanca, o aviso diz também que ela, mais alta, alivia o pilar; sem ela, não.
+        Assert.DoesNotContain("viga alavanca", check.Title);
+        model.Foundations = [model.Foundations[0] with { Kind = FoundationKind.EdgeFooting, LeverBeam = new(0.25, 0.35) }];
+        Assert.Equal(!ok, ConcreteMemberDesigner.DetailColumn(model, 1, new Forces(), new Reacao.Codes.Concrete.Detailing.AdoptedBars(6, 0.012))!.Checks
+            .Single(x => x.Id == "ANCORAGEM_FUNDACAO").Title.Contains("vem da viga alavanca (25 × 35 cm): uma viga mais alta", StringComparison.Ordinal));
+        model.Foundations = [model.Foundations[0] with { Kind = FoundationKind.Footing, LeverBeam = null }];
         // O ajuste automático parte da altura que ancora: a menor de 5 em 5 cm a partir da gravada.
         model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(6, 0.012) }];
         var starters = ConcreteMemberDesigner.StarterHeight(model, model.Foundations[0], new Forces());

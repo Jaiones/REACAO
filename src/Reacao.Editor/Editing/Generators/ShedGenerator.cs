@@ -27,8 +27,21 @@ public static partial class GeneratorEdits
 /// <param name="Bracket">Seção do consolo; nulo usa a do pilar.</param>
 /// <param name="DeflectionRatio">Flecha vertical limite L/n da viga de rolamento (ABNT NBR 8800:2024, Tabela B.1: 750 nos regimes
 /// leve e moderado, 1000 no pesado e 1250 no severo).</param>
+/// <param name="HorizontalRatio">Flecha horizontal limite L/n (Tabela B.1: 500, 750 no regime severo).</param>
 public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.CraneWheels Wheels, double Offset = 0.5, double? Step = null,
-    Section? Bracket = null, double DeflectionRatio = 750);
+    Section? Bracket = null, double DeflectionRatio = 750, double HorizontalRatio = 500)
+{
+    /// <summary>Limites L/n vertical e horizontal da viga de rolamento pelo regime da ponte (ABNT NBR 8800:2024, Tabela B.1).</summary>
+    public static (double Vertical, double Horizontal) Limits(CraneDuty duty) => duty switch
+    {
+        CraneDuty.Heavy => (1000, 500),
+        CraneDuty.Severe => (1250, 750),
+        _ => (750, 500),
+    };
+}
+
+/// <summary>Regime de trabalho da ponte rolante, que escolhe a flecha limite da viga de rolamento (NBR 8800:2024, Tabela B.1).</summary>
+public enum CraneDuty { Light, Moderate, Heavy, Severe }
 
     /// <summary>
     /// Linhas de um galpão de duas águas (roteiro 5.2b). Pórticos transversais ao longo de X, com vão
@@ -125,9 +138,18 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             var frames = Cumulative(bays).Select(y => origin + new Vec3(0, y, h)).ToList();
             var spaces = (int)Math.Ceiling(w / 2.5 - 1e-9);
             var xs = Enumerable.Range(0, spaces + 1).Select(i => w * i / spaces).ToList();
-            foreach (var f in frames)
+            for (var k = 0; k < frames.Count; k++)
             {
-                lines.Add(new(f + new Vec3(w, 0, -h), f + new Vec3(w, 0, 0), MemberRole.Column, Mezzanine: true));
+                var f = frames[k];
+                // Pé do X num nó do pilar acima da placa de base (BraceFoot), como na parede.
+                var foot = f + new Vec3(w, 0, BraceFoot - h);
+                if (k <= 1 || k >= bays.Count - 1)
+                {
+                    lines.Add(new(f + new Vec3(w, 0, -h), foot, MemberRole.Column, pieces, Mezzanine: true));
+                    lines.Add(new(foot, f + new Vec3(w, 0, 0), MemberRole.Column, pieces++, Mezzanine: true));
+                }
+                else
+                    lines.Add(new(f + new Vec3(w, 0, -h), f + new Vec3(w, 0, 0), MemberRole.Column, Mezzanine: true));
                 for (var i = 0; i < spaces; i++)
                     lines.Add(new(f + new Vec3(xs[i], 0, 0), f + new Vec3(xs[i + 1], 0, 0), MemberRole.Beam, spaces > 1 ? pieces : -1, Mezzanine: true));
                 pieces++;
@@ -138,8 +160,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
                     lines.Add(new(frames[k] + new Vec3(x, 0, 0), frames[k + 1] + new Vec3(x, 0, 0), MemberRole.Beam, Mezzanine: true));
             foreach (var k in new[] { 0, bays.Count - 1 }.Distinct())
             {
-                lines.Add(new(frames[k] + new Vec3(w, 0, -h), frames[k + 1] + new Vec3(w, 0, 0), MemberRole.Tie, Mezzanine: true));
-                lines.Add(new(frames[k] + new Vec3(w, 0, 0), frames[k + 1] + new Vec3(w, 0, -h), MemberRole.Tie, Mezzanine: true));
+                lines.Add(new(frames[k] + new Vec3(w, 0, BraceFoot - h), frames[k + 1] + new Vec3(w, 0, 0), MemberRole.Tie, Mezzanine: true));
+                lines.Add(new(frames[k] + new Vec3(w, 0, 0), frames[k + 1] + new Vec3(w, 0, BraceFoot - h), MemberRole.Tie, Mezzanine: true));
             }
         }
 
@@ -612,8 +634,8 @@ public sealed record ShedCrane(double Height, Section Beam, Reacao.Codes.Nbr.Cra
             // Consolo em balanço: função genérica, sem flecha de viga e fora do pórtico na troca pelo mais leve.
             (Name: "Galpão · consolos", Ids: brackets, Design: new MemberDesign { Role = MemberRole.Generic }),
         };
-        // Flecha horizontal da viga de rolamento L/500, fora do regime severo (ABNT NBR 8800:2024, Tabela B.1), separada da vertical.
-        var options = new Dictionary<string, string> { [Reacao.Codes.Design.DeflectionKeys.HorizontalRatio] = "500" };
+        // Flecha horizontal da viga de rolamento (ABNT NBR 8800:2024, Tabela B.1), separada da vertical.
+        var options = new Dictionary<string, string> { [Reacao.Codes.Design.DeflectionKeys.HorizontalRatio] = crane.HorizontalRatio.ToString(System.Globalization.CultureInfo.InvariantCulture) };
         foreach (var c in criteria.Where(c => d.DesignCriteria.All(x => !string.Equals(x.Name, c.Name, StringComparison.OrdinalIgnoreCase))))
             d = d with { DesignCriteria = d.DesignCriteria.Add(new DesignCriterion(c.Name, material.Kind, c.Design) { Options = c.Ids == runways ? options : null }) };
         foreach (var c in criteria)

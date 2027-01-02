@@ -941,6 +941,8 @@ public class ConcreteBeamDetailTests
         Assert.Equal(!pending, checks.Any(c => c.Provided > 0.2));
         var result = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []).Single(r => r.MemberId == 1);
         Assert.Equal(pending ? 2 : 0, result.Notes.Count(n => n.Id == "ANCORAGEM_APOIO_PENDENTE"));
+        // A saída com as seções como estão é o dente Gerber: suspensão de γn·Rd/fyd = 1,2·60/43,48 = 1,66 cm² (22.2 e 22.5.2.2 c).
+        Assert.All(result.Notes.Where(n => n.Id == "ANCORAGEM_APOIO_PENDENTE"), n => Assert.Matches(@"dente Gerber de 35 cm .*1,66 cm²", n.Message));
         Assert.Equal(pending, result.Status == Reacao.Codes.Design.CheckStatus.NotChecked);
     }
 

@@ -262,13 +262,17 @@ public static class AnalysisRunner
     public const string MemoryShortCode = "MEMORIA_INSUFICIENTE";
 
     /// <summary>Memória física livre (bytes) na última coleta, ou agora se <paramref name="collect"/>.</summary>
-    private static long FreeMemory(bool collect)
+    internal static long FreeMemory(bool collect)
     {
-        // Os números são os da última coleta: sem nenhuma ainda, viriam zerados.
+        // Devolve ao sistema o que já foi solto: a coleta comum guarda essa memória para o próprio programa, e ela contava como ocupada
+        // (soltos 9,8 GB, o número ainda dizia 0,6 GB livres e um galpão que cabia era recusado).
+        if (collect)
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        // Os números são os do começo da última coleta: sem nenhuma ainda, viriam zerados, e os da que acabou de soltar são os de antes dela.
         var info = GC.GetGCMemoryInfo();
         if (collect || info.Index == 0)
         {
-            GC.Collect(collect ? 2 : 0);
+            GC.Collect(0);
             info = GC.GetGCMemoryInfo();
         }
 
@@ -486,6 +490,19 @@ public static class AnalysisRunner
         }
     }
 
+    /// <summary>Soma o peso do enchimento das lajes treliçadas e de vigota (<see cref="Reacao.Codes.Concrete.Slabs.SlabTypeDesign.FillerWeight"/>)
+    /// aos casos com peso próprio do modelo que vai para o cálculo; devolve as lajes e o peso, kN/m².</summary>
+    internal static IReadOnlyList<(Plate Plate, double Weight)> AddFiller(StructuralModel model)
+    {
+        var cases = model.LoadCases.Where(c => c.IncludeSelfWeight).ToList();
+        var filled = cases.Count == 0 ? [] : model.Plates.Where(p => p is { Kind: PlateKind.Slab, System: not null })
+            .Select(p => (Plate: p, Weight: Reacao.Codes.Concrete.Slabs.SlabTypeDesign.FillerWeight(p.System!) ?? 0)).Where(x => x.Weight > 0).ToList();
+        foreach (var c in cases)
+            foreach (var (plate, weight) in filled)
+                c.Add(new PlatePressure(plate.Id, -weight * c.SelfWeightFactor, ShellLoadDirection.GlobalZ));
+        return filled;
+    }
+
     public static (StructuralModel? Model, List<ResultMessage> Messages, bool CanRun) Prepare(ModelDocument document)
     {
         using var profileScope = Catalog.ProfileScope.For(document);
@@ -562,6 +579,10 @@ public static class AnalysisRunner
         if (Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model))
         {
             Reacao.Core.Preprocessing.AnalysisModel analysis;
+            if (AddFiller(model) is { Count: > 0 } filled)
+                messages.Add(new ResultMessage(MessageSeverity.Note, "ENCHIMENTO_PESO",
+                    string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Peso do enchimento somado ao peso próprio: {string.Join("; ", filled.Select(x => $"laje {x.Plate.Name ?? x.Plate.Id.ToString()}, {x.Weight:0.00} kN/m²"))}."),
+                    [.. filled.Select(x => new EntityRef(EntityKind.Plate, x.Plate.Id))]));
             try
             {
                 analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(model, deckLoadWidth: SpreadDeckPointLoads
@@ -810,6 +831,13 @@ public static class AnalysisRunner
         else if (states.Count == model.LoadCases.Count || oneWay)
         {
             var results = new (IResultState? State, IReadOnlyList<Diagnostic> Notes, MessageSeverity Severity, Exception? Error)[model.Combinations.Count];
+            if (pDelta && !oneWay)
+            {
+                factors.ExpectCombinations(model, [.. model.Combinations
+                    .Where(c => !c.Terms.Any(t => nonlinear.Contains(t.Case)) && c.Terms.All(t => solved.ContainsKey(t.Case)))
+                    .Select(c => (IReadOnlyList<(AnalysisResult, double)>)[.. c.Terms.Select(t => (solved[t.Case], t.Factor))])]);
+            }
+
             ForEach(0, results.Length, i => model.Combinations[i].Name, i =>
             {
                 var c = model.Combinations[i];

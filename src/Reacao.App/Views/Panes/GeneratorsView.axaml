@@ -328,6 +328,9 @@
           <TextBlock Text="{l:Tr gen.crane.operation}" Classes="mute" FontSize="11.5" />
           <ComboBox ItemsSource="{Binding CraneOperations}" SelectedItem="{Binding CraneMode}" HorizontalAlignment="Stretch" FontSize="12"
                     DisplayMemberBinding="{Binding Label}" />
+          <TextBlock Text="{l:Tr gen.crane.duty}" Classes="mute" FontSize="11.5" />
+          <ComboBox ItemsSource="{Binding CraneDuties}" SelectedItem="{Binding CraneDuty}" HorizontalAlignment="Stretch" FontSize="12"
+                    DisplayMemberBinding="{Binding Label}" />
           <Grid ColumnDefinitions="*,8,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
             <TextBlock Grid.Row="0" Grid.Column="0" Text="{l:Tr gen.crane.height}" Classes="mute" FontSize="11.5" TextWrapping="Wrap" />
             <TextBox Grid.Row="1" Grid.Column="0" Classes="field inspector" Text="{Binding CraneHeightText}" FontSize="12" />

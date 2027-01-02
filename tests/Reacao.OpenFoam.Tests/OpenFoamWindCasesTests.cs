@@ -71,6 +71,58 @@ public class OpenFoamWindCasesTests
         Assert.Single(g.Warnings, w => w.StartsWith("CARGA_MENOR_QUE_A_TABELA: vento 0°, pano 7:", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Sinal trocado também é carga menor: parede de barlavento com sucção (galpão com frestas abertas no túnel deu
+    /// Cp −1,28 contra Ce +0,70); em módulo passaria, mas a pressão da tabela some.
+    /// </summary>
+    [Theory]
+    [InlineData(-1.28, 0.70, true)]
+    [InlineData(0.30, -0.60, true)]
+    [InlineData(0.62, 0.70, true)]
+    [InlineData(0.68, 0.70, false)]
+    [InlineData(-0.93, -0.80, false)]
+    [InlineData(0.02, -0.02, false)]
+    public void Opposite_sign_is_below_the_table(double cp, double ce, bool below) =>
+        Assert.Equal(below, OpenFoamWindCases.BelowTable(cp, ce));
+
+    /// <summary>
+    /// Pano solto: o Cp líquido vem contra a normal do contorno, e o mesmo pano desenhado ao contrário dá o sinal oposto.
+    /// Na convenção da tabela os dois têm de dar o mesmo valor (galpão da v1.0: parede com contorno para dentro).
+    /// </summary>
+    [Fact]
+    public void Free_panel_Cp_reads_the_same_whatever_the_outline_order()
+    {
+        foreach (var reversed in new[] { false, true })
+        {
+            var m = GalpaoEdgeCaseModels.OpenSide(true);
+            m.Wind = new WindSettings { V0 = 30, Category = "III", S3Group = 3, Cpi = [0.2, -0.3] };
+            if (reversed) m.SetLoadPanel(new LoadPanel(1, m.FindLoadPanel(1)!.Outline.Reverse().ToList()));
+            var c = OpenFoamCaseBuilder.Build(m, 90, OpenFoamLine.OpenCfd, MeshLevel.Coarse);
+            Assert.Contains(1, c.FreePanels);
+            Assert.Equal(0.8, OpenFoamWindCases.AsTable(m, c, 1, reversed ? -0.8 : 0.8), 12);
+            Assert.Equal(-0.4, OpenFoamWindCases.AsTable(m, c, 5, -0.4), 12); // cobertura de pano solto fica
+        }
+    }
+
+    /// <summary>
+    /// Rodada sem os vizinhos: cada pano fica com o Cp de maior |Cp − Cpi| no pior Cpi. Com Cpi +0,2 e −0,3, o pano 2
+    /// fica com +0,1 (carga 0,4 com Cpi −0,3) e não troca por −0,15 (0,35); o pano 3 troca −0,2 por −0,6.
+    /// </summary>
+    [Fact]
+    public void Run_without_neighbours_keeps_the_larger_load_per_panel()
+    {
+        var with = new WindTunnelDirection(0, "OpenCfd v2506", 27, new WindTunnelMesh(1, 10, 10, 10, 2),
+            [new(1, 0.8, 0.01), new(2, 0.1, 0.01), new(3, -0.2, 0.01)]) { Messages = ["x"] };
+        var bare = new OpenFoamRun([new(1, 0, 0.7, 0.02), new(2, 0, -0.15, 0.02), new(3, 0, -0.6, 0.02)], true, ["y"]);
+        var d = OpenFoamWindTunnel.WithoutNeighbors(with, bare, [0.2, -0.3]);
+        Assert.Equal([0.8, 0.1, -0.6], d.Panels.Select(p => p.Cp));
+        Assert.Equal(0.02, d.Panels[2].StandardDeviation);
+        Assert.Equal(["x", "Rodada também sem os vizinhos: sem eles a carga foi maior nos panos 3, que ficam com o Cp dessa rodada (o abrigo do vizinho pode sumir).", "Sem os vizinhos: y"], d.Messages);
+
+        // Pano solto (líquido, sem Cpi): vale o maior |Cp|, e o pano 2 troca +0,1 por −0,15.
+        Assert.Equal(-0.15, OpenFoamWindTunnel.WithoutNeighbors(with, bare, [0.2, -0.3], [2]).Panels[1].Cp);
+    }
+
     [Fact]
     public void Refuses_unstable_results()
     {

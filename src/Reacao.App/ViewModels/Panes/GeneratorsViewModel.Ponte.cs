@@ -9,8 +9,8 @@ namespace Reacao.App.ViewModels.Panes;
 /// <summary>
 /// Ponte rolante no gerador de galpão (GeneratorEdits.ShedCrane, pedido da frente Catálogo no #918). O usuário dá a
 /// geometria, as cargas das rodas e os dados da ponte; impacto vertical (C.1), força transversal (C.2, Tabela C.1) e
-/// longitudinal (C.2) saem da NBR 6120:2019. Flecha L/750, a dos regimes leve e moderado
-/// (ABNT NBR 8800:2024, Tabela B.1); nos regimes pesado e severo o usuário muda no critério.
+/// longitudinal (C.2) saem da NBR 6120:2019. O regime da ponte dá a flecha limite da viga de rolamento (ABNT NBR 8800:2024,
+/// Tabela B.1).
 /// </summary>
 public sealed partial class GeneratorsViewModel
 {
@@ -37,6 +37,18 @@ public sealed partial class GeneratorsViewModel
     ];
     private IReadOnlyList<GeneratorChoice>? _craneOperations;
 
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary), nameof(CanGenerate))] private GeneratorChoice? _craneDuty;
+
+    /// <summary>Regimes da Tabela B.1 da NBR 8800:2024, com a flecha vertical de cada um.</summary>
+    public IReadOnlyList<GeneratorChoice> CraneDuties => _craneDuties ??=
+    [
+        new(L["gen.crane.duty.light"], GeneratorEdits.CraneDuty.Light),
+        new(L["gen.crane.duty.moderate"], GeneratorEdits.CraneDuty.Moderate),
+        new(L["gen.crane.duty.heavy"], GeneratorEdits.CraneDuty.Heavy),
+        new(L["gen.crane.duty.severe"], GeneratorEdits.CraneDuty.Severe),
+    ];
+    private IReadOnlyList<GeneratorChoice>? _craneDuties;
+
     /// <summary>O peso total da ponte só entra no caso 2 da Tabela C.1, das pontes de cabine.</summary>
     public bool CraneIsCab => (CraneMode?.Value ?? Reacao.Codes.Nbr.CraneOperation.PendantOrRemote) is CraneOperation.Cab;
 
@@ -60,7 +72,9 @@ public sealed partial class GeneratorsViewModel
             double[] offsets = s > 0 ? [0.0, s] : [0.0];
             var wheels = new CraneWheels(offsets, max, min, annexes.CraneVerticalImpact(op),
                 annexes.CraneTransverseForce(op, lifted, trolley, total).Force, annexes.CraneLongitudinalForce(offsets.Length * max));
-            return new GeneratorEdits.ShedCrane(CraneHeight, CraneSection, wheels, Step: string.IsNullOrWhiteSpace(CraneStepText) ? null : Num(CraneStepText), DeflectionRatio: 750);
+            var (vertical, horizontal) = GeneratorEdits.ShedCrane.Limits((GeneratorEdits.CraneDuty)(CraneDuty?.Value ?? GeneratorEdits.CraneDuty.Light));
+            return new GeneratorEdits.ShedCrane(CraneHeight, CraneSection, wheels, Step: string.IsNullOrWhiteSpace(CraneStepText) ? null : Num(CraneStepText),
+                DeflectionRatio: vertical, HorizontalRatio: horizontal);
         }
     }
 

@@ -15,7 +15,8 @@ public sealed record RhsBrace(int Member, double H, double B, double Thickness, 
 /// <summary>
 /// Nó soldado de treliça com banzo de tubo retangular (RHS) e diagonais RHS ou CHS, pela EN 1993-1-8:2005, 7.5: tabela
 /// 7.8 (domínio de validade), 7.10 (nó K/N com afastamento: plastificação da face, cisalhamento do banzo, ruptura da
-/// diagonal e punção) e 7.11 (nó T/Y com β ≤ 0,85: plastificação da face), com γ_a1 = 1,10 no lugar de γ_M5. Diagonal
+/// diagonal, punção e normal do banzo no afastamento) e 7.11 (nó T/Y/X: plastificação da face até β = 0,85, parede lateral
+/// em β = 1, com interpolação entre os dois, e ruptura da diagonal), com γ_a1 = 1,10 no lugar de γ_M5. Diagonal
 /// circular: b_i = h_i = d_i e as resistências multiplicadas por π/4 (menos o cisalhamento do banzo).
 /// </summary>
 public static class RhsJointDesign
@@ -86,10 +87,11 @@ public static class RhsJointDesign
     /// Verifica o nó: banzo h₀ (no plano) × b₀ × t₀, maior compressão no banzo (kN) e de uma a três diagonais do mesmo
     /// lado (T/Y, K/N, KT). Diagonais sobrepostas no eixo do banzo: o nó é afastado até o afastamento mínimo
     /// (<see cref="TubeJointDesign.Offset"/>) e a excentricidade entra no domínio de validade; se ela passaria de 0,25·h₀,
-    /// o nó K/N fica com sobreposição (<see cref="Overlap"/>).
+    /// o nó K/N fica com sobreposição (<see cref="Overlap"/>). <paramref name="chordGap"/>: maior normal do banzo no afastamento,
+    /// em módulo (sem ela, vale a compressão). <paramref name="crossed"/>: há outra diagonal do lado oposto do banzo (nó X).
     /// </summary>
     public static CalcStep Check(double h0, double b0, double t0, double chordArea, ConnectionSteel chordSteel, double chordCompression, IReadOnlyList<RhsBrace> braces,
-        ConnectionSteel braceSteel, int id = 0)
+        ConnectionSteel braceSteel, int id = 0, double? chordGap = null, bool crossed = false)
     {
         ArgumentNullException.ThrowIfNull(braces);
         var fy0 = ConnectionMaterials.Steel(chordSteel).Fy;
@@ -160,7 +162,7 @@ public static class RhsJointDesign
         }
         else
         {
-            limits.Add(("β (só plastificação da face)", beta, 0, 0.85));
+            limits.Add(("β", beta, 0, 1));
         }
 
         var worst = limits.Select(x => x.Value < x.Min ? (x.Value <= 0 ? 99 : x.Min / x.Value) : x.Value > x.Max ? x.Value / x.Max : 0).Max();
@@ -176,6 +178,9 @@ public static class RhsJointDesign
                 : TubeJointDesign.OffsetComment(e, h0, k ? gaps.Min() : 0, k && gaps.Min() < touch, "Fora do domínio as equações das tabelas 7.10 e 7.11 não valem.", "h₀"),
             Verdict = new TrailVerdict(worst == 0, worst),
         });
+
+        // Cisalhamento do banzo no afastamento: A_v = (2·h₀ + α·b₀)·t₀, α = 1/√(1 + 4·g²/(3·t₀²)) (α = 0 com diagonal circular).
+        double Av(bool circular) => (2 * h0 + (circular || !k ? 0 : 1 / Math.Sqrt(1 + 4 * gap * gap / (3 * t0 * t0))) * b0) * t0;
 
         if (lap is { } over)
         {
@@ -287,9 +292,7 @@ public static class RhsJointDesign
                         new TrailSymbol("k_n", kn, "", $"n = {n:0.000}"), new TrailSymbol("γ", gamma, "", "b₀/(2·t₀)"));
                 }
 
-                // Cisalhamento do banzo no afastamento: A_v = (2·h₀ + α·b₀)·t₀, α = 1/√(1 + 4·g²/(3·t₀²)) (α = 0 com diagonal circular).
-                var alpha = b.Circular ? 0 : 1 / Math.Sqrt(1 + 4 * gap * gap / (3 * t0 * t0));
-                var av = (2 * h0 + alpha * b0) * t0;
+                var av = Av(b.Circular);
                 Add("Cisalhamento do banzo no afastamento", "N_i,Rd = f_y0·A_v/(√3·sen θ_i)/γ_a1", fy0 * av / (Math.Sqrt(3) * sin) / g, K,
                     new TrailSymbol("A_v", av, "m²", "(2·h₀ + α·b₀)·t₀"));
 
@@ -299,23 +302,103 @@ public static class RhsJointDesign
             }
             else
             {
+                // Acima de β = 0,85: interpolação linear entre a face (β = 0,85) e a parede lateral (β = 1).
                 var eta = b.H / b0;
-                var face = round * kn * fy0 * t0 * t0 / ((1 - beta) * sin) * (2 * eta / sin + 4 * Math.Sqrt(1 - beta)) / g;
-                Add("Plastificação da face do banzo", "N_1,Rd = k_n·f_y0·t₀²/((1 − β)·sen θ₁)·(2·η/sen θ₁ + 4·√(1 − β))/γ_a1", face, T,
-                    new TrailSymbol("β", beta, "", "b₁/b₀"), new TrailSymbol("η", eta, "", "h₁/b₀"), new TrailSymbol("k_n", kn, "", $"n = {n:0.000}"));
+                var at = Math.Min(beta, 0.85);
+                var knAt = Kn(n, at);
+                var face = round * knAt * fy0 * t0 * t0 / ((1 - at) * sin) * (2 * eta / sin + 4 * Math.Sqrt(1 - at)) / g;
+                if (beta <= 0.85)
+                {
+                    Add("Plastificação da face do banzo", "N_1,Rd = k_n·f_y0·t₀²/((1 − β)·sen θ₁)·(2·η/sen θ₁ + 4·√(1 − β))/γ_a1", face, T,
+                        new TrailSymbol("β", beta, "", "b₁/b₀"), new TrailSymbol("η", eta, "", "h₁/b₀"), new TrailSymbol("k_n", knAt, "", $"n = {n:0.000}"));
+                }
+                else
+                {
+                    // Parede lateral: f_b = f_y0 na tração; na compressão, χ·f_y0 (curva c) no T/Y e 0,8·χ·f_y0·sen θ₁ no X.
+                    var lambda = 3.46 * (h0 / t0 - 2) * Math.Sqrt(1 / sin) / (Math.PI * Math.Sqrt(ConnectionMaterials.Steel(chordSteel).E / fy0));
+                    var phi = 0.5 * (1 + 0.49 * (lambda - 0.2) + lambda * lambda);
+                    var chi = Math.Min(1, 1 / (phi + Math.Sqrt(Math.Max(0, phi * phi - lambda * lambda))));
+                    foreach (var (force, fb, kind) in new[]
+                    {
+                        (b.Tension, fy0, "tração"),
+                        (b.Compression, crossed ? 0.8 * chi * fy0 * sin : chi * fy0, "compressão"),
+                    })
+                    {
+                        if (force <= 0)
+                        {
+                            continue;
+                        }
+
+                        var wall = round * fb * t0 / sin * (2 * b.H / sin + 10 * t0) / g;
+                        var value = face + (wall - face) * (beta - 0.85) / 0.15;
+                        root.Add(new CalcStep
+                        {
+                            Id = StepId,
+                            Title = $"Parede lateral do banzo, {kind} (barra {b.Member})",
+                            Formula = "N_1,Rd = N_face(β = 0,85) + (N_parede − N_face)·(β − 0,85)/0,15, N_parede = f_b·t₀/sen θ₁·(2·h₁/sen θ₁ + 10·t₀)/γ_a1",
+                            Symbols = new[]
+                            {
+                                new TrailSymbol("β", beta, "", "b₁/b₀"), new TrailSymbol("f_b", fb, "kN/m²", crossed ? "nó X" : "nó T/Y"),
+                                new TrailSymbol("N_face", face, "kN", "em β = 0,85"), new TrailSymbol("N_parede", wall, "kN", "em β = 1"),
+                                new TrailSymbol("N_Sd", force, "kN", "diagonal"),
+                            },
+                            Value = value,
+                            Unit = "kN",
+                            Norm = T,
+                            Verdict = new TrailVerdict(force <= value, force / value),
+                        });
+                    }
+
+                    var beff = Math.Min(b.B, 10 / (b0 / t0) * fy0 * t0 / (fyi * b.Thickness) * b.B);
+                    Add("Ruptura da diagonal", "N_1,Rd = f_y1·t₁·(2·h₁ − 4·t₁ + 2·b_eff)/γ_a1",
+                        round * fyi * b.Thickness * (2 * b.H - 4 * b.Thickness + 2 * beff) / g, T, new TrailSymbol("b_eff", beff, "m", "largura efetiva"));
+                }
+
+                // Nó X com a diagonal deitada (cos θ₁ > h₁/h₀): os dois pés não se sobrepõem e o banzo cisalha entre eles.
+                if (crossed && Math.Cos(b.Angle) > b.H / h0)
+                {
+                    Add("Cisalhamento do banzo entre os pés do nó X", "N_1,Rd = f_y0·A_v/(√3·sen θ₁)/γ_a1", fy0 * Av(true) / (Math.Sqrt(3) * sin) / g, T,
+                        new TrailSymbol("A_v", Av(true), "m²", "2·h₀·t₀"));
+                }
             }
 
             // Punção, se a diagonal cabe dentro das paredes do banzo (β ≤ 1 − 1/γ).
             if (b.B / b0 <= 1 - 1 / gamma)
             {
                 var bep = Math.Min(b.B, 10 / (b0 / t0) * b.B);
-                Add("Punção da parede do banzo", "N_i,Rd = f_y0·t₀/(√3·sen θ_i)·(2·h_i/sen θ_i + b_i + b_e,p)/γ_a1",
-                    round * fy0 * t0 / (Math.Sqrt(3) * sin) * (2 * b.H / sin + b.B + bep) / g, k ? K : T, new TrailSymbol("b_e,p", bep, "m", "largura efetiva à punção"));
+                var wide = !k && beta >= 0.85; // tabela 7.11: as duas bordas transversais com a largura efetiva
+                Add("Punção da parede do banzo", "N_i,Rd = f_y0·t₀/(√3·sen θ_i)·(2·h_i/sen θ_i + " + (wide ? "2·b_e,p" : "b_i + b_e,p") + ")/γ_a1",
+                    round * fy0 * t0 / (Math.Sqrt(3) * sin) * (2 * b.H / sin + (wide ? bep : b.B) + bep) / g, k ? K : T, new TrailSymbol("b_e,p", bep, "m", "largura efetiva à punção"));
             }
 
             // Filete em volta do pé: 2·h_i/sen θ_i + 2·b_i (π·d na circular).
             var length = b.Circular ? Math.PI * b.B : 2 * b.H / sin + 2 * b.B;
             root.Add(Nbr8800Connections.FilletWeld(b.WeldLeg, length, BracingDesign.Fw, force: demand).Trail.Titled($"Solda da barra {b.Member} no banzo"));
+        }
+
+        if (k)
+        {
+            // Normal do banzo no afastamento, com a cortante que ele leva de uma diagonal à outra (tabela 7.10, N_0,gap,Rd).
+            var av = Math.Min(Av(braces.Any(b => b.Circular)), chordArea);
+            var vpl = av * fy0 / Math.Sqrt(3) / g;
+            var v = braces.Max(b => Math.Max(b.Tension, b.Compression) * Math.Sin(b.Angle));
+            var n0 = chordGap ?? chordCompression;
+            var rd = ((chordArea - av) + av * Math.Sqrt(Math.Max(0, 1 - v / vpl * (v / vpl)))) * fy0 / g;
+            root.Add(new CalcStep
+            {
+                Id = StepId,
+                Title = "Normal do banzo no afastamento, com a cortante",
+                Formula = "N_0,gap,Rd = [(A₀ − A_v)·f_y0 + A_v·f_y0·√(1 − (V_Sd/V_pl,Rd)²)]/γ_a1",
+                Symbols = new[]
+                {
+                    new TrailSymbol("A_v", av, "m²", "(2·h₀ + α·b₀)·t₀"), new TrailSymbol("V_Sd", v, "kN", "maior N_i·sen θ_i"),
+                    new TrailSymbol("V_pl,Rd", vpl, "kN", "A_v·f_y0/(√3·γ_a1)"), new TrailSymbol("N_0,gap", n0, "kN", "banzo"),
+                },
+                Value = rd,
+                Unit = "kN",
+                Norm = K,
+                Verdict = rd > 0 ? new TrailVerdict(n0 <= rd, n0 / rd) : new TrailVerdict(n0 <= 0, n0 > 0 ? 99 : 0),
+            });
         }
 
         return Parts.Close(root);

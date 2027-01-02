@@ -216,16 +216,26 @@ public sealed partial class FoundationsViewModel : ObservableObject
             try
             {
                 var mesh = !FourPiles && row.Position is ("a" or "b" or CapBars.TopA or CapBars.TopB);
-                var bars = mesh ? FoundationDesigner.MeshBars(row.Required!.Value / 1e4, width - 2 * v[2], office.FootingBarDiameters) : null;
-                bars ??= BarChoice.ForArea(row.Required!.Value / 1e4 / rows, width, v[2], stirrup: 0, office.Aggregate, office.FootingBarDiameters);
+                var area = row.Required!.Value / 1e4 / rows;
                 // Os lados se cruzam um por cima do outro: o de cima tem menos altura útil e pede mais aço.
-                if (ring && Parse(H) is { } h)
+                var wrap = Bars.FirstOrDefault(r => r.Position == CapBars.Suspension) is { Required: > 0 } hanger ? (Parse(hanger.Diameter) ?? 0) / 1000 : 0;
+                double Factor(ChosenBars x) => ring && Parse(H) is { } h ? CapBars.SideFactor(new(CapBars.Sides, x.Diameter, x.Count * rows), rows, h, v[2], v[3], wrap, office.Aggregate) : 1;
+                ChosenBars? Choose(double more, IReadOnlyList<double> diameters)
                 {
-                    var wrap = Bars.FirstOrDefault(r => r.Position == CapBars.Suspension) is { Required: > 0 } hanger ? (Parse(hanger.Diameter) ?? 0) / 1000 : 0;
-                    var factor = CapBars.SideFactor(new(CapBars.Sides, bars.Diameter, bars.Count * rows), rows, h, v[2], v[3], wrap, office.Aggregate);
-                    bars = BarChoice.ForArea(row.Required!.Value / 1e4 / rows * factor, width, v[2], stirrup: 0, office.Aggregate, office.FootingBarDiameters);
+                    try
+                    {
+                        ChosenBars Fit(double k) => BarChoice.ForArea(area * more * k, width, v[2], stirrup: 0, office.Aggregate, diameters);
+                        return mesh && FoundationDesigner.MeshBars(area * more, width - 2 * v[2], diameters) is { } spread ? spread : Fit(1) is var x && ring ? Fit(Factor(x)) : x;
+                    }
+                    catch (ArgumentException) when (more > 1) { return null; } // a bitola não cabe na faixa
                 }
 
+                // No bloco, a barra também ancora da face de dentro da estaca à ponta: quando a mais leve não chega, mais barras ou mais finas.
+                double Share(double phi) => _checked is { } last ? FoundationDesigner.TieShare(last.Record, last.Result, row.Position, phi) : 1;
+                var bars = Choose(1, office.FootingBarDiameters)!;
+                if (Share(bars.Diameter) * bars.Area < area * Factor(bars) * (1 - 1e-9))
+                    bars = office.FootingBarDiameters.Where(phi => Share(phi) > 0).Select(phi => Choose(Math.Max(1 / Share(phi), 1 + 1e-9), [phi])).OfType<ChosenBars>()
+                        .OrderBy(x => x.Layers > 2).ThenBy(x => x.Area).FirstOrDefault() ?? bars;
                 row.Diameter = Num(bars.Diameter * 1000);
                 row.Count = (bars.Count * rows).ToString(CultureInfo.InvariantCulture);
                 row.Spacing = mesh ? Num(Math.Floor((width - 2 * v[2]) / (bars.Count - 1) * 1000)) : "";
@@ -870,7 +880,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
             _document.Nodes.TryGetValue(support, out var at) ? (at.X, at.Y) : (0, 0), _loadsFrom is null ? null : _results().Model, l.N, l.Ma, l.Mb) is var (ma, mb) ? l with { Ma = ma, Mb = mb } : l;
         // O pórtico da viga alavanca sai da mesma análise que trouxe a tabela, não da mais recente.
         var tableResults = _loadsFrom is { } source && source.Results.TryGetTarget(out var loaded) ? loaded : _results();
-        // Com a tabela trazida do cálculo, o empuxo da viga alavanca já está nas horizontais.
+        // Com a tabela trazida do cálculo, a parcela da viga alavanca já está nos esforços.
         FoundationLoad Levered(FoundationLoad l) => _loadsFrom?.Node == support.ToString(CultureInfo.InvariantCulture) ? l with { LeverFrame = Reacao.Editor.Results.FoundationChecks.LeverFrame(tableResults, record, l.Combination) } : l;
         var first = Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, support, [.. loads.Select(Centered).Select(ToAxes).Select(Levered)], SecondColumnLoads);
         // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de
