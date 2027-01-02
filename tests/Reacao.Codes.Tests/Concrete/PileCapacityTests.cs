@@ -127,6 +127,10 @@ public class PileCapacityTests
         // Na outra direção são duas filas de três; longe umas das outras, partes iguais.
         Assert.Equal(P(0.8) / (3 * (P(0.8) + P(0.4))), PileLateral.Front(Grid(1.2), 0.4, 0, 10).Share, 9);
         Assert.Equal(1.0 / 6, PileLateral.Front(Grid(4), 0.4, 10, 0).Share, 9);
+        // A 2 diâmetros: os de 3 vezes (2/3)^0,34 = 0,8712 na frente e (2/3)^0,38 = 0,8572 atrás (Kouretzis, 6.28, eq. 6.157 e 6.162).
+        var near = PileLateral.Front([(0, 0), (0.8, 0)], 0.4, 10, 0);
+        Assert.Equal(0.8 * 0.8712, near.Multiplier, 4);
+        Assert.Equal(P(0.8 * 0.8712) / (P(0.8 * 0.8712) + P(0.4 * 0.8572)), near.Share, 4);
     }
 
     [Fact]

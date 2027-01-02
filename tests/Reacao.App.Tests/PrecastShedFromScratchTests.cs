@@ -82,6 +82,7 @@ public sealed class PrecastShedFromScratchTests : IDisposable
         Assert.Equal(beams.Length, memorial.Elements.Count(e => e.Checks.Any(c => c.Id == "CONSOLO")));
         foreach (var id in new[] { "CALICE_EMBUTIMENTO", "CALICE_PAREDE", "CALICE_BIELA", "CALICE_BARRAS", "CALICE_ANCORAGEM", "CALICE_PUNCAO" })
             Assert.Equal(6, memorial.Elements.Count(e => e.Checks.Any(c => c.Id == id)));
+        Assert.Equal(6 + beams.Length, memorial.Elements.Count(e => e.Checks.Any(c => c.Id == "PECA_SOLTA")));
         Assert.DoesNotContain(memorial.Elements.SelectMany(e => e.Notes), n => n.Kind == CriteriaIssueKind.Error);
 
         static Section Section(string name) => ConcreteSections.TryParse(name, out var s) && s is not null ? CoreAdapters.ToCoreSection(s) : throw new ArgumentException(name);

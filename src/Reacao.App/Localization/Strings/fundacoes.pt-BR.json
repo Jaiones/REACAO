@@ -115,6 +115,7 @@
   "foundations.combined.noBars": "As barras de cima ou os estribos da sapata associada não cabem: aumente a altura ou a largura e verifique de novo.",
   "foundations.combined.drawing": "Sapata associada {0} × {1} cm (elevação e seção ao longo dos pilares)",
   "foundations.bars.ties": "estribos",
+  "foundations.resize.pedestal": "; pilarete {0} → {1} cm",
   "foundations.resize.lever": ", viga {0} × {1} m",
   "foundations.lever.drawing": "Viga alavanca {0} × {1} cm (elevação e seção)",
   "foundations.bars.leverTop": "viga alavanca, barras de cima",

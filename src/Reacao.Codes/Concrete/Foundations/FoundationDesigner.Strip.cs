@@ -83,7 +83,7 @@ public static partial class FoundationDesigner
                 : TopMoment(l.N, g * whole.Weight, l.AtBase(f.H).Ma, f.B, f.Length, f.WallThickness)))
             .DefaultIfEmpty(0).Max();
         if (flap > plain + 1e-9 || loads.Any(l => l.Ultimate && l.N < 0))
-            notes.Add(new(CriteriaIssueKind.Error, "SAPATA_FACE_SUPERIOR", "A parede traciona a sapata corrida ou a base descola, e a face de cima pediria armadura: caso não verificado. Aumente a largura ou a altura, ou ligue a sapata a outra fundação.",
+            notes.Add(new(CriteriaIssueKind.Error, "SAPATA_FACE_SUPERIOR", "A parede ou as travessas que ela segura tracionam a sapata corrida, ou a base descola, e a face de cima pediria armadura: caso não verificado. Aumente a largura ou a altura, ou ligue a sapata a outra fundação.",
                 Norm with { Item = "22.6.4.1.3" }));
         checks.Add(CoverCheck(f.Cover, criteria ?? ConcreteCriteria.Default));
         if (WindIncrease(loads) is { } wind)
@@ -200,18 +200,41 @@ public static partial class FoundationDesigner
         };
     }
 
+    // Da face de cima da sapata à malha, onde a espera da parede se apoia: duas camadas de 1 cm.
+    private const double StripMesh = 0.02;
+
+    /// <summary>
+    /// Esperas da parede de concreto dentro da sapata corrida (9.4.2.5): tracionadas, com gancho sobre a malha; de parede comprimida, retas,
+    /// porque o gancho não conta (9.4.2.1).
+    /// </summary>
+    /// <param name="starters">Bitola (m), As,calc/As,ef e se ancora reta, por face.</param>
+    public static MemberCheck StripStarters(StripFooting f, IReadOnlyList<(double Diameter, double Ratio, bool Straight)> starters)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(starters);
+        var concrete = new ConcreteDesignParameters(f.Fck / 1000);
+        var (need, bar) = starters.Select(s => (Anchorage.Necessary(s.Diameter, concrete, Math.Min(s.Ratio, 1), 1, s.Straight ? AnchorageEnd.Straight : AnchorageEnd.Hook), s)).MaxBy(x => x.Item1);
+        var room = f.H - f.Cover - StripMesh;
+        var u = room > 0 ? need / room : double.PositiveInfinity;
+        return new("ANCORAGEM_ESPERAS_PAREDE", "Ancoragem das esperas da parede", Norm with { Item = bar.Straight ? "9.4.2.1 e 9.4.2.5" : "9.4.2.5" }, "", 0, u,
+            Step("ANCORAGEM_ESPERAS_PAREDE", bar.Straight ? "Barra comprimida, reta, da face de cima da sapata à malha" : "Barra tracionada, com gancho sobre a malha", "ℓb,nec ≤ ℓb,disp", u,
+                Sym("φ", bar.Diameter * 1000, "mm", "vertical da parede"), Sym("As,calc/As,ef", bar.Ratio, "", "com o maior momento e a maior tração da parede"),
+                Sym("ℓb,nec", need, "m", "com o mínimo de 9.4.2.5"), Sym("ℓb,disp", room, "m", "altura menos o cobrimento e a malha")));
+    }
+
     /// <summary>
     /// A menor sapata corrida que atende, já com as barras: largura e altura de 5 em 5 cm, rígida, com 40 cm de largura e 20 cm de altura
     /// de partida (prática; o mínimo de 60 cm da NBR 6122, 7.7.1, é das isoladas). Nula quando nem com 5 m de largura atende.
     /// </summary>
-    public static StripFooting? SizeStrip(StripFooting f, IReadOnlyList<FoundationLoad> loads, ConcreteCriteria criteria, bool seismic = false)
+    public static StripFooting? SizeStrip(StripFooting f, IReadOnlyList<FoundationLoad> loads, ConcreteCriteria criteria, bool seismic = false, IReadOnlyList<(double Diameter, double Ratio, bool Straight)>? starters = null)
     {
         ArgumentNullException.ThrowIfNull(f);
+        var least = starters is { Count: > 0 } ? StripStarters(f with { H = f.Cover + StripMesh + 1 }, starters).Utilization + f.Cover + StripMesh : 0;
         var edge = f.Edge != StripEdge.None;
         static double Up(double v) => Math.Round(Math.Ceiling(v / 0.05 - 1e-6) * 0.05, 2);
         for (var b = Up(Math.Max(0.40, f.WallThickness + 0.10)); b <= 5 + 1e-9; b = Math.Round(b + 0.05, 2))
         {
-            for (var (h, k) = (Up(Math.Max(Math.Max(0.20, f.Cover + 0.10), (b - f.WallThickness) / (edge ? 1.5 : 3))), 0); k < (edge ? 9 : 5); h = Math.Round(h + 0.05, 2), k++)
+            for (var (h, k) = (Up(Math.Max(Math.Max(Math.Max(0.20, least), f.Cover + 0.10), (b - f.WallThickness) / (edge ? 1.5 : 3))), 0); k < (edge ? 9 : 5); h = Math.Round(h + 0.05, 2), k++)
             {
                 if (f.Tie is { } given && given.Span <= b)
                     return null;

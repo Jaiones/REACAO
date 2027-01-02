@@ -116,7 +116,10 @@ public sealed class CompositeDeflectionPropertyTests
         double S(string n) => trail.Symbols.Single(s => s.Name == n).Value;
         var hand = 5 * wind * Math.Pow(span, 4) / (384 * SteelGrades.A572Grade50.ElasticModulus * profile.Properties.Iy);
         Assert.InRange(S("δ_h"), hand, 1.02 * hand);
-        Assert.Equal(double.Hypot(S("δ_a") * S("I_a") / S("I_ef,ℓ"), S("δ_h")), trail.Value, 1e-9);
+        // A parcela de cortante da alma (δ_v) não passa pelo fator da laje.
+        var dv = trail.Symbols.SingleOrDefault(s => s.Name == "δ_v")?.Value ?? 0;
+        Assert.True(dv > 0);
+        Assert.Equal(double.Hypot((S("δ_a") - dv) * S("I_a") / S("I_ef,ℓ") + dv, S("δ_h")), trail.Value, 1e-9);
     }
 
     [Fact]

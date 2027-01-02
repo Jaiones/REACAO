@@ -29,7 +29,7 @@ public sealed partial class ConcreteMemberDesigner
 
     // Consolo das pontas de uma viga, pela pior combinação: o resultado, o arranjo das barras e o concreto do pilar.
     private sealed record CorbelWork(IReadOnlyList<(Member Column, Vector3 Into, double Face)> Ends, CorbelResult R, CorbelResult Sized, CorbelLayout Layout, double U, string Combination,
-        double X, double Fd, ConcreteDesignParameters Concrete, double Cover, double Depth);
+        double X, double Fd, ConcreteDesignParameters Concrete, double Cover, double Depth, ConcreteDesignParameters Weakest, double Room);
 
     private static (CorbelWork? Work, string Refusal) CorbelOf(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, CorbelSeat seat, double b)
     {
@@ -69,20 +69,23 @@ public sealed partial class ConcreteMemberDesigner
             return Refuse("A viga não desce no consolo em nenhuma combinação última: o levantamento pede uma ligação que a prenda ao pilar.");
         var depth = seat.Height - x.Cover - 0.0063 - 0.010;
         var sized = x.R with { TieSteel = x.Steel, Stitching = Math.Max(x.R.Stitching, 0.5 * x.Steel) };
-        var layout = CorbelLayout.Of(sized, seat.Distance, b, seat.Height, depth, seat.Bearing, x.Cover);
+        // O tirante ancora no pilar a partir da face (7.3.5.5): no pior dos pilares, até o cobrimento da face oposta.
+        var weakest = new ConcreteDesignParameters(ends.Min(e => Fck(e.At!.Value.Column.Material)!.Value));
+        var room = ends.Min(e => 2 * e.At!.Value.Face - ConcreteCriteria.For(model, e.At.Value.Column).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn));
+        var layout = CorbelLayout.Of(sized, seat.Distance, b, seat.Height, depth, seat.Bearing, x.Cover, (weakest, room));
         if (layout is null)
             return Refuse(string.Create(pt, $"As barras do consolo não cabem em {b * 100:0.#} × {seat.Height * 100:0.#} cm: o tirante pede {x.Steel * 1e4:0.0#} cm² e a costura {sized.Stitching * 1e4:0.0#} cm². Aumente a altura do consolo ou a largura da viga."));
-        return (new([.. ends.Select(e => e.At!.Value)], x.R, sized, layout, x.U, x.Combination, x.X, x.Fd, x.Concrete, x.Cover, depth), "");
+        return (new([.. ends.Select(e => e.At!.Value)], x.R, sized, layout, x.U, x.Combination, x.X, x.Fd, x.Concrete, x.Cover, depth, weakest, room), "");
     }
 
-    private static (MemberCheck? Check, IReadOnlyList<CriteriaIssue> Notes) CorbelCheck(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, CorbelSeat seat, double b)
+    private static (IReadOnlyList<MemberCheck> Checks, IReadOnlyList<CriteriaIssue> Notes) CorbelCheck(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, CorbelSeat seat, double b)
     {
         var norm = Precast with { Item = "7.3" };
         var pt = CultureInfo.GetCultureInfo("pt-BR");
         var (work, refusal) = CorbelOf(model, m, forces, combinations, seat, b);
         if (work is not { Layout: var layout, Sized: var sized, Depth: var depth } x)
-            return (null, [new CriteriaIssue(CriteriaIssueKind.Error, "CONSOLO_NAO_VERIFICADO", refusal, norm)]);
-        var hook = layout.TieAnchorage(sized, x.Concrete, hook: true);
+            return ([], [new CriteriaIssue(CriteriaIssueKind.Error, "CONSOLO_NAO_VERIFICADO", refusal, norm)]);
+        var hook = layout.TieAnchorage(sized, x.Weakest, hook: true);
         var check = new MemberCheck("CONSOLO", "Consolo do pilar sob a ponta da viga", norm, x.Combination, x.X, x.U,
             Step("CONSOLO", string.Create(pt, $"Consolo de {b * 100:0.#} × {seat.Height * 100:0.#} cm, {layout.Length * 100:0} cm de comprimento: tirante de {layout.Count} φ{layout.Diameter * 1000:0.#} em {layout.Count / 2} alças, {layout.StitchCount} estribos horizontais φ{layout.StitchDiameter * 1000:0.#} na costura"),
                 "σ ≤ fcd3 no nó do apoio; τwd ≤ τwu no consolo muito curto; 0,57 ≤ tg θ ≤ 2", x.U,
@@ -90,9 +93,13 @@ public sealed partial class ConcreteMemberDesigner
                 Sym("a", seat.Distance, "m", "da face do pilar ao eixo do apoio"), Sym("d", depth, "m", "altura útil"), Sym("tgθ", x.R.TanTheta, "", "inclinação da biela"),
                 Sym("σ", x.R.StrutStress, "kN/m²", "no nó sob o aparelho de apoio"), Sym("fcd3", x.R.StrutLimit, "kN/m²", "limite do nó (22.3.2)"),
                 Sym("τwd", x.R.VeryShort ? x.R.ShearStress : double.NaN, "kN/m²", "no plano da face, consolo muito curto (7.3.4.2)"), Sym("τwu", x.R.VeryShort ? x.R.ShearLimit : double.NaN, "kN/m²", "limite dela"),
-                Sym("As,tir", sized.TieSteel * 1e4, "cm²", "tirante, no alto do consolo"), Sym("As,cost", sized.Stitching * 1e4, "cm²", "costura em 2/3·d"), Sym("As,v", layout.VerticalSteel * 1e4, "cm²", "estribos verticais (7.3.7.2)"),
-                Sym("ℓb", hook, "m", "ancoragem do tirante no pilar, com gancho")));
-        return (check, [new CriteriaIssue(CriteriaIssueKind.Note, "CONSOLO_BARRAS", string.Create(pt,
+                Sym("As,tir", sized.TieSteel * 1e4, "cm²", "tirante, no alto do consolo"), Sym("As,cost", sized.Stitching * 1e4, "cm²", "costura em 2/3·d"), Sym("As,v", layout.VerticalSteel * 1e4, "cm²", "estribos verticais (7.3.7.2)")));
+        var anchorage = new MemberCheck("CONSOLO_ANCORAGEM", "Ancoragem do tirante do consolo no pilar", norm with { Item = "7.3.5.5" }, x.Combination, x.X, hook / x.Room,
+            Step("CONSOLO_ANCORAGEM", hook > x.Room + 1e-9 ? "O tirante não ancora na largura do pilar: aumente o pilar no sentido da viga ou a altura do consolo" : "Tirante ancorado a partir da face do pilar, com gancho na face oposta",
+                "ℓb,nec ≤ bpilar − c", hook / x.Room,
+                Sym("φ", layout.Diameter * 1000, "mm", "tirante"), Sym("As,ef", layout.Count * Math.PI * layout.Diameter * layout.Diameter / 4 * 1e4, "cm²", "adotada"),
+                Sym("ℓb,nec", hook, "m", "com gancho, má aderência (NBR 6118, 9.4.2.5)"), Sym("disp.", x.Room, "m", "da face do consolo ao cobrimento da face oposta do pilar")));
+        return ([check, anchorage], [new CriteriaIssue(CriteriaIssueKind.Note, "CONSOLO_BARRAS", string.Create(pt,
             $"As barras do consolo estão na lista de ferros do pilar, sem desenho: {layout.Count} φ{layout.Diameter * 1000:0.#} no tirante, com {hook * 100:0} cm de ancoragem no pilar com gancho, e {layout.StitchCount} estribos φ{layout.StitchDiameter * 1000:0.#} na costura."), norm)]);
     }
 

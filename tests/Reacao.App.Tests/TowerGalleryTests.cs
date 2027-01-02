@@ -49,6 +49,10 @@ public sealed class TowerGalleryTests : IDisposable
         var d = vm.Session.Document;
         var feet = d.Supports.Keys.ToList();
         Assert.All(feet, f => Assert.Contains(d.Connections, x => x.Node == f && x.SupportingMember == 0));
+        // Perna com as abas nas faces: cada nó dela tem a chapa das horizontais e diagonais de cada uma das duas faces.
+        // Com a perna a 45° (eixo padrão da barra inclinada) esses nós saíam sem ligação nenhuma.
+        var legs = d.Members.Values.Where(m => m.Design?.Role == MemberRole.Column).SelectMany(m => new[] { m.Start.Id, m.End.Id }).Distinct().ToList();
+        Assert.All(legs, n => Assert.Equal(2, d.Connections.Count(x => x.Node == n && (x as GenericConnection)?.Template == "Gusset")));
         await vm.RunAnalysisAsync();
         var checks = ConnectionChecks.Run(vm.LastResults.Model!, new Reacao.Editor.Results.ResultDesignForces(vm.LastResults));
         Assert.Equal(d.Connections.Count, checks.Count);

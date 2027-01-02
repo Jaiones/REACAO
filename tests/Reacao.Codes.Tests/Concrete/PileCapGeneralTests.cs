@@ -1,5 +1,6 @@
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 
 namespace Reacao.Codes.Tests.Concrete;
 
@@ -98,5 +99,23 @@ public class PileCapGeneralTests
         Assert.Equal(same.StressAtPile[0], four.StressAtPile, 6);
         Assert.False(ConcreteCriteria.Default.PileStrutSpread);
         Assert.True(ConcreteCriteria.FromOptions(new Dictionary<string, string> { [ConcreteCriteriaKeys.PileStrutSpread] = "true" }).PileStrutSpread);
+    }
+
+    [Fact]
+    public void Strut_spread_at_the_pile_stops_at_the_cap_face()
+    {
+        // Quatro estacas φ 30 a cada 90 cm, d' = 5 + 1 = 6 cm. Com 10 cm da estaca à face, alarga os 6; com 2 cm, só 2:
+        // a tensão cresce ((30 + 12)/(30 + 4))² = 1,526.
+        double Use(double side)
+        {
+            var f = new Foundation(1, FoundationKind.PileCap, [new FoundationColumn(1, 0.3, 0.3)], side, side, 0.6, 0.05, 25_000)
+            {
+                Piles = [new(0.45, 0.45), new(-0.45, 0.45), new(-0.45, -0.45), new(0.45, -0.45)], PileDiameter = 0.3, PileCapacity = 1000,
+            };
+            return FoundationDesigner.Check(f, _ => [new("ELU", true, 1600)], _ => (0, 0), ConcreteCriteria.Default with { PileStrutSpread = true }).Checks.Single(c => c.Id == "BIELA_ESTACA")
+                .Trail.Symbols.Single(s => s.Name == "σ").Value;
+        }
+
+        Assert.Equal(Math.Pow(42 / 34.0, 2), Use(1.24) / Use(1.40), 1e-6);
     }
 }

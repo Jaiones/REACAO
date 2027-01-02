@@ -122,6 +122,13 @@ public static partial class ModelValidator
 
     private static void NodesOnMembers(StructuralModel model, HashSet<int> connected, List<ModelIssue> issues)
     {
+        // Com placa no modelo, o modelo de análise divide as barras em todo nó sobre elas (AnalysisModel.SplitMembers, com a
+        // mesma folga): o nó se liga e o aviso diria o contrário.
+        if (model.Plates.Count > 0)
+        {
+            return;
+        }
+
         // Tirante (treliça só de tração) cruza longarinas e terças sem se ligar a elas; dividido no nó, viraria mecanismo.
         var members = model.Members.Where(m => (P(m.End) - P(m.Start)).Length > GeometricTolerance
             && !(m.Behavior == MemberBehavior.Truss && m.AxialLimit == AxialLimit.TensionOnly)).ToList();
