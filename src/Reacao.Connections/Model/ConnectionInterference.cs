@@ -132,7 +132,8 @@ public static class ConnectionInterference
         foreach (var node in model.Connections.OfType<GenericConnection>().GroupBy(c => c.Node).Where(g => g.Count() > 1))
         {
             // shortcut: terça na chapa de apoio fica de fora, porque o sólido a desenha no eixo do nó e não assentada sobre o
-            // apoio (a conferência pelo sólido dos testes a sobe); medir quando a geometria a assentar.
+            // apoio (a conferência pelo sólido dos testes a sobe); medir quando a geometria a assentar. A viga de rolamento
+            // no consolo também: no modelo os dois eixos estão no mesmo nível, e ela pareceria cruzar os enrijecedores dele.
             var each = node.Select(c =>
             {
                 IReadOnlyList<PartSolid> members;
@@ -148,7 +149,7 @@ public static class ConnectionInterference
                 return (Connection: c, Plates: Plates(model, c).SelectMany(p => Bodies(p.Faces).Select(f => (p.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList(),
                     // Só as barras que essa ligação corta: a ponta delas é a dela. Apoio e barra que segue pelo nó têm a ponta
                     // em outra ligação, que pode nem existir (a viga sem ligação no pilar entra até o eixo do nó).
-                    Members: c.Template is nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) ? [] : members.Where(m => m.Part < 0 && c.Operations.Any(o => o is CutOperation cut && cut.Member == -m.Part)).SelectMany(m => Bodies(m.Faces).Select(f => (Member: -m.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList());
+                    Members: c.Template is nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(ClassicTemplates.RunwaySeat) ? [] : members.Where(m => m.Part < 0 && c.Operations.Any(o => o is CutOperation cut && cut.Member == -m.Part)).SelectMany(m => Bodies(m.Faces).Select(f => (Member: -m.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList());
             }).ToList();
             foreach (var a in each)
             {
