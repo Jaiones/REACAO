@@ -265,7 +265,10 @@ public static partial class FoundationDesigner
             case FoundationKind.PileCap:
                 // Estacas a partir do centro do pilar (o centro do bloco fica a (oa, ob) dele).
                 var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
-                return Regular(piles) is { } polygon
+                // Quatro estacas com os lados em a e b sob pilar retangular: bielas a ap/4 e bp/4 (PileCapGeneral), e não pelo menor lado nas duas direções.
+                // shortcut: nos outros polígonos o pilar retangular segue pelo menor lado; os tirantes em anel não fecham o equilíbrio com dois braços.
+                var square = piles.Length == 4 && Math.Abs(column.Ap - column.Bp) > 1e-6 && piles.Select(p => Math.Round(Math.Abs(p.X), 3)).Concat(piles.Select(p => Math.Round(Math.Abs(p.Y), 3))).Distinct().Count() == 1;
+                return !square && Regular(piles) is { } polygon
                     ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
                         f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads), StrutSpread = StrutSpread(f, criteria), Settings = criteria.PileCap }, loads)
                     : PileCapAnyLayout(node, f, piles, column, fck, loads, criteria);
@@ -708,7 +711,7 @@ public static partial class FoundationDesigner
         // O modelo de bielas não se aplica (uma estaca só, momento fora da linha delas): pendência visível em vez do infinito calado.
         if (results.Any(x => x.G is null))
             notes.Add(new(CriteriaIssueKind.Error, "BIELAS_NAO_APLICAVEIS", piles.Length < 2
-                ? "Bloco de uma estaca com momento ou com o pilar fora do eixo da estaca: sozinha ela não equilibra o momento; trave o bloco com vigas nas duas direções ou use duas estacas ou mais."
+                ? "Bloco de uma estaca com momento ou com o pilar fora do eixo da estaca: sozinha ela não equilibra o momento; lance no modelo as vigas baldrame que travam o bloco nas duas direções, no nó do pilar, e libere a rotação do apoio; ou use duas estacas ou mais."
                 : "Em alguma combinação o modelo de bielas não se aplicou (arranjo sem reações): bielas e tirantes dela sem verificação.", Norm with { Item = "22.7" }));
         if (AngleNote([.. results.SelectMany(x => x.G?.TanTheta ?? [])], criteria.PileCap) is { } angle)
             notes.Add(angle);

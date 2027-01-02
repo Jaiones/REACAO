@@ -525,7 +525,7 @@ public static partial class FoundationDesigner
     }
 
     private static readonly CriteriaIssue InLine = new(CriteriaIssueKind.Error, "ESTACAS_EM_LINHA",
-        "Estacas em linha com momento fora da linha delas: o bloco sozinho não resiste. Preveja viga de travamento ou estacas fora da linha.", Norm with { Item = "22.7" });
+        "Estacas em linha com momento fora da linha delas: o bloco sozinho não resiste. Lance no modelo a viga baldrame que trava o bloco, no nó do pilar, e libere a rotação do apoio nessa direção, para o momento ir à viga; ou use estacas fora da linha.", Norm with { Item = "22.7" });
 
     private static MemberCheck Strut(string id, string title, FoundationLoad l, double? stress, double? limit, PileCapResult? cap, params TrailSymbol[] extra) =>
         new(id, title, Norm with { Item = "22.7 e 22.3.2" }, l.Combination, 0, stress / limit ?? double.PositiveInfinity,

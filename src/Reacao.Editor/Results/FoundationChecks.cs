@@ -43,9 +43,13 @@ public static class FoundationChecks
     /// <see cref="Run"/>, para a janela de Fundações e o memorial não divergirem.
     /// </summary>
     public static MemberCheckResult Check(StructuralModel model, Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loads,
-        IReadOnlyList<(int A, int B, double Depth)>? overlaps = null, IReadOnlyList<(int Lower, int Upper, double Drop, double Gap)>? steps = null) =>
-        WithComposite(model, f, WithHooks(model, f, WithSteps(f.Id, steps ?? Steps(model), WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), loads, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
+        IReadOnlyList<(int A, int B, double Depth)>? overlaps = null, IReadOnlyList<(int Lower, int Upper, double Drop, double Gap)>? steps = null)
+    {
+        var (carried, note) = CapTies.Carry(model, f, loads);
+        var result = WithComposite(model, f, WithHooks(model, f, WithSteps(f.Id, steps ?? Steps(model), WithOverlaps(f.Id, FoundationDesigner.Check(WithColumns(f, model), carried, XY(model), Criteria(model.DesignCriteria), ConcreteColumn(model, f), ColumnCover(model, f),
             HasSeismic(model), f.Pedestal(model)), overlaps ?? Overlaps(model)))));
+        return note is null ? result : result with { Notes = [.. result.Notes, note] };
+    }
 
     /// <summary>
     /// Com a fundação baixa para ancorar as barras do pilar de concreto, a nota ANCORAGEM_ESPERAS com a altura que resolve. Quem reprova é o
