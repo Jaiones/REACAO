@@ -19,6 +19,12 @@ public static class ProposalSelection
 
         var nodes = Diff(before.Nodes, after.Nodes).ToHashSet();
         var members = Diff(before.Members, after.Members).ToHashSet();
+        // Apoios e fundações ficam no nó: a vista mostra o nó do apoio mudado e os dos pilares da fundação nova ou mudada.
+        nodes.UnionWith(Diff(before.Supports, after.Supports));
+        var oldFoundations = before.Foundations.ToHashSet(ReferenceEqualityComparer.Instance);
+        var newFoundations = after.Foundations.ToHashSet(ReferenceEqualityComparer.Instance);
+        nodes.UnionWith(after.Foundations.Where(f => !oldFoundations.Contains(f)).Concat(before.Foundations.Where(f => !newFoundations.Contains(f)))
+            .SelectMany(f => f.Columns.Select(c => c.Node)));
         var old = before.LoadCases.SelectMany(c => c.Loads).ToHashSet(ReferenceEqualityComparer.Instance);
         foreach (var load in after.LoadCases.SelectMany(c => c.Loads).Where(l => !old.Contains(l)))
         {
