@@ -831,7 +831,9 @@ public static partial class ProjectMemorial
                         $"{N(r.MaQuasiPermanent)} / {N(r.MaFrequent)}", N(r.Diameter * 1000, "0.#"),
                         $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
             {
-                Failing = service.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+                // Sem combinação de serviço a laje não foi verificada: laranja, como na aba Status (nota), e não "não atende".
+                Failing = service.Select((r, i) => (r, i)).Where(t => t.r.Error is null && !t.r.Ok).Select(t => t.i).ToHashSet(),
+                Pending = service.Select((r, i) => (r, i)).Where(t => t.r.Error is not null).Select(t => t.i).ToHashSet(),
             });
         }
 
@@ -847,7 +849,9 @@ public static partial class ProjectMemorial
                         $"{Cm2(r.HorizontalFront)} / {Cm2(r.HorizontalBack)}", r.BarText, $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", $"{N(r.Deflection * 1000, "0.0")} / {N(r.DeflectionLimit * 1000, "0.0")}",
                         N(r.ShearUtilization, "0.00"), (r.Issue ?? "atende") + (r.GammaN > 1 ? $"; compressão com γn = {N(r.GammaN, "0.00")} (13.2.3)" : "")])).ToList())
             {
-                Failing = walls.Select((r, i) => (r, i)).Where(t => !t.r.Ok).Select(t => t.i).ToHashSet(),
+                // A mesma regra da aba Status: erro que começa por "Não atende" reprova; outro erro (sem dados) fica pendente.
+                Failing = walls.Select((r, i) => (r, i)).Where(t => !t.r.Ok && (t.r.Error is null || t.r.Error.StartsWith("Não atende", StringComparison.Ordinal))).Select(t => t.i).ToHashSet(),
+                Pending = walls.Select((r, i) => (r, i)).Where(t => t.r.Error is { } e && !e.StartsWith("Não atende", StringComparison.Ordinal)).Select(t => t.i).ToHashSet(),
             });
             var marks = SlabChecks.WallLayers(walls).SelectMany(w => ConcreteMemberDesigner.WallSchedule(model, model.Plates.First(p => p.Id == w.Key), w.Value.Layers, w.Value.Cover, w.Value.Tied).Select(b => (Wall: w.Key, Bar: b))).ToList();
             if (marks.Count > 0)
@@ -957,6 +961,8 @@ public static partial class ProjectMemorial
 
         if (punching.Count > 0)
         {
+            // A laje pelo nome, como na aba Lajes (antes ia o número interno da placa).
+            string PlateName(int id) => Slab(id, model.Plates.FirstOrDefault(p => p.Id == id) is { } p ? SlabChecks.NameOf(model, p) : null);
             static string Position(PunchingRow r) => (r.Position switch
             {
                 PunchingPosition.Edge => "borda",
@@ -970,8 +976,8 @@ public static partial class ProjectMemorial
             });
             tables.Add(new MemorialTable("Punção nos pilares sem viga no nó",
                 ["Pilar", "Laje", "Posição", "Combinação", "FSd (kN)", "τSd / τRd2 em C (MPa)", "τSd / τRd1 em C' (MPa)", "Asw por contorno (cm²)", "Conectores", "Situação"],
-                punching.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [r.Column.ToString(PtBr), r.Plate.ToString(PtBr), "", "", "", "", "", "", "", e] :
-                    [r.Column.ToString(PtBr), r.Plate.ToString(PtBr), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),
+                punching.Select(r => (IReadOnlyList<string>)(r.Error is { } e ? [r.Column.ToString(PtBr), PlateName(r.Plate), "", "", "", "", "", "", "", e] :
+                    [r.Column.ToString(PtBr), PlateName(r.Plate), Position(r), r.Combination, r.PileRelief > 0 ? $"{N(r.Fsd, "0.#")} − {N(r.PileRelief, "0.#")} (estacas)" : N(r.Fsd, "0.#"),
                     $"{N(r.Result.TauSdC / 1000, "0.00")} / {N(r.Result.TauRd2 / 1000, "0.00")}",
                     $"{N(r.Result.TauSdC1 / 1000, "0.00")} / {N(r.Result.TauRd1 / 1000, "0.00")}",
                     r.Result.NeedsReinforcement ? Cm2(r.Result.AswRequired) : "—",

@@ -68,9 +68,31 @@ public sealed class ResultsCoherenceAllScreensTests : IDisposable
                 .Select(r => Norm(r.Member)).ToHashSet();
             compared.Add($"lajes: {memSeen.Count} nomes, {memFail.Count} em vermelho no memorial, {screenFail.Count} na aba Status");
             foreach (var n in memFail.Except(screenFail))
-                bad.Add($"laje {n}: em vermelho no memorial e sem \"não atende\" na aba Status");
+                bad.Add($"laje {n}: em vermelho no memorial ({string.Join("; ", (chapter?.Tables ?? []).Where(t => t.Rows.Where((r, i) => t.Failing.Contains(i) && Norm(r[0]) == n).Any()).Select(t => t.Title + ": " + string.Join(" | ", t.Rows.First(r => Norm(r[0]) == n))))}) e sem \"não atende\" na aba Status ({string.Join("; ", status.Where(r => Norm(r.Member) == n).Select(r => r.Kind + " " + r.Code))})");
             foreach (var n in screenFail.Except(memFail))
                 bad.Add($"laje {n}: \"não atende\" na aba Status e sem vermelho no memorial ({string.Join("; ", status.Where(r => Norm(r.Member) == n && r.Kind == fails).Select(r => r.Code))})");
+
+            // Punção: linha da tabela do memorial ⇔ linha da aba Punção, pelo pilar e pela laje.
+            var punch = chapter?.Tables.FirstOrDefault(t => t.Title.StartsWith("Punção", StringComparison.Ordinal));
+            var screenPunch = s.Vm.ConcreteChecks!.PunchingRows.ToList();
+            foreach (var row in punch?.Rows ?? [])
+            {
+                compared.Add("punção");
+                var mem = row[^1] switch { "NÃO ATENDE" => "não atende", "atende" or "armar punção" => "atende", _ => "não verificada" };
+                var on = screenPunch.Where(p => p.Member.ToString(System.Globalization.CultureInfo.InvariantCulture) == row[0] && p.Slab == row[1]).ToList();
+                if (on.Count != 1)
+                {
+                    bad.Add($"punção no pilar {row[0]}, laje {row[1]}: {on.Count} linha(s) na aba Punção ({string.Join(", ", screenPunch.Where(p => p.Member.ToString(System.Globalization.CultureInfo.InvariantCulture) == row[0]).Select(p => p.Slab))})");
+                    continue;
+                }
+
+                var screen = on[0].Status == s.L["checks.status.Fails"] ? "não atende" : on[0].Combination.Length == 0 ? "não verificada" : "atende";
+                if (screen != mem)
+                    bad.Add($"punção no pilar {row[0]}, laje {row[1]}: {mem} no memorial e {on[0].Status} na aba Punção");
+            }
+
+            if ((punch?.Rows.Count ?? 0) != screenPunch.Count)
+                bad.Add($"punção: {punch?.Rows.Count ?? 0} linha(s) no memorial e {screenPunch.Count} na aba Punção");
 
             // Fundações: a situação do elemento do memorial ⇔ linhas F<id> da aba Status.
             foreach (var e in memorial.Elements.Where(e => e.Group == ProjectMemorial.FoundationGroup && e.Name.StartsWith("Fundação ", StringComparison.Ordinal)))
@@ -83,6 +105,33 @@ public sealed class ResultsCoherenceAllScreensTests : IDisposable
                 if (screen != mem)
                     bad.Add($"fundação {id}: {mem} no memorial e {screen} na aba Status ({string.Join("; ", rows.Select(r => r.Code))})");
             }
+        }
+
+        // Steel deck: linha da aba Lajes ⇔ elemento "Laje N (produto…)" do memorial. A aba fica na faixa do aço ou do concreto.
+        var decks = memorial.Elements.Where(e => e.Group == ProjectMemorial.DeckGroup).ToList();
+        if (decks.Count > 0)
+        {
+            var pane = s.Vm.ConcreteChecks is { HasDeck: true } cc ? cc : s.Vm.MemberChecks;
+            if (pane is not { HasDeck: true })
+            {
+                Assert.True(s.Vm.Registry.Run("design.steel"));
+                await s.Vm.LastOperation;
+                pane = s.Vm.MemberChecks!;
+            }
+
+            foreach (var e in decks)
+            {
+                compared.Add("steel deck");
+                var row = pane.DeckRows.FirstOrDefault(r => e.Name.StartsWith($"Laje {r.Slab} (", StringComparison.Ordinal));
+                if (row is null)
+                    bad.Add($"{e.Name}: no memorial e fora da aba Lajes");
+                else if ((row.Status == s.L["checks.status.OkWarning"] ? "atende" : row.Status) is var st && st != Situation(e)
+                    && !(e.Status == CheckStatus.NotChecked && st != "atende" && st != "não atende" && st != "atende com pendência"))
+                    bad.Add($"{e.Name}: {Situation(e)} no memorial e {row.Status} na aba Lajes");
+            }
+
+            if (pane.DeckRows.Count != decks.Count)
+                bad.Add($"steel deck: {decks.Count} no memorial e {pane.DeckRows.Count} na aba Lajes");
         }
 
         // Janela de Fundações: cada fundação gravada aberta nela (que a verifica com as reações do cálculo) ⇔ o memorial.
@@ -189,6 +238,73 @@ public sealed class ResultsCoherenceAllScreensTests : IDisposable
         Assert.True(bad.Count == 0, string.Join(Environment.NewLine, bad));
         Assert.Contains("lance", compared);
         Assert.Contains("assistente", compared);
+    }
+
+    private static readonly Material C30 = new("C30", 26_838_405, 25, 26_838_405 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete, Fck = 30_000 };
+
+    // Laje lisa 4 × 4 m sobre um pilar 30 × 30 no meio e apoios nos cantos (como o FlatSlab de SlabChecksTests).
+    private static StructuralModel FlatSlab()
+    {
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new Vector3(0, 0, 0), new Vector3(4, 0, 0), new Vector3(4, 4, 0), new Vector3(0, 4, 0)], 0.16, C30, 0.5) { Name = "L1" });
+        var id = 1;
+        foreach (var (x, y) in new[] { (0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0) })
+            m.AddSupport(new Support(m.AddNode(id++, x, y, 0), [true, true, true, false, false, false]));
+        var top = m.AddNode(10, 2, 2, 0);
+        var bottom = m.AddNode(11, 2, 2, -3);
+        m.AddSupport(new Support(bottom, [true, true, true, true, true, true]));
+        const double c = 0.3;
+        var section = new Section("Ret 30x30", c * c, Math.Pow(c, 4) / 12, Math.Pow(c, 4) / 12, 0.141 * Math.Pow(c, 4)) { Bounds = new SectionBounds(-c / 2, c / 2, -c / 2, c / 2) };
+        m.AddMember(new Member(1, bottom, top, section, C30) { Design = new MemberDesign { Role = MemberRole.Column } });
+        var g = m.AddLoadCase(new LoadCase("G") { Nature = LoadNature.Permanent });
+        g.Add(new PlatePressure(1, -8));
+        m.AddCombination("ELU", (g, 1.4));
+        m.AddCombination("ELS", (g, 1.0));
+        return m;
+    }
+
+    // Steel deck de 3 × 2,4 m entre duas vigas (como o Deck de DeckSlabChecksTests: Queiroz e Pimenta, Lajes Mistas, cap. 3).
+    private static StructuralModel Deck()
+    {
+        var m = new StructuralModel();
+        var steel = new Material("A572-50", 2e8, 78.5, 7.7e7);
+        var beam = new Section("W 310 x 32,7", 4.2e-3, 6.57e-5, 1.94e-6, 8.5e-8) { Bounds = new SectionBounds(-0.05, 0.05, -0.16, 0.16) };
+        var n1 = m.AddNode(1, 0, 0, 0);
+        var n2 = m.AddNode(2, 0, 2.4, 0);
+        var n3 = m.AddNode(3, 3, 0, 0);
+        var n4 = m.AddNode(4, 3, 2.4, 0);
+        foreach (var n in new[] { n1, n2, n3, n4 })
+            m.AddSupport(new Support(n, [true, true, true, n == n1, false, n == n1]));
+        m.AddMember(new Member(1, n1, n2, beam, steel));
+        m.AddMember(new Member(2, n3, n4, beam, steel));
+        m.SetPlate(new Plate(1, [new Vector3(0, 0, 0), new Vector3(3, 0, 0), new Vector3(3, 2.4, 0), new Vector3(0, 2.4, 0)], 0.15, C30, 0.4)
+        {
+            Name = "L1",
+            System = new SlabSystem(SlabType.SteelDeck)
+            {
+                Direction = new Vector3(1, 0, 0), Product = "MF-50", Topping = 0.10, Composite = true, StripWidth = 0.40, InertiaPerMeter = 1.1e-4, SelfWeight = 2.1,
+            },
+        });
+        var q = m.AddLoadCase(new LoadCase("Q") { Nature = LoadNature.Variable });
+        q.Add(new PlatePressure(1, -5));
+        m.AddCombination("ELU", (q, 1.5));
+        return m;
+    }
+
+    [AvaloniaFact]
+    public async Task Punching_and_steel_deck_agree_with_the_memorial()
+    {
+        foreach (var (model, what) in new[] { (FlatSlab(), "punção"), (Deck(), "steel deck") })
+        {
+            _s.Vm.Session.OpenJson(Reacao.Core.IO.ModelFile.ToJson(model));
+            _s.Vm.RunAnalysisNow();
+            var compared = new List<string>();
+
+            var bad = await Divergences(_s, compared: compared);
+
+            Assert.True(bad.Count == 0, string.Join(Environment.NewLine, bad));
+            Assert.Contains(what, compared);
+        }
     }
 
     [AvaloniaTheory]
