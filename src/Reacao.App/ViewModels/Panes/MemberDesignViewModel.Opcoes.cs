@@ -28,11 +28,6 @@ public sealed partial class MemberDesignViewModel
 
     public bool HasNormOptions => NormOptions.Count > 0;
 
-    /// <summary>As opções vão por cima do critério: só com todas as barras ligadas a um.</summary>
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(ApplyOptionsCommand))]
-    private bool _optionsLinked;
-
     [ObservableProperty]
     private string _normTitle = "";
 
@@ -62,7 +57,6 @@ public sealed partial class MemberDesignViewModel
             NormOptions.Add(row);
         }
 
-        OptionsLinked = _members.Count > 0 && _members.All(m => m.Criterion is not null);
         OnPropertyChanged(nameof(HasNormOptions));
     }
 
@@ -86,8 +80,8 @@ public sealed partial class MemberDesignViewModel
         return o;
     }
 
-    /// <summary>Grava nas barras as opções mudadas (vazio volta ao critério), num passo do desfazer.</summary>
-    [RelayCommand(CanExecute = nameof(OptionsLinked))]
+    /// <summary>Grava nas barras as opções mudadas (vazio volta ao critério), num passo do desfazer. A barra sem critério é ligada ao do tipo dela.</summary>
+    [RelayCommand]
     private void ApplyOptions()
     {
         Message = "";
@@ -121,6 +115,7 @@ public sealed partial class MemberDesignViewModel
         var ids = _members.Select(m => m.Id).ToList();
         var edit = new EditCommand("edit.memberOptions", d =>
         {
+            d = CriterionEdits.LinkByRole(ids, [MaterialKind.CastInPlaceConcrete, MaterialKind.PrecastConcrete, MaterialKind.Timber]).Apply(d);
             var members = d.Members;
             foreach (var id in ids)
             {

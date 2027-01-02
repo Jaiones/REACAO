@@ -329,7 +329,15 @@ public sealed partial class ConcreteMemberDesigner
         // ancora reta (9.4.2.1), das malhas ao topo da fundação; o gancho do pé é de montagem. A compressão transversal
         // que a flexão da sapata dá às barras não é contada, a favor da segurança.
         var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
-        if (model.Foundations.FirstOrDefault(x => x.Columns.Any(c => c.Node == foot.Id)) is { } f)
+        var f = model.Foundations.FirstOrDefault(x => x.Columns.Any(c => c.Node == foot.Id));
+        if (f?.Socket is { } socket && Fck(m.Material) is { } own)
+        {
+            // Pilar no cálice: as próprias barras descem até o fundo, sem esperas.
+            var (need, room) = Foundations.FoundationDesigner.SocketAnchorage(socket, bars.Diameter, new ConcreteDesignParameters(own), asCalc, bars.Area);
+            yield return new DetailingCheck("ANCORAGEM_CALICE", (socket.Interface == SocketInterface.Keyed ? "Emenda das barras do pilar com as do colarinho, no embutimento do cálice" : "Ancoragem das barras do pilar na metade do embutimento do cálice")
+                    + (room >= need - 1e-9 ? "" : "; aumente o embutimento ou use barras mais finas"), "9.4.2.5 e NBR 9062, 7.7.2.4", need, room, "m", room >= need - 1e-9);
+        }
+        else if (f is not null)
         {
             var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), asCalc, bars.Area);
             var room = f.H - f.Cover - MeshHeight(f);
@@ -670,7 +678,17 @@ public sealed partial class ConcreteMemberDesigner
                     marks = ScheduleOf(d);
             }
 
-            return new ConcreteMemberQuantity(m.Id, role, section * m.Length, formwork, marks);
+            var volume = section * m.Length;
+            if (role == MemberRole.Column)
+            {
+                // Consolos e o trecho dentro do cálice, que o comprimento entre nós não tem.
+                foreach (var k in CorbelPieces(model, m, forces))
+                    (volume, formwork) = (volume + k.Volume, formwork + k.Formwork);
+                if (model.Foundations.FirstOrDefault(f => f.Columns.Any(c => c.Node == (m.Start.Z <= m.End.Z ? m.Start : m.End).Id))?.Socket is { Embedment: var deep })
+                    (volume, formwork) = (volume + section * deep, formwork + (diameter is null ? 2 * (b + h) : Math.PI * b) * deep);
+            }
+
+            return new ConcreteMemberQuantity(m.Id, role, volume, formwork, marks);
         }
 
         List<ConcreteMemberQuantity> list;
