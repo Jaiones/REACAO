@@ -1105,7 +1105,7 @@ public class ConcreteMemberDesignerTests
     {
         // NBR 6118:2023, Tabela 13.3 (ℓ/500 e 10 mm depois da parede de alvenaria) e 17.3.2.1, conta à mão sobre a viga
         // contínua 20 × 50 de 6 m do teste acima: flecha final menos a imediata do peso próprio (40 % da quase permanente).
-        MemberCheckResult Run(DeflectionLimit? active, double share = 0.4, bool wallInTheCase = false, double length = 6)
+        MemberCheckResult Run(DeflectionLimit? active, double share = 0.4, bool wallInTheCase = false, double length = 6, string? line = null)
         {
             var model = Model(0.20, 0.50, MemberRole.Beam, length);
             var old = model.GetMember(1);
@@ -1115,6 +1115,13 @@ public class ConcreteMemberDesignerTests
             if (wallInTheCase)
                 weight.Add(new NodalLoad(old.End, 0, 0, -1, 0, 0, 0));
             model.AddLoadCase(weight);
+            if (line is not null)
+            {
+                var carried = new LoadCase(line) { Nature = LoadNature.Permanent };
+                carried.Add(new MemberUniformLoad(model.GetMember(1), LoadDirection.GlobalZ, -5));
+                model.AddLoadCase(carried);
+            }
+
             model.AddCombination(new LoadCombination("QP", [(weight, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
             var mid = length / 2;
             return Assert.Single(new ConcreteMemberDesigner().Check(model, new WithSelfWeight(new WithDeflection(
@@ -1138,6 +1145,11 @@ public class ConcreteMemberDesignerTests
         // Sem o limite no critério, não há verificação; a flecha total não muda.
         Assert.DoesNotContain(Run(null).Checks, c => c.Id == "FLECHA_PAREDE");
         Assert.Equal(Total(Run(null)), Total(masonry), 12);
+        // A viga com carga de um caso de parede diz que o limite vazio não foi verificado; com o limite, ou sem parede, não há nota.
+        bool Warned(MemberCheckResult r) => r.Notes.Any(n => n.Id == "PAREDE_SEM_LIMITE");
+        Assert.True(Warned(Run(null, line: "G3 Alvenaria")));
+        Assert.False(Warned(Run(new DeflectionLimit(500), line: "G3 Alvenaria")));
+        Assert.False(Warned(Run(null, line: "G2 Revestimento")));
     }
 
     [Fact]

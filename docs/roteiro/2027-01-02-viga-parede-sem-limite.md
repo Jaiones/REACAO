@@ -1,0 +1,1 @@
+- Concreto: a viga que leva carga de um caso permanente chamado alvenaria, parede ou divisória, com o limite da flecha depois da parede vazio, sai com a nota `PAREDE_SEM_LIMITE`: antes a falta da verificação da Tabela 13.3 não aparecia (#1893).

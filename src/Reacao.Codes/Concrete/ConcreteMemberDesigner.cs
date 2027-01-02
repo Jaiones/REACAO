@@ -290,6 +290,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 && near.Trail.Symbols.FirstOrDefault(y => y.Name == "nv") is { Value: var node } && double.IsFinite(node))
                 notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FLECHA_APOIO_EM_VIGA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
                     $"A viga se apoia noutra viga no nó {node:0} e a flecha usa {near.Utilization:P0} do limite: a correção viga a viga não conta a descida da viga de apoio fissurada, que pode levar a flecha até 1,75 vez. Ligue a grelha fissurada (concrete.crackedGrid) no critério do concreto para conferir.")));
+            if (!deflection.Any(c => c.Id == "FLECHA_PAREDE") && WallCase(model, m) is { } wall)
+                notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "PAREDE_SEM_LIMITE",
+                    $"A viga leva carga do caso \"{wall}\" e o limite da flecha depois da parede está vazio: a flecha e a rotação que trincam a alvenaria (ℓ/500, 10 mm e 0,0017 rad, NBR 6118, Tabela 13.3) não foram verificadas. Preencha o limite nas configurações do concreto (500 sob alvenaria, 250 sob divisória leve)."));
         }
         else
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação quase permanente calculada: a flecha (17.3.2) não foi verificada." + UserCombinationsHint(model)));
@@ -755,6 +758,11 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             },
         };
     }
+
+    // Caso permanente de parede, pelo nome, com carga nesta viga: a carga não diz o que é.
+    private static string? WallCase(StructuralModel model, Member m) => model.LoadCases.FirstOrDefault(c => c.Nature == LoadNature.Permanent
+        && new[] { "alvenaria", "parede", "divisória" }.Any(w => c.Name.Contains(w, StringComparison.OrdinalIgnoreCase))
+        && (c.UniformLoads.Any(l => l.Member.Id == m.Id) || c.DistributedLoads.Any(l => l.Member.Id == m.Id)))?.Name;
 
     /// <summary>
     /// Flexão oblíqua da viga retangular (17.2.5 e 17.2.2) com a armadura calculada, para a viga que não detalha: a de flexão
