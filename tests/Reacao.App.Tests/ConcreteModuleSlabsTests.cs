@@ -108,6 +108,12 @@ public sealed class ConcreteModuleSlabsTests : IDisposable
         // A malha da capa não é negativa: tem camada própria, e na vigota biapoiada a negativa é só a construtiva das bordas.
         Assert.Equal(["N5", "N6"], SlabPlanView.BarsOf(joists, SlabPlanLayer.Topping).Select(b => b.Bar.Mark));
         Assert.Equal(["N4", "N4"], SlabPlanView.BarsOf(joists, SlabPlanLayer.Top).Select(b => b.Bar.Mark));
+        Assert.Contains("(N7)", vm.SlabRequiredText, StringComparison.Ordinal);
+        // A nervura de travamento no meio do vão de 4 m (duas barras) aparece na aba das vigotas, e não como positiva nem negativa.
+        var (cross, pair) = Assert.Single(SlabPlanView.BarsOf(joists, SlabPlanLayer.Joists));
+        Assert.StartsWith("N7", cross.Mark, StringComparison.Ordinal);
+        Assert.Equal((2, 1), (pair, cross.Count));
+        Assert.Equal(2, cross.Points[0].Y, 0.05);
         Assert.Empty(SlabPlanView.BarsOf(solid, SlabPlanLayer.Topping));
         Assert.Contains(SlabPlanView.BarsOf(solid, SlabPlanLayer.Bottom), b => b.Bar.Mark == "N1");
         Assert.Contains(SlabPlanView.BarsOf(solid, SlabPlanLayer.Top), b => b.Bar.Mark.StartsWith("N4", StringComparison.Ordinal));
