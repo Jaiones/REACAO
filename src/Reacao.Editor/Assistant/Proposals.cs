@@ -80,6 +80,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(WallPressureOp), "empuxo_parede")]
 [JsonDerivedType(typeof(PartitionLoadOp), "divisorias")]
 [JsonDerivedType(typeof(BarrierLoadOp), "guarda_corpo")]
+[JsonDerivedType(typeof(RoofPointLoadOp), "concentrada_cobertura")]
 [JsonDerivedType(typeof(RemoveOp), "remover")]
 [JsonDerivedType(typeof(ProjectConnectionsOp), "ligacoes_projeto")]
 [JsonDerivedType(typeof(WalkwayOp), "gerar_passarela")]
