@@ -1105,9 +1105,38 @@ public sealed partial class GeneratorsViewModel : Document
 
     private Section? Kept(string field) => _chosen.TryGetValue(field, out var s) ? Add(s) : null;
 
+    /// <summary>Pergunta de sim ou não da tela (verdadeiro = seguir); sem ela, gera sem perguntar.</summary>
+    public Func<string, Task<bool>>? Confirm { get; set; }
+
+    /// <summary>Modelo aberto, para dizer antes da troca o que vai sair.</summary>
+    public Func<ModelDocument>? CurrentDocument { get; set; }
+
     /// <summary>Gera o pórtico no modelo: um passo do desfazer ("gerar pórtico (N barras)").</summary>
     [RelayCommand]
-    private void GenerateFrame() => Generate();
+    private async Task GenerateFrame()
+    {
+        // A troca apaga também o que foi feito à mão (barra acrescentada, ligação editada): diz antes o que sai (coordenador, 02/01).
+        if (IsShed && ReplaceExisting && Confirm is { } ask && CurrentDocument?.Invoke() is { Members.Count: > 0 } d && !await ask(ReplaceWarning(d)))
+        {
+            (Message, MessageIsError) = (L["gen.shed.replace.kept"], false);
+            return;
+        }
+
+        Generate();
+    }
+
+    /// <summary>O que a troca do galpão apaga, contado no modelo aberto.</summary>
+    internal string ReplaceWarning(ModelDocument d)
+    {
+        var parts = new List<string> { L.Format("gen.shed.replace.members", d.Members.Count) };
+        if (d.Connections.Count > 0)
+            parts.Add(L.Format("gen.shed.replace.connections", d.Connections.Count));
+        if (d.Foundations.Count + d.PileGroups.Count + d.StripFootings.Count is var f and > 0)
+            parts.Add(L.Format("gen.shed.replace.foundations", f));
+        if (d.LoadPanels.Count + d.Plates.Count is var p and > 0)
+            parts.Add(L.Format("gen.shed.replace.panels", p));
+        return L.Format("gen.shed.replace.ask", string.Join(", ", parts));
+    }
 
     /// <summary>
     /// Galpão da tela, sem a sobrecarga de cobertura (posta ao gerar); <paramref name="bays"/> e <paramref name="sagRods"/>

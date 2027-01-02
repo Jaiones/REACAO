@@ -132,6 +132,8 @@ public sealed partial class MainWindowViewModel
             Generators = new GeneratorsViewModel(_l, Tools.Options.Sections, Tools.Options.Materials, edit => ShowGenerated(Session.History.Execute(edit)),
                 Dock.Properties.PickSection);
             Tools.Options.Refreshed += Generators.Refresh;
+            Generators.CurrentDocument = () => Session.Document;
+            Generators.Confirm = text => Dialogs.AskYesNoAsync(_l["gen.shed.replace.title"], text, _l["gen.shed.replace.yes"], _l["gen.shed.replace.no"]);
             Generators.PropertyChanged += (_, e) =>
             {
                 if (_generatedNote && e.PropertyName == nameof(GeneratorsViewModel.Message) && Generators.Message.Length > 0)

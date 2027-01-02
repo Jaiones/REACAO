@@ -5,6 +5,7 @@ using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using Reacao.Editor.Results;
+using Reacao.Editor.Scene;
 using Xunit;
 
 namespace Reacao.App.Tests;
@@ -50,6 +51,40 @@ public sealed class ShedRevisionAndMisuseTests : IDisposable
         vm.Generators.ReplaceExisting = false;
         Assert.True(Shed("12").Generate());
         Assert.True(vm.Session.Document.Members.Count > first.Members.Count);
+    }
+
+    [Fact]
+    public async Task Pela_tela_a_troca_diz_antes_o_que_sai_e_o_desfazer_traz_o_feito_a_mao()
+    {
+        var vm = _s.Vm;
+        var dialogs = new FakeDialogs();
+        vm.Dialogs = dialogs;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        Assert.True(Shed("15").Generate());
+        // Feito à mão: uma barra acrescentada entre dois nós do galpão e uma sapata.
+        var d0 = vm.Session.Document;
+        var any = d0.Members.Values.First();
+        var (a, b) = (d0.Nodes.Values.First(), d0.Nodes.Values.Last());
+        vm.Session.History.Execute(DrawEdits.AddMember(new(a.X, a.Y, a.Z), new(b.X, b.Y, b.Z), any.Section, any.Material));
+        vm.Session.History.Execute(FoundationEdits.Set(new Foundation(1, FoundationKind.Footing, [new(d0.Supports.Keys.First(), 0.2, 0.2)], 1.5, 1.5, 0.5, 0.05, 25_000) { SoilPressure = 200 }));
+        var mine = vm.Session.Document;
+
+        // Cancelar: nada muda e a pergunta contou o que sairia.
+        Shed("18");
+        await vm.Generators!.GenerateFrameCommand.ExecuteAsync(null);
+        Assert.Same(mine, vm.Session.Document);
+        var asked = Assert.Single(dialogs.Questions);
+        Assert.Contains(_s.L.Format("gen.shed.replace.members", mine.Members.Count), asked);
+        Assert.Contains(_s.L.Format("gen.shed.replace.foundations", 1), asked);
+        Assert.Equal(_s.L["gen.shed.replace.kept"], vm.Generators.Message);
+
+        // Substituir e desfazer: a barra e a sapata voltam.
+        dialogs.YesNo.Enqueue(true);
+        await vm.Generators.GenerateFrameCommand.ExecuteAsync(null);
+        Assert.Empty(vm.Session.Document.Foundations);
+        vm.Session.History.Undo();
+        Assert.Same(mine, vm.Session.Document);
     }
 
     [Fact]
