@@ -42,6 +42,7 @@
   "design.applied": "Aplicado em {0} barra(s).",
   "design.unchanged": "Nada mudou.",
   "design.error.number": "Número inválido em \"{0}\".",
+  "design.error.choice": "Valor fora da lista em \"{0}\".",
   "design.placement.noOutline": "Seção sem desenho no catálogo: as cruzes aparecem quando a seção tem contorno.",
   "design.group.analysis": "Análise",
   "design.group.roll": "Ângulo de giro",
@@ -111,6 +112,5 @@
   "design.section.norm": "Norma",
   "design.norm.default": "padrão",
   "design.norm.note": "Campos da norma do material que valem só para as barras escolhidas, por cima do critério do tipo. Vazio volta ao valor do critério.",
-  "design.norm.unlinked": "Ligue as barras a um critério (aba Tipo) para mudar estes campos.",
   "edit.memberOptions": "campos da norma na barra"
 }

@@ -232,7 +232,7 @@ public static partial class RevitExchange
                 Project = model.Project.Work,
                 Levels = model.Levels.Select(l => new RevitLevel(l.Name, l.Elevation)).ToList(),
                 Grids = model.GridAxes.Select(g => new RevitGrid(g.Name, g.StartX, g.StartY, g.EndX, g.EndY)).ToList(),
-                Sections = [.. used.DistinctBy(m => NameOf(m.Section)).Select(m => SectionTo(m.Section)), .. model.Foundations.Where(f => f.Pedestal(model).Height > 0).Select(f => PedestalSection(f.Columns[0])).DistinctBy(s => s.Name)],
+                Sections = [.. used.DistinctBy(m => NameOf(m.Section)).Select(m => SectionTo(m.Section)), .. model.Foundations.Where(f => f.Pedestal(model).Height > 0).Select(PedestalSection).DistinctBy(s => s.Name)],
                 Materials = used.Select(m => m.Material).Concat(concrete.Values).Concat(slabs.Select(p => p.Material)).DistinctBy(m => m.Name).Select(MaterialTo).ToList(),
                 Bars = bars,
                 Slabs = [.. model.Foundations.Select(f => SlabOf(model, f, concrete[f.Id].Name)), .. slabs.Select(SlabOf)],
@@ -292,8 +292,12 @@ public static partial class RevitExchange
         };
     }
 
-    private static RevitSection PedestalSection(FoundationColumn c) =>
-        new($"Pilarete {c.Ap * 100:0.#} x {c.Bp * 100:0.#} cm", "", RevitShape.Rectangle, c.Ap, c.Bp, c.Ap * c.Bp);
+    // Com cálice, o colarinho com o pilar dentro, maciço, pelas medidas de fora.
+    private static RevitSection PedestalSection(Foundation f)
+    {
+        var c = f.Outline(f.Columns[0]);
+        return new($"{(f.Socket is null ? "Pilarete" : "Cálice")} {c.Ap * 100:0.#} x {c.Bp * 100:0.#} cm", "", RevitShape.Rectangle, c.Ap, c.Bp, c.Ap * c.Bp);
+    }
 
     private static RevitSlab SlabOf(StructuralModel model, Foundation f, string material)
     {
@@ -312,7 +316,7 @@ public static partial class RevitExchange
         {
             Piles = f.Kind == FoundationKind.PileCap ? (f.Piles ?? []).Select(p => At(p.X, p.Y, -f.H)).ToList() : [],
             PileDiameter = f.PileDiameter ?? 0,
-            Pedestal = hp > 0 ? new RevitBar(-f.Id, RevitBarKind.Column, new(node.X, node.Y, node.Z - hp), new(node.X, node.Y, node.Z), new(-sin, cos, 0), PedestalSection(f.Columns[0]).Name, material) : null,
+            Pedestal = hp > 0 ? new RevitBar(-f.Id, RevitBarKind.Column, new(node.X, node.Y, node.Z - hp), new(node.X, node.Y, node.Z), new(-sin, cos, 0), PedestalSection(f).Name, material) : null,
             EdgeThickness = f.IsSloped ? f.EdgeHeight!.Value : 0,
             Plateau = f.IsSloped ? [At(ca - ta, cb - tb, 0), At(ca + ta, cb - tb, 0), At(ca + ta, cb + tb, 0), At(ca - ta, cb + tb, 0)] : [],
         };

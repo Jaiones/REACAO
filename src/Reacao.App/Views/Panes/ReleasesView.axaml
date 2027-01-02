@@ -47,6 +47,7 @@
           <Button Content="{l:Tr releases.pinStart}" Command="{Binding PinStartCommand}" Margin="0,0,6,6" />
           <Button Content="{l:Tr releases.pinEnd}" Command="{Binding PinEndCommand}" Margin="0,0,6,6" />
           <Button Content="{l:Tr releases.pin}" Command="{Binding PinCommand}" Margin="0,0,6,6" />
+          <Button Content="{l:Tr releases.corbel}" ToolTip.Tip="{l:Tr releases.corbel.tip}" Command="{Binding SeatOnCorbelCommand}" Margin="0,0,6,6" />
         </WrapPanel>
         <Grid ColumnDefinitions="200,250,250" Margin="0,8,0,0">
           <TextBlock Grid.Column="1" Text="{l:Tr releases.start}" FontSize="13" FontWeight="SemiBold" />
