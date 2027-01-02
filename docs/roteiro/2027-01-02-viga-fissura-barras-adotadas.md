@@ -1,0 +1,1 @@
+- [x] Fissuração e flecha das vigas com as barras adotadas ou gravadas, no centro real das camadas, e fissuração com a tração da viga (NBR 6118:2023, 17.3.3.2 e 17.3.2.1.1). Antes a fissura era a de barras escolhidas à parte, sempre a cobrimento + 1,5 cm, e a viga com barras grossas gravadas ou em duas camadas podia passar sem atender.
