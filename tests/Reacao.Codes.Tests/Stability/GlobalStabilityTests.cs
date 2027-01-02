@@ -71,7 +71,7 @@ public class GlobalStabilityTests
     /// <summary>
     /// Andar de 3 m, Δh = 5 mm, ΣN_Sd = 3000 kN, ΣH_Sd = 60 kN, toda a carga nos pilares de pórticos rígidos
     /// (ΣN_pr = ΣN_Sd, R_s = 1 − 0,15 = 0,85; NBR 8800:2024, C.2.3): termo = (1/0,85)·(0,005/3)·50 = 0,098039;
-    /// B2 = 1,10870 → média deslocabilidade (limites 1,10 e 1,40, 4.10.4). Com as imperfeições iniciais no modelo, os
+    /// B2 = 1,10870 → média deslocabilidade (limites 1,10 e 1,40, 4.10.4). Com EI e EA a 80 % (imperfeições de material), os
     /// limites passam a 1,13 e 1,55 (4.10.4.5) e o mesmo andar é de pequena deslocabilidade. Sem pórticos (R_s = 1):
     /// B2 = 1/(1 − 0,083333) = 1,09091 → pequena. Metade da carga nos pórticos: R_s = 0,925.
     /// </summary>
@@ -82,7 +82,7 @@ public class GlobalStabilityTests
         Assert.Equal(1.0 / (1.0 - 0.005 / 3 * 50 / 0.85), medium.Ratio, 12);
         Assert.Equal(SwayClass.Medium, medium.Class);
         Assert.Equal(2, medium.B2.Count);
-        Assert.Equal(SwayClass.Small, GlobalStability.Sway([new(3, 0.005, 3000, 60, 3000)], withInitialImperfections: true).Class);
+        Assert.Equal(SwayClass.Small, GlobalStability.Sway([new(3, 0.005, 3000, 60, 3000)], withReducedStiffness: true).Class);
 
         var small = GlobalStability.Sway([new(3, 0.005, 3000, 60)]);
         Assert.Equal(1.0 / (1.0 - 0.005 / 3 * 50), small.Ratio, 12);

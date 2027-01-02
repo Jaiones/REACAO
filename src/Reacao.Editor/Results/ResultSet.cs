@@ -118,6 +118,12 @@ public sealed class ResultSet
     /// </summary>
     public bool? SecondOrder { get; init; }
 
+    /// <summary>
+    /// Modelo com EI e EA das barras de aço a 80 % (imperfeições iniciais de material, NBR 8800:2024, 4.10.7.1.2), que deu as
+    /// combinações últimas da 2ª ordem; nulo quando a estrutura é de pequena deslocabilidade ou a conta é de 1ª ordem.
+    /// </summary>
+    public StructuralModel? Reduced { get; init; }
+
     /// <summary>Fator crítico ao giro em planta (<see cref="TwistStability"/>); nulo em 2ª ordem ou sem pavimento rígido.</summary>
     public double? TwistFactor { get; init; }
 
@@ -150,7 +156,8 @@ public sealed class ResultSet
         var kinds = other.States.Select(s => s.Kind).ToHashSet();
         return new ResultSet(Version, Model, States.Where(s => !kinds.Contains(s.Kind)).Concat(other.States).ToList(),
             Messages.Concat(other.Messages).ToList(), Engine) { Sway = Sway, Plumb = Plumb, SecondOrder = kinds.Contains(ResultKind.Combination) ? other.SecondOrder : SecondOrder,
-            TwistFactor = kinds.Contains(ResultKind.Combination) ? other.TwistFactor : TwistFactor };
+            TwistFactor = kinds.Contains(ResultKind.Combination) ? other.TwistFactor : TwistFactor,
+            Reduced = kinds.Contains(ResultKind.Combination) ? other.Reduced : Reduced };
     }
 }
 
@@ -744,6 +751,10 @@ public static class AnalysisRunner
         }
     }
 
+    /// <summary>Barra de um só sentido ou base que descola: a combinação só vale resolvida como caso único.</summary>
+    internal static bool OneWay(StructuralModel model) => model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both })
+        || model.Shells.Any(s => s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both);
+
     /// <param name="secondOrder">
     /// Combinações com P-Delta: cada combinação é resolvida como caso único pelo <c>PDeltaAnalysis</c>, com a tolerância do
     /// projeto. Os casos isolados continuam lineares. Nulo: o que o projeto pede em <c>Analysis.PDelta.Enabled</c>.
@@ -787,8 +798,7 @@ public static class AnalysisRunner
         var nonlinear = new HashSet<LoadCase>(ReferenceEqualityComparer.Instance);
         // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
-        var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both })
-            || model.Shells.Any(s => s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both);
+        var oneWay = OneWay(model);
         // Rigidez geométrica única: as combinações saem da soma dos casos e não guardam um resultado inteiro cada.
         var summable = pDelta && model.Analysis.PDelta.SingleGeometricStiffness && !oneWay && model.Solids.Count == 0 && !model.Analysis.ConstructionSequence;
         if ((oneWay || pDelta) && !summable && model.Combinations.Count > 0 &&
@@ -1003,18 +1013,102 @@ public static class AnalysisRunner
             }
         }
 
+        var reduced = pDelta && combined.Count > 0 ? ReduceStiffness() : null;
         var twist = pDelta ? null : TwistFactor(model, combined, factors);
         if (twist < TwistLimit)
             messages.Add(TwistWarning(twist.Value));
         messages.AddRange(PulledSlabs(model, combined));
         messages.AddRange(SlabsAtOnce(model));
         factors.Clear();
-        if (!pDelta && SwayWarning(model, combined, sway is not null, cancel) is { } warning)
+        if (!pDelta && SwayWarning(model, combined, cancel) is { } warning)
             messages.Add(warning);
         if (combined.Count > 1)
             states.Add(new ResultState("", ResultKind.Envelope, null, new ResultEnvelope(combined)));
         progress?.Report(new AnalysisProgress(total, total, ""));
-        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = pDelta, TwistFactor = twist };
+        return new ResultSet(version, model, states, messages) { Sway = sway, Plumb = prepared, SecondOrder = pDelta, TwistFactor = twist, Reduced = reduced };
+
+        // Média ou grande deslocabilidade: as combinações últimas são refeitas com a rigidez do aço a 80 %; as de serviço e os
+        // casos seguem com a integral. Na pequena, nada muda.
+        StructuralModel? ReduceStiffness()
+        {
+            var ultimate = model.Combinations.Where(IsUltimate).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+            if (!combined.Any(c => ultimate.Contains(c.Name)) || StoreyBuilder.Levels(model).Levels.Count == 0 || MaterialImperfection.Reduce(model) is not { } soft)
+                return null;
+            if (MaterialImperfection.WorstSway(new ResultSet(version, model, states, []) { Sway = sway, Plumb = prepared, SecondOrder = true }, ultimate) is not { Class: not SwayClass.Small } worst)
+                return null;
+            var softFactors = new LinearStaticAnalysis.FactorCache();
+            var again = new (IResultState? State, Exception? Error)[model.Combinations.Count];
+            var single = new Dictionary<string, IResultState>(StringComparer.Ordinal);
+            if (fixedGeometric)
+            {
+                try
+                {
+                    var softCases = new Dictionary<LoadCase, AnalysisResult>(ReferenceEqualityComparer.Instance);
+                    foreach (var lc in soft.LoadCases)
+                        softCases[lc] = LinearStaticAnalysis.Run(soft, lc, softFactors);
+                    foreach (var (name, state, _) in SingleGeometric(soft, softCases, softFactors, []))
+                        single[name] = state;
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    for (var i = 0; i < again.Length; i++)
+                        again[i] = (null, e);
+                }
+            }
+
+            var redo = Enumerable.Range(0, again.Length).Where(i => ultimate.Contains(model.Combinations[i].Name)).ToList();
+            total += redo.Count;
+            ForEach(0, redo.Count, k => model.Combinations[redo[k]].Name, k =>
+            {
+                var i = redo[k];
+                var (c, softCombination) = (model.Combinations[i], soft.Combinations[i]);
+                if (again[i].Error is not null)
+                    return;
+                if (single.TryGetValue(c.Name, out var summed))
+                {
+                    again[i] = (summed, null);
+                    return;
+                }
+
+                try
+                {
+                    var r = PDeltaAnalysis.Run(soft, LoadCase.FromCombination(softCombination), cancel, null, model.Analysis.PDelta.Tolerance, model.Analysis.PDelta.MaxIterations, softFactors);
+                    CombinationAnalysis.ShareCaseLoads(r, softCombination);
+                    again[i] = (!oneWay && !c.Terms.Any(t => nonlinear.Contains(t.Case)) && c.Terms.Any(t => staged.ContainsKey(t.Case))
+                        ? CombinationAnalysis.AddConstructionSequence(r, c, atOnce, staged) : r, null);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    again[i] = (null, e);
+                }
+            });
+            softFactors.Clear();
+
+            foreach (var i in redo)
+            {
+                var name = model.Combinations[i].Name;
+                var (inCombined, inStates) = (combined.FindIndex(x => x.Name == name), states.FindIndex(x => x.Kind == ResultKind.Combination && x.Name == name));
+                if (inCombined < 0)
+                    continue;
+                if (again[i].State is { } state)
+                {
+                    combined[inCombined] = (name, state);
+                    states[inStates] = new ResultState(name, ResultKind.Combination, state);
+                    continue;
+                }
+
+                // Sem equilíbrio com a rigidez reduzida, a combinação não vale com a integral.
+                combined.RemoveAt(inCombined);
+                states.RemoveAt(inStates);
+                messages.Add(FromException(again[i].Error!, name));
+            }
+
+            messages.Add(new ResultMessage(MessageSeverity.Note, "RIGIDEZ_REDUZIDA_80",
+                $"Estrutura de {(worst.Class == SwayClass.Large ? "grande" : "média")} deslocabilidade (u₂/u₁ ou B2 de {(double.IsInfinity(worst.Ratio) ? "valor não finito" : worst.Ratio.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")))} na combinação \"{worst.Combination}\"): "
+                + "as combinações últimas foram calculadas com EI e EA das barras de aço a 80 % (imperfeições iniciais de material, NBR 8800:2024, 4.10.7.1.2). Casos isolados e combinações de serviço seguem com a rigidez integral."
+                + (worst.Class == SwayClass.Large ? " Na grande deslocabilidade a norma pede ainda a não linearidade do material: enrijeça a estrutura se puder." : string.Empty), []));
+            return soft;
+        }
     }
 
     /// <summary>
@@ -1137,14 +1231,13 @@ public static class AnalysisRunner
         : c.Kind is CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional;
 
     /// <summary>
-    /// Aço calculado só em 1ª ordem com deslocabilidade média ou grande (u₂/u₁ acima de 1,10, ou 1,13 com as imperfeições
-    /// no modelo; NBR 8800:2024, 4.10.4): os efeitos globais de 2ª ordem não podem ser desprezados, e o cálculo avisa em
+    /// Aço calculado só em 1ª ordem com deslocabilidade média ou grande (u₂/u₁ acima de 1,10;
+    /// NBR 8800:2024, 4.10.4): os efeitos globais de 2ª ordem não podem ser desprezados, e o cálculo avisa em
     /// vez de seguir calado. O B2 de cada combinação última (C.2.3), nas duas direções, só aponta as candidatas: o B2 supõe
     /// o deslocamento causado pela força horizontal e passa muito do real quando a carga vertical desloca o pórtico (ponte
     /// rolante no consolo: B2 sem valor finito com u₂/u₁ = 1,02). As três piores vão à P-Delta, e vale a razão medida.
     /// </summary>
-    private static ResultMessage? SwayWarning(StructuralModel model, IReadOnlyList<(string Name, IResultState State)> combined, bool imperfection,
-        CancellationToken cancel)
+    private static ResultMessage? SwayWarning(StructuralModel model, IReadOnlyList<(string Name, IResultState State)> combined, CancellationToken cancel)
     {
         if (!model.Members.Any(m => m.Material.Kind == MaterialKind.Steel))
             return null;
@@ -1159,7 +1252,7 @@ public static class AnalysisRunner
             {
                 try
                 {
-                    var r = GlobalStability.Sway(x.Input!.Drifts, imperfection);
+                    var r = GlobalStability.Sway(x.Input!.Drifts);
                     return (x.Name, x.State, x.Axis, r.Ratio, Sway: r.Class != SwayClass.Small);
                 }
                 catch (ArgumentException e) when (e.Message.Contains("instável", StringComparison.Ordinal))
@@ -1172,7 +1265,7 @@ public static class AnalysisRunner
                 }
             })
             .Where(x => x.Sway).OrderByDescending(x => x.Ratio).ThenBy(x => x.Name, StringComparer.Ordinal).Take(3).ToList();
-        var (small, large) = imperfection ? (1.13, 1.55) : (1.10, 1.40);
+        const double small = 1.10, large = 1.40;
         var tops = model.Members.Where(m => m.Design?.Role == MemberRole.Column || Math.Abs(m.Start.X - m.End.X) + Math.Abs(m.Start.Y - m.End.Y) < 1e-6)
             .Select(m => m.Start.Z > m.End.Z ? m.Start.Id : m.End.Id).Distinct().ToList();
         (string Name, int Axis, double Ratio)? worst = null;

@@ -113,7 +113,7 @@ public sealed partial class GlobalStabilityViewModel : Document
                     foreach (var axis in new[] { 0, 1 })
                     {
                         if (storeys[axis](c.Name, states[c.Name]) is { } input)
-                            list.Add(RowOf(c.Name, axis == 0 ? "X" : "Y", input, StoreyBuilder.CharacteristicVerticalLoad(model, input, c.Name, states[c.Name], cases), set.Sway is not null));
+                            list.Add(RowOf(c.Name, axis == 0 ? "X" : "Y", input, StoreyBuilder.CharacteristicVerticalLoad(model, input, c.Name, states[c.Name], cases), set.Reduced is not null));
                     }
                 }
 
@@ -133,14 +133,16 @@ public sealed partial class GlobalStabilityViewModel : Document
         // Casos de imperfeição do modelo (forças nocionais nas combinações últimas) também atendem 4.10.7, como no memorial.
         var imperfection = " " + _l[set.Sway is not null ? "stability.withImperfection"
             : model.LoadCases.Any(c => c.Imperfection is not null) ? "stability.withImperfectionCases" : "stability.withoutImperfection"];
-        // A redução de 80% das rigidezes da NBR 8800 (4.10.7) não é automática: a tela avisa quando ela é pedida.
-        if (Rows.Any(r => r.SwayClass == _l["stability.sway." + Codes.Stability.SwayClass.Medium] || r.SwayClass == _l["stability.sway." + Codes.Stability.SwayClass.Large]))
+        // A 2ª ordem já reduz a rigidez do aço a 80% (NBR 8800, 4.10.7.1.2) quando precisa; na 1ª, a tela pede a 2ª.
+        if (set.Reduced is not null)
+            imperfection += " " + _l["stability.stiffnessReduced"];
+        else if (Rows.Any(r => r.SwayClass == _l["stability.sway." + Codes.Stability.SwayClass.Medium] || r.SwayClass == _l["stability.sway." + Codes.Stability.SwayClass.Large]))
             imperfection += " " + _l["stability.reducedStiffness"];
         Message = Rows.Count > 0 ? _l.Format("stability.summary", Rows.Count) + imperfection
             : StoreyBuilder.Levels(model).Levels.Count == 0 ? _l["stability.noLevels"] : _l["stability.noHorizontal"];
     }
 
-    private StabilityRow RowOf(string combination, string direction, StoreyInput input, double characteristicLoad, bool withImperfection)
+    private StabilityRow RowOf(string combination, string direction, StoreyInput input, double characteristicLoad, bool reducedStiffness)
     {
         var notes = new List<string>();
         var trails = new List<CalcStep>();
@@ -171,7 +173,7 @@ public sealed partial class GlobalStabilityViewModel : Document
 
         try
         {
-            var r = GlobalStability.Sway(input.Drifts, withImperfection);
+            var r = GlobalStability.Sway(input.Drifts, reducedStiffness);
             (b2, sway) = (r.B2.Max(), _l["stability.sway." + r.Class]);
             trails.Add(r.Trail);
         }

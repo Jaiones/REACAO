@@ -92,7 +92,7 @@ public sealed class ResultDesignForces : IDesignForces
             {
                 try
                 {
-                    var r = Reacao.Codes.Stability.GlobalStability.Sway(i!.Drifts, set.Sway is not null);
+                    var r = Reacao.Codes.Stability.GlobalStability.Sway(i!.Drifts);
                     return ((double, Reacao.Codes.Stability.SwayClass)?)(r.B2.Max(), r.Class);
                 }
                 catch (ArgumentException)
