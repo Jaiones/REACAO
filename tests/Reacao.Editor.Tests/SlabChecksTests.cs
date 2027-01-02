@@ -80,6 +80,40 @@ public sealed class SlabChecksTests
         Assert.InRange(moments.Max(x => x.Mx), 17.0, 20.0);
     }
 
+    // Faixa biapoiada de 4 m com 10 kN/m² e uma linha de 80 kN/m a 0,50 m do apoio: V na borda = 80·3,5/4 + 10·(2 − 0,25) = 87,5 kN/m a 0,25 m do eixo
+    // (Martha, Análise de Estruturas, 2. ed., 2017, cap. 3). A barra de baixo ancora 1,5·V (18.3.2.4-b) no lado da força, e não só a parte da carga uniforme.
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.25)]
+    public void Force_near_the_edge_lengthens_the_anchorage_of_the_bottom_bars(double mesh)
+    {
+        const double L = 4, B = 2;
+        var (m, q) = Slab(L, B);
+        m.SetPlate(m.Plates.Single() with { MeshSize = mesh });
+        var id = 1;
+        foreach (var x in new[] { 0.0, L })
+        {
+            var nodes = Enumerable.Range(0, 5).Select(k => m.AddNode(id++, x, k * 0.5, 0)).ToList();
+            foreach (var n in nodes)
+                m.AddSupport(new Support(n, [x == 0, true, true, false, false, false]));
+            for (var k = 0; k < 4; k++)
+                m.AddMember(new Member(id++, nodes[k], nodes[k + 1], Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.14, 0.40)), C30) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        }
+
+        foreach (var k in Enumerable.Range(0, 5))
+            q.Add(new NodalLoad(m.AddNode(id++, 0.5, k * 0.5, 0), Fz: k is 0 or 4 ? -20 : -40));
+        var set = Run(m);
+        var moments = SlabChecks.Moments(m, set);
+        Assert.InRange(moments.Where(x => x.Point.X < mesh).Average(x => x.Vx), 0.95 * 87.5, 1.35 * 87.5);
+
+        // Com 3 cm²/m (a resistência não entra aqui), 1,5·V = 131 kN/m usa quase toda a barra, que passa a dobrar em gancho; a carga uniforme pedia 1/3.
+        IReadOnlyList<RebarPlacement> Bars(IReadOnlyList<SlabMoment> with) =>
+            [.. ConcreteMemberDesigner.SlabRebars(m, 1, (3e-4, 3e-4, 0, 0), with)!.Bars.Where(b => b.Mark.StartsWith("N1", StringComparison.Ordinal))];
+        var (bar, plain) = (Bars(moments)[0], Bars([.. moments.Select(x => x with { Vx = 0, Vy = 0 })])[0]);
+        Assert.Equal((2, 3), (plain.Points.Count, bar.Points.Count));
+        Assert.True(bar.Points.MaxBy(p => p.Z).X < 0); // a dobra sai só do lado da força
+    }
+
     [Theory]
     [InlineData(1.0, 0.5)]
     [InlineData(10.0, 0.5)]

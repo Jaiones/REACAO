@@ -1235,7 +1235,9 @@ public static partial class SlabChecks
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var axes = plate.DesignAxes().X;
             var mesh = ConcreteMemberDesigner.FlangeMeshMoment(document, plate); // o que a malha da capa já leva, na nervurada
-            foreach (var sh in set.Plumb.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock))
+            var shells = set.Plumb.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
+            var shear = plate.System is { Type: SlabType.Ribbed } ? [] : EdgeShear(document, plate, set.Plumb, shells, states);
+            foreach (var sh in shells)
             {
                 var (mx, my) = (double.PositiveInfinity, double.PositiveInfinity);
                 foreach (var st in states)
@@ -1252,7 +1254,7 @@ public static partial class SlabChecks
 
                 var c = new Vector3(sh.Nodes.Average(n => n.X), sh.Nodes.Average(n => n.Y), sh.Nodes.Average(n => n.Z));
                 if (mx < double.PositiveInfinity)
-                    list.Add(new SlabMoment(c, mx + mesh, my + mesh));
+                    list.Add(new SlabMoment(c, mx + mesh, my + mesh, shear.GetValueOrDefault(sh.Id).Vx, shear.GetValueOrDefault(sh.Id).Vy));
             }
         }
 
@@ -1287,6 +1289,35 @@ public static partial class SlabChecks
         }
 
         return list;
+    }
+
+    // Maior cortante em módulo nas direções x e y da placa, por casca, para a ancoragem das barras de baixo nos apoios: a do equilíbrio dos
+    // momentos, sem as cascas dentro dos pilares com viga e a menos de h deles, onde ela é o pico do nó. Entre a força concentrada e o apoio a
+    // superfície do equilíbrio alisa o degrau (28 % a menos com uma casca só entre os dois): ali vale também a do próprio elemento.
+    private static Dictionary<int, (double Vx, double Vy)> EdgeShear(StructuralModel document, Plate plate, StructuralModel analysis, IReadOnlyList<ShellElement> shells, IReadOnlyList<ResultState> states)
+    {
+        try
+        {
+            var all = states.SelectMany(st => shells.Select(sh => (Key: (st.Name, sh.Id), Force: st.State!.Shell(sh.Id)))).ToDictionary(x => x.Key, x => x.Force);
+            var peaks = Inside(shells, ColumnsOn(document, plate, framed: true), plate.Thickness).Select(x => x.Id).ToHashSet();
+            var byId = shells.ToDictionary(x => x.Id);
+            var joined = analysis.Members.SelectMany(m => new[] { m.Start.Id, m.End.Id }).ToHashSet();
+            var loaded = analysis.LoadCases.SelectMany(c => c.NodalLoads).Where(l => l.Fz != 0 && !joined.Contains(l.Node.Id)).Select(l => l.Node.Id)
+                .Concat(analysis.LoadCases.SelectMany(c => c.ShellPointLoads).SelectMany(l => l.Shell.Nodes.Select(n => n.Id))).ToHashSet();
+            var near = shells.Where(s => s.Nodes.Any(n => loaded.Contains(n.Id))).Select(s => s.Id).ToHashSet();
+            var (ax, ay, _) = plate.DesignAxes();
+            return EquilibriumShear(shells, [.. states.Select(s => s.Name)], all, peaks).GroupBy(x => x.Key.Shell).ToDictionary(g => g.Key, g =>
+            {
+                var (ex, ey, _, _) = byId[g.Key].LocalAxes();
+                var q = near.Contains(g.Key) ? g.Select(x => x.Value).Concat(g.Select(x => (all[x.Key].Qx, all[x.Key].Qy))).ToList() : g.Select(x => x.Value).ToList();
+                double Most(Vector3 axis) => q.Max(v => Math.Abs(v.Item1 * Vector3.Dot(ex, axis) + v.Item2 * Vector3.Dot(ey, axis)));
+                return (Most(ax), Most(ay));
+            });
+        }
+        catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+        {
+            return [];
+        }
     }
 
     /// <summary>
