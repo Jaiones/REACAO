@@ -75,6 +75,9 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     /// <summary>Comprimento (m) abaixo do qual um trecho de parede solto numa ponta não leva viga nem pilar.</summary>
     private const double MinStub = 1.0;
 
+    /// <summary>Viga mais curta que isto entre dois pilares (m): os dois viram um só (o trecho sairia viga-parede, ℓ/h &lt; 2).</summary>
+    private const double ShortSpan = 0.55;
+
     /// <summary>Menor vão (m) de um pano para virar laje; abaixo é fresta entre paredes.</summary>
     private const double MinSlabSpan = 0.6;
 
@@ -610,6 +613,43 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                     var back = part.MaxBy(p => At(p).Count);
                     thinned.RemoveAll(t => Near(t.X, t.Y, back.X, back.Y));
                 }
+
+            // Dois pilares a menos de ShortSpan (encontro de parede grossa com parede fina, batente rente ao
+            // pilar): o trecho entre eles sai viga-parede (22.4.1) e reprova. Viram um só, no que tem pilar embaixo ou recebe
+            // mais vigas; as vigas do outro passam a chegar nele.
+            var joined = 0;
+            for (var pair = ShortPair(); pair is { } x; pair = ShortPair())
+            {
+                var (stay, drop) = x;
+                storeyBeams = storeyBeams.Where(b => !(Near(Other(b, drop).X, Other(b, drop).Y, stay.X, stay.Y) && At(drop).Contains(b)))
+                    .Select(b => Near(b.X1, b.Y1, drop.X, drop.Y) ? b with { X1 = stay.X, Y1 = stay.Y }
+                        : Near(b.X2, b.Y2, drop.X, drop.Y) ? b with { X2 = stay.X, Y2 = stay.Y } : b)
+                    .Where(b => b.Length >= Merge)
+                    .DistinctBy(b => (Math.Round(Math.Min(b.X1, b.X2), 3), Math.Round(Math.Max(b.X1, b.X2), 3), Math.Round(Math.Min(b.Y1, b.Y2), 3), Math.Round(Math.Max(b.Y1, b.Y2), 3))).ToList();
+                points.RemoveAll(q => Near(q.X, q.Y, drop.X, drop.Y));
+                joined++;
+            }
+
+            ((double X, double Y) Keep, (double X, double Y) Drop)? ShortPair()
+            {
+                bool Fixed((double X, double Y) q) => below.Any(o => Near(o.X, o.Y, q.X, q.Y));
+                // também sem viga entre eles: no pavimento de baixo as duas paredes não se encontram, e no de cima o trecho aparece
+                // com os dois já presos pelos de baixo (Esplanades)
+                var live = points.Where(q => !Thinned(q)).ToList();
+                foreach (var (p1, p2) in live.SelectMany((q1, i) => live.Skip(i + 1).Select(q2 => (q1, q2)))
+                    .Where(x => double.Hypot(x.q1.X - x.q2.X, x.q1.Y - x.q2.Y) < ShortSpan).OrderBy(x => double.Hypot(x.q1.X - x.q2.X, x.q1.Y - x.q2.Y)))
+                {
+                    if (Fixed(p1) && Fixed(p2))
+                        continue;
+                    var firstStays = Fixed(p1) || (!Fixed(p2) && At(p1).Count >= At(p2).Count);
+                    return firstStays ? (p1, p2) : (p2, p1);
+                }
+
+                return null;
+            }
+
+            if (joined > 0)
+                warnings.Add($"{joined} pilar(es) do {group.Key} a menos de {ShortSpan * 100:0} cm de outro viraram um só com ele: o trecho de viga entre os dois sairia viga-parede.");
 
             // Pilar, vigas e canto da laje no mesmo ponto, ao décimo de milímetro como os nós do modelo: o corte da viga e a
             // projeção no eixo deixavam milésimos entre eles, e a laje ficava solta da viga.

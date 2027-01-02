@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Document;
 using Reacao.Interop.Ifc;
@@ -162,8 +163,28 @@ public sealed class IfcStructurePreSizeTests
     /// até <see cref="IfcStructureProposal.ThinSlenderness"/>. Conferido na verificação do concreto (análise da casa com 4 kN/m
     /// de parede nas vigas e 1 + 1,5 kN/m² na laje): o 14 × 30 passa com aproveitamento 0,78.
     /// </summary>
+    /// <summary>
+    /// Prumada com o lance de cima girado (viga de cima na diagonal, a de baixo em X): cada lance pela própria viga saía com
+    /// outro giro, e o de cima passava para fora do de baixo (LANCE_DE_CIMA_MAIOR na verificação; Esplanades, 52 pilares).
+    /// O de baixo fica no giro do de cima e com cada lado pelo menos o dele. Geometria conferida à mão.
+    /// </summary>
     [Fact]
-    public void Column_in_a_thin_wall_is_14_cm_with_gamma_n()
+    public void Lower_column_covers_the_one_above()
+    {
+        IfcProposedColumn[] columns = [new("T", 0, 0, 0, 3), new("T", 5, 0, 0, 3), new("S", 0, 0, 3, 6), new("S", 3, 3, 3, 6)];
+        IfcProposedBeam[] beams = [new("T", 0, 0, 5, 0, 3, 0.2), new("S", 0, 0, 3, 3, 6, 0.2)];
+        var layout = new IfcStructureLayout(columns, beams, [], []);
+        var ops = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete, preSize: true).Operations.OfType<AddMemberOp>().ToList();
+        var (lower, upper) = (ops.Single(o => o.Funcao == "pilar" && o.Xi == 0 && o.Yi == 0 && o.Zi == 0), ops.Single(o => o.Funcao == "pilar" && o.Xi == 0 && o.Yi == 0 && o.Zi == 3));
+        Assert.Equal(45, upper.Rotacao!.Value, 6);
+        Assert.Equal(upper.Rotacao, lower.Rotacao);
+        static (int B, int H) Dims(string s) => Regex.Match(s, @"^Ret (\d+)x(\d+)$") is var m ? (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)) : default;
+        var (l, u) = (Dims(lower.Secao!), Dims(upper.Secao!));
+        Assert.True(l.B >= u.B && l.H >= u.H, $"{lower.Secao} sob {upper.Secao}");
+    }
+
+    [Fact]
+    public void Column_in_a_thin_wall_is_not_thinner_than_the_one_above()
     {
         var columns = new List<IfcProposedColumn>();
         var beams = new List<IfcProposedBeam>();
@@ -184,10 +205,11 @@ public sealed class IfcStructurePreSizeTests
 
         var layout = new IfcStructureLayout(columns, beams, slabs, []);
         var (ops, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete, preSize: true);
-        // b (14) de través, em Y; h (30) ao longo da parede, em X
-        Assert.Equal("Ret 14x30", Section(ops, 4, 0, 0, 2.8));
         // no topo do último lance a viga de 12 cm não recebe as barras de um pilar mais largo: fica o mínimo de 19 → 20 cm
         Assert.Equal("Ret 20x20", Section(ops, 4, 0, 2.8, 5.6));
+        // o de baixo sairia 14 × 30 (b de través, em Y; h ao longo da parede, em X), mas o de cima, mais largo, ficaria com
+        // 3 cm de cada lado sem pilar embaixo (LANCE_DE_CIMA_MAIOR): volta ao de 20 cm
+        Assert.Equal("Ret 20x20", Section(ops, 4, 0, 0, 2.8));
 
         // a alternativa: lado mínimo de 19 cm, saliente na parede de 12
         var (wide, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete with { ThinColumns = false }, preSize: true);

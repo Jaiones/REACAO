@@ -83,10 +83,12 @@ public static class IfcStructureProposal
         var concrete = Regex.IsMatch(choice.Material, @"^C\d+$");
         var ops = new List<ProposalOperation>();
         var items = new List<(string, string)>();
+        var columnSections = fck is { } fc ? Stacked(layout, layout.Columns.ToDictionary(c => c, c => ColumnSection(layout, c, fc, choice.ThinColumns)),
+            c => ColumnSection(layout, c, fc, thin: false)) : null;
         foreach (var c in layout.Columns.Where(c => !Exists(new(c.X, c.Y, c.Bottom), new(c.X, c.Y, c.Top))))
         {
             // aço com as seções de partida (não trocadas pelo usuário): o pilar sai pelo comprimento e pela carga, não fixo
-            var (section, roll) = fck is { } f ? ColumnSection(layout, c, f, choice.ThinColumns) : (choice == IfcStructureChoice.Steel ? SteelColumn(layout, c) : choice.Column, null);
+            var (section, roll) = columnSections is not null ? columnSections[c] : (choice == IfcStructureChoice.Steel ? SteelColumn(layout, c) : choice.Column, null);
             ops.Add(new AddMemberOp(c.X, c.Y, c.Bottom, c.X, c.Y, c.Top, section, choice.Material, Funcao: "pilar", Rotacao: roll));
             items.Add((c.Storey, "pilar"));
         }
@@ -393,6 +395,40 @@ public static class IfcStructureProposal
     /// </summary>
     /// <summary>Esbeltez de través até a qual o pilar de parede fina (14 a 18 cm) é proposto.</summary>
     public const double ThinSlenderness = 70;
+
+    /// <summary>
+    /// Prumada de cima para baixo: o lance de baixo cobre o de cima, no mesmo giro e com cada lado pelo menos o dele. Cada lance
+    /// pela própria carga saía às vezes mais estreito ou girado em relação ao de cima, e a verificação reprova o de baixo
+    /// (LANCE_DE_CIMA_MAIOR: parte do de cima sem pilar embaixo; Esplanades, 52 pilares). O pilar de parede fina só fica
+    /// sob outro tão fino quanto ele.
+    /// </summary>
+    private static Dictionary<IfcProposedColumn, (string Section, double? Roll)> Stacked(IfcStructureLayout layout,
+        Dictionary<IfcProposedColumn, (string Section, double? Roll)> sections, Func<IfcProposedColumn, (string Section, double? Roll)> wide)
+    {
+        // (b em y, h em x, ângulo do x local em graus, 0 a 180)
+        static (double B, double H, double Angle)? Box((string Section, double? Roll) s) =>
+            Regex.Match(s.Section, @"^Ret (\d+)x(\d+)$") is { Success: true } m
+                ? (int.Parse(m.Groups[1].Value) / 100.0, int.Parse(m.Groups[2].Value) / 100.0, s.Roll ?? 0) : null;
+        foreach (var c in layout.Columns.OrderByDescending(c => c.Bottom))
+        {
+            var up = layout.Columns.FirstOrDefault(o => Math.Abs(o.Bottom - c.Top) < Near && Math.Abs(o.X - c.X) < Near && Math.Abs(o.Y - c.Y) < Near);
+            if (up is null || Box(sections[up]) is not { } u || Box(sections[c]) is not { } l)
+                continue;
+            // pilar de parede fina sob um mais largo: volta ao de 19 cm antes de crescer (não ficava 20 × 30 onde 20 × 20 basta)
+            if (Math.Min(l.B, l.H) < 0.19 - 1e-9 && Math.Min(u.B, u.H) > Math.Min(l.B, l.H) + 1e-9 && Box(wide(c)) is { } w)
+                (sections[c], l) = (wide(c), w);
+            var turn = ((l.Angle - u.Angle) % 180 + 180) % 180;
+            // nos eixos do de cima; girado fora de 90°, o lado comprido do de baixo vai com o comprido do de cima
+            var (b, h) = turn < 1 || turn > 179 ? (l.B, l.H) : Math.Abs(turn - 90) < 1 ? (l.H, l.B)
+                : u.B <= u.H ? (Math.Min(l.B, l.H), Math.Max(l.B, l.H)) : (Math.Max(l.B, l.H), Math.Min(l.B, l.H));
+            var aligned = turn < 1 || turn > 179 || Math.Abs(turn - 90) < 1;
+            if (aligned && b >= u.B - 1e-9 && h >= u.H - 1e-9)
+                continue;
+            sections[c] = (Ret(Math.Max(b, u.B), Math.Max(h, u.H)), sections[up].Roll);
+        }
+
+        return sections;
+    }
 
     private static (string Section, double? Roll) ColumnSection(IfcStructureLayout layout, IfcProposedColumn c, double fck, bool thin = true)
     {
