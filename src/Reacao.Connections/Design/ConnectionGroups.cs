@@ -48,7 +48,9 @@ public static class ConnectionGroups
     {
         var sections = model.Members.ToDictionary(m => m.Id, m => (m.Section.Name, m.Material.Name));
         object Key(SteelConnection c) => (c.GetType(), c.Face, sections.GetValueOrDefault(c.SupportingMember), sections.GetValueOrDefault(c.SupportedMember));
-        bool Passes(SteelConnection c) => ConnectionChecks.Alone(model, c, forces) is { Problem: null, Trail.Verdict.Ok: true };
+        // A base leva a folga do dimensionamento também aqui: sem ela, o detalhe comum ficava no limite e passava de 100 % no cálculo seguinte.
+        var reserve = new Reserve(forces);
+        bool Passes(SteelConnection c) => ConnectionChecks.Alone(model, c, c is ColumnBaseConnection ? reserve : forces) is { Problem: null, Trail.Verdict.Ok: true };
         var leveled = new Dictionary<int, SteelConnection>();
         foreach (var group in made.Connections.Where(c => !skip.Contains(c.Id) && ConnectionChoices.Detail(c) is not null).GroupBy(Key))
         {

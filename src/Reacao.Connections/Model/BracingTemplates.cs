@@ -108,13 +108,29 @@ public static partial class BracingTemplates
                 && Math.Abs(Vector3.Dot(n, Axes(ConnectionGeometry.Frame(model, node, new PartPlacement(x.Member.Id, 0, 0, 0, PartPlane.XY)), q.Kind).N)) > 0.99
                 && Vector3.Dot(Normal(brace, support, node), Normal(x.Member, support, node)) <= 0.99)
             .OrderByDescending(x => Vector3.Dot(x.Dir, d)).Select(x => x.Dir).ToList();
+        // Barras redondas dos dois X da cobertura na cumeeira, cada uma na cartela da sua água: com menos de 40° entre elas (módulo
+        // longo), as duas cartelas se cruzavam sobre a cumeeira. A mesma bissetriz as separa; mais abertas, elas não se tocam.
+        if (near.Count == 0 && BracingDesign.Section(brace) is { Shape: BraceShape.RoundBar })
+        {
+            bool Ridge(Member m) => m != support && m.Section.Name == support.Section.Name && (m.Start.Id == node || m.End.Id == node)
+                && Vector3.Dot(Direction(m, node), Direction(support, node)) is < -0.9 and > -0.9999;
+            if (model.Members.FirstOrDefault(Ridge) is { } slope)
+            {
+                near = [.. model.Members.Where(m => m != brace && (m.Start.Id == node || m.End.Id == node) && BracingDesign.Section(m) is { Shape: BraceShape.RoundBar })
+                    .Select(m => Direction(m, node))
+                    .Where(x => Vector3.Dot(x, d) > Math.Cos(40 * Math.PI / 180) && Vector3.Dot(x, Direction(slope, node)) > Vector3.Dot(x, Direction(support, node)))];
+            }
+        }
+
         if (near.Count == 0)
         {
             return p;
         }
 
         var m0 = d - near[0];
-        return p with { Split = (Vector3.Dot(m0, f.U) / m0.Length, Vector3.Dot(m0, v) / m0.Length, 0) };
+        var (a, b) = (Vector3.Dot(m0, f.U), Vector3.Dot(m0, v));
+        var size = Math.Sqrt(a * a + b * b);
+        return p with { Split = (a / size, b / size, 0) };
     }
 
     /// <summary>Normal da cartela e eixo v dela no sistema da diagonal (ver <see cref="Place"/>).</summary>
@@ -2096,7 +2112,15 @@ public static partial class BracingTemplates
                 {
                     // Terça I: mesa com mesa. Onde não assenta ou nenhum parafuso cabe, a proposta avisa a ponta sem ligação.
                     var rest = model.Members.First(m => m.Id == support);
-                    if (!PurlinTemplates.SitsOnFlange(model, node.Id, purlins[0], rest))
+                    if (PurlinTemplates.SitsOnTube(node.Id, purlins[0], rest) && FlangePurlinDesign.SizeSeat(model, forces, node.Id, purlins, rest, Reserve.Factor) is { } tee)
+                    {
+                        created.Add(PurlinTemplates.FlangeSeat(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), tee));
+                        keys[next++] = $"terca-i-tubo|{purlins[0].Section.Name}|{rest.Section.Name}|{purlins.Count}|{tee}";
+                        continue;
+                    }
+
+                    var tips = PurlinTemplates.SitsOnTips(node.Id, purlins[0], rest);
+                    if (!tips && !PurlinTemplates.SitsOnFlange(model, node.Id, purlins[0], rest))
                     {
                         continue;
                     }
@@ -2104,6 +2128,17 @@ public static partial class BracingTemplates
                     // A mesma folga da chapa de apoio (Reserve), nos máximos.
                     var ends = forces is null ? [] : purlins.Select(p => PurlinDesign.Governing(forces, p, node.Id)).ToList();
                     double Most(Func<(string Combination, double N, double VWeb, double VLat), double> of) => Reserve.Factor * ends.Select(of).DefaultIfEmpty(0).Max();
+                    if (tips)
+                    {
+                        if (FlangePurlinDesign.SizeInfill(purlins[0], rest, Most(x => x.N), Most(x => x.VWeb), Most(x => x.VLat)) is { } infill)
+                        {
+                            created.Add(PurlinTemplates.FlangeInfill(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), infill));
+                            keys[next++] = $"longarina-i-alma|{purlins[0].Section.Name}|{rest.Section.Name}|{purlins.Count}|{infill}";
+                        }
+
+                        continue;
+                    }
+
                     if (FlangePurlinDesign.Size(purlins[0], rest, Most(x => x.N), Most(x => x.VWeb), Most(x => x.VLat)) is { } bolted)
                     {
                         created.Add(PurlinTemplates.FlangePurlin(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), bolted));
@@ -2145,6 +2180,7 @@ public static partial class BracingTemplates
                     if (purlins.Count == 2 && moment > 1e-6)
                     {
                         var (cleat, lap, ends) = PurlinDesign.SizeLap(ps, purlins[0].Material, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), moment);
+                        cleat = PurlinDesign.ForWall(model, forces, model.Members.First(m => m.Id == support), node.Id, purlins, ps, cleat, spare);
                         created.Add(PurlinTemplates.Lap(model, next, node.Id, support, purlins[0].Id, purlins[1].Id, cleat, lap, ends));
                         keys[next++] = $"transpasse|{purlins[0].Section.Name}|{cleat}|{lap}|{ends}";
                         continue;
@@ -2153,6 +2189,7 @@ public static partial class BracingTemplates
                     layout = PurlinDesign.Size(ps, purlins[0].Material, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), preference.Welded,
                         width: PurlinTemplates.SeatWidth(model, node.Id, purlins[0], model.Members.First(m => m.Id == support)),
                         tension: spare * purlins.Max(p => PurlinDesign.Tension(forces, p, node.Id)));
+                    layout = PurlinDesign.ForWall(model, forces, model.Members.First(m => m.Id == support), node.Id, purlins, ps, layout, spare);
                 }
 
                 created.Add(PurlinTemplates.Cleat(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), layout));
@@ -2319,6 +2356,11 @@ public static partial class BracingTemplates
                     }
                 }
 
+                // Diagonais do contravento no meio da escora a menos de 30° dela (módulo longo): fora do domínio do nó soldado (EN 1993-1-8,
+                // tabela 7.1); vão em cartelas soldadas ao longo do tubo.
+                if (pair.A.Design?.Role == MemberRole.Brace && pair.B.Design?.Role == MemberRole.Brace)
+                    sides.RemoveAll(x => x.Any(w => Foot(model, w, pair.A, node.Id).Angle < 30 * Math.PI / 180));
+
                 foreach (var g in sides.SelectMany(x => x.Count is 2 or 3 ? [x] : x.Select(w => new List<Member> { w })))
                 {
                     var legs = g.Select(w =>
@@ -2413,7 +2455,7 @@ public static partial class BracingTemplates
             }
 
             // Banzo de cantoneira emendado no nó: as duas pontas vão para a chapa de nó, como as diagonais.
-            var braces = here.Where(m => IsBrace(m, node.Id, model) || (IsStrut(m, node.Id, here) && !continuous.Contains(m.Id))
+            var braces = here.Where(m => (!continuous.Contains(m.Id) && (IsBrace(m, node.Id, model) || IsStrut(m, node.Id, here)))
                 || (chordSplices.TryGetValue(node.Id, out var cut) && (m.Id == cut.A || m.Id == cut.B) && BracingDesign.Section(m) is { Tube: false })).ToList();
             BraceLayout SizeAt(Member brace, GussetPlane plane, Member? support = null)
             {

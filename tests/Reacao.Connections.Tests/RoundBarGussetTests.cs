@@ -1,3 +1,6 @@
+using Reacao.Catalogs;
+using Reacao.Catalogs.Materials;
+using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
@@ -101,5 +104,49 @@ public class RoundBarGussetTests
             Assert.Equal(31.84, f.First, 2);
             Assert.Equal(45, f.Between, 6);
         }
+    }
+
+    /// <summary>Cumeeira de tesoura de tubo com as barras redondas dos dois X da cobertura: a 35° entre elas (módulo de 8 m), cada cartela para na bissetriz.</summary>
+    [Fact]
+    public void Cartelas_das_duas_aguas_na_cumeeira_nao_se_cruzam()
+    {
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var (tube, rod) = (ProfileCatalogs.FindAll("Tubo Ø 139,70 x 6,35").First().ToCoreSection(), ProfileCatalogs.FindAll("Redondo 14,29").First().ToCoreSection());
+        var model = new StructuralModel();
+        var ridge = model.AddNode(1, 0, 0, 7.5);
+        model.AddMember(new Member(1, model.AddNode(2, -2.5, 0, 7.12), ridge, tube, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(2, ridge, model.AddNode(3, 2.5, 0, 7.12), tube, steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(3, ridge, model.AddNode(4, -2.5, -8, 7.12), rod, steel) { Design = new MemberDesign { Role = MemberRole.Tie } });
+        model.AddMember(new Member(4, ridge, model.AddNode(5, 2.5, -8, 7.12), rod, steel) { Design = new MemberDesign { Role = MemberRole.Tie } });
+        model.AddMember(new Member(5, ridge, model.AddNode(6, 0, 0, 4.5), ProfileCatalogs.FindAll("Tubo Ø 76,10 x 3,75").First().ToCoreSection(), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(6, model.AddNode(7, 0, -2.67, 7.5), ridge, ProfileCatalogs.FindAll("W 150 x 22,5").First().ToCoreSection(), steel) { Design = new MemberDesign { Role = MemberRole.Purlin } });
+        var made = BracingTemplates.Generate(model, new ConnectionPreference()).Connections.Where(c => c.Node == 1).ToList();
+        Assert.Equal(2, made.Cast<GenericConnection>().Count(c => c.Template == nameof(BracingTemplates.Gusset)));
+        model.Connections = made;
+        Assert.Empty(ConnectionInterference.Find(model));
+    }
+
+    /// <summary>Escora de tubo com as diagonais do contravento no meio do vão: a 29° ficam fora do domínio do nó soldado (EN 1993-1-8, Tabela 7.1, θ ≥ 30°) e vão em cartela; a 35°, soldadas.</summary>
+    [Theory]
+    [InlineData(2.25, nameof(BracingTemplates.Gusset))]
+    [InlineData(2.80, nameof(BracingTemplates.TubeJoint))]
+    public void Diagonais_no_meio_da_escora(double height, string template)
+    {
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var tube = ProfileCatalogs.FindAll("Tubo Ø 127,00 x 3,00").First().ToCoreSection();
+        var model = new StructuralModel();
+        var middle = model.AddNode(1, 0, 4, 0);
+        var id = 1;
+        foreach (var (y, z) in new[] { (0.0, 0.0), (8, 0), (0, height), (8, height) })
+        {
+            model.AddMember(new Member(id, model.AddNode(id + 1, 0, y, z), middle, tube, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+            id++;
+        }
+
+        var made = BracingTemplates.Generate(model, new ConnectionPreference()).Connections.Cast<GenericConnection>().ToList();
+        Assert.All(made, c => Assert.Equal(template, c.Template));
+        Assert.Equal([3, 4], made.SelectMany(c => new[] { c.SupportedMember }.Concat(c.OtherMembers ?? [])).Distinct().Order());
+        model.Connections = [.. made];
+        Assert.Empty(ConnectionInterference.Find(model));
     }
 }

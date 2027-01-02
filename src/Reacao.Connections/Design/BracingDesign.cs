@@ -2520,7 +2520,7 @@ public static class BracingDesign
                 // shortcut: envoltória dos máximos de cada esforço nas duas pontas (a favor da segurança); por combinação se pesar.
                 var trail = PurlinDesign.CheckLap(lp.Section, lp.Cleat, lp.Lap, lp.EndBolts, lp.A.Material, all.Max(x => Math.Abs(x.N)), all.Max(x => Math.Abs(x.VWeb)),
                     all.Max(x => Math.Abs(x.VLat)), all.Max(x => Math.Abs(x.M)), c.Id);
-                return (all.MaxBy(x => Math.Abs(x.M)).Combination, trail, null);
+                return (all.MaxBy(x => Math.Abs(x.M)).Combination, PurlinDesign.WithWall(model, forces, c, [lp.A, lp.B], lp.Cleat, PurlinLayout.BoltHeight(lp.Section), trail), null);
             }
 
             if (PurlinTemplates.ReadSplice(model, c) is { } ps)
@@ -2549,9 +2549,10 @@ public static class BracingDesign
                     return (f.Combination, Trail: trail);
                 }).ToList();
                 var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
+                CalcStep Wall(CalcStep trail) => PurlinDesign.WithWall(model, forces, c, [.. purlins.Select(p => p.Purlin)], purlins[0].Layout, PurlinLayout.BoltHeight(purlins[0].Section), trail);
                 if (each.Count == 1)
                 {
-                    return (top.Combination.Length > 0 ? top.Combination : null, top.Trail, null);
+                    return (top.Combination.Length > 0 ? top.Combination : null, Wall(top.Trail), null);
                 }
 
                 var both = new CalcStep { Id = "ligacao.terca", Title = $"Ligação {c.Id}: {each.Count} terças na chapa de apoio" };
@@ -2561,15 +2562,35 @@ public static class BracingDesign
                     both.Add(x.Trail);
                 }
 
-                return (top.Combination.Length > 0 ? top.Combination : null, Parts.Close(both), null);
+                return (top.Combination.Length > 0 ? top.Combination : null, Wall(Parts.Close(both)), null);
             }
 
-            if (PurlinTemplates.ReadFlange(model, c) is { Count: > 0 } seated)
+            if (PurlinTemplates.ReadSeat(model, c) is { } tee)
             {
-                var each = seated.Select(p =>
+                var all = new CalcStep { Id = "ligacao.terca-i", Title = $"Ligação {c.Id}: terça em perfil I no assento em tê sobre o tubo" };
+                var worst = (Combination: "", Use: -1.0);
+                foreach (var p in tee.Purlins)
+                {
+                    var f = PurlinDesign.Governing(forces, p, c.Node);
+                    var end = FlangePurlinDesign.Check(p, tee.Layout, f.N, f.VWeb, f.VLat, c.Id);
+                    (end.Title, end.Id) = ($"Terça {p.Id}", $"ligacao.terca-i.{p.Id}");
+                    all.Add(end);
+                    worst = end.Verdict is { } v && v.Utilization > worst.Use ? (f.Combination, v.Utilization) : worst;
+                }
+
+                all.Add(FlangePurlinDesign.Tee(model, forces, c.Node, tee.Purlins, tee.Chord, tee.Layout));
+                return (worst.Combination.Length > 0 ? worst.Combination : null, Parts.Close(all), null);
+            }
+
+            var flanged = PurlinTemplates.ReadInfill(model, c) is { } gap
+                ? gap.Purlins.Select(p => (Purlin: p, Check: (Func<double, double, double, CalcStep>)((n, v, lat) => FlangePurlinDesign.Check(p, gap.Column, gap.Layout, n, v, lat, c.Id)))).ToList()
+                : PurlinTemplates.ReadFlange(model, c).Select(p => (p.Purlin, Check: (Func<double, double, double, CalcStep>)((n, v, lat) => FlangePurlinDesign.Check(p.Purlin, p.Support, p.Layout, n, v, lat, c.Id)))).ToList();
+            if (flanged.Count > 0)
+            {
+                var each = flanged.Select(p =>
                 {
                     var f = PurlinDesign.Governing(forces, p.Purlin, c.Node);
-                    return (f.Combination, p.Purlin.Id, Trail: FlangePurlinDesign.Check(p.Purlin, p.Support, p.Layout, f.N, f.VWeb, f.VLat, c.Id));
+                    return (f.Combination, p.Purlin.Id, Trail: p.Check(f.N, f.VWeb, f.VLat));
                 }).ToList();
                 var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
                 if (each.Count == 1)

@@ -16,14 +16,22 @@ public sealed class TubeTrussShedTests : IDisposable
     public void Dispose() => s.Dispose();
 
     [Fact]
-    public async Task Tesoura_de_30_m_fecha_com_todas_as_ligacoes()
+    public Task Tesoura_de_30_m_fecha_com_todas_as_ligacoes() => Closes(g => (g.ShedSpanText, g.ShedEaveText, g.ShedRidgeText) = ("30", "7", "9,5"));
+
+    // Módulo de 8 m com oitão de pilaretes: terça e longarina W (assento em tê, chapa entre as mesas), diagonais entre tesouras no meio da
+    // escora e as cartelas das barras redondas aparadas na cumeeira. Antes: 16 ligações que não montavam e a base do pilarete a 100,01 %.
+    [Fact]
+    public Task Tesoura_com_modulo_de_8_m_fecha_com_todas_as_ligacoes() => Closes(g => (g.ShedBaysText, g.ShedGableEnds, g.ShedGablePostsText) = ("4x8", true, "4"));
+
+    private async Task Closes(Action<GeneratorsViewModel> shape)
     {
         var vm = s.Vm;
         vm.Registry.Run("file.new");
         vm.Registry.Run("model.generators");
         var g = vm.Generators!;
         g.Kind = g.Kinds.Single(x => x.Key == "shed");
-        (g.ShedTruss, g.ShedSpanText, g.ShedEaveText, g.ShedRidgeText) = (true, "30", "7", "9,5");
+        g.ShedTruss = true;
+        shape(g);
         Assert.True(g.Generate(), g.Summary);
         vm.Registry.Run("loads.wind");
         vm.Wind!.V0 = "30";

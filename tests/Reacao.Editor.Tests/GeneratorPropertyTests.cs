@@ -123,6 +123,34 @@ public sealed class GeneratorPropertyTests(ITestOutputHelper output)
             }
     }
 
+    // Diagonal vertical entre tesouras: com o módulo de mais de 3 vezes a altura dela, desce dos dois nós de cima ao meio da escora de baixo,
+    // que passa contínua por ele e flamba de lado no módulo inteiro. Nenhuma fica quase paralela à escora no mesmo nó.
+    [Fact]
+    public void Diagonal_entre_tesouras_nao_fica_deitada_sobre_a_escora()
+    {
+        var middles = 0;
+        for (var seed = First; seed < First + Seeds; seed++)
+        {
+            var (doc, _, _, _, text) = RoofTruss(seed);
+            var along = doc.Members.Values.Where(m => m.Design?.Role == MemberRole.Brace && Math.Abs(m.Start.X - m.End.X) < 1e-6 && Math.Abs(m.Start.Y - m.End.Y) > 1e-3).ToList();
+            foreach (var m in along.Where(m => Math.Abs(m.Start.Z - m.End.Z) > 1e-3))
+            {
+                var low = m.Start.Z < m.End.Z ? m.Start : m.End;
+                var (run, rise) = (Math.Abs(m.Start.Y - m.End.Y), Math.Abs(m.Start.Z - m.End.Z));
+                var halves = along.Where(o => Math.Abs(o.Start.Z - o.End.Z) < 1e-6 && (o.Start.Id == low.Id || o.End.Id == low.Id)
+                    && doc.Members.Values.All(c => c.Design?.Role != MemberRole.Beam || c.Start.Id != low.Id && c.End.Id != low.Id)).ToList();
+                if (halves.Count == 0)
+                    continue;
+                middles++;
+                Assert.Equal(2, halves.Count);
+                Assert.True(2 * run > 3 * rise, text);
+                Assert.All(halves, h => Assert.Equal(2 * h.Length, (CriterionEdits.Effective(doc, h).BucklingY?.Length ?? CriterionEdits.Effective(doc, h).BucklingZ?.Length)!.Value, 6));
+            }
+        }
+
+        Assert.True(middles > 0);
+    }
+
     // O banzo inferior da tesoura só é preso fora do plano nos nós com escora e nos pilares (nós alternados): o comprimento de
     // flambagem fora do plano gravado vai de uma contenção à outra (NBR 8800:2008, Anexo E, E.2, K = 1 entre pontos contidos).
     // Antes valia o comprimento do painel, metade do real, contra a segurança na sucção do vento.

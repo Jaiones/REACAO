@@ -147,19 +147,30 @@ public sealed class BeamSpanTests
 
     // Vão de 6 m com balanço de 2 m, 20 × 50, apoios simples e P na ponta. Resistência dos materiais (Gere, cap. 9): a ponta desce
     // P·L³/(3EI) pela flexão do balanço e (P·L)·a/(3EI)·L pelo giro do apoio, que é flexão do vão de 6 m. Cada parte leva a
-    // rigidez fissurada e a fluência da viga que se deforma (NBR 6118:2023, 17.3.2.1).
+    // rigidez fissurada e a fluência da viga que se deforma (NBR 6118:2023, 17.3.2.1). O giro é ∫M·(1 − x/a)/EI dx (trabalhos
+    // virtuais, o mesmo cap. 9), com a rigidez de cada seção (Branson, expoente 4). Com pilar no nó, o giro sai do equilíbrio
+    // M do balanço = K do pilar·θ + M do vão, resolvido aqui com o vão já fissurado: o programa não pode dar menos.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Cantilever_separates_the_support_rotation_from_its_own_bending(bool lifted)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Cantilever_separates_the_support_rotation_from_its_own_bending(bool lifted, bool column)
     {
-        const double A = 6, L = 2, P = 35;
+        const double A = 6, L = 2;
+        var P = column ? 70 : 35.0;
         var m = new StructuralModel();
         var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
         var section = new RectangleSection(0.20, 0.50).ToCoreSection();
         var (n1, n2, n3) = (m.AddNode(1, 0, 0, 3), m.AddNode(2, A, 0, 3), m.AddNode(3, A + L, 0, 3));
         m.AddSupport(new Support(n1, [true, true, true, true, false, false]));
-        m.AddSupport(new Support(n2, [false, true, true, true, false, false]));
+        if (column)
+        {
+            var foot = m.AddNode(4, A, 0, 0);
+            m.AddSupport(new Support(foot, [true, true, true, true, true, true]));
+            m.AddMember(new Member(3, foot, n2, new RectangleSection(0.20, 0.40).ToCoreSection(), c30) { Design = new() { Role = MemberRole.Column } });
+        }
+        else
+            m.AddSupport(new Support(n2, [false, true, true, true, false, false]));
         m.AddMember(new Member(1, n1, n2, section, c30) { Design = new() { Role = MemberRole.Beam } });
         m.AddMember(new Member(2, n3, n2, section, c30) { Design = new() { Role = MemberRole.Beam } });
         var g = new LoadCase("G");
@@ -181,13 +192,43 @@ public sealed class BeamSpanTests
         }
 
         var ei = c30.ElasticModulus * 0.20 * Math.Pow(0.50, 3) / 12;
-        var (flexure, turn) = (P * L * L * L / (3 * ei), P * L * A / (3 * ei) * L);
-        Assert.Equal(flexure + turn, Value(tip, "δel"), 6);
-        Assert.Equal(turn, Value(tip, "δg"), 6);
-        var (kv, k) = (ei / Value(span, "(EI)eq"), ei / Value(tip, "(EI)eq"));
-        Assert.True(k > 1.2 * kv && kv > 1, $"{k} {kv}");
-        Assert.Equal(kv, Value(tip, "kv"), 9);
+        // Momento do vão no apoio, a fissuração e o estádio II dele, tirado da rigidez do trecho negativo: EI2 = r³·EIc + (1 − r³)·EI,II.
+        var (root, mr, flexure) = (-Value(span, "M2"), Value(span, "Mr"), P * L * L * L / (3 * ei));
+        var r3 = Math.Pow(mr / root, 3);
+        var second = (Value(span, "(EI)eq,2") - r3 * ei) / (1 - r3);
+        double Turn(double moment) => Enumerable.Range(0, 2000).Sum(i =>
+        {
+            var t = (i + 0.5) / 2000;
+            var r = Math.Min(1, Math.Pow(mr / (t * moment), 4));
+            return moment * t * t * A / 2000 / (r * ei + (1 - r) * second);
+        });
+        var (elastic, kv, k) = (root * A / (3 * ei), Value(tip, "kv"), ei / Value(tip, "(EI)eq"));
+        Assert.InRange(Value(tip, "δg") / (elastic * L), 0.999, 1.01); // com pilar, o encurtamento dele entra no giro
+        Assert.Equal(flexure + Value(tip, "δg"), Value(tip, "δel"), 6);
+        if (column)
+        {
+            var (others, low, high) = ((P * L - root) / elastic, elastic, 5 * elastic); // rigidez do pilar no nó
+            Assert.InRange(root / (P * L), 0.3, 0.9);
+            for (var i = 0; i < 60; i++)
+            {
+                var guess = (low + high) / 2;
+                var (from, to) = (0.0, P * L);
+                for (var j = 0; j < 60; j++)
+                    (from, to) = Turn((from + to) / 2) < guess ? ((from + to) / 2, to) : (from, (from + to) / 2);
+                (low, high) = others * guess + from < P * L ? (guess, high) : (low, guess);
+            }
+
+            Assert.InRange(kv, low / elastic, 1.15 * low / elastic);
+            Assert.True(low / elastic > 1.1, $"{low / elastic}");
+        }
+        else
+        {
+            Assert.Equal(P * L, root, 2);
+            Assert.Equal(Turn(root) / elastic, kv, 2);
+            Assert.True(kv > 1.3 * ei / Value(span, "(EI)eq"), $"{kv}"); // a média do vão escondia o trecho junto do apoio
+        }
+
         var own = Reacao.Codes.Concrete.Beams.BeamDeflection.CreepFactor(1, Value(tip, "ρ'") / 100);
-        Assert.Equal(flexure * k * (1 + own) + turn * kv * (1 + Value(span, "αf")), Value(tip, "δ"), 5);
+        Assert.Equal(flexure * k * (1 + own) + Value(tip, "δg") * kv * (1 + Value(span, "αf")), Value(tip, "δ"), 5);
     }
 }

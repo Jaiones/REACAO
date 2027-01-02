@@ -187,20 +187,29 @@ internal static class ConnectionSolidAudit
     /// <summary>A terça na chapa de apoio, no eixo do nó no modelo de barras, sobe até assentar no apoio, como é montada.</summary>
     private static IEnumerable<PartSolid> Seated(StructuralModel model, GenericConnection c, IReadOnlyList<PartSolid> members)
     {
-        if (c.Template is not (nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap)) || members.FirstOrDefault(m => m.Part == -c.SupportingMember) is not { } support)
+        if (c.Template is not (nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangeSeat) or nameof(PurlinTemplates.FlangeInfill)) || members.FirstOrDefault(m => m.Part == -c.SupportingMember) is not { } support)
         {
             return members;
         }
 
         var plate = c.Operations.OfType<PlateOperation>().First();
         var up = ConnectionGeometry.Frame(model, c.Node, plate.At).V * Math.Sign(plate.Outline.Average(q => q.V));
+        if (c.Template == nameof(PurlinTemplates.FlangeInfill))
+        {
+            // Chapa rente às pontas das mesas: para fora é do nó para ela.
+            up = ConnectionGeometry.Frame(model, c.Node, plate.At).Origin - ConnectionGeometry.Frame(model, c.Node, plate.At with { Y = 0, Z = 0 }).Origin;
+            up *= 1 / up.Length;
+        }
+
         double Reach(PartSolid s, int sign)
         {
             var f = ConnectionGeometry.Frame(model, c.Node, new PartPlacement(-s.Part, 0, 0, 0, PartPlane.YZ));
             return s.Faces.SelectMany(x => x).Max(v => sign * Vector3.Dot(v - f.Origin - f.N * Vector3.Dot(v - f.Origin, f.N), up));
         }
 
-        return members.Select(m => m == support ? m : new PartSolid(m.Part, m.Faces.Select(f => f.Select(v => v + up * (Reach(support, 1) + Reach(m, -1))).ToArray()).ToList()));
+        // No assento em tê a terça assenta na chapa deitada, e não no apoio.
+        var top = c.Template == nameof(PurlinTemplates.FlangeSeat) ? FlangeSeatLayout.Height + c.Operations.OfType<PlateOperation>().Last().Thickness : 0;
+        return members.Select(m => m == support ? m : new PartSolid(m.Part, m.Faces.Select(f => f.Select(v => v + up * (top + Reach(support, 1) + Reach(m, -1))).ToArray()).ToList()));
     }
 
     /// <summary>
