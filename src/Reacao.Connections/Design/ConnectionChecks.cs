@@ -286,6 +286,30 @@ public static class ConnectionChecks
             }
         }
 
+        // Chapa estendida em viga inclinada: ela segue o esquadro da viga, entra no pilar de um lado e abre do outro.
+        foreach (var r in results)
+        {
+            if (r is not { Trail: { } t, Connection: GenericConnection { Template: nameof(ClassicTemplates.ExtendedEndPlate) } c }
+                || model.Members.FirstOrDefault(m => m.Id == c.SupportedMember) is not { } inclined || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } column
+                || ClassicTemplates.Skew(inclined, column) is var skew && skew <= ClassicTemplates.MaxSkew
+                || c.Operations.OfType<PlateOperation>().FirstOrDefault(o => o.Enabled) is not { } end)
+            {
+                continue;
+            }
+
+            var depth = end.Height / 2 * skew;
+            t.Add(new CalcStep
+            {
+                Id = "interferencia.esquadro",
+                Title = "Interferência",
+                Comment = $"A viga chega inclinada e a chapa estendida, no esquadro dela, entra {depth * 1000:F0} mm no pilar: a ligação não monta. Use o joelho com mísula.",
+                Value = depth,
+                Unit = "m",
+                Verdict = new TrailVerdict(false, 1),
+            });
+            t.Verdict = new TrailVerdict(false, Math.Max(1, t.Verdict?.Utilization ?? 0));
+        }
+
         // Chapa que cruza barra de nó vizinho que não é da ligação (banzo de tesoura sobre a chapa estendida): não monta.
         foreach (var (r, hits) in results.Where(r => r.Trail is not null).AsParallel().AsOrdered()
             .Select(r => (r, ConnectionInterference.Members(model, r.Connection))).ToList())
@@ -896,6 +920,28 @@ public static class ConnectionChecks
     internal static double? WebHeight(Member beam, SteelConnection c) =>
         c is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection && Dimension(beam, "d") is { } d && Dimension(beam, "tf") is { } tf ? d - 2 * tf : null;
 
+    /// <summary>
+    /// Largura (m) da peça encostada na alma do pilar que não passa entre as mesas dele (d − 2·t_f): as duas abas das
+    /// cantoneiras com a alma da viga entre elas, ou a chapa de extremidade. Nula se passa, ou se a ligação não é na alma do pilar.
+    /// </summary>
+    // shortcut: não desconta o raio de concordância do laminado; descontar quando aparecer peça que só encosta nele.
+    internal static (double Needed, double Free)? TooWide(StructuralModel model, SteelConnection c)
+    {
+        if (c.Face != SupportFace.ColumnWeb || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } column
+            || Dimension(column, "d") is not { } d || Dimension(column, "tf") is not { } tf)
+        {
+            return null;
+        }
+
+        var needed = c switch
+        {
+            DoubleAngleConnection a => 2 * a.Angles.LegOnSupport + (model.Members.FirstOrDefault(m => m.Id == c.SupportedMember) is { } beam ? Dimension(beam, "tw") ?? 0 : 0),
+            EndPlateConnection p => p.Plate.Width,
+            _ => 0,
+        };
+        return needed > d - 2 * tf + 1e-9 ? (needed, d - 2 * tf) : null;
+    }
+
     /// <summary>Verifica a ligação para a cortante dada (kN). Devolve a trilha, ou o motivo de não verificar.</summary>
     /// <param name="axial">|N| da viga apoiada (kN); só a chapa de cisalhamento lê.</param>
     public static (CalcStep? Trail, string? Problem) Check(StructuralModel model, SteelConnection c, double shear, double axial = 0)
@@ -928,6 +974,11 @@ public static class ConnectionChecks
         if (WebHeight(beam, c) is { } free && Height(c) > free + 1e-9)
         {
             return (null, $"Ligação {c.Id}: a peça de {Height(c) * 1000:0} mm não cabe na alma da viga {beam.Section.Name} ({free * 1000:0} mm entre as mesas); refaça a ligação.");
+        }
+
+        if (TooWide(model, c) is var (needed, room))
+        {
+            return (null, $"Ligação {c.Id}: a peça de {needed * 1000:0} mm não cabe entre as mesas do pilar {support.Section.Name} ({room * 1000:0} mm); use a chapa de cisalhamento.");
         }
 
         try

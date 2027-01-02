@@ -18,6 +18,8 @@
         <StackPanel Grid.Column="1" Spacing="8" MaxWidth="420">
           <TextBlock Text="{l:Tr wind.map.title}" FontSize="14" FontWeight="SemiBold" />
           <TextBlock Text="{l:Tr wind.map.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+          <TextBlock Text="{l:Tr wind.map.capital}" FontSize="12" />
+          <ComboBox ItemsSource="{Binding Capitals}" SelectedItem="{Binding Capital}" HorizontalAlignment="Stretch" MaxDropDownHeight="320" />
           <TextBlock Text="{Binding MapPlace}" FontSize="12.5" TextWrapping="Wrap" />
           <TextBlock Text="{l:Tr wind.edition}" Margin="0,8,0,0" />
           <ComboBox ItemsSource="{Binding Editions}" SelectedItem="{Binding Edition}" HorizontalAlignment="Stretch" />

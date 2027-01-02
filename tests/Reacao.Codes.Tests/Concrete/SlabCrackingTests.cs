@@ -35,6 +35,20 @@ public sealed class SlabCrackingTests
     }
 
     [Fact]
+    public void Rib_factor_is_the_midspan_integration_of_the_most_loaded_rib()
+    {
+        // Estações a cada 1/40 do vão de 4 m; a nervura de borda, com meia carga, não fissura e não pode aliviar a do meio.
+        const double L = 4;
+        var peak = 1.3 * 1.5 * C30.Fctm * 0.12 * 0.12 / 6;
+        IReadOnlyList<(double X, double M)> Rib(double top) => [.. Enumerable.Range(0, 41).Select(i => i / 40.0).Select(t => (t * L, 4 * top * t * (1 - t)))];
+        var x = Enumerable.Range(0, 4000).Select(i => (i + 0.5) / 4000).ToList();
+        double M(double t) => 4 * peak * t * (1 - t);
+        var exact = x.Sum(t => M(t) * Math.Min(t, 1 - t) / Ratio(M(t), true)) / x.Sum(t => M(t) * Math.Min(t, 1 - t));
+        Assert.Equal(exact, SlabCracking.RibFactor([Rib(peak / 2), Rib(peak), Rib(peak / 2)], m => Ratio(m, true)), 0.005 * exact);
+        Assert.Equal(1, SlabCracking.RibFactor([Rib(peak / 2)], m => Ratio(m, true)), 9);
+    }
+
+    [Fact]
     public void Uncracked_slab_keeps_the_gross_stiffness_and_both_faces_crack()
     {
         Assert.Equal(1, SlabCracking.Factor([new(1, 5, 4, 2), new(1, -5, 3, 1)], Ratio, 0.2), 12);

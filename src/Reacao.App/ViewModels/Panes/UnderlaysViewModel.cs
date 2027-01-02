@@ -610,6 +610,13 @@ public sealed partial class UnderlaysViewModel : Document
     /// <summary>Documento aberto, para a proposta não repetir barras que já existem.</summary>
     public Func<ModelDocument>? Document { get; init; }
 
+    /// <summary>Abre a conferência das seções (calcula, verifica e sugere a seção das peças de concreto que reprovam).</summary>
+    public Action? ReviewSections { get; init; }
+
+    /// <summary>Rodada opcional depois de aprovar a proposta: só com barras no modelo.</summary>
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void ReviewStructure() => ReviewSections?.Invoke();
+
     /// <summary>
     /// Proposta de pilares, vigas e lajes pelos eixos das paredes do último IFC de arquitetura importado (pavimentos com a
     /// máscara ligada). Nada entra no modelo: a proposta vai para o quadro de propostas, onde se aprova por pavimento, por tipo
@@ -639,7 +646,7 @@ public sealed partial class UnderlaysViewModel : Document
         // pré-dimensionado: a viga fica embutida sobre portas e janelas (pilar a mais no meio da parede, fora dos vãos)
         FillWallTypes(path, plan, shown);
         var choice = new Reacao.Editor.Assistant.IfcStructureChoice(ColumnSection, BeamSection, StructureMaterial,
-            Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabThickness, Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabMaterial);
+            Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabThickness, Reacao.Editor.Assistant.IfcStructureChoice.Concrete.SlabMaterial) { ThinColumns = ThinColumns };
         // pré-dimensionado: o pilar sai de porta e janela pela meia largura dele, da primeira proposta
         IfcStructureLayout Lay(IfcPlan p) => Reacao.Editor.Assistant.IfcStructureProposal.Layout(half => IfcStructureLayout.Propose(p, maxSpan: MaxSpan,
             storeys: shown.Count > 0 ? shown : null, spanFor: preSize ? Reacao.Editor.Assistant.IfcStructureProposal.SpanFor : null,
@@ -858,6 +865,13 @@ public sealed partial class UnderlaysViewModel : Document
     /// <summary>Lajes nos panos fechados por vigas.</summary>
     [ObservableProperty]
     private bool _proposeSlabs = true;
+
+    /// <summary>
+    /// Pilar de 14 a 18 cm embutido na parede fina, com γn (NBR 6118, 13.2.3); desligado, lado mínimo de 19 cm
+    /// (<see cref="Reacao.Editor.Assistant.IfcStructureChoice.ThinColumns"/>).
+    /// </summary>
+    [ObservableProperty]
+    private bool _thinColumns = true;
 
     /// <summary>
     /// Seções iguais para todos (as dos campos) no lugar do pré-dimensionamento peça a peça; em aço as seções são sempre as
