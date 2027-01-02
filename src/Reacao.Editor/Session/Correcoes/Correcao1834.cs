@@ -1,3 +1,4 @@
+using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
 
 namespace Reacao.Editor.Session;
