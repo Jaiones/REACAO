@@ -32,7 +32,7 @@ internal sealed record WebShape(double Depth, double Flange, double Web, double 
         }
 
         if (m.Section.Profile is not { Arrangement: null } reference || m.Section.AxisOnLocalY == SectionAxis.Y
-            || Math.Abs(m.LocalAxes()[2, 2]) < 0.9
+            || m.LocalAxes() is var axes && (Math.Abs(axes[2, 2]) < 0.4 || Math.Abs(axes[1, 2]) > 0.1)
             || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == reference.Catalog) is not { } catalog
             || !catalog.TryFind(reference.Designation, out var p)
             || p.Shape is not (ProfileShape.TaperedFlangeChannel or ProfileShape.ColdFormedChannel or ProfileShape.ColdFormedLippedChannel)

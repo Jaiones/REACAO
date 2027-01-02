@@ -31,10 +31,15 @@ public sealed record BeamNotch(double Top, double Bottom, double Length)
         var rise = Level(beam, c.Node) - Level(girder, c.Node);
         var clear = g.Depth / 2 - Math.Max(g.FlangeThickness, g.Lip);
         double Depth(double over) => over > 1e-6 ? Math.Max(over, Math.Max(tf, b.Lip)) + Clearance : 0;
-        var (top, bottom) = (Depth(d / 2 + rise - clear), Depth(d / 2 - rise - clear));
+        var overhang = (g.Flange - g.Web) / (g.Channel ? 1 : 2);
+        // Viga inclinada: cada mesa anda na altura entre a alma e a ponta da mesa da principal, e o recorte mede na normal à viga.
+        var slope = BeamSlope.Of(model, c);
+        var (sin, cos) = Math.SinCos(slope?.Angle ?? 0);
+        double Over(double side) => (d / 2 / cos + side * rise + Math.Max(0, side * sin / cos) * (overhang + g.Web / 2 + Clearance) - clear) * cos;
+        var (top, bottom) = (Depth(Over(1)), Depth(Over(-1)));
         // Na viga esconsa o recorte mede ao longo dela; a parcela da quina da mesa já está no recuo da ponta (BeamSkew).
         var along = BeamSkew.Of(model, c) is { } skew ? Math.Cos(skew.Angle) : 1;
-        return top + bottom > 0 ? new(top, bottom, ((g.Flange - g.Web) / (g.Channel ? 1 : 2) + Clearance - ConnectionTemplates.Gap) / along) : null;
+        return top + bottom > 0 ? new(top, bottom, ((overhang + Clearance - ConnectionTemplates.Gap) / along) / cos + d / 2 * Math.Abs(sin / cos)) : null;
     }
 
     /// <summary>Altura do centro da seção em relação ao nó, pela excentricidade e pela disposição da seção (m).</summary>

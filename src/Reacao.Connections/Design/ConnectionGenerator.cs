@@ -318,7 +318,7 @@ public static class ConnectionGenerator
         // A chapa de extremidade da cumeeira sai acima das mesas: a chapa de apoio da terça da cumeeira sobe sobre ela.
         braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, apexes.Connections) : c)] };
         IReadOnlyList<SteelConnection> before = [.. made.Connections, .. braces.Connections, .. apexes.Connections];
-        var stairs = Stairs(model, nodes, before, model.Connections.Concat(before).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
+        var stairs = Stairs(model, forces, nodes, before, model.Connections.Concat(before).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
         return new GeneratedConnections([.. before, .. stairs.Connections], [.. made.Groups, .. braces.Groups, .. apexes.Groups, .. stairs.Groups]);
     }
 
@@ -364,14 +364,14 @@ public static class ConnectionGenerator
     /// (duas barras alinhadas do mesmo perfil), ligada na alma dela pela chapa de extremidade com recorte
     /// (<see cref="ClassicTemplates.StairEndPlate"/>), articulada em qualquer escolha.
     /// </summary>
-    private static GeneratedConnections Stairs(StructuralModel model, IReadOnlySet<int>? nodes, IReadOnlyList<SteelConnection> made, int next)
+    private static GeneratedConnections Stairs(StructuralModel model, IDesignForces? forces, IReadOnlySet<int>? nodes, IReadOnlyList<SteelConnection> made, int next)
     {
         var created = new List<SteelConnection>();
         var taken = model.Connections.Concat(made).Select(c => (c.Node, c.SupportedMember)).ToHashSet();
         var (low, high) = (Math.Sin(25 * Math.PI / 180), Math.Sin(60 * Math.PI / 180));
         foreach (var node in model.Nodes.Where(n => nodes is null || nodes.Contains(n.Id)))
         {
-            var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m) && Classic(m)).OrderBy(m => m.Id).ToList();
+            var here = model.Members.Where(m => (m.Start.Id == node.Id || m.End.Id == node.Id) && Framing(m) && Webbed(m)).OrderBy(m => m.Id).ToList();
             var flat = here.Where(m => Math.Abs(Direction(m, node.Id).Z) <= Math.Sin(Math.PI / 180)).ToList();
             var girder = flat.FirstOrDefault(a => flat.Any(b => b != a && b.Section.Name == a.Section.Name && Dot(Direction(a, node.Id), Direction(b, node.Id)) < -0.99));
             if (girder is null)
@@ -381,6 +381,18 @@ public static class ConnectionGenerator
 
             foreach (var stringer in here.Where(m => Math.Abs(Direction(m, node.Id).Z) is var z && z > low && z < high && !taken.Contains((node.Id, m.Id))))
             {
+                // Banzo U: chapa de cisalhamento nas costas da alma, com a borda a prumo; o I segue na chapa de extremidade.
+                if (!Classic(stringer) || !Classic(girder))
+                {
+                    if (!Rigid(stringer, node.Id, false) && Sheared(model, forces, next, node.Id, girder, stringer) is { } plate)
+                    {
+                        created.Add(plate);
+                        next++;
+                    }
+
+                    continue;
+                }
+
                 try
                 {
                     created.Add(ClassicTemplates.StairEndPlate(model, next, node.Id, girder.Id, stringer.Id));
@@ -396,6 +408,18 @@ public static class ConnectionGenerator
         var groups = created.GroupBy(c => model.Members.First(m => m.Id == c.SupportedMember).Section.Name)
             .Select(g => (IReadOnlyList<int>)g.Select(c => c.Id).ToList()).ToList();
         return new GeneratedConnections(created, groups);
+    }
+
+    /// <summary>A chapa de cisalhamento do banzo na alma da viga, dimensionada se há esforços; nula se não cabe ou chega torta em planta.</summary>
+    private static SteelConnection? Sheared(StructuralModel model, IDesignForces? forces, int id, int node, Member girder, Member stringer)
+    {
+        var c = ConnectionDefaults.ShearPlate(model, id, node, girder.Id, stringer.Id, SupportFace.GirderWeb);
+        if (ConnectionChecks.WebHeight(model, stringer, c) is not { } free || c.Plate.Height > free || BeamSkew.Of(model, c) is not null)
+            return null;
+        if (forces is null)
+            return c;
+        var (shear, axial, _) = ConnectionChecks.ShearAndAxial(model, forces, c, stringer);
+        return ConnectionSizing.Size(model, [c], shear, axial);
     }
 
     /// <summary>
