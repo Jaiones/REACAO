@@ -31,6 +31,7 @@
             <DataGridTextColumn Header="{l:Tr summary.col.status}" Binding="{Binding Status}" Width="120" />
             <DataGridTextColumn Header="{l:Tr summary.col.element}" Binding="{Binding Name}" Width="1.3*" />
             <DataGridTextColumn Header="{l:Tr summary.col.governing}" Binding="{Binding Governing}" Width="1.6*" />
+            <DataGridTextColumn Header="{l:Tr summary.col.why}" Binding="{Binding Why}" Width="2.4*" />
             <DataGridTextColumn Header="{l:Tr summary.col.group}" Binding="{Binding Group}" Width="*" />
           </DataGrid.Columns>
         </DataGrid>
