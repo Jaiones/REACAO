@@ -370,9 +370,10 @@ public sealed partial class FoundationsViewModel
         {
             var n = model.GetNode(c.Node);
             var (dx, dy) = (n.X - center.X, n.Y - center.Y);
-            return (dx * cos + dy * sin, -dx * sin + dy * cos, c.Ap, c.Bp);
+            var outline = f.Outline(c);
+            return (dx * cos + dy * sin, -dx * sin + dy * cos, outline.Ap, outline.Bp);
         }).ToList();
-        var marks = rebars.Bars.Select(b => b.Mark).Distinct().Select((m, i) => (m, i)).ToDictionary(x => x.m, x => x.i + 1);
+        var marks = rebars.Bars.Select(b => b.Mark).Concat(rebars.Listed.Select(b => b.Mark)).Distinct().Select((m, i) => (m, i)).ToDictionary(x => x.m, x => x.i + 1);
         var spacing = rebars.Bars.Where(b => b.Count > 1 && (f.Kind != FoundationKind.PileCap || b.Kind == RebarKind.Stirrup) && (b.Kind == RebarKind.Stirrup || !ConcreteMemberDesigner.IsLeverMark(b.Mark))).GroupBy(b => b.Mark).ToDictionary(g => g.Key, g => g.First().Spacing);
         var lines = ConcreteMemberDesigner.ScheduleOf(rebars).Select(m => (m.Mark, m.Quantity, m.Diameter, m.Length, Text: string.Format(_l.Culture, "N{0}   {1} φ {2:0.#}{3}   C = {4:0} cm",
             marks[m.Mark], m.Quantity, m.Diameter * 1000,
@@ -395,6 +396,8 @@ public sealed partial class FoundationsViewModel
         "P" => _l["foundations.bars.pedestal"], "PE" => _l["foundations.bars.pedestalTies"], "E" => _l["foundations.bars.starters"],
         "AS" => _l["foundations.bars.leverTop"], "AC" => _l["foundations.bars.leverTopShort"], "AI" => _l["foundations.bars.leverBottom"], "AP" => _l["foundations.bars.leverSkin"],
         "AE1" => _l["foundations.bars.leverEdge"], "AE2" => _l["foundations.bars.leverSpan"],
+        "C1" or "C2" => _l["foundations.bars.socketTop"], "C3" or "C4" => _l["foundations.bars.socketRings"],
+        "C5" => _l["foundations.bars.socketCorner"], "C6" => _l["foundations.bars.socketWall"],
         "T" or "T1" or "T2" => _l["foundations.bars.starterTies"],
         var n => int.TryParse(n, out var i) && i <= (Bars.Count) ? Bars[i - 1].Position switch
         {
