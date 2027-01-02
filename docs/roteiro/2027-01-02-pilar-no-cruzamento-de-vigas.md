@@ -1,0 +1,1 @@
+- Concreto: o pilar que nasce no cruzamento de vigas de alturas diferentes ancora as esperas na mais funda que recebe as barras na largura dela. Antes valia sempre a mais funda de todas e, se ela cruzava o pilar de lado, a ancoragem reprovava sem motivo (#NNNN).
