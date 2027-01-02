@@ -1,0 +1,1 @@
+- [x] Troca pelo mais leve com P-Delta: a diagonal (ou o pórtico, sem diagonal na direção) não fica mais fina do que a estrutura precisa para sair da grande deslocabilidade (NBR 8800:2024, 4.10.4); prédio de 4 pavimentos, tirante de 11,11 para 14,29 mm.

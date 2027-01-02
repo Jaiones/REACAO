@@ -38,12 +38,13 @@ internal static class MaterialImperfection
     }
 
     /// <summary>
-    /// A pior deslocabilidade das combinações últimas de um resultado em 2ª ordem, com a rigidez integral: u₂/u₁ medido em cada
+    /// A pior deslocabilidade das combinações últimas de um resultado em 2ª ordem, com a rigidez do próprio cálculo: u₂/u₁ medido em cada
     /// andar ou, sem os casos lineares, o B2. Os mesmos andares da aba Estabilidade global. Sem andar com força, nula.
     /// </summary>
-    public static (double Ratio, SwayClass Class, string Combination)? WorstSway(ResultSet set, IReadOnlySet<string> ultimate)
+    /// <param name="axis">0 (X) ou 1 (Y); nulo para a pior das duas.</param>
+    public static (double Ratio, SwayClass Class, string Combination)? WorstSway(ResultSet set, IReadOnlySet<string> ultimate, int? axis = null)
     {
-        var storeys = new[] { StoreyBuilder.For(set, 0), StoreyBuilder.For(set, 1) };
+        var storeys = (axis is { } one ? new[] { one } : [0, 1]).Select(a => StoreyBuilder.For(set, a)).ToArray();
         return set.States.Where(s => s.Kind == ResultKind.Combination && s.State is not null && ultimate.Contains(s.Name)).AsParallel()
             .SelectMany(s => storeys.Select(f => (s.Name, Input: f(s.Name, s.State!))))
             .Select(x =>
@@ -53,7 +54,7 @@ internal static class MaterialImperfection
                     return ((double Ratio, SwayClass Class, string Combination)?)null;
                 try
                 {
-                    var r = GlobalStability.Sway(drifts);
+                    var r = GlobalStability.Sway(drifts, set.Reduced is not null);
                     return (r.Ratio, r.Class, x.Name);
                 }
                 catch (ArgumentException e) when (e.Message.Contains("instável", StringComparison.Ordinal))
@@ -66,5 +67,17 @@ internal static class MaterialImperfection
                 }
             })
             .Where(r => r is not null).OrderByDescending(r => r!.Value.Ratio).ThenBy(r => r!.Value.Combination, StringComparer.Ordinal).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Quanto a rigidez lateral precisa crescer, em X e em Y, para a estrutura sair da grande deslocabilidade: com
+    /// u₂/u₁ = 1/(1 − t) e t inversamente proporcional à rigidez, t/(1 − 1/1,55). Nulo na 1ª ordem e na pequena deslocabilidade.
+    /// </summary>
+    public static double[]? StiffnessNeeded(ResultSet set)
+    {
+        if (set.Reduced is not { } model)
+            return null;
+        var ultimate = new ResultDesignForces(set).Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        return [.. new[] { 0, 1 }.Select(axis => WorstSway(set, ultimate, axis) is { } w ? Math.Min(2, (1 - 1 / w.Ratio) / (1 - 1 / 1.55)) : 0)];
     }
 }
