@@ -42,9 +42,12 @@ public sealed partial class ConcreteMemberDesigner
     public static (double Phi, int N, bool Fits) RibBars(StructuralModel model, Plate plate, double area) => ConcreteCriteria.ForSlab(model, plate) is var criteria
         ? RibBars(area, (plate.System is { } system ? SlabTypeDesign.MinimumWidth(system) ?? 0 : 0) - 2 * criteria.NominalCover(ConcreteKind.Reinforced, CoverElement.Slab), criteria.Aggregate, RibStirrup(plate)) : default;
 
-    /// <summary>Bitola de referência do estribo da nervura, m: 5 mm quando ela é viga no cortante (13.2.4.2), 0 nas outras.</summary>
-    public static double RibStirrup(Plate plate) => plate.System is { Type: SlabType.Ribbed, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } && bw < s
-        && SlabGeometry.Ribbed(s, bw, hf).Shear == RibShearCheck.AsBeam ? 0.005 : 0;
+    /// <summary>
+    /// Bitola de referência do estribo da nervura, m: 5 mm com entre-eixo acima de 65 cm, em que ela é viga no cortante ou passa a ser quando a
+    /// regra de laje não basta (13.2.4.2 b); 0 nas outras.
+    /// </summary>
+    public static double RibStirrup(Plate plate) =>
+        plate.System is { Type: SlabType.Ribbed, RibSpacing: > 0.65 and var s, RibWidth: { } bw, Topping: not null } && bw < s ? 0.005 : 0;
 
     /// <summary>
     /// Estribos da nervura que é viga no cortante: fechados com duas barras embaixo; com uma só, grampo de um ramo que a envolve. Bitola de

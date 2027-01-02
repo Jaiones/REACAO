@@ -1,0 +1,1 @@
+- [x] Cortante da nervura com mais de 12 cm (PR 1957): entre 65 e 90 cm de entre-eixo a regra de laje, sem estribo, é uma permissão (NBR 6118:2023, 13.2.4.2 b); quando ela não passa, a nervura vai como viga, com estribos. Antes, alargar a nervura de 12 para 12,5 cm reprovava a laje.
