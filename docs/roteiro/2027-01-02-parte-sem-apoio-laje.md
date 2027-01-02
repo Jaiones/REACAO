@@ -1,0 +1,1 @@
+- Motor: com laje no projeto, a conferência conta o nó sobre uma barra como ligado a ela, e a viga que nasce nele deixa de sair como PARTE_SEM_APOIO (#PR).
