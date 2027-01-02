@@ -112,6 +112,7 @@ public sealed class AnalysisModel
         StairReactions(copy, lost);
         ApplyPlacements(copy, notes);
         SharedWeight(copy, notes);
+        JoistEdgeShare.Apply(copy, notes);
         var plateShells = new Dictionary<int, IReadOnlyList<int>>();
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
         var plateSolid = new Dictionary<int, IReadOnlyList<int>>();

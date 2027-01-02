@@ -3,6 +3,7 @@ using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
+using Reacao.Core.Preprocessing;
 
 namespace Reacao.Editor.Session;
 
@@ -287,6 +288,7 @@ public static class SafetyFixes
         new(1746, 67, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material) && (p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist } || p.System is null or { Type: SlabType.Solid } && (p.MeshSize > 0.5 || p.Thickness < 0.19 - 1e-9 && Results.SlabChecks.HangsFromSlab(m, p)))).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas e de vigotas: refaça as barras (o comprimento das de cima não seguia o diagrama de momentos: em duas direções parava a 1/4 do vão junto a um pilar, com a zona negativa indo até 4 m, e na nervura contínua de uma direção, a 1/4 do menor lado da laje; nas de uma e duas direções e na barra adicional da vigota, a barra de baixo passava só 4 cm do eixo da viga de borda, sem gancho quando a reta não ancora) e verifique de novo as que têm abertura (a nervura cortada sem viga na borda passava sem aviso); lajes maciças com malha acima de 0,5 m: verifique de novo (a cortante era lida no centro da casca, e não a d do apoio: numa laje de 4 m com malha de 1 m, 20 % menor); sacadas maciças com menos de 19 cm presas noutra laje ou numa parede, sem viga na raiz: verifique de novo e refaça as barras (os esforços não levavam o γn de até 1,45 da NBR 6118:2023, 13.2.4.1, e a espessura abaixo de 10 cm passava sem aviso)"),
         new(1798, 67, m => m.Plates.Where(p => p.System is { Type: SlabType.Lattice or SlabType.PrecastJoist }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes treliçadas e de vigota: escolha o enchimento nas propriedades e verifique de novo a laje e as vigas que a recebem (o peso da lajota não entrava no peso próprio, de 0,5 a 0,9 kN/m² em casa; quem já o lançou como carga deve tirá-lo); a flecha também saía de 8 a 13 % menor"),
         new(1805, 67, m => m.Foundations.Where(f => f.Kind == FoundationKind.PileCap && f.Columns.Count > 0).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "blocos sobre estacas: verifique de novo (a ancoragem dos tirantes na estaca, NBR 6118:2023, 22.7.4.1.1, não era conferida, e o bloco flexível, 22.7.1, e a estaca fora do contorno do bloco passavam sem aviso)"),
+        new(1792, 67, m => JoistEdgeShare.Of(m).Select(s => s.Member).Distinct().Select(id => new EntityRef(EntityKind.Member, id)), "vigas em volta de lajes com vigotas biapoiadas: verifique de novo as vigas, os pilares e as fundações, refaça as barras e tire a faixa de laje que tiver somado à mão (o cálculo passa a levar às vigas paralelas às vigotas a parte da carga que a capa dá a elas, e tira o mesmo total das vigas de apoio; antes isso era só uma nota)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
     // Nó apoiado que é parte de uma restrição (corpo rígido, diafragma ou igualdade de graus).
     private static IEnumerable<EntityRef> ConstrainedSupports(StructuralModel m)
