@@ -126,8 +126,8 @@ public class BeamDetailingTests
         // armado, p. 237); com 110 kN, 2,53 cm², nem as quatro bastam: dois grampos por apoio; com 290 kN, 4,6 cm²,
         // três não chegam, porque têm menos braço que as barras de baixo, e as outras duas vão ao apoio com eles (só uma deixaria outra
         // sozinha para cortar, fora do canto do estribo); com 600 kN, nada resolve.
-        BeamDetailingResult Run(double v) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope().Select(p => p with { MPositive = p.MPositive * 0.4, V = v }).ToList(),
-            new AdoptedBars(4, 0.008), null, new(0.005, 0.10), new ConcreteDesignParameters(30), new EndSupport(0.10, 0.10), new EndSupport(0.10, 0.10));
+        BeamDetailingResult Run(double v, params double[]? list) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope().Select(p => p with { MPositive = p.MPositive * 0.4, V = v }).ToList(),
+            new AdoptedBars(4, 0.008), null, new(0.005, 0.10), new ConcreteDesignParameters(30), new EndSupport(0.10, 0.10), new EndSupport(0.10, 0.10), pinDiameters: list is { Length: > 0 } ? list : null);
         (int Bars, int Pins, bool Ok) At(double v) => Run(v) is var r ? (r.Bars.Where(x => x.Bottom && x.HookStart).Sum(x => x.Quantity), r.Hairpins.Where(p => p.AtStart).Sum(p => p.Count),
             r.Checks.Single(c => c.Id == "ANCORAGEM_APOIO").Ok) : default;
         Assert.Equal((2, 0, true), At(30));
@@ -135,6 +135,10 @@ public class BeamDetailingTests
         Assert.Equal((2, 2, true), At(110));
         Assert.Equal((4, 3, true), At(290));
         Assert.False(At(600).Ok);
+
+        // Com a lista do critério, o grampo sai dela, mesmo com um a mais; onde nenhuma resolve, valem as outras bitolas.
+        Assert.All(Run(110, 0.010).Hairpins, p => Assert.Equal((3, 0.010), (p.Count, p.Diameter)));
+        Assert.All(Run(290, 0.008).Hairpins, p => Assert.Equal((3, 0.0125), (p.Count, p.Diameter)));
     }
 
     [Fact]

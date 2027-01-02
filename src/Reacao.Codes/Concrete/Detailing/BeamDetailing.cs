@@ -125,6 +125,7 @@ public readonly record struct EndSupport(double Outer, double Inner, bool Beam =
 /// deepTie: tirante da viga-parede, m² (22.4) — nenhuma barra de baixo é cortada e cada apoio ancora o tirante inteiro.
 /// runningTop: barras de cima que vão de ponta a ponta (metade na viga-parede contínua, Araújo, v. 4).
 /// transverse: estribos pedidos, m²/m pelo número de ramos, no lugar da cortante com torção (suspensão, 18.3.6, e malha da viga-parede).
+/// pinDiameters: bitolas dos grampos do apoio extremo (9.4.2.5 e 18.3.2.4), antes das demais; nulo = φ 6,3 a 12,5.
 /// torsion: aço de torção somado às faces e aos estribos em todo o vão; as barras das laterais saem em BeamRebars.
 /// </summary>
 public static class BeamDetailing
@@ -136,7 +137,7 @@ public static class BeamDetailing
         EndSupport startSupport = default, EndSupport endSupport = default, double crossBottom = 0, double crossTop = 0, double aggregate = 0.019,
         double? strutAngle = null, double? splitNegatives = null, bool fullBottom = false, TorsionSteel torsion = default,
         (double Bottom, double Top)? flexure = null, int? maxLayers = null, double vibrator = 0, bool fireNegatives = false,
-        IReadOnlyList<(double From, double To, bool Bottom, double Area)>? openings = null, double deepTie = 0, int runningTop = 2, Func<BeamShearResult, int, double>? transverse = null, double equalWithin = 0, double? hanger = null)
+        IReadOnlyList<(double From, double To, bool Bottom, double Area)>? openings = null, double deepTie = 0, int runningTop = 2, Func<BeamShearResult, int, double>? transverse = null, double equalWithin = 0, double? hanger = null, IReadOnlyList<double>? pinDiameters = null)
     {
         if (!(length > 0 && b > 0 && h > 0 && cover > 0 && envelope.Count >= 2 && bottom.Count >= 2 && bottom.Diameter > 0 && stirrups.Diameter > 0
               && stirrups.Spacing > 0 && stirrups.Legs >= 2 && (top is null || (top.Count >= 2 && top.Diameter > 0))))
@@ -193,6 +194,7 @@ public static class BeamDetailing
             - (h - crossBottom - d - cover - stirrups.Diameter - bottom.Diameter / 2);
         double Lever(EndSupport support, int k, double phi, double climb) => Enumerable.Range(0, k).Average(i => Math.Max(0, 1 - (lastLayer + (bottom.Diameter - phi) / 2
             + (Math.Max(Math.Max(0.02, 0.5 * aggregate), Math.Max(phi, bottom.Diameter)) + phi) * (1 + support.Ahead + i * (1 + support.Others)) + (i + 1) * climb) / z));
+        double[] pins = [0.0063, 0.008, 0.010, 0.0125];
         (int Count, double Phi, double Held, double Climb)? Pins((BeamEnvelopePoint At, EndSupport Support) e, int n, double spare)
         {
             double Sum(int k, double phi, double room, double climb = 0) => Held(n * bottom.Area / bottom.Count, bottom.Diameter, room, Alpha(e.Support, n))
@@ -201,9 +203,11 @@ public static class BeamDetailing
             if (e.Support.Width <= 0 || Sum(0, 0, room - spare) >= Tie(e) - 1e-12)
                 return (0, 0, Sum(0, 0, room), 0);
             // Com o mesmo número de grampos, antes o que aguenta os 5 cm que o desenho pode subir do que o que só aguenta 2 cm.
-            return (from k in Enumerable.Range(1, 3)
+            // As bitolas pedidas primeiro; as outras só onde nenhuma delas resolve.
+            return (from series in new[] { [.. pins.Where(p => pinDiameters?.Any(x => Math.Abs(x - p) < 1e-6) ?? true)], pins }
+                from k in Enumerable.Range(1, 3)
                 from climb in new[] { 0.05, 0.02 }
-                from phi in new[] { 0.0063, 0.008, 0.010, 0.0125 }
+                from phi in series
                 where b - 2 * (cover + stirrups.Diameter) >= MandrelDiameter(phi) + 2 * phi - 1e-9
                     && k * (phi + Math.Max(0.02, Math.Max(phi, bottom.Diameter))) <= h / 3
                 where Sum(k, phi, room - spare, climb) >= Tie(e) - 1e-12
@@ -214,9 +218,9 @@ public static class BeamDetailing
         // chegam, sem apertar o nó. Com 2 cm de sobra quando cabem, para os ganchos poderem recuar das barras do pilar.
         (toSupports, var spared, _) = (from spare in new[] { 0.02, 0 }
             from n in Enumerable.Range(toSupports, bottom.Count - toSupports + 1)
-            let pins = ends.Select(e => Pins(e, n, spare)).ToList()
-            where pins.Zip(ends).All(p => p.First is not null || Passes(p.Second, n))
-            select (n, spare, Pins: pins.Sum(p => p?.Count ?? 0), Past: pins.Count(p => p is null))).OrderBy(x => x.Past).ThenBy(x => x.Pins > 0)
+            let held = ends.Select(e => Pins(e, n, spare)).ToList()
+            where held.Zip(ends).All(p => p.First is not null || Passes(p.Second, n))
+            select (n, spare, Pins: held.Sum(p => p?.Count ?? 0), Past: held.Count(p => p is null))).OrderBy(x => x.Past).ThenBy(x => x.Pins > 0)
             .ThenBy(x => x.n % 2 == 1 && bottom.Count % 2 == 0) // ímpar no apoio deixa também ímpar o que se corta
             .Select(x => (x.n, x.spare, x.Pins)).FirstOrDefault((ends.Any(e => e.Support.Width > 0) ? bottom.Count : toSupports, 0, 0));
         bars.AddRange(Equal(Face(true, bottom, toSupports, x => Math.Max(Chord(true, x), Shifted(points, x, shift, p => p.Bottom)))));
