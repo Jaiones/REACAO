@@ -198,6 +198,9 @@ public static class ConcreteCriteriaKeys
     /// <summary>f_ck da peça pré-moldada no saque, em MPa, de 15 a 90; ausente = 15.</summary>
     public const string EarlyFck = "concrete.precast.earlyFck";
 
+    /// <summary>Ângulo do cabo de içamento com a peça pré-moldada, em graus, de 45 a 90; ausente = 45.</summary>
+    public const string SlingAngle = "concrete.precast.slingAngle";
+
     /// <summary>Altura do consolo do pilar que recebe a ponta rotulada da viga, em m, de 0,15 a 2; ausente = sem consolo.</summary>
     public const string CorbelHeight = "concrete.beam.corbelHeight";
 
@@ -408,6 +411,9 @@ public static class ConcreteCriteriaFields
             Precast(ConcreteCriteriaKeys.EarlyFck, "Peça pré-moldada: f_ck no saque", "Precast part: f_ck when stripped", "MPa",
                 "Resistência do concreto quando a peça sai da fôrma e é movida. Vazio: 15 MPa, a menor que a norma aceita no concreto armado.",
                 "Concrete strength when the part is stripped and moved. Empty: 15 MPa, the least the code accepts for reinforced concrete.", "8.2.2.2"),
+            Precast(ConcreteCriteriaKeys.SlingAngle, "Peça pré-moldada: ângulo do cabo", "Precast part: sling angle", "°",
+                "Ângulo do cabo de içamento com a peça, de 45° a 90°. Dimensiona a alça. Vazio: 45°, o menor que a norma aceita, com a maior força na alça.",
+                "Angle between the lifting sling and the part, from 45° to 90°. Sizes the lifting loop. Empty: 45°, the least the code accepts, with the largest force in the loop.", "5.3.3.2"),
         ];
         CriteriaField[] precast =
         [

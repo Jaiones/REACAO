@@ -74,6 +74,27 @@ public static class Corbel
         _ => 0.4,
     };
 
+    /// <summary>
+    /// Cargas equivalentes do consolo com torção (NBR 9062:2017, 7.3.1.8), para o modelo plano de <see cref="Design"/>. A torção do cálculo
+    /// desloca a reação de e = T/Fd do plano médio: no modelo espacial, dois planos de bielas junto às faces, a <paramref name="planes"/>
+    /// um do outro, e o mais carregado leva Fd·(1/2 + e/planes); o contato fica na largura b − 2e, até e = b/4;
+    /// daí em diante a viga pede chumbadores, e a parte deles na torção está no plano mais carregado. O consolo inteiro é dimensionado pela
+    /// maior das duas taxas. A torção acidental do apoio, Fd·ℓ/300 (MC-CEB/90, em El Debs, Concreto pré-moldado, 2000, 3.3), entra pela soma
+    /// vetorial das excentricidades, a' = √(a² + (ℓ/300)²) (idem, 4.6.3). A horizontal lateral Hy flete o consolo no plano do topo: soma
+    /// 2·Hy·a/planes a Hd.
+    /// </summary>
+    /// <param name="torsion">Torção de cálculo no nível do apoio, kN·m.</param>
+    /// <param name="span">Vão da viga, m.</param>
+    public static (double Fd, double Hd, double A, double Eccentricity, double Factor) Twisted(double fd, double hd, double lateral, double torsion,
+        double a, double b, double planes, double span)
+    {
+        if (!(fd > 0 && b > 0 && planes > 0))
+            throw new ArgumentException("Exige carga, largura e distância entre os planos maiores que zero.");
+        var e = Math.Abs(torsion) / fd;
+        var factor = Math.Max(1 + 2 * e / planes, b / (b - 2 * Math.Min(e, b / 4)));
+        return (fd * factor, hd + 2 * Math.Abs(lateral) * a / planes, Math.Sqrt(a * a + span * span / 90_000), e, factor);
+    }
+
     /// <param name="fd">Carga vertical de cálculo, kN.</param>
     /// <param name="hd">Força horizontal de cálculo no topo, kN (a NBR 9062 dá os mínimos).</param>
     /// <param name="a">Distância da carga à face do apoio, m.</param>
