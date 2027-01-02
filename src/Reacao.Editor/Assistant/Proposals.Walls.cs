@@ -6,10 +6,17 @@ using Reacao.Editor.Editing;
 namespace Reacao.Editor.Assistant;
 
 /// <summary>Trecho de parede sobre uma viga: posições a partir do início da barra (m) e peso (kN/m, positivo para baixo).</summary>
-public sealed record WallOnBeam(int Barra, double De, double Ate, double Peso);
+/// <remarks><c>Item</c>: item da biblioteca de cargas de onde veio o peso por área (a altura efetiva vira o fator da origem).</remarks>
+public sealed record WallOnBeam(int Barra, double De, double Ate, double Peso)
+{
+    public string? Item { get; init; }
+}
 
 /// <summary>Trecho de parede sobre a laje, sem viga embaixo: pontas em planta (m) e peso (kN/m, positivo para baixo).</summary>
-public sealed record WallOnSlab(int Laje, double X1, double Y1, double X2, double Y2, double Peso);
+public sealed record WallOnSlab(int Laje, double X1, double Y1, double X2, double Y2, double Peso)
+{
+    public string? Item { get; init; }
+}
 
 /// <summary>
 /// Peso das paredes apoiadas num nível (cota da viga ou da laje que as recebe), num caso permanente só delas, criado aqui se
@@ -53,16 +60,20 @@ public sealed record WallLoadsOp(string Caso, double Cota, IReadOnlyList<WallOnB
         foreach (var v in Vigas ?? [])
         {
             var m = d.Members[v.Barra];
-            yield return Whole(m, v) ? new MemberUniformLoad(m, LoadDirection.GlobalZ, -v.Peso)
-                : new MemberDistributedLoad(m, LoadDirection.GlobalZ, -v.Peso, -v.Peso, Math.Max(v.De, 0), Math.Min(v.Ate, m.Length));
+            yield return Whole(m, v) ? new MemberUniformLoad(m, LoadDirection.GlobalZ, -v.Peso) { Source = Source(v.Item, v.Peso) }
+                : new MemberDistributedLoad(m, LoadDirection.GlobalZ, -v.Peso, -v.Peso, Math.Max(v.De, 0), Math.Min(v.Ate, m.Length)) { Source = Source(v.Item, v.Peso) };
         }
 
         foreach (var l in Lajes ?? [])
         {
             var z = d.Plates[l.Laje].Outline[0].Z;
-            yield return new PlateLineLoad(l.Laje, new Vector3(l.X1, l.Y1, z), new Vector3(l.X2, l.Y2, z), -l.Peso);
+            yield return new PlateLineLoad(l.Laje, new Vector3(l.X1, l.Y1, z), new Vector3(l.X2, l.Y2, z), -l.Peso) { Source = Source(l.Item, l.Peso) };
         }
     }
+
+    // Como o Identificar da conferência: o fator (altura efetiva da parede) sai do peso lançado.
+    private static LoadSource? Source(string? item, double weight) =>
+        Catalog.LoadLibrary.Nbr.FirstOrDefault(i => i.Id == item) is { Unit: "kN/m²" } x ? x.Source(Math.Round(weight / x.Value, 3)) : null;
 
     /// <summary>Cota da viga ou da laje que recebe a carga; nula para as outras cargas.</summary>
     internal static double? Level(ModelDocument d, object load) =>
