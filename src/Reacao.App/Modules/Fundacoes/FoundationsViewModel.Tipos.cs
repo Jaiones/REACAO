@@ -311,7 +311,8 @@ public sealed partial class FoundationsViewModel
         {
             var n = model.GetNode(c.Node);
             var (dx, dy) = (n.X - center.X, n.Y - center.Y);
-            return (dx * cos + dy * sin, -dx * sin + dy * cos, c.Ap, c.Bp);
+            var outline = f.Outline(c);
+            return (dx * cos + dy * sin, -dx * sin + dy * cos, outline.Ap, outline.Bp);
         }).ToList();
         var marks = rebars.Bars.Select(b => b.Mark).Distinct().Select((m, i) => (m, i)).ToDictionary(x => x.m, x => x.i + 1);
         var spacing = rebars.Bars.Where(b => b.Count > 1 && (f.Kind != FoundationKind.PileCap || b.Kind == RebarKind.Stirrup) && (b.Kind == RebarKind.Stirrup || !ConcreteMemberDesigner.IsLeverMark(b.Mark))).GroupBy(b => b.Mark).ToDictionary(g => g.Key, g => g.First().Spacing);

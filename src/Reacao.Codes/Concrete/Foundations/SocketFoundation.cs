@@ -1,14 +1,6 @@
-namespace Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 
-/// <summary>Superfície do pilar e de dentro do cálice (NBR 9062:2017, 7.7.1.3).</summary>
-public enum SocketInterface
-{
-    Smooth,
-    /// <summary>Rugosidade de 3 mm a cada 3 cm em todo o embutimento, nas duas superfícies.</summary>
-    Rough,
-    /// <summary>Chaves de cisalhamento de 1 cm a cada 5 cm, no mínimo, nas duas superfícies.</summary>
-    Keyed,
-}
+namespace Reacao.Codes.Concrete.Foundations;
 
 /// <summary>Cálice de fundação com colarinho, num plano de flexão (kN, m, m², kN/m²).</summary>
 /// <param name="Eccentricity">Md/(Nd·h).</param>
@@ -69,8 +61,9 @@ public static class SocketFoundation
     /// <param name="gap">Folga entre o pilar e o colarinho, m.</param>
     /// <param name="concrete">O mais fraco entre o pilar, o enchimento e o colarinho (7.7.3.6).</param>
     /// <param name="collar">Altura do colarinho acima da fundação, m; nula, igual ao embutimento.</param>
+    /// <param name="minimum">Falso deixa as armaduras como calculadas, sem estribos, para somar os dois planos antes de <see cref="WithMinimum"/>.</param>
     public static SocketResult Design(double nd, double md, double vd, double h, double b, double embedment, double wall, double gap, SocketInterface kind,
-        ConcreteDesignParameters concrete, double fyk = 500_000, double gammaN = AdditionalFactor, double? collar = null)
+        ConcreteDesignParameters concrete, double fyk = 500_000, double gammaN = AdditionalFactor, double? collar = null, bool minimum = true)
     {
         if (!(nd > 0))
             throw new ArgumentException("O pilar tracionado não é calculado: a norma pede embutimento de 2·h e interface que não seja lisa (NBR 9062, 7.7.2.2).");
@@ -83,8 +76,6 @@ public static class SocketFoundation
         var (e, fyd) = (md / (nd * h), Nbr6118.Fyd(fyk));
         var t = Share(e);
         var strutLimit = StrutAndTie.StrutStrength(StrutNode.Ccc, concrete);
-        // Mínimas de 7.7.5.7, lidas como de cada parede: 0,25 cm² por cm de espessura.
-        var least = 0.25e-2 * wall;
         double front, rear = 0, bottom, vertical, stress, limit, strut = 0, tan = 0;
         if (kind == SocketInterface.Keyed)
         {
@@ -119,10 +110,18 @@ public static class SocketFoundation
             (stress, limit) = (front / (0.2 * embedment * b), 0.4 * concrete.Fcd);
         }
 
-        var horizontal = Math.Max(Math.Max(front, rear) / (2 * fyd), least);
-        vertical = Math.Max(vertical, kind == SocketInterface.Keyed ? least : least / 2);
-        return new(e, MinimumEmbedment(e, h, kind), front, rear, bottom, horizontal, vertical, 0.25 * vertical, 0.40 * vertical, stress, limit, strut, strutLimit, tan,
+        var result = new SocketResult(e, MinimumEmbedment(e, h, kind), front, rear, bottom, Math.Max(front, rear) / (2 * fyd), vertical, 0, 0, stress, limit, strut, strutLimit, tan,
             kind == SocketInterface.Keyed ? embedment : embedment / 2);
+        return minimum ? WithMinimum(result, wall, kind) : result;
+    }
+
+    /// <summary>As armaduras de <paramref name="r"/> com as mínimas de 7.7.5.7, lidas como de cada parede (0,25 cm² por cm de espessura), e os estribos delas.</summary>
+    public static SocketResult WithMinimum(SocketResult r, double wall, SocketInterface kind)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        var least = 0.25e-2 * wall;
+        var vertical = Math.Max(r.VerticalSteel, kind == SocketInterface.Keyed ? least : least / 2);
+        return r with { HorizontalSteel = Math.Max(r.HorizontalSteel, least), VerticalSteel = vertical, HorizontalStirrups = 0.25 * vertical, VerticalStirrups = 0.40 * vertical };
     }
 
     /// <summary>Taxa da armadura de flexão da sapata sem outra informada: a mínima de laje (NBR 6118, Tabelas 17.3 e 19.1).</summary>
@@ -137,22 +136,23 @@ public static class SocketFoundation
     /// <param name="bottom">Espessura da sapata sob o pilar, m (20 cm no mínimo, 7.7.5.1).</param>
     /// <param name="cover">Cobrimento da armadura de baixo, m.</param>
     /// <param name="rho">Taxa da armadura de flexão da sapata nas duas direções (média geométrica).</param>
+    /// <param name="across">Momento na base da sapata no outro plano, kN·m.</param>
     /// <returns>Aproveitamento, distância do contorno à face (m), força (kN), τSd e τRd (kN/m²).</returns>
     public static (double Utilization, double Distance, double Force, double TauSd, double TauRd) Punching(SocketResult r, double nd, double md, double vd, double h, double b, double embedment, double wall,
-        double gap, SocketInterface kind, double footingA, double footingB, double bottom, double cover, double rho, ConcreteDesignParameters concrete)
+        double gap, SocketInterface kind, double footingA, double footingB, double bottom, double cover, double rho, ConcreteDesignParameters concrete, double across = 0)
     {
         ArgumentNullException.ThrowIfNull(r);
         if (!(bottom >= 0.20 - 1e-9 && bottom - cover > 0.01 && rho >= 0))
             throw new ArgumentException("A sapata precisa de 20 cm ou mais sob o pilar (NBR 9062, 7.7.5.1).");
-        (double Utilization, double Distance, double Perimeter, double Force, double TauSd, double TauRd) Around(double n, double m, double around)
+        (double Utilization, double Distance, double Perimeter, double Force, double TauSd, double TauRd) Around(double n, double m, double other, double around)
         {
             var footing = new FootingData(footingA, footingB, bottom, h + around, b + around, cover, concrete.FckMPa, 1);
-            return footingA >= footing.Ap && footingB >= footing.Bp ? FoundationDesigner.FlexiblePunching(n, m, 0, footing, rho, rho, concrete)
+            return footingA >= footing.Ap && footingB >= footing.Bp ? FoundationDesigner.FlexiblePunching(n, m, other, footing, rho, rho, concrete)
                 : throw new ArgumentException("A sapata precisa ser maior que o colarinho em planta.");
         }
 
-        var p = Around(nd, md + vd * (embedment + bottom), 2 * (gap + wall));
-        if (kind != SocketInterface.Keyed && Around(r.Base, 0, 0) is var column && column.Utilization > p.Utilization)
+        var p = Around(nd, md + vd * (embedment + bottom), across, 2 * (gap + wall));
+        if (kind != SocketInterface.Keyed && Around(r.Base, 0, 0, 0) is var column && column.Utilization > p.Utilization)
             p = column;
         return (p.Utilization, p.Distance, p.Force, p.TauSd, p.TauRd);
     }

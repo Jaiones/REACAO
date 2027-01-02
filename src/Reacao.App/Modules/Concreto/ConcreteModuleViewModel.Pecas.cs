@@ -4,6 +4,7 @@ using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Corbels;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 using Reacao.Codes.Concrete.Walls;
 
 namespace Reacao.App.Modules.Concreto;

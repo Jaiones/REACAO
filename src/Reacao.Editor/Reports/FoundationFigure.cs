@@ -23,7 +23,7 @@ public static class FoundationFigure
         const double pad = 26, gap = 40;
         var half = (width - 2 * pad - gap) / 2;
         // Mesma escala na planta e no corte; o corte tem o pilar acima da fundação (meia altura da base, no mínimo 0,3 m).
-        var columnHeight = Math.Max(0.3, f.H / 2);
+        var columnHeight = Math.Max(0.3, f.H / 2) + (f.Socket?.Embedment ?? 0);
         var scale = Math.Min(half / Math.Max(f.A, 1e-3), 220 / Math.Max(f.B, f.H + columnHeight));
         var height = 2 * pad + Math.Max(f.B, f.H + columnHeight) * scale + 14;
         // A viga alavanca leva uma faixa embaixo: elevação da divisa ao pilar interno e a seção ao lado.
@@ -50,6 +50,8 @@ public static class FoundationFigure
             var (dx, dy) = first is { } p0 && nodeXY(c.Node) is { } p ? (p.X - p0.X, p.Y - p0.Y) : (0, 0);
             var a = cos * (dx - f.OffsetX) + sin * (dy - f.OffsetY);
             var b = -sin * (dx - f.OffsetX) + cos * (dy - f.OffsetY);
+            if (f.Socket is not null && f.Outline(c) is var o)
+                s.Append($"<rect x=\"{F(cx + (a - o.Ap / 2) * scale)}\" y=\"{F(cy - (b + o.Bp / 2) * scale)}\" width=\"{F(o.Ap * scale)}\" height=\"{F(o.Bp * scale)}\" {concrete}/>");
             s.Append($"<rect x=\"{F(cx + (a - c.Ap / 2) * scale)}\" y=\"{F(cy - (b + c.Bp / 2) * scale)}\" width=\"{F(c.Ap * scale)}\" height=\"{F(c.Bp * scale)}\" {column}/>");
         }
 
@@ -77,6 +79,8 @@ public static class FoundationFigure
 
         // Na divisa e na associada o pilar não fica no centro do corte.
         var ax = ex - (f.IsSloped ? 0 : (cos * f.OffsetX + sin * f.OffsetY) * scale);
+        if (f.Socket is { } socket && f.Columns.Count > 0 && f.Outline(f.Columns[0]).Ap is var outer)
+            s.Append($"<rect x=\"{F(ax - outer / 2 * scale)}\" y=\"{F(top - socket.Embedment * scale)}\" width=\"{F(outer * scale)}\" height=\"{F(socket.Embedment * scale)}\" {concrete}/>");
         s.Append($"<rect x=\"{F(ax - ap / 2 * scale)}\" y=\"{F(top - columnHeight * scale)}\" width=\"{F(ap * scale)}\" height=\"{F(columnHeight * scale)}\" {column}/>");
         s.Append($"<line x1=\"{F(left - 10)}\" y1=\"{F(ground)}\" x2=\"{F(right + 10)}\" y2=\"{F(ground)}\" stroke=\"#333\" stroke-width=\"0.6\"/>");
         // Alturas na legenda, não ao lado: ao lado do corte batiam na planta.

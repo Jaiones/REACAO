@@ -510,6 +510,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         SoilFriction = f.SoilFriction is { } mu ? Num(mu) : "";
         EdgeHeight = f.EdgeHeight is { } h0 ? Num(h0) : "";
         TopMargin = f.TopMargin is { } tm ? Num(tm) : "";
+        ShowSocket(f.Socket);
         (OffsetX, OffsetY) = f.Kind == FoundationKind.Footing && Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f) ? (Num(f.OffsetX), Num(f.OffsetY)) : ("", "");
         if (f.Piles is { Count: > 0 } piles)
         {
@@ -665,6 +666,20 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             FillHeight = fill, FillUnitWeight = fill is > 0 ? fillWeight : null, SoilFriction = UsesSoil ? mu : null,
         };
+        if (ReadSocket(out var badSocket) is var socket && !badSocket)
+            f = f with { Socket = socket };
+        else
+        {
+            Error = _l["foundations.error.number"];
+            return null;
+        }
+
+        if (socket is not null && f with { SoilPressure = 100, Kind = FoundationKind.Footing } is var fits && fits.Validate() is { Count: > 0 } problems && (fits with { Socket = null }).Validate().Count < problems.Count)
+        {
+            Error = problems[^1];
+            return null;
+        }
+
         if (IsPileCap)
         {
             if (!(int.TryParse(Piles.Trim(), out var count) && count >= 1 && Read(Spacing, PileDiameter, PileCapacity) is { } p))

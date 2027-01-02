@@ -77,12 +77,12 @@ public sealed class PrecastShedFromScratchTests : IDisposable
         }
 
         vm.Registry.Run("model.foundations");
-        vm.Foundations!.Soil = "250";
+        vm.Foundations!.Soil = "250"; vm.Foundations.SocketEmbedment = "0,80";
         vm.Foundations.GenerateFootingsCommand.Execute(null);
         log.AppendLine("found " + vm.Foundations.Error);
         d = vm.Session.Document;
         foreach (var c in FoundationChecks.Run(ModelBridge.ToModel(d), vm.ResultsView.Set))
-            log.AppendLine($"F{c.Foundation.Id} {c.Foundation.A}x{c.Foundation.B}x{c.Foundation.H} {c.Result.Status} {string.Join("; ", c.Result.Checks.Select(x => $"{x.Id} {x.Utilization:0.00}"))} {string.Join("; ", c.Result.Notes.Select(x => x.Id))}");
+            log.AppendLine($"F{c.Foundation.Id} {c.Foundation.A}x{c.Foundation.B}x{c.Foundation.H} {c.Result.Status} {string.Join("; ", c.Result.Checks.Select(x => $"{x.Id} {x.Utilization:0.00}"))} {string.Join("; ", c.Result.Notes.Select(x => x.Id+":"+x.Message))}\n" + string.Join("\n", c.Result.Checks.Where(x=>x.Id.StartsWith("CALICE")).Select(x=>x.Trail.ToText())));
         await vm.RunAnalysisAsync(secondOrder: true);
         vm.OpenMemorial();
         var memorial = await vm.Memorial!.BuildAsync();

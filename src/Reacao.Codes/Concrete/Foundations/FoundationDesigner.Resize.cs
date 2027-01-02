@@ -66,7 +66,7 @@ public static partial class FoundationDesigner
         ArgumentNullException.ThrowIfNull(f);
         if (f.Kind != FoundationKind.Footing || f.Columns.Count != 1 || !(step > 0))
             throw new ArgumentException("Redimensiona só sapata isolada de um pilar, com passo maior que zero.");
-        var column = f.Columns[0];
+        var column = f.Outline(f.Columns[0]);
         // Cobrimento abaixo do mínimo sobe para ele: crescer a sapata não o resolve, e ela ia até o maior lado.
         var cover = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, (criteria ?? ConcreteCriteria.Default).Exposure, (criteria ?? ConcreteCriteria.Default).RigorousControl);
         cover = Math.Max(f.Cover, cover);
@@ -147,7 +147,7 @@ public static partial class FoundationDesigner
 
         double Lowest(double a, double b)
         {
-            var h = Math.Max(trim ? MinimumHeight : f.H, office.FootingMinHeight);
+            var h = Math.Max(Math.Max(trim ? MinimumHeight : f.H, office.FootingMinHeight), f.Socket is null ? 0 : 0.20);
             while (h < cover + starters - 1e-9 || !SpreadFooting.IsRigid(a, b, column.Ap, column.Bp, h))
                 h = Math.Round(h + 0.05, 6);
             return h;

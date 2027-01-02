@@ -1,5 +1,6 @@
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 using Xunit;
 
 namespace Reacao.Codes.Tests.Concrete;

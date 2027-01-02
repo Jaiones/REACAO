@@ -1,4 +1,5 @@
 using Reacao.Codes.Concrete.Detailing;
+using Reacao.Core.Model;
 
 namespace Reacao.Codes.Concrete.Foundations;
 

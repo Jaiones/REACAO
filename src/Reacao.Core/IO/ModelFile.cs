@@ -199,6 +199,10 @@ namespace Reacao.Core.IO;
 /// quando é de 6 mm.
 /// </para>
 /// <para>
+/// Versão 71 (ADR 0294): cálice do pilar pré-moldado (<c>foundations[].socket</c>: <c>embedment</c>, <c>wall</c> e <c>gap</c>, m, e
+/// <c>interface</c>), omitido quando não há.
+/// </para>
+/// <para>
 /// Versão 68 (ADR 0291): correções contra a segurança sem número que o projeto já tem (<c>fixes</c>, nomes), ao lado do
 /// <c>fixLevel</c>; omitida quando não há.
 /// </para>
@@ -260,7 +264,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 68;
+    public const int FormatVersion = 71;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";

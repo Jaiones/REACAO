@@ -25,6 +25,10 @@ public static partial class FoundationDesigner
         (double Height, bool PlateBuried) pedestal = default)
     {
         ArgumentNullException.ThrowIfNull(f);
+        // Cálice: o nó fica no topo do colarinho, e a fundação recebe os esforços pelo contorno de fora dele.
+        var (own, atCollar) = (f, loadsAt);
+        if (f.Socket is not null && f.Columns.Count == 1)
+            f = f with { Columns = [f.Outline(f.Columns[0])], Socket = null };
         if (pedestal.Height > 0 && f.Columns.Count == 1)
         {
             var (top, c) = (loadsAt, f.Columns[0]);
@@ -70,7 +74,9 @@ public static partial class FoundationDesigner
                 "Altura do aterro sobre a fundação não informada: o solo e o arrancamento foram verificados só com o peso do concreto. Informe a altura (0 se não houver aterro).")] };
         if (result.Checks.Count > 0 && f.Columns.Count > 0 && WindIncrease(loadsAt(f.Columns[0].Node)) is { } wind)
             result = result with { Notes = [.. result.Notes, wind] };
-        if (f.Columns.Count > 0)
+        if (own.Socket is not null)
+            result = WithSocket(own, result, atCollar(own.Columns[0].Node));
+        else if (f.Columns.Count > 0)
             result = WithPedestal(f, result, pedestal, [.. centered(f.Columns[0].Node).Select(l => l with { Ma = l.Ma + oa * l.N, Mb = l.Mb + ob * l.N })]);
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, OnBase(f, loadsAt)) : result, criteria ?? ConcreteCriteria.Default);
     }

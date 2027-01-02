@@ -323,7 +323,15 @@ public sealed partial class ConcreteMemberDesigner
         // ancora reta (9.4.2.1), das malhas ao topo da fundação; o gancho do pé é de montagem. A compressão transversal
         // que a flexão da sapata dá às barras não é contada, a favor da segurança.
         var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
-        if (model.Foundations.FirstOrDefault(x => x.Columns.Any(c => c.Node == foot.Id)) is { } f)
+        var f = model.Foundations.FirstOrDefault(x => x.Columns.Any(c => c.Node == foot.Id));
+        if (f?.Socket is { } socket && Fck(m.Material) is { } own)
+        {
+            // Pilar no cálice: as próprias barras descem até o fundo, sem esperas.
+            var (need, room) = Foundations.FoundationDesigner.SocketAnchorage(socket, bars.Diameter, new ConcreteDesignParameters(own), asCalc, bars.Area);
+            yield return new DetailingCheck("ANCORAGEM_CALICE", (socket.Interface == SocketInterface.Keyed ? "Emenda das barras do pilar com as do colarinho, no embutimento do cálice" : "Ancoragem das barras do pilar na metade do embutimento do cálice")
+                    + (room >= need - 1e-9 ? "" : "; aumente o embutimento ou use barras mais finas"), "9.4.2.5 e NBR 9062, 7.7.2.4", need, room, "m", room >= need - 1e-9);
+        }
+        else if (f is not null)
         {
             var need = Anchorage.Necessary(bars.Diameter, new ConcreteDesignParameters(f.Fck / 1000), asCalc, bars.Area);
             var room = f.H - f.Cover - MeshHeight(f);

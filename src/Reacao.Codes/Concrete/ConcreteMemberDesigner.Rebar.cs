@@ -215,6 +215,9 @@ public sealed partial class ConcreteMemberDesigner
         if (model.Members.Where(o => o.Id != m.Id && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column
                 && (o.Start.Id == foot.Id || o.End.Id == foot.Id)).FirstOrDefault(o => Above(model, o)?.Id == m.Id) is { } below)
             return ColumnFrame(model, below.Id, forces)?.Detail.Lap ?? 0;
+        // No cálice o pilar desce inteiro, sem emenda com esperas.
+        if (model.Foundations.Any(f => f.Socket is not null && f.Columns.Any(c => c.Node == foot.Id)))
+            return 0;
         return model.Foundations.Any(f => f.Columns.Any(c => c.Node == foot.Id)) || model.Supports.Any(s => s.Node.Id == foot.Id) || CarryingBeams(model, m).Count > 0
             ? UpperLap(model, frame, forces, frame.Detail.Bars.Diameter, 1, frame.Detail.Bars.Area) : 0;
     }
@@ -1786,7 +1789,8 @@ public sealed partial class ConcreteMemberDesigner
         list.AddRange(CombinedRebars(model, f, center, wrap, c + phiA + phiB, aggregate));
         list.AddRange(LeverRebars(model, f, center.Z, c + phiA + phiB, aggregate));
 
-        if (hp > 0)
+        // shortcut: as barras do colarinho do cálice saem na verificação CALICE_BARRAS, que tem os esforços; desenhá-las quando a lista de ferros dele for pedida.
+        if (hp > 0 && f.Socket is null)
         {
             // Pilarete: barras verticais do topo da malha até o topo menos o cobrimento, pé com gancho de 90° para fora
             // (como as esperas), e estribos do topo da fundação até o topo do pilarete.
@@ -1825,7 +1829,7 @@ public sealed partial class ConcreteMemberDesigner
                 135, Math.Max(5 * p.StirrupDiameter, 0.05), BeamDetailing.StirrupMandrel(p.StirrupDiameter), count, pitch, up));
         }
 
-        if (forces is not null)
+        if (forces is not null && f.Socket is null)
         {
             var mesh = c + wrap + sideRise + (sideTies is not null ? 2 * Math.Max(meshA, Math.Max(phiA, phiB)) : phiA + phiB) + liftA + liftB;
             foreach (var column in f.Columns)

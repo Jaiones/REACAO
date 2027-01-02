@@ -2,6 +2,7 @@ using ModelContextProtocol;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Corbels;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 using Reacao.Codes.Concrete.Stairs;
 using Reacao.Codes.Concrete.Walls;
 using Reacao.Mcp.Tools;
