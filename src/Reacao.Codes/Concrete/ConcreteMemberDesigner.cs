@@ -497,6 +497,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             catch (ArgumentException) { return (0, 1, criteria.Creep); } // vizinha com seção insuficiente: já reprova nela
         }
 
+        // Grelha fissurada: a análise já tem a rigidez de Branson de cada viga (e a do vão vizinho no giro do balanço), então
+        // a flecha dela entra com fator 1 e só leva a fluência.
+        var grid = criteria.CrackedGrid ? forces.CrackedDeflection(model, m.Id, qp) : null;
+        // δel fica a elástica com a rigidez integral: δ/δel é o fator que as lajes aplicam à parte da viga na flecha delas.
+        var integral = whole;
+        if (grid is not null)
+            (whole, turn, factor, support) = (Math.Abs(grid.Value), 0, 1, (0, 1, criteria.Creep));
         var immediate = (whole - turn) * factor + turn * support.Factor;
         var total = (whole - turn) * factor * (1 + own.Creep) + turn * support.Factor * (1 + support.Creep);
         // Viga com capa sem escora: o que a peça sozinha desce a mais, antes da parede.
@@ -512,8 +519,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var camber = criteria.Camber ? BeamDeflection.Camber(total, allowed, spanL) : 0;
         var u = (total - camber) / allowed;
         List<MemberCheck> checks = [new MemberCheck("FLECHA", camber > 0 ? $"Flecha total, com contraflecha de {(camber * 1000).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"))} mm" : "Flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, m.Length / 2, u,
-            Step("FLECHA", "Flecha total com fissuração e fluência", (turn > 0 ? "δ = [(δel − δg)·Ecs·Ic/(EI)eq + δg·kv]·(1 + αf)" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf)") + (erected > 0 ? " + δ1" : "") + (camber > 0 ? "; δ − δc ≤ δlim" : " ≤ δlim"), u,
-                Sym("δel", whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
+            Step("FLECHA", "Flecha total com fissuração e fluência", (grid is not null ? "δ = δfiss·(1 + αf)" : turn > 0 ? "δ = [(δel − δg)·Ecs·Ic/(EI)eq + δg·kv]·(1 + αf)" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf)") + (erected > 0 ? " + δ1" : "") + (camber > 0 ? "; δ − δc ≤ δlim" : " ≤ δlim"), u,
+                Sym("δfiss", grid is not null ? whole : double.NaN, "m", grid is null ? "" : $"flecha imediata da grelha recalculada com a rigidez de Branson de cada viga ({grid.Iterations} volta(s), "
+                    + (grid.Converged ? "convergiu" : $"sem convergir: mudança de {grid.Change:P1} na última") + ")"),
+                Sym("δel", grid is not null ? integral : whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
                 Sym("δg", turn > 0 ? turn : double.NaN, "m", "parte da flecha elástica que vem do giro do apoio do balanço"),
                 Sym("kv", turn > 0 ? support.Factor : double.NaN, "", support.Member > 0 ? $"Ecs·Ic/(EI)eq do vão vizinho, barra {support.Member}" : "giro do apoio sem viga que continue o balanço"),
                 Sym("M1", m1, "kN·m", "momento no apoio inicial"), Sym("M0", m0, "kN·m", "maior momento positivo"), Sym("M2", m2, "kN·m", "momento no apoio final"),
