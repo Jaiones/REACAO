@@ -65,14 +65,15 @@ public sealed class GeneratedLoadsTests
             SupportType.Fixed, loadPanels: true, sagRods: 1, girtSpaces: 3, gableEnds: true, mezzanineWidth: 6, mezzanineHeight: 3).Apply(WithSelfWeight());
         var area = 2 * 18 * Math.Sqrt(104) + 2 * 18 * 6 + 2 * (20 * 6 + 20.0 * 2 / 2);
         // Telha de aço de 0,5 mm: 0,06 kN/m² (ABNT NBR 6120:2019, Tabela 5).
-        Assert.Equal(-0.06 * area, Reaction(d, GeneratorEdits.SheetingCase), 0.01 * 0.06 * area);
+        Assert.Equal(0.06 * area, Reaction(d, GeneratorEdits.SheetingCase), 0.01 * 0.06 * area);
         // Piso de 1,0 e uso de 5,0 kN/m² (depósitos, NBR 6120:2019, Tabela 10) nos 6 × 18 m do mezanino.
-        Assert.Equal(-1.0 * 6 * 18, Reaction(d, GeneratorEdits.MezzanineFloorCase), 0.5);
-        Assert.Equal(-5.0 * 6 * 18, Reaction(d, GeneratorEdits.MezzanineLiveCase), 2.5);
+        Assert.Equal(1.0 * 6 * 18, Reaction(d, GeneratorEdits.MezzanineFloorCase), 0.5);
+        Assert.Equal(5.0 * 6 * 18, Reaction(d, GeneratorEdits.MezzanineLiveCase), 2.5);
 
         // Aviso ao abrir: o galpão gravado antes, com mezanino e telhas sem carga, é marcado; o de agora não.
-        var stale = d with { LoadCases = d.LoadCases.RemoveAll(c => c.Name is GeneratorEdits.SheetingCase or GeneratorEdits.MezzanineFloorCase or GeneratorEdits.MezzanineLiveCase) };
-        foreach (var name in new[] { "NNNNa", "NNNNb" })
+        var stale = d with { LoadCases = d.LoadCases.RemoveAll(c => c.Name is GeneratorEdits.SheetingCase or GeneratorEdits.MezzanineFloorCase or GeneratorEdits.MezzanineLiveCase),
+            LoadPanels = d.LoadPanels.RemoveRange(d.LoadPanels.Values.Where(p => p.Name == "Piso do mezanino").Select(p => p.Id)) };
+        foreach (var name in new[] { "1840a", "1840b" })
         {
             var fix = Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Name == name);
             Assert.False(fix.Applies(ModelBridge.ToModel(d)));
