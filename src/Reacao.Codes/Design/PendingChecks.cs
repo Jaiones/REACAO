@@ -134,7 +134,7 @@ public static class PendingChecks
     /// <see cref="WebOpeningCheckPrefix"/>, o resultado ganha a nota de pendência. Cada fachada a tira ao verificar o furo.
     /// </summary>
     internal static MemberCheckResult WithWebOpenings(Member member, MemberCheckResult result) =>
-        member.WebOpenings.Count == 0 || result.Checks.Any(c => c.Id.StartsWith(WebOpeningCheckPrefix, StringComparison.Ordinal))
+        member.WebOpenings.Count == 0 || result.Checks.Any(c => c.Id.StartsWith(WebOpeningCheckPrefix, StringComparison.Ordinal)) || result.Notes.Any(n => n.Id == WebOpeningsNote)
             ? result
             : result with
             {

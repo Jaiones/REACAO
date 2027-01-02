@@ -37,7 +37,7 @@ Os itens citados são da ABNT NBR 8800:2024, da NBR 14762:2010, da NBR 7190-1:20
 | Flecha | Anexo B | verificado com limite no critério; sem limite, nota (decisão de produto, não muda o veredito) |
 | Vibração de piso | Anexo I | verificado com as chaves `vibration.*`; sem elas, nota em viga I |
 | Fadiga | Anexo H (impresso K) | verificado com as chaves `fatigue.*`; caminho de ponte sem as chaves dá pendência |
-| Furo na alma | — | pendência `FURO_NA_ALMA_NAO_VERIFICADO` |
+| Furo na alma | Anexo F | verificado na viga I ou H em pé e na viga mista (`FURO.nbr8800`, `FURO.nbr8800.flt`, `FURO.nbr8800.construcao`); fora dos limites, pendência `FURO_NA_ALMA_NAO_VERIFICADO` |
 | Seção variável (mísula) | Anexo G | erro `SECAO_VARIAVEL` (a barra não sai "atende") |
 
 ## Tubo (circular e retangular)

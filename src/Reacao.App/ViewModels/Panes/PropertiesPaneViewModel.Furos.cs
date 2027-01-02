@@ -6,8 +6,8 @@ namespace Reacao.App.ViewModels.Panes;
 
 /// <summary>
 /// Furos na alma no inspetor da barra (formato 47, ADR 0271), uma barra por vez: acrescentar, editar posição, forma,
-/// medidas e excentricidade, e tirar. A conferência das medidas é a do registro (<see cref="MemberWebOpening.Problem"/>).
-/// O furo não muda a análise; a verificação marca a barra com FURO_NA_ALMA_NAO_VERIFICADO enquanto a norma não o confere.
+/// medidas, excentricidade e, no aço, as barras de reforço, e tirar. A conferência das medidas é a do registro (<see cref="MemberWebOpening.Problem"/>).
+/// O furo não muda a análise; fora do alcance da verificação, a barra fica com FURO_NA_ALMA_NAO_VERIFICADO.
 /// </summary>
 public sealed partial class PropertiesPaneViewModel
 {
@@ -24,7 +24,7 @@ public sealed partial class PropertiesPaneViewModel
             return;
         Fields.Add(new HeaderField(_l.Format("webOpening.header", list.Count)));
         if (list.Count > 0)
-            Fields.Add(new ReadOnlyField("", _l[IsConcrete(m) ? "webOpening.concrete" : "webOpening.notChecked"]));
+            Fields.Add(new ReadOnlyField("", _l[IsConcrete(m) ? "webOpening.concrete" : m.Material.Kind == MaterialKind.Steel ? "webOpening.steel" : "webOpening.notChecked"]));
 
         // Grava a lista com o furo i trocado, se o registro aceitar as medidas; senão devolve o problema.
         string? Replace(int i, MemberWebOpening o)
@@ -63,6 +63,30 @@ public sealed partial class PropertiesPaneViewModel
             }
 
             Fields.Add(new TextField(_l["webOpening.offset"], Mm(o.Offset), "", text => Number(text, out var v) ?? Replace(index, o with { Offset = v / 1000 }), "mm"));
+            if (m.Material.Kind == MaterialKind.Steel || o.Reinforcement is not null)
+                AddBars(index, o);
+        }
+
+        // Barras chatas soldadas na alma acima e abaixo do furo.
+        void AddBars(int index, MemberWebOpening o)
+        {
+            const string None = "None", One = "One", Both = "Both";
+            Fields.Add(new ChoiceField(_l["webOpening.bars"], [.. new[] { None, One, Both }.Select(k => new Choice<object>(_l["webOpening.bars." + k], k))],
+                o.Reinforcement is null ? None : o.Reinforcement.BothSides ? Both : One, v =>
+                {
+                    // Novo: barras de 50 x 8 mm que passam um quarto do furo (15 cm ou mais) de cada borda.
+                    var bars = o.Reinforcement ?? new WebOpeningReinforcement(0.05, 0.008, Math.Max(0.15, Math.Ceiling(o.Width / 4 * 100) / 100), true);
+                    var next = o with { Reinforcement = v is None ? null : bars with { BothSides = v is Both } };
+                    if (next != o)
+                        Replace(index, next);
+                }));
+            if (o.Reinforcement is not { } r)
+                return;
+            void Size(string key, double value, Func<double, WebOpeningReinforcement> with) =>
+                Fields.Add(new TextField(_l[key], Mm(value), "", text => Number(text, out var v) ?? Replace(index, o with { Reinforcement = with(v / 1000) }), "mm"));
+            Size("webOpening.bars.width", r.Width, v => r with { Width = v });
+            Size("webOpening.bars.thickness", r.Thickness, v => r with { Thickness = v });
+            Size("webOpening.bars.extension", r.Extension, v => r with { Extension = v });
         }
 
         Fields.Add(new ActionField("", "", _l["webOpening.add"], () =>

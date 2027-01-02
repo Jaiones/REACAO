@@ -723,24 +723,115 @@ public class SteelMemberDesignerTests
     }
 
     /// <summary>
-    /// Furo na alma (formato 47): enquanto a fachada não verifica o furo, a barra que atende fica com a pendência, e a
-    /// mesma barra sem furo sai limpa.
+    /// Furo na alma (formato 47) da viga biapoiada de 6 m com carga uniforme: a dispensa da NBR 8800:2024, F.3, a conta fora dela
+    /// (Veríssimo, 1996; os números estão em WebOpeningBeamTests) e a pendência fora do alcance da conta.
     /// </summary>
     [Fact]
-    public void Member_with_web_opening_is_pending_until_the_opening_is_checked()
+    public void Web_openings_are_exempt_checked_or_pending()
+    {
+        const double Q = 30.0, L = 6.0;
+        var model = new StructuralModel();
+        var beam = model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, L, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        {
+            Design = new MemberDesign { Role = MemberRole.Beam, LateralBuckling = new LateralBuckling { Top = new FlangeBracing { UnbracedLength = 0 }, Bottom = new FlangeBracing { UnbracedLength = 0 } } },
+        });
+        static SectionForces Uniform(double x) => new(x, 0, 0, Q * (L / 2 - x), 0, Q * x * (L - x) / 2, 0);
+        // A mesma viga com 60 kN a x = 4 m.
+        static SectionForces Point(double x) => Uniform(x) with { Vz = Uniform(x).Vz + (x < 4 ? 20 : -40), My = Uniform(x).My + (x < 4 ? 20 * x : 40 * (L - x)) };
+        MemberCheckResult Run(Func<double, SectionForces> at, params MemberWebOpening[] holes)
+        {
+            model.ReplaceMember(beam.WithWebOpenings(holes));
+            var line = Enumerable.Range(0, 13).Select(i => at(i * L / 12)).ToArray();
+            return new SteelMemberDesigner().Check(model, new Forces(new() { [(1, "ELU")] = line }, new DesignCombination("ELU", true)) { At = (_, x) => at(x) }).Single();
+        }
+
+        static bool Pending(MemberCheckResult r, string why) => r.Pending().Any(n => n.Id == PendingChecks.WebOpeningsNote && n.Message.Contains(why, StringComparison.Ordinal));
+        static MemberCheck Hole(MemberCheckResult r) => Assert.Single(r.Checks, c => c.Id == "FURO.nbr8800");
+        Assert.DoesNotContain(Run(Uniform).Checks, c => c.Id.StartsWith("FURO", StringComparison.Ordinal));
+
+        var small = new MemberWebOpening(3, 0, 0.15, 0.15, WebOpeningShape.Circle);
+        var exempt = Run(Uniform, small);
+        Assert.Equal("F.3", Hole(exempt).Reference.Item);
+        Assert.DoesNotContain(exempt.Notes, n => n.Id == PendingChecks.WebOpeningsNote);
+        // Fora dos quartos centrais e com a carga concentrada longe, conta; com a carga a 20 cm, pendência.
+        Assert.NotEqual("F.3", Hole(Run(Uniform, small with { Position = 1 })).Reference.Item);
+        Assert.NotEqual("F.3", Hole(Run(Point, small)).Reference.Item);
+        Assert.True(Pending(Run(Point, small with { Position = 3.8 }), "carga concentrada"));
+
+        // Retangular: os esforços da seção do furo entram na conta; canto vivo pede o raio mínimo.
+        var box = new MemberWebOpening(1, 0, 0.4, 0.2, WebOpeningShape.Rectangle);
+        var checkedBox = Run(Uniform, box);
+        var check = Hole(checkedBox);
+        Assert.Equal((75.0, 60.0), (Math.Round(check.Forces!.My, 6), Math.Round(check.Forces.Vz, 6)));
+        Assert.Contains(checkedBox.Notes, n => n.Id == "FURO_RAIO_DOS_CANTOS");
+        Assert.True(Hole(Run(Uniform, box with { Width = 0.5 })).Utilization > check.Utilization);
+
+        Assert.True(Pending(Run(Uniform, box with { Height = 0.35 }), "0,7·d"));
+        Assert.True(Pending(Run(Uniform, box with { Position = 0.5 }), "ponta da peça"));
+        Assert.True(Pending(Run(Uniform, box, box with { Position = 1.5 }), "perto demais"));
+    }
+
+    /// <summary>
+    /// Furo na alma da viga mista (Veríssimo, 1996; os números estão em WebOpeningBeamTests): a laje ajuda no momento positivo, a
+    /// viga não escorada confere também o perfil sozinho na concretagem, e sobre momento negativo vale só o aço.
+    /// </summary>
+    [Fact]
+    public void Web_opening_in_a_composite_beam_uses_the_slab()
+    {
+        const double Q = 30.0, L = 6.0;
+        MemberCheckResult Run(bool composite, bool shored, double end, MemberWebOpening hole)
+        {
+            SectionForces At(double x) => new(x, 0, 0, Q * (L / 2 - x), 0, Q * x * (L - x) / 2 - end, 0);
+            Dictionary<string, string> options = composite ? new()
+            {
+                [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "25", [CompositeBeamKeys.BeamSpacing] = "2.5",
+                [CompositeBeamKeys.StudCount] = "15", [CompositeBeamKeys.StudDiameter] = "0.019", [CompositeBeamKeys.Shored] = shored ? "true" : "false",
+            } : [];
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, L, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Beam, LateralBuckling = new LateralBuckling { Top = new FlangeBracing { UnbracedLength = 0 }, Bottom = new FlangeBracing { UnbracedLength = 0 } } },
+                Criterion = new CriterionLink("viga de piso") { Options = options },
+                WebOpenings = [hole],
+            });
+            return new SteelMemberDesigner().Check(model, new Forces(new() { [(1, "ELU")] = Enumerable.Range(0, 13).Select(i => At(i * L / 12)).ToArray() }, new DesignCombination("ELU", true)) { At = (_, x) => At(x) }).Single();
+        }
+
+        static MemberCheck Hole(MemberCheckResult r) => Assert.Single(r.Checks, c => c.Id == "FURO.nbr8800");
+        static double Of(MemberCheck c, string name) => c.Trail!.Symbols.Single(s => s.Name == name).Value;
+        var box = new MemberWebOpening(1.5, 0, 0.5, 0.25, WebOpeningShape.Rectangle, 0.016);
+        var steel = Hole(Run(false, true, 0, box));
+        var shored = Run(true, true, 0, box);
+        var mixed = Hole(shored);
+        Assert.True(mixed.Utilization < steel.Utilization);
+        Assert.True(Of(mixed, "M_Rd") > Of(steel, "M_Rd") && Of(mixed, "V_Rd") > Of(steel, "V_Rd"));
+        // 15 conectores em 3 m: 8 até a borda de maior momento, em x = 1,75 m.
+        Assert.Equal(8, Of(mixed, "n"));
+        Assert.Contains(shored.Notes, n => n.Id == "FURO_VIGA_MISTA_LAJE");
+        Assert.DoesNotContain(shored.Notes, n => n.Id == PendingChecks.WebOpeningsNote);
+        Assert.DoesNotContain(shored.Checks, c => c.Id == "FURO.nbr8800.construcao");
+
+        Assert.Single(Run(true, false, 0, box).Checks, c => c.Id == "FURO.nbr8800.construcao");
+        // a_o/h_o + 6·h_o/d = 2,13 + 3,67 = 5,8: só com a viga escorada.
+        var deep = box with { Width = 0.6, Height = 0.281, Position = 1.5 };
+        Assert.DoesNotContain(Run(true, true, 0, deep).Notes, n => n.Id == PendingChecks.WebOpeningsNote);
+        Assert.Contains(Run(true, false, 0, deep).Notes, n => n.Id == PendingChecks.WebOpeningsNote && n.Message.Contains("5,6"));
+        // Momento negativo sobre a abertura (engaste de 110 kN·m, M = −8,75 em x = 1,5 m): o aço só.
+        Assert.DoesNotContain(Hole(Run(true, true, 110, box)).Trail!.Symbols, s => s.Name == "C_h");
+    }
+
+    /// <summary>A abertura grande reduz a torção da viga destravada (Veríssimo, 1996, eq. 5-21) e a flexão com o J menor fica pior que a da seção cheia.</summary>
+    [Fact]
+    public void Large_opening_reduces_the_torsion_constant()
     {
         var model = new StructuralModel();
-        var beam = model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
         {
-            Design = new MemberDesign { Role = MemberRole.Beam },
+            Design = new MemberDesign { Role = MemberRole.Beam }, WebOpenings = [new MemberWebOpening(1.5, 0, 0.6, 0.3, WebOpeningShape.Rectangle, 0.016)],
         });
-        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0, 20, 0), new(6, 0, 0, 0, 0, 20, 0)] }, new DesignCombination("ELU", true));
-        Assert.DoesNotContain(new SteelMemberDesigner().Check(model, forces).Single().Notes, n => n.Id == PendingChecks.WebOpeningsNote);
-
-        model.ReplaceMember(beam.WithWebOpenings([new MemberWebOpening(3, 0, 0.15, 0.15, WebOpeningShape.Circle)]));
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0, 20, 0), new(3, 0, 0, 0, 0, 20, 0)] }, new DesignCombination("ELU", true));
         var r = new SteelMemberDesigner().Check(model, forces).Single();
-        Assert.Equal(CheckStatus.Ok, r.Status);
-        Assert.Contains(r.Pending(), n => n.Id == PendingChecks.WebOpeningsNote);
+        Assert.True(r.Checks.Single(c => c.Id == "FURO.nbr8800.flt").Utilization > r.Checks.Single(c => c.Id == "nbr8800.flexao.x").Utilization);
     }
 
     /// <summary>
