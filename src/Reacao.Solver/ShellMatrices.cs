@@ -117,7 +117,7 @@ internal sealed class ShellMatrices : IShellMatrices
         // do elemento os compartilham).
         _known = Points().Select(p => (p.Xi, p.Eta)).Concat(Xi.Zip(Eta)).Append((0.0, 0.0))
             .Select(p => new KnownPoint(p.Item1, p.Item2, Shape(p.Item1, p.Item2), ShearRows(p.Item1, p.Item2))).ToArray();
-        LocalStiffness = BuildLocalStiffness();
+        _local = BuildLocalStiffness();
     }
 
     private sealed record KnownPoint(double Xi, double Eta, (double[] N, double[] Dx, double[] Dy, double Det) Shape, double[,] Shear);
@@ -141,7 +141,8 @@ internal sealed class ShellMatrices : IShellMatrices
     /// <summary>Rigidez 24×24 nos eixos locais; por nó: u, v, w, θx, θy, θz.</summary>
     public bool HasThermalExpansion => _material.HasThermalExpansion;
 
-    public double[,] LocalStiffness { get; }
+    // Só serve para a rigidez global, que o cache guarda: solta depois dela (eram ~60 MB num prédio de 13 mil cascas).
+    private double[,]? _local;
 
     /// <summary>Eixos locais (linhas x, y, z) em coordenadas globais.</summary>
     public double[,] Axes => _axes;
@@ -149,7 +150,8 @@ internal sealed class ShellMatrices : IShellMatrices
     /// <summary>Rigidez nos eixos globais.</summary>
     public double[,] GlobalStiffness()
     {
-        var k = WithOffsets(LocalStiffness);
+        var k = WithOffsets(_local ?? BuildLocalStiffness());
+        _local = null;
         var result = new double[Size, Size];
         var temp = new double[Size, Size];
         // temp = K·L e result = Lᵀ·temp, com L = diag(T, T, ...) em blocos 3×3.
