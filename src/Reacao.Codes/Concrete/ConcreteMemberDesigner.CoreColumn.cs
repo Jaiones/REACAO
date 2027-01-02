@@ -3,6 +3,7 @@ using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Columns;
 using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Concrete.Slabs;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using ColumnDetailing = Reacao.Codes.Concrete.Detailing.ColumnDetailing;
@@ -87,6 +88,35 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>Vértices das lâminas do pilar em L, T ou U no plano da seção (y e z locais), com a origem no centroide; nulo nos outros.</summary>
     public static IReadOnlyList<(double Y, double Z)>? CompositeCorners(Member m) =>
         CoreOf(m)?.Parts.SelectMany(p => new[] { (p.Y0, p.Z0), (p.Y1, p.Z0), (p.Y1, p.Z1), (p.Y0, p.Z1) }).ToList();
+
+    /// <summary>
+    /// Pilar em L, T ou U visto pela fundação girada de <paramref name="rotation"/>: lados do retângulo centrado no centroide que não passa de
+    /// nenhuma face, perímetro do polígono circunscrito (19.5.2.6), área e, no U, o vão livre entre as mesas; nulo nos outros.
+    /// </summary>
+    public static (double A, double B, double Perimeter, double Area, double Gap)? CompositeContour(Member m, double rotation)
+    {
+        if (CoreOf(m) is not { } core)
+            return null;
+        var (cos, sin) = (Math.Cos(rotation), Math.Sin(rotation));
+        var axes = m.LocalAxes();
+        var hull = Punching.Hull([.. CompositeCorners(m)!.Select(c => (X: axes[1, 0] * c.Y + axes[2, 0] * c.Z, Y: axes[1, 1] * c.Y + axes[2, 1] * c.Z))
+            .Select(p => (p.X * cos + p.Y * sin, -p.X * sin + p.Y * cos))]);
+        var flanges = core.Walls.Where(w => w.Flange).ToList();
+        return (2 * Math.Min(hull.Max(p => p.X), -hull.Min(p => p.X)), 2 * Math.Min(hull.Max(p => p.Y), -hull.Min(p => p.Y)),
+            hull.Select((p, i) => hull[(i + 1) % hull.Count] is var q ? Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y)) : 0).Sum(), core.Area,
+            flanges.Count == 2 ? (flanges[0].AlongY ? core.Height : core.Width) - 2 * flanges[0].Thickness : 0);
+    }
+
+    /// <summary>Ponto em planta, a (x, y) do eixo do pilar em L, T ou U, dentro da caixa da seção e fora do concreto dela.</summary>
+    public static bool InCompositeNotch(Member m, double x, double y)
+    {
+        if (CoreOf(m) is not { } core)
+            return false;
+        var axes = m.LocalAxes();
+        var (v, w) = (axes[1, 0] * x + axes[1, 1] * y, axes[2, 0] * x + axes[2, 1] * y);
+        return v > core.Parts.Min(p => p.Y0) && v < core.Parts.Max(p => p.Y1) && w > core.Parts.Min(p => p.Z0) && w < core.Parts.Max(p => p.Z1)
+            && !core.Parts.Any(p => v >= p.Y0 && v <= p.Y1 && w >= p.Z0 && w <= p.Z1);
+    }
 
     private static CoreShape? CoreOf(Member m)
     {

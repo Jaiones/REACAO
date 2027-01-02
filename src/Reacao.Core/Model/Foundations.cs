@@ -23,6 +23,13 @@ public sealed record FoundationColumn(int Node, double Ap, double Bp)
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Round { get; init; }
 
+    /// <summary>
+    /// Pilar em L, T ou U: lados em a e b do retângulo centrado no nó (o centroide) que não passa de nenhuma face, perímetro do polígono
+    /// circunscrito à seção e área dela. Nulo nos outros. Também não vai para o arquivo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public (double A, double B, double Perimeter, double Area)? Contour { get; init; }
+
     /// <summary>Módulo do concreto (kN/m²) e comprimento (m) do lance que nasce na fundação; nulo fora do pilar de concreto. Também não vai para o arquivo.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public (double Modulus, double Length)? Lift { get; init; }

@@ -230,7 +230,7 @@ public static partial class FoundationDesigner
                 if (Math.Abs(oa) + real.Ap / 2 > f.A / 2 + 1e-6 || Math.Abs(ob) + real.Bp / 2 > f.B / 2 + 1e-6)
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "O pilar sai da sapata isolada: diminua o deslocamento do centro ou aumente a sapata.")]);
                 var footing = Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic, Sloped = f.IsSloped, ColumnA = -oa, ColumnB = -ob,
-                    Faces = (real.Ap, real.Bp), Ramp = (f.EdgeHeight ?? f.H, real.Ap + 2 * (f.TopMargin ?? DefaultTopMargin), real.Bp + 2 * (f.TopMargin ?? DefaultTopMargin)) }, loads);
+                    Faces = (real.Contour?.A ?? real.Ap, real.Contour?.B ?? real.Bp), Ramp = (f.EdgeHeight ?? f.H, real.Ap + 2 * (f.TopMargin ?? DefaultTopMargin), real.Bp + 2 * (f.TopMargin ?? DefaultTopMargin)) }, loads);
                 if (Math.Abs(oa) + Math.Abs(ob) <= 1e-6 || loads.Count == 0)
                     return footing;
                 // O que o pilar recebe: o momento no eixo dele é o do centro da sapata mais N·e.
@@ -562,11 +562,15 @@ public static partial class FoundationDesigner
 
     // Pilar circular como quadrado: na sapata, o de mesmo perímetro (πD/4), que é o que conta na tensão junto ao pilar e na
     // punção; no bloco, o de mesma área (D·√π/2), a da biela junto ao pilar. O D × D gravado tem 27 % a mais dos dois.
-    private static FoundationColumn Square(FoundationColumn c, FoundationKind kind) => !c.Round ? c
+    // Em L, T ou U: o retângulo centrado que não passa de nenhuma face, diminuído até o perímetro do polígono circunscrito (19.5.2.6) ou, no
+    // bloco, até a área da seção. Com os lados menores que os reais, os tirantes saem a favor da segurança.
+    private static FoundationColumn Square(FoundationColumn c, FoundationKind kind) => c.Contour is { } s
+        ? Math.Min(1, kind == FoundationKind.PileCap ? Math.Sqrt(s.Area / (s.A * s.B)) : s.Perimeter / (2 * (s.A + s.B))) is var k ? c with { Ap = k * s.A, Bp = k * s.B } : c
+        : !c.Round ? c
         : kind == FoundationKind.PileCap ? c with { Ap = c.Ap * Math.Sqrt(Math.PI) / 2, Bp = c.Bp * Math.Sqrt(Math.PI) / 2 }
         : c with { Ap = c.Ap * Math.PI / 4, Bp = c.Bp * Math.PI / 4 };
 
-    private static double AcrossSide(Foundation f, bool alongA) => f.Columns.Min(c => alongA ? c.Bp : c.Ap);
+    private static double AcrossSide(Foundation f, bool alongA) => f.Columns.Min(c => alongA ? c.Contour?.B ?? c.Bp : c.Contour?.A ?? c.Ap);
 
     /// <summary>
     /// Sapata de divisa ou associada que pode ser flexível na largura, para o aviso de arquivo antigo: sem os nós à mão, a associada segue

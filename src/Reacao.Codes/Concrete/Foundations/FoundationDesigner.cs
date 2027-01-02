@@ -456,6 +456,8 @@ public static partial class FoundationDesigner
         // retangular entra pelo menor lado: pelo maior, os tirantes da outra direção não fechavam o equilíbrio.
         var (across, along) = (Math.Abs(Math.Sin(c.StartAngle)), Math.Abs(Math.Cos(c.StartAngle)));
         var offset = c.Piles == 2 ? Math.Min(c.Ap / 4 / Math.Max(along, 1e-9), c.Bp / 4 / Math.Max(across, 1e-9)) : Math.Min(c.Ap, c.Bp) * Math.Sqrt(2) / 4;
+        if (!(c.Radius > offset))
+            return new(nodeId, null, [], [new(CriteriaIssueKind.Error, "ESTACAS_SOB_O_PILAR", "As estacas ficam dentro do apoio do pilar: a carga desce direto, e o modelo de bielas e tirantes não vale. Afaste as estacas ou confira o bloco à mão.", Norm with { Item = "22.7" })]);
         var pileArea = Math.PI * c.PileDiameter * c.PileDiameter / 4;
 
         var service = loads.Where(l => !l.Ultimate).ToList();

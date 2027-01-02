@@ -65,23 +65,48 @@ public sealed class FoundationOverlapTests
         Assert.Contains("87 cm", note.Message);
     }
 
-    [Fact]
-    public void A_footing_under_an_L_column_stays_pending_because_it_is_checked_by_the_rectangle_around_it()
+    private static MemberCheckResult UnderColumn(string name, Foundation change, double rotation = 0)
     {
-        // L de 60 × 60 com lâminas de 20: 0,20·0,60 + 0,40·0,20 = 0,20 m², 56 % do quadrado de 0,36 m² que entra na biela.
-        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("L 20x60 mesa 60x20", out var profile));
-        MemberCheckResult Of(Section section)
-        {
-            var m = Two(5);
-            m.AddNode(3, 0, 0, 3);
-            m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), section, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()));
-            return FoundationChecks.Check(m, m.Foundations[0] with { Columns = [new(1, 0.6, 0.6)], SoilPressure = 300 }, _ => [new("1", true, 500), new("s", false, 350)]);
-        }
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse(name, out var profile));
+        var m = Two(5);
+        m.AddNode(3, 0, 0, 3);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), profile!.ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()));
+        return FoundationChecks.Check(m, change with { Rotation = rotation }, _ => [new("1", true, 500), new("s", false, 350)]);
+    }
 
-        var note = Assert.Single(Of(profile!.ToCoreSection()).Notes, n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
-        Assert.Contains("só apoia 56 % dele", note.Message);
-        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("Ret 60x60", out var square));
-        Assert.DoesNotContain(Of(square!.ToCoreSection()).Notes, n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
+    private static double Symbol(MemberCheckResult r, string check, string name) => r.Checks.First(c => c.Id == check).Trail.Symbols.First(s => s.Name == name).Value;
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(Math.PI / 2)]
+    public void A_footing_under_an_L_column_uses_the_polygon_around_the_section_at_the_face(double rotation)
+    {
+        // L de 60 × 60 com lâminas de 20: área 0,20 m²; centroide a (0,20·0,60·0,10 + 0,40·0,20·0,40)/0,20 = 0,22 m da face de fora, nas duas
+        // direções. Retângulo centrado: 0,44 × 0,44, perímetro 1,76 m, menor que o do polígono circunscrito, 2·0,60 + 2·0,20 + 0,40·√2 = 2,166 m.
+        // τSd = N·(1 − ap·bp/(a·b))/(2·(ap + bp)·d).
+        var f = Two(5).Foundations[0] with { Columns = [new(1, 0.6, 0.6)], SoilPressure = 300, H = 0.7 };
+        var r = UnderColumn("L 20x60 mesa 60x20", f, rotation);
+        var (u, full) = (Symbol(r, "BIELA_PILAR", "τSd"), Symbol(UnderColumn("Ret 60x60", f, rotation), "BIELA_PILAR", "τSd"));
+        Assert.Equal((1 - 0.44 * 0.44 / 3) / 1.76 / ((1 - 0.36 / 3) / 2.40), u / full, 6);
+        Assert.Contains(r.Notes, n => n.Id == "PILAR_COMPOSTO_EQUIVALENTE");
+        Assert.DoesNotContain(r.Notes, n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
+    }
+
+    [Fact]
+    public void A_wide_U_on_a_short_footing_and_a_pile_under_the_void_stay_pending()
+    {
+        // U 20 × 140 com mesas de 60 × 20: 1,00 m livre entre as mesas. Abas de 0,30 m: entre elas a base traciona em cima.
+        bool Pending(MemberCheckResult r) => r.Notes.Any(n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
+        var f = Two(5).Foundations[0] with { A = 2.0, B = 2.0, H = 0.6, Columns = [new(1, 1.4, 0.6)], SoilPressure = 300 };
+        Assert.True(Pending(UnderColumn("U 20x140 mesa 60x20", f)));
+        Assert.False(Pending(UnderColumn("U 20x140 mesa 60x20", f with { A = 2.6, B = 2.6, H = 0.8 })));
+
+        // Bloco com duas estacas: no centroide do pilar, sob o vazio do U, ou fora da caixa dele. Mais perto que um quarto do lado não há biela.
+        Foundation Cap(double at) => new(1, FoundationKind.PileCap, [new FoundationColumn(1, 1.4, 0.6)], 2.4, 2.4, 0.8, 0.05, 30_000)
+            { Piles = [new(at, 0), new(-at, 0)], PileDiameter = 0.3, PileCapacity = 600 };
+        Assert.True(Pending(UnderColumn("U 20x140 mesa 60x20", Cap(0.4))));
+        Assert.Contains(UnderColumn("U 20x140 mesa 60x20", Cap(0.25)).Notes, n => n.Id == "ESTACAS_SOB_O_PILAR");
+        Assert.False(Pending(UnderColumn("U 20x140 mesa 60x20", Cap(0.9))));
     }
 
     [Fact]

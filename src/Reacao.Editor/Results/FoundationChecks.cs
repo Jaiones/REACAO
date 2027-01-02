@@ -62,12 +62,25 @@ public static class FoundationChecks
             new NormReference("ABNT NBR 6118", "2023", f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5"))] };
     }
 
-    // O pilar em L, T ou U entra nas contas pelo retângulo ap × bp em volta dele, com mais área e perímetro do que o concreto que apoia.
-    private static MemberCheckResult WithComposite(StructuralModel model, Foundation f, MemberCheckResult result) =>
-        result.Checks.Count > 0 && model.Members.FirstOrDefault(m => f.Columns.Any(c => c.Node == m.Start.Id || c.Node == m.End.Id) && ConcreteMemberDesigner.IsComposite(m)) is { } column
-            ? result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "PILAR_COMPOSTO_NA_FUNDACAO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-                $"O pilar {column.Id} ({column.Section.Name}) entra na fundação pelo retângulo que o envolve, e só apoia {100 * column.Section.Area / (column.Section.Bounds is { } b ? (b.YMax - b.YMin) * (b.ZMax - b.ZMin) : column.Section.Area):0} % dele: a biela junto ao pilar e a punção saem menores que as reais. Confira as duas à mão com o contorno do pilar."),
-                new NormReference("ABNT NBR 6118", "2023", f.Kind == FoundationKind.PileCap ? "22.7.4" : "22.6.2"))] } : result;
+    // O pilar em L, T ou U entra nas contas pelo retângulo equivalente de FoundationDesigner.Square, que não vê o vazio entre as lâminas: no U
+    // largo a base trabalha entre as mesas, com tração em cima, e a estaca sob o vazio leva a biela para dentro. Esses casos ficam à mão.
+    private static MemberCheckResult WithComposite(StructuralModel model, Foundation f, MemberCheckResult result)
+    {
+        if (result.Checks.Count == 0 || f.Columns.Select(c => (At: c, Member: Composite(model, c.Node))).FirstOrDefault(x => x.Member is not null) is not { Member: { } column, At: var at })
+            return result;
+        var contour = ConcreteMemberDesigner.CompositeContour(column, f.Rotation)!.Value;
+        var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        var cap = f.Kind == FoundationKind.PileCap;
+        // shortcut: aba pela caixa do pilar no centro da base; com mesas de topo a topo da base, sempre sai pendente.
+        var open = cap ? f.Piles?.Any(p => ConcreteMemberDesigner.InCompositeNotch(column, f.OffsetX + p.X * cos - p.Y * sin, f.OffsetY + p.X * sin + p.Y * cos)) == true
+            : contour.Gap > Math.Min(f.A - at.Ap, f.B - at.Bp);
+        var message = !open ? $"O pilar {column.Id} ({column.Section.Name}) entra na fundação por um retângulo equivalente centrado no centroide, {(cap ? "com no máximo a área da seção" : "com no máximo o perímetro do polígono circunscrito a ela")}: bielas, tirantes e punção saem a favor da segurança."
+            : cap ? $"Há estaca sob o vazio do pilar {column.Id} ({column.Section.Name}), entre as lâminas: a biela dela vai às lâminas em volta, e o modelo do programa, com o pilar cheio no centro, não a representa. Confira o bloco à mão."
+            : $"O vão livre entre as mesas do pilar {column.Id} ({column.Section.Name}), {contour.Gap.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} m, é maior que duas abas da sapata: entre elas a base traciona em cima, e essa armadura não é calculada. Confira à mão.";
+        return result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, open ? "PILAR_COMPOSTO_NA_FUNDACAO" : "PILAR_COMPOSTO_EQUIVALENTE", message, new NormReference("ABNT NBR 6118", "2023", cap ? "22.7.4" : "22.6.2 e 19.5.2.6"))] };
+    }
+
+    private static Member? Composite(StructuralModel model, int node) => model.Members.FirstOrDefault(m => (m.Start.Id == node || m.End.Id == node) && ConcreteMemberDesigner.IsComposite(m));
 
     // Tirantes nos lados do bloco: os ganchos que não acharam lugar entre as barras do lado vizinho.
     private static MemberCheckResult WithHooks(StructuralModel model, Foundation f, MemberCheckResult result) =>
@@ -281,7 +294,8 @@ public static class FoundationChecks
         {
             var here = members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && ConcreteMemberDesigner.IsConcrete(m.Material)).ToList();
             var lift = here.FirstOrDefault(m => (m.Start.Id == c.Node ? m.End.Z - m.Start.Z : m.Start.Z - m.End.Z) > 0.7 * m.Length);
-            var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support };
+            var contour = Composite(model, c.Node) is { } core ? ConcreteMemberDesigner.CompositeContour(core, f.Rotation) : null;
+            var known = c with { Round = false, Contour = contour is { } k ? (k.A, k.B, k.Perimeter, k.Area) : null, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support };
             return Math.Abs(c.Ap - c.Bp) < 1e-6 && here.Select(ConcreteMemberDesigner.CircleOf).FirstOrDefault(d => d > 0 && c.Ap >= d - 1e-6 && c.Ap <= Math.Sqrt(2) * d + 1e-6) is { } diameter
                 ? known with { Ap = diameter, Bp = diameter, Round = true } : known;
         }).ToList();
