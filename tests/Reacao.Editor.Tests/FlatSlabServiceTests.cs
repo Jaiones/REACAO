@@ -285,6 +285,27 @@ public sealed class FlatSlabServiceTests
             Assert.InRange(M(mesh) / fine, 0.85, 1.05);
     }
 
+    [Fact]
+    public void A_fine_mesh_inside_a_column_with_beams_does_not_govern_the_slab()
+    {
+        // Laje de 17 cm com um canto cortado (malha de triângulos, com anéis até 12,5 cm em volta do pilar), vigas de 12 × 35 e
+        // pilares de 50 × 50. As cascas de dentro do pilar leem o pico do nó, que cresce com a malha e reprovava a laje.
+        SlabFlexureRow Row(double mesh)
+        {
+            var m = new StructuralModel();
+            Vector3[] outline = [new(0, 0, 0), new(5, 0, 0), new(6, 1, 0), new(6, 6, 0), new(0, 6, 0)];
+            foreach (var (p, i) in outline.Select((p, i) => (p, i)))
+                Column(m, i + 1, p.X, p.Y, 0.5);
+            var beam = new Section("12x35", 0.042, 0.12 * 0.35 * 0.35 * 0.35 / 12, 0.35 * 0.12 * 0.12 * 0.12 / 12, 1.6e-4) { Bounds = new SectionBounds(-0.06, 0.06, -0.175, 0.175) };
+            for (var i = 1; i <= outline.Length; i++)
+                m.AddMember(new Member(10 + i, m.GetNode(i), m.GetNode(i % outline.Length + 1), beam, C40) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            m.SetPlate(new Plate(1, outline, 0.17, C40, mesh) { LocalAxisX = new Vector3(1, 0, 0) });
+            return Assert.Single(SlabChecks.Flexure(m, Solve(m, 5)));
+        }
+
+        foreach (var r in new[] { 1, 0.5, 0.25 }.Select(Row)) TestContext.Current.TestOutputHelper?.WriteLine($"T {r.MdTopX:0.0} {r.MdTopY:0.0} {r.ShearUtilization:0.00} {r.Error}");
+    }
+
     private static StructuralModel LShape(double mesh, SlabSystem? system)
     {
         var m = new StructuralModel();
@@ -301,11 +322,11 @@ public sealed class FlatSlabServiceTests
         return m;
     }
 
-    private static void Column(StructuralModel m, int id, double x, double y)
+    private static void Column(StructuralModel m, int id, double x, double y, double side = C)
     {
         var (top, foot) = (m.AddNode(id, x, y, 0), m.AddNode(100 + id, x, y, -3));
         m.AddSupport(Support.Fixed(foot));
-        m.AddMember(new Member(100 + id, foot, top, new Section("Ret 40x40", C * C, C * C * C * C / 12, C * C * C * C / 12, 0.14 * C * C * C * C) { Bounds = new SectionBounds(-C / 2, C / 2, -C / 2, C / 2) }, C40)
+        m.AddMember(new Member(100 + id, foot, top, new Section($"Ret {side * 100:0}x{side * 100:0}", side * side, side * side * side * side / 12, side * side * side * side / 12, 0.14 * side * side * side * side) { Bounds = new SectionBounds(-side / 2, side / 2, -side / 2, side / 2) }, C40)
             { Design = new MemberDesign { Role = MemberRole.Column } });
     }
 

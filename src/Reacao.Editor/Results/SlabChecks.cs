@@ -1356,6 +1356,12 @@ public static partial class SlabChecks
         var (axes, across, _) = plate.DesignAxes();
         var columns = ColumnsOn(document, plate);
         var rows = RowsAt(plate, shells, columns);
+        // Pilar com viga: com a malha fina, a casca que fica dentro da seção dele lê o pico do nó; vale a média na face, como na laje lisa.
+        var framed = ColumnsOn(document, plate, framed: true);
+        var within = framed.Count == 0 ? [] : Inside(shells, framed).Select(x => x.Id).ToHashSet();
+        foreach (var (id, face) in within.Count == 0 ? [] : RowsAt(plate, shells, framed))
+            if (within.Contains(id))
+                rows.TryAdd(id, face);
         var corners = CornerStrips(plate, shells, columns, toFace);
         // Momentos de cálculo de cada casca na faixa dos pilares, por combinação, e o piso da transferência de momento em cada pilar.
         var design = new Dictionary<(string Combination, int Shell), SlabDesignMoments>();
@@ -1377,9 +1383,8 @@ public static partial class SlabChecks
         foreach (var sh in shells)
         {
             double sbx = 0, sby = 0, stx = 0, sty = 0;
-            if (rows.TryGetValue(sh.Id, out var near))
+            if (rows.TryGetValue(sh.Id, out var near) && transfer.TryGetValue(near.Column, out var floor))
             {
-                var floor = transfer[near.Column];
                 (sbx, sby, stx, sty) = (floor.BottomX, floor.BottomY, -floor.TopX, -floor.TopY);
             }
 
@@ -1444,9 +1449,15 @@ public static partial class SlabChecks
         // shortcut: a face de maior armadura conta como a tracionada; trocar se aparecer laje que passa por pouco.
         var (shearU, shearCombination) = (0.0, "");
         var punched = Punched(shells, columns, axes, across, d - Bar / 2);
+        // Sobre o pilar com viga a cortante também é o pico do nó: vale a partir de d da face (19.4.1), com cascas menores que isso.
+        punched.UnionWith(Inside(shells.Where(x => Math.Sqrt(x.Area) < d), framed, d).Select(x => x.Id));
         var toD = toFace.Where(x => !inside.ContainsKey(x.Key)).ToDictionary(x => x.Key, x => x.Value.Where(v => v.Length > d).Select(v => v * (1 - d / v.Length)).ToList());
         var nearFace = new Dictionary<(string Combination, int Shell), List<(double Qx, double Qy)>>();
         var q = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all, punched, toD, nearFace);
+        // Logo ao lado desse pilar, a média em 4d, como na região maciça da nervurada: a malha fina mostra o pico que a laje reparte.
+        var loose = framed.Count == 0 ? [] : Inside(shells.Where(x => !inside.ContainsKey(x.Id) && !punched.Contains(x.Id)), framed, 8 * d).ToList();
+        var beside = Inside(loose.Where(x => Math.Sqrt(x.Area) < 2 * d), framed, 4 * d).Select(x => x.Id).ToHashSet();
+        var spread = beside.Count == 0 ? [] : RibStrips(loose, axes, across, 4 * d, shift: true);
         foreach (var sh in shells.Where(sh => !inside.ContainsKey(sh.Id) && !punched.Contains(sh.Id)))
         {
             var a = perShell[sh.Id];
@@ -1456,10 +1467,15 @@ public static partial class SlabChecks
             {
                 // A tração no plano da laje baixa a resistência (0,15·σcp, com a compressão desprezada).
                 double Lower(double v, double n, double dd) => Math.Max(v - 0.15 * Math.Max(n, 0) / h * dd, 1e-6);
-                foreach (var (qx, qy) in nearFace.GetValueOrDefault((st.Name, sh.Id), []).Prepend(q[(st.Name, sh.Id)]))
+                Reacao.Solver.ShellForces Shear(ShellElement x, (double Qx, double Qy) v) =>
+                    Along(all[(st.Name, x.Id)] with { Qx = GammaOf(x.Id) * v.Qx, Qy = GammaOf(x.Id) * v.Qy }, x, axes);
+                double Mean(List<RowPart> row, Func<Reacao.Solver.ShellForces, double> value) => row.Sum(p => p.Width * value(Shear(byId[p.Shell], q[(st.Name, p.Shell)])));
+                foreach (var v in beside.Contains(sh.Id) ? [q[(st.Name, sh.Id)]] : nearFace.GetValueOrDefault((st.Name, sh.Id), []).Prepend(q[(st.Name, sh.Id)]))
                 {
                     // Nas direções da armadura (a de x com d, a de y com d − φ).
-                    var r = Along(all[(st.Name, sh.Id)] with { Qx = GammaOf(sh.Id) * qx, Qy = GammaOf(sh.Id) * qy }, sh, axes);
+                    var r = Shear(sh, v);
+                    if (beside.Contains(sh.Id))
+                        r = r with { Qx = Mean(spread[sh.Id].X, f => f.Qx), Qy = Mean(spread[sh.Id].Y, f => f.Qy) };
                     if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
                         (shearU, shearCombination) = (u, st.Name);
                 }
