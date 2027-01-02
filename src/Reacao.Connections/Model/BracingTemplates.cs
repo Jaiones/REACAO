@@ -2103,7 +2103,8 @@ public static partial class BracingTemplates
                         continue;
                     }
 
-                    if (!PurlinTemplates.SitsOnFlange(model, node.Id, purlins[0], rest))
+                    var tips = PurlinTemplates.SitsOnTips(node.Id, purlins[0], rest);
+                    if (!tips && !PurlinTemplates.SitsOnFlange(model, node.Id, purlins[0], rest))
                     {
                         continue;
                     }
@@ -2111,6 +2112,17 @@ public static partial class BracingTemplates
                     // A mesma folga da chapa de apoio (Reserve), nos máximos.
                     var ends = forces is null ? [] : purlins.Select(p => PurlinDesign.Governing(forces, p, node.Id)).ToList();
                     double Most(Func<(string Combination, double N, double VWeb, double VLat), double> of) => Reserve.Factor * ends.Select(of).DefaultIfEmpty(0).Max();
+                    if (tips)
+                    {
+                        if (FlangePurlinDesign.SizeInfill(purlins[0], rest, Most(x => x.N), Most(x => x.VWeb), Most(x => x.VLat)) is { } infill)
+                        {
+                            created.Add(PurlinTemplates.FlangeInfill(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), infill));
+                            keys[next++] = $"longarina-i-alma|{purlins[0].Section.Name}|{rest.Section.Name}|{purlins.Count}|{infill}";
+                        }
+
+                        continue;
+                    }
+
                     if (FlangePurlinDesign.Size(purlins[0], rest, Most(x => x.N), Most(x => x.VWeb), Most(x => x.VLat)) is { } bolted)
                     {
                         created.Add(PurlinTemplates.FlangePurlin(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), bolted));

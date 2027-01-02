@@ -2582,12 +2582,15 @@ public static class BracingDesign
                 return (worst.Combination.Length > 0 ? worst.Combination : null, Parts.Close(all), null);
             }
 
-            if (PurlinTemplates.ReadFlange(model, c) is { Count: > 0 } seated)
+            var flanged = PurlinTemplates.ReadInfill(model, c) is { } gap
+                ? gap.Purlins.Select(p => (Purlin: p, Check: (Func<double, double, double, CalcStep>)((n, v, lat) => FlangePurlinDesign.Check(p, gap.Column, gap.Layout, n, v, lat, c.Id)))).ToList()
+                : PurlinTemplates.ReadFlange(model, c).Select(p => (p.Purlin, Check: (Func<double, double, double, CalcStep>)((n, v, lat) => FlangePurlinDesign.Check(p.Purlin, p.Support, p.Layout, n, v, lat, c.Id)))).ToList();
+            if (flanged.Count > 0)
             {
-                var each = seated.Select(p =>
+                var each = flanged.Select(p =>
                 {
                     var f = PurlinDesign.Governing(forces, p.Purlin, c.Node);
-                    return (f.Combination, p.Purlin.Id, Trail: FlangePurlinDesign.Check(p.Purlin, p.Support, p.Layout, f.N, f.VWeb, f.VLat, c.Id));
+                    return (f.Combination, p.Purlin.Id, Trail: p.Check(f.N, f.VWeb, f.VLat));
                 }).ToList();
                 var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
                 if (each.Count == 1)

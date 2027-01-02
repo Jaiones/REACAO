@@ -291,7 +291,7 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
     /// </summary>
     private static bool Attached(SteelConnection c) => c is GenericConnection
     {
-        Template: nameof(PurlinTemplates.SagRod) or nameof(PurlinTemplates.FlyBrace) or nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangePurlin) or nameof(PurlinTemplates.FlangeSeat)
+        Template: nameof(PurlinTemplates.SagRod) or nameof(PurlinTemplates.FlyBrace) or nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangePurlin) or nameof(PurlinTemplates.FlangeSeat) or nameof(PurlinTemplates.FlangeInfill)
             or nameof(BracingTemplates.TubePurlin) or nameof(BracingTemplates.RailPost) or nameof(BracingTemplates.RailPostSide),
     };
 

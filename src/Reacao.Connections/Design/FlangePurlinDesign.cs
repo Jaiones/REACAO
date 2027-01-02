@@ -37,6 +37,15 @@ public sealed record FlangeSeatLayout(FlangePurlinLayout Bolts, double Plate, do
 }
 
 /// <summary>
+/// Chapa entre as mesas do pilar I, rente às pontas delas, que recebe a mesa da longarina I do lado da alma (pilar de canto) (m).
+/// </summary>
+/// <param name="Bolts">Parafusos da mesa da longarina na chapa.</param>
+/// <param name="Plate">Espessura da chapa.</param>
+/// <param name="Weld">Perna do filete na face de dentro de cada mesa.</param>
+/// <param name="Width">Largura da chapa, ao longo do pilar.</param>
+public sealed record FlangeInfillLayout(FlangePurlinLayout Bolts, double Plate, double Weld, double Width);
+
+/// <summary>
 /// Verificação da terça I parafusada pela mesa, pela NBR 8800:2024: parafusos ao corte, à tração e combinados (6.3.3), pressão de
 /// contato e distâncias (6.3.3.3, 6.3.9, 6.3.11), alma da terça sobre o apoio (5.7.3 e 5.7.4) e à flexão pela cortante lateral
 /// (5.4.2.2); as duas mesas puxadas pelos parafusos vão pelo T equivalente da EN 1993-1-8:2005 (6.2.4, com ℓ_eff da
@@ -196,6 +205,81 @@ public static class FlangePurlinDesign
             Verdict = new TrailVerdict(roll <= mRd, roll / mRd),
         });
         return Parts.Close(root);
+    }
+
+    /// <summary>A mesma ponta na chapa entre as mesas do apoio (<see cref="FlangeInfillLayout"/>).</summary>
+    public static CalcStep Check(Member purlin, Member support, FlangeInfillLayout l, double n, double vWeb, double vLat, int id = 0)
+    {
+        ArgumentNullException.ThrowIfNull(l);
+        (n, vWeb, vLat) = (Math.Abs(n), Math.Abs(vWeb), Math.Abs(vLat));
+        var (p, s, steel) = (Shape(purlin), Shape(support), ConnectionMaterials.Steel(PurlinDesign.Steel));
+        var span = s.D - 2 * s.Tf;
+        var root = Check(purlin, l.Bolts, n, vWeb, vLat, id, steel, l.Plate, span / 2, null, null);
+
+        // Chapa biapoiada nas mesas, com a carga a Lever do eixo; a metade da largura leva o parafuso mais puxado, que já tem o tombamento.
+        var (near, far) = (span / 2 - l.Bolts.Lever, span / 2 + l.Bolts.Lever);
+        var t = vWeb / 2 + vLat * p.D / (l.Bolts.Gauge + p.Bf);
+        var (m, mRd) = (t * near * far / span, l.Width / 2 * l.Plate * l.Plate / 4 * steel.Fy / Nbr8800.GammaA1);
+        root.Add(new CalcStep
+        {
+            Id = $"{Prefix}.chapa",
+            Title = "Chapa entre as mesas à flexão, por parafuso",
+            Formula = "M_Sd = F_t·a·b/L; M_Rd = (B/2)·t²/4·f_y/γ_a1",
+            Value = mRd,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("5.4.2.2"),
+            Symbols = new[]
+            {
+                new TrailSymbol("M_Sd", m, "kN·m", ""), new TrailSymbol("F_t", t, "kN", "tração no parafuso mais puxado"), new TrailSymbol("a", near, "m", "até a mesa mais perto"),
+                new TrailSymbol("b", far, "m", "até a outra mesa"), new TrailSymbol("L", span, "m", "entre as mesas"), new TrailSymbol("B", l.Width, "m", "largura da chapa"), new TrailSymbol("t", l.Plate, "m", "espessura"),
+            },
+            Verdict = new TrailVerdict(m <= mRd, m / mRd),
+        });
+
+        // Filete na mesa mais perto: a parte da reação dela, a normal inteira e o pico do tombamento ao longo da largura (M/(B²/6)).
+        var share = far / span;
+        var cord = Math.Sqrt(Math.Pow(vWeb * share + 6 * vLat * p.D / 2 * share / l.Width, 2) + Math.Pow(vLat * share, 2) + n * n);
+        root.Add(Nbr8800Connections.FilletWeld(l.Weld, Nbr8800Connections.FilletEffectiveLength(l.Width, l.Weld), BracingDesign.Fw, force: cord).Trail.Titled("Solda da chapa na mesa mais perto"));
+
+        // A normal da longarina dobra a ponta da mesa do pilar, espalhada a 45° até a alma.
+        var arm = (s.Bf - s.Tw) / 2;
+        var (mf, mfRd) = (n * arm, (l.Width + 2 * arm) * s.Tf * s.Tf / 4 * ConnectionMaterials.Steel(support.Material).Fy / Nbr8800.GammaA1);
+        root.Add(new CalcStep
+        {
+            Id = $"{Prefix}.mesa-pilar",
+            Title = "Mesa do pilar à flexão pela normal da longarina",
+            Formula = "M_Sd = N·(b_f − t_w)/2; M_Rd = (B + b_f − t_w)·t_f²/4·f_y/γ_a1",
+            Value = mfRd,
+            Unit = "kN·m",
+            Norm = Nbr8800.Ref("5.4.2.2"),
+            Symbols = new[] { new TrailSymbol("M_Sd", mf, "kN·m", ""), new TrailSymbol("N", n, "kN", "normal da longarina"), new TrailSymbol("t_f", s.Tf, "m", "mesa do pilar") },
+            Verdict = new TrailVerdict(mf <= mfRd, mf / mfRd),
+        });
+        return Parts.Close(root);
+    }
+
+    /// <summary>A chapa entre as mesas mais fina que passa; senão a maior. Nulo quando nenhum parafuso cabe entre as mesas do apoio.</summary>
+    public static FlangeInfillLayout? SizeInfill(Member purlin, Member support, double n, double vWeb, double vLat)
+    {
+        var (p, s) = (Shape(purlin), Shape(support));
+        static double Up(double x) => Math.Ceiling(x / 0.005 - 1e-9) * 0.005;
+        var ladder = new List<FlangeInfillLayout>();
+        foreach (var t in Plates)
+        {
+            foreach (var (grade, d) in Bolts)
+            {
+                var edge = Nbr8800Connections.MinEdgeDistance(d);
+                var (nut, weld) = (0.95 * d, Math.Min(Math.Max(0.005, Math.Ceiling(0.7 * t / 0.001) * 0.001), 0.012));
+                var gauge = Up(Math.Max(3 * d, p.Tw + 2 * (Radius(purlin) + nut)));
+                var lever = Up(PurlinLayout.Gap + edge);
+                if ((p.Bf - gauge) / 2 >= edge - 1e-9 && s.D / 2 - s.Tf - lever >= Math.Max(edge, weld + nut) - 1e-9)
+                {
+                    ladder.Add(new(new(grade, d, gauge, lever), t, weld, Up(Math.Max(p.Bf, gauge + 2 * edge))));
+                }
+            }
+        }
+
+        return ladder.Count == 0 ? null : ladder.Find(l => Check(purlin, support, l, n, vWeb, vLat).Verdict is { Ok: true }) ?? ladder[^1];
     }
 
     private static readonly double[] Plates = [0.0095, 0.0127, 0.016, 0.019, 0.0222, 0.0254];

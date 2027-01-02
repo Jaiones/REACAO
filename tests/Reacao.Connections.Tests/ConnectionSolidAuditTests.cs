@@ -38,6 +38,19 @@ public class ConnectionSolidAuditTests
     private static IReadOnlyList<SteelConnection> Made(StructuralModel m, bool welded, bool rigid, IDesignForces? forces = null) =>
         ConnectionGenerator.GeneratePreferred(m, new ConnectionPreference(welded, rigid), forces, splices: true).Connections;
 
+    /// <summary>Pilar de canto com a longarina em perfil I chegando pelo lado da alma dele, por fora de y &lt; 0.</summary>
+    private static StructuralModel Corner(Section column, Section girt)
+    {
+        var m = new StructuralModel();
+        var (foot, node, top) = (m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, 3), m.AddNode(3, 0, 0, 6));
+        var turn = Math.Abs(new Member(1, foot, node, column, Steel).LocalAxes()[column.AxisOnLocalY == SectionAxis.Y ? 1 : 2, 0]) > 0.9 ? 0 : Math.PI / 2;
+        m.AddMember(new Member(1, foot, node, column, Steel) { RollAngle = turn });
+        m.AddMember(new Member(2, node, top, column, Steel) { RollAngle = turn });
+        m.AddMember(new Member(3, node, m.AddNode(4, 5, 0, 3), girt, Steel) { Design = new MemberDesign { Role = MemberRole.Purlin }, RollAngle = Math.PI / 2 });
+        m.AddMember(new Member(4, m.AddNode(5, 0, 10, 0), m.AddNode(6, 0, 10, 6), column, Steel));
+        return m;
+    }
+
     /// <summary>Terça contínua sobre o apoio (viga I, ou banzo U deitado de abas para baixo) ao longo de y.</summary>
     /// <summary>Terça sobre a tesoura; com <paramref name="ridge"/>, só a água que começa no nó (a cumeeira).</summary>
     private static StructuralModel Purlin(Section support, Section purlin, double roll, bool ridge = false)
@@ -103,6 +116,7 @@ public class ConnectionSolidAuditTests
                 ("diagonal de cantoneira", () => BracingDesignTests.Frame(P("L 63,50 x 6,35"), new MemberDesign { Role = MemberRole.Brace })),
                 ("diagonal de tubo", () => BracingDesignTests.Frame(P("Tubo Ø 101,60 x 4,25"), new MemberDesign { Role = MemberRole.Brace })),
                 ("terça sobre viga I", () => Purlin(P("VS 450 x 51"), P("Ue 200 x 75 x 20 x 2,00"), 0)),
+                ("longarina I na alma do pilar", () => Corner(P("W 310 x 38,7"), P("W 150 x 22,5"))),
                 ("terça I sobre banzo de tubo", () => Purlin(P("Tubo Ø 114,30 x 4,25"), P("W 150 x 22,5"), 0)),
                 ("terça sobre banzo U", () => Purlin(ProfileCatalogs.FindAll("U 150 x 50 x 4,75").First().ToCoreSection(BendingAxis.Y), P("Ue 200 x 75 x 20 x 2,00"), Math.PI)),
                 ("terça dupla na cumeeira", () => Purlin(ProfileCatalogs.FindAll("U 150 x 50 x 4,75").First().ToCoreSection(BendingAxis.Y), DoubleUe(), Math.PI, ridge: true)),

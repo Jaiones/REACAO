@@ -149,7 +149,7 @@ public static class ConnectionInterference
                 return (Connection: c, Plates: Plates(model, c).SelectMany(p => Bodies(p.Faces).Select(f => (p.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList(),
                     // Só as barras que essa ligação corta: a ponta delas é a dela. Apoio e barra que segue pelo nó têm a ponta
                     // em outra ligação, que pode nem existir (a viga sem ligação no pilar entra até o eixo do nó).
-                    Members: c.Template is nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangePurlin) or nameof(PurlinTemplates.FlangeSeat) or nameof(ClassicTemplates.RunwaySeat) ? [] : members.Where(m => m.Part < 0 && c.Operations.Any(o => o is CutOperation cut && cut.Member == -m.Part)).SelectMany(m => Bodies(m.Faces).Select(f => (Member: -m.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList());
+                    Members: c.Template is nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangePurlin) or nameof(PurlinTemplates.FlangeSeat) or nameof(PurlinTemplates.FlangeInfill) or nameof(ClassicTemplates.RunwaySeat) ? [] : members.Where(m => m.Part < 0 && c.Operations.Any(o => o is CutOperation cut && cut.Member == -m.Part)).SelectMany(m => Bodies(m.Faces).Select(f => (Member: -m.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList());
             }).ToList();
             foreach (var a in each)
             {

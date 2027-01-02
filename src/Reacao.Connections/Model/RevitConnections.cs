@@ -56,6 +56,7 @@ public static partial class RevitConnections
         (nameof(PurlinTemplates.Lap), "Lap purlin plate", null),
         (nameof(PurlinTemplates.FlangePurlin), null, "o Revit não tem ligação padrão de terça em perfil I parafusada pela mesa; as barras vão, os parafusos não"),
         (nameof(PurlinTemplates.FlangeSeat), null, "o Revit não tem ligação padrão de terça em perfil I no assento em tê sobre tubo; as barras vão, as chapas e os parafusos não"),
+        (nameof(PurlinTemplates.FlangeInfill), null, "o Revit não tem ligação padrão de longarina em perfil I na chapa entre as mesas do pilar; as barras vão, as chapas e os parafusos não"),
         (nameof(PurlinTemplates.Splice), null, TopSplice),
         (nameof(PurlinTemplates.SagRod), null, "o Revit não tem ligação padrão de corrente de terça; a barra vai, a porca e o furo da terça não"),
         (nameof(ClassicTemplates.ExtendedEndPlate), "Single side end plate", null),

@@ -187,13 +187,20 @@ internal static class ConnectionSolidAudit
     /// <summary>A terça na chapa de apoio, no eixo do nó no modelo de barras, sobe até assentar no apoio, como é montada.</summary>
     private static IEnumerable<PartSolid> Seated(StructuralModel model, GenericConnection c, IReadOnlyList<PartSolid> members)
     {
-        if (c.Template is not (nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangeSeat)) || members.FirstOrDefault(m => m.Part == -c.SupportingMember) is not { } support)
+        if (c.Template is not (nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangeSeat) or nameof(PurlinTemplates.FlangeInfill)) || members.FirstOrDefault(m => m.Part == -c.SupportingMember) is not { } support)
         {
             return members;
         }
 
         var plate = c.Operations.OfType<PlateOperation>().First();
         var up = ConnectionGeometry.Frame(model, c.Node, plate.At).V * Math.Sign(plate.Outline.Average(q => q.V));
+        if (c.Template == nameof(PurlinTemplates.FlangeInfill))
+        {
+            // Chapa rente às pontas das mesas: para fora é do nó para ela.
+            up = ConnectionGeometry.Frame(model, c.Node, plate.At).Origin - ConnectionGeometry.Frame(model, c.Node, plate.At with { Y = 0, Z = 0 }).Origin;
+            up *= 1 / up.Length;
+        }
+
         double Reach(PartSolid s, int sign)
         {
             var f = ConnectionGeometry.Frame(model, c.Node, new PartPlacement(-s.Part, 0, 0, 0, PartPlane.YZ));

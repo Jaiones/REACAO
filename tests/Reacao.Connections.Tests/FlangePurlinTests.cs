@@ -150,6 +150,55 @@ public class FlangePurlinTests
         Assert.False(Assert.Single(ConnectionChecks.Run(model, new OnPurlins(4, 12, 6))).Trail!.Verdict!.Ok);
     }
 
+    /// <summary>
+    /// Longarina W 150 x 22,5 no pilar de canto W 310 x 38,7 (d = 310, b_f = 165, t_f = 9,7, t_w = 5,8 mm) pelo lado da alma: chapa entre as mesas.
+    /// Conta fechada com N = 4, V = 6 e V_lat = 1 kN: L = 310 − 2·9,7 = 290,6 mm, a = L/2 − e e b = L/2 + e; F_t = 6/2 + 1·152/(g + 152);
+    /// M_Sd = F_t·a·b/L sobre (B/2)·t²/4·250/1,1. Ponta da mesa: M_Sd = 4·(165 − 5,8)/2 mm sobre (B + 159,2)·9,7²/4·345/1,1 (NBR 8800:2024, 5.4.2.2).
+    /// </summary>
+    [Fact]
+    public void Longarina_I_no_pilar_de_canto_vai_na_chapa_entre_as_mesas()
+    {
+        var steel = SteelGrades.A572Grade50.ToCoreMaterial();
+        var column = ProfileCatalogs.FindAll("W 310 x 38,7").First().ToCoreSection();
+        var girt = ProfileCatalogs.FindAll("W 150 x 22,5").First().ToCoreSection();
+        var model = new StructuralModel();
+        var node = model.AddNode(2, 0, 0, 3);
+        // Alma do pilar no plano XZ (o eixo forte resiste em x); a longarina do oitão corre em x, por fora de y < 0.
+        var (foot, top) = (model.AddNode(1, 0, 0, 0), model.AddNode(3, 0, 0, 6));
+        var turn = Math.Abs(new Member(1, foot, node, column, steel).LocalAxes()[column.AxisOnLocalY == SectionAxis.Y ? 1 : 2, 0]) > 0.9 ? 0 : Math.PI / 2;
+        model.AddMember(new Member(1, foot, node, column, steel) { RollAngle = turn });
+        model.AddMember(new Member(2, node, top, column, steel) { RollAngle = turn });
+        model.AddMember(new Member(3, node, model.AddNode(4, 5, 0, 3), girt, steel) { Design = Role, RollAngle = Math.PI / 2 });
+        // O resto do galpão, para o lado de fora ser y < 0.
+        model.AddMember(new Member(4, model.AddNode(5, 0, 10, 0), model.AddNode(6, 0, 10, 6), column, steel));
+        var forces = new Shear(4, 1, 6);
+        var c = Assert.IsType<GenericConnection>(Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections));
+        Assert.Equal((nameof(PurlinTemplates.FlangeInfill), 3), (c.Template, c.SupportedMember));
+        var l = PurlinTemplates.ReadInfill(model, c)!.Value.Layout;
+
+        model.Connections = [c];
+        var trail = Assert.Single(ConnectionChecks.Run(model, forces)).Trail!;
+        Assert.True(trail.Verdict!.Ok, string.Join("\n", trail.All().Where(s => s.Verdict is { Ok: false }).Select(s => s.Title)));
+        var span = 0.310 - 2 * 0.0097;
+        var ft = 3 + 0.152 / (l.Bolts.Gauge + 0.152);
+        double Use(string id) => trail.All().Single(s => s.Id == "ligacao.terca-i." + id).Verdict!.Utilization;
+        Assert.Equal(ft * (span / 2 - l.Bolts.Lever) * (span / 2 + l.Bolts.Lever) / span / (l.Width / 2 * l.Plate * l.Plate / 4 * 250e3 / 1.1), Use("chapa"), 3);
+        Assert.Equal(4 * 0.0796 / ((l.Width + 0.1592) * 0.0097 * 0.0097 / 4 * 345e3 / 1.1), Use("mesa-pilar"), 3);
+
+        // Chapa rente às pontas das mesas (82,5 mm do eixo, para fora), entre as duas.
+        var plate = Assert.Single(ConnectionGeometry.Plates(model, c)).Faces.SelectMany(f => f).ToList();
+        Assert.Equal(-0.0825, plate.Min(v => v.Y), 3);
+        Assert.Equal(-0.0825 + l.Plate, plate.Max(v => v.Y), 3);
+        Assert.Equal(span, plate.Max(v => v.X) - plate.Min(v => v.X), 3);
+        Assert.All(ConnectionGeometry.Bolts(model, c), x =>
+        {
+            var y = x.Faces.SelectMany(f => f).Select(v => v.Y).ToList();
+            Assert.True(y.Min() < -0.0825 && y.Max() > -0.0825 + l.Plate, $"parafuso de {y.Min():0.000} a {y.Max():0.000}");
+        });
+        Assert.Empty(ConnectionInterference.Find(model));
+        Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
+    }
+
     private sealed class OnPurlins(double n, double vy, double vz) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };

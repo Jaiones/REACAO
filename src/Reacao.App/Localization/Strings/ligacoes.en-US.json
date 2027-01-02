@@ -120,6 +120,7 @@
   "connections.template.TubeJoint": "Welded tube node",
   "connections.template.FlangePurlin": "I-section purlin bolted through the flange",
   "connections.template.FlangeSeat": "I-section purlin on a tee seat over a tube",
+  "connections.template.FlangeInfill": "I-section girt on a plate between column flanges",
   "connections.template.TubePurlin": "Tube purlin welded to the support",
   "connections.template.ApexHaunch": "Apex haunch",
   "connections.template.MitredJoint": "Cranked beam (mitred joint)",
