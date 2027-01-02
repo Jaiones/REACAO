@@ -1,0 +1,1 @@
+- [x] Pilar-parede retangular: a faixa mais comprimida (NBR 6118:2023, 15.9.3) passa a contar o momento mínimo no plano da lâmina (11.3.3.4.3), como o pilar em L, T ou U, e αb = 1 com o topo livre ou o maior momento no meio do lance (15.8.2).

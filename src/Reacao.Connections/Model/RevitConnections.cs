@@ -58,6 +58,7 @@ public static partial class RevitConnections
         (nameof(PurlinTemplates.SagRod), null, "o Revit não tem ligação padrão de corrente de terça; a barra vai, a porca e o furo da terça não"),
         (nameof(ClassicTemplates.ExtendedEndPlate), "Single side end plate", null),
         (nameof(ClassicTemplates.WeldedBeam), "Moment connection", null),
+        (nameof(ClassicTemplates.WebContinuity), null, "o Revit não tem ligação padrão de viga rígida na alma do pilar; as barras vão, as chapas de continuidade e a da alma não"),
         (nameof(ClassicTemplates.SeatedAngle), "Column beam seat angle", null),
         (nameof(ClassicTemplates.Tee), null, "o Revit não tem tê de cisalhamento na alma; só o tê de assento"),
         (nameof(ClassicTemplates.MomentFlangePlates), "Moment flange plates", null),

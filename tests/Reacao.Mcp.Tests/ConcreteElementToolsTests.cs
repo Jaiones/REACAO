@@ -2,6 +2,7 @@ using ModelContextProtocol;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Corbels;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 using Reacao.Codes.Concrete.Stairs;
 using Reacao.Codes.Concrete.Walls;
 using Reacao.Mcp.Tools;
@@ -75,6 +76,11 @@ public sealed class ConcreteElementToolsTests
         Assert.Equal(Math.Round(direct.Front, 3), r.Valores.Single(v => v.Nome.Contains("Hsfd")).Valor);
         Assert.Equal("atende com pendência", r.Situacao);
         Assert.Contains(r.NaoVerificado, n => n.Contains("punção"));
+        // Com a sapata, sai a punção; com fundo de 25 cm e 2000 kN ela reprova.
+        var footing = new Dictionary<string, double>(data) { ["sapata_a"] = 2, ["sapata_b"] = 2, ["fundo"] = 0.40 };
+        Assert.True(ConcreteTools.Element("calice", footing).Verificacoes.Single(c => c.Verificacao.Contains("Punção")).Atende);
+        Assert.False(ConcreteTools.Element("calice", new(footing) { ["nd"] = 2000, ["fundo"] = 0.25 }).Verificacoes.Single(c => c.Verificacao.Contains("Punção")).Atende);
+        Assert.Contains(r.Valores, v => v.Nome == "Barras verticais em cada canto" && v.Valor >= 3);
         Assert.Equal("não atende", ConcreteTools.Element("calice", new(data) { ["embutimento"] = 0.50 }).Situacao); // pede 62 cm
         Assert.Contains("interface", Assert.Throws<McpException>(() => ConcreteTools.Element("calice", new(data) { ["interface"] = 0 })).Message);
     }
