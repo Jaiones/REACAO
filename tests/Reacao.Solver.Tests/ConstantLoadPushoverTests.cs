@@ -96,6 +96,40 @@ public class ConstantLoadPushoverTests
         Near(p, steps[^1].State.Reaction(1).Fz, relative: 1e-9);
     }
 
+    /// <summary>
+    /// Rótula com 2ª ordem (lote 3, item 6): pilar em balanço com a compressão P fixa e a força lateral H no topo, rótula
+    /// plástica perfeita no pé. Até a rótula, o topo anda δ = H·f, com f = L³/(3EI)·3(tan u − u)/u³ e u = L·√(P/EI)
+    /// (viga-coluna em balanço; Timoshenko e Gere, Theory of Elastic Stability, 2ª ed., 1961, cap. 1); a rótula forma
+    /// quando H·L + P·δ = Mp, e depois disso a rigidez cai a −P/L: a carga limite é Mp/(L + P·f). Em 1ª ordem seria
+    /// Mp/L.
+    /// </summary>
+    [Fact]
+    public void Rotula_com_segunda_ordem_colapsa_antes_pelo_P_delta()
+    {
+        const double mp = 100, parts = 8;
+        var p = 0.2 * Math.PI * Math.PI * EI / (4 * L * L);
+        var model = StructuralModel.Plane();
+        var nodes = Enumerable.Range(0, (int)parts + 1).Select(i => model.AddPlaneNode(i + 1, 0, L * i / parts)).ToArray();
+        var members = Enumerable.Range(0, (int)parts).Select(i => model.AddMember(Frame(i + 1, nodes[i], nodes[i + 1]))).ToArray();
+        model.AddSupport(Support.Fixed(nodes[0]));
+        var top = nodes[^1];
+        var hinge = new PlasticHinge(members[0], MemberEnd.Start, HingeComponent.MomentY, new[] { (0.0, mp) });
+        var options = new PushoverOptions
+        {
+            ControlNode = top, ControlComponent = 0, TargetDisplacement = 0.3,
+            ConstantLoad = new LoadCase("G").Add(new NodalLoad(top, Fz: -p)), SecondOrder = true,
+        };
+        var lateral = new LoadCase("H").Add(new NodalLoad(top, Fx: 1));
+
+        var steps = PushoverAnalysis.Run(model, lateral, new[] { hinge }, options);
+        var first = PushoverAnalysis.Run(model, lateral, new[] { hinge }, options with { SecondOrder = false });
+
+        var u = L * Math.Sqrt(p / EI);
+        var f = L * L * L / (3 * EI) * 3 * (Math.Tan(u) - u) / (u * u * u);
+        Near(mp / (L + p * f), steps.Max(s => s.LoadFactor), relative: 2e-3);
+        Near(mp / L, first.Max(s => s.LoadFactor), relative: 1e-6);
+    }
+
     /// <summary>Rótula que a carga constante já plastifica: a análise de rótulas recusa e indica a de fibras.</summary>
     [Fact]
     public void Rotula_plastificada_pela_carga_constante_e_recusada()
