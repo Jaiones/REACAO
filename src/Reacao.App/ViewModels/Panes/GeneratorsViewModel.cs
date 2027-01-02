@@ -249,6 +249,50 @@ public sealed partial class GeneratorsViewModel : Document
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedPurlinsText = "4";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasSagRods))] private string _shedSagRodsText = "1";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasGirts))] private string _shedGirtsText = "3";
+
+    // Terças a até 2,55 m e longarinas a até 2,2 m, como no galpão da galeria (20 m: 4 trechos por água; pé-direito de 6 m:
+    // 3 trechos), enquanto o usuário não mexeu na contagem. Com o vão de 30 m e as 4 terças do padrão, elas ficavam a 3,8 m
+    // e reprovavam a 147 %; com o pé-direito de 12 m e 3 longarinas, a 172 %.
+    // Duas linhas de corrente nos módulos acima de 6,5 m (com uma, a terça do módulo de 8 m reprovava a 228 %, e nenhuma Ue
+    // da troca passava).
+    private string _autoPurlins = "4", _autoGirts = "3", _autoSagRods = "1";
+    partial void OnShedSpanTextChanged(string value) => AutoSpacing();
+    partial void OnShedBaysTextChanged(string value) => AutoSpacing();
+    partial void OnShedEaveTextChanged(string value) => AutoSpacing();
+    partial void OnShedRidgeTextChanged(string value) => AutoSpacing();
+
+    private void AutoSpacing()
+    {
+        if (ReferenceGenerator.ParseSpacings(ShedBaysText).Spacings is { Count: > 0 } bays)
+        {
+            var rods = bays.Max() > 6.5 + 1e-9 ? "2" : "1";
+            if (ShedSagRodsText.Trim() == _autoSagRods)
+                ShedSagRodsText = rods;
+            _autoSagRods = rods;
+        }
+        if (Num(ShedSpanText) is not > 0 || Num(ShedEaveText) is not { } eave || eave <= 0 || Num(ShedRidgeText) is not { } ridge || ridge < eave)
+            return;
+        var run = ShedMonoSlope ? Num(ShedSpanText)!.Value : Num(ShedSpanText)!.Value / 2;
+        var water = Math.Sqrt(run * run + (ridge - eave) * (ridge - eave));
+        // Na uma água, os trechos "por água" cobrem metade do telhado (o gerador faz 2·n trechos de beiral a beiral).
+        // Só para mais: abaixo das medidas da galeria fica a contagem dela (4 e 3), que os exemplos menores já usam.
+        var purlins = Math.Max(4, (int)Math.Ceiling((ShedMonoSlope ? water / 2 : water) / 2.55 - 1e-9)).ToString(CultureInfo.InvariantCulture);
+        var girts = Math.Max(3, (int)Math.Ceiling(eave / 2.2 - 1e-9)).ToString(CultureInfo.InvariantCulture);
+        if (ShedPurlinsText.Trim() == _autoPurlins)
+            ShedPurlinsText = purlins;
+        if (ShedGirtsText.Trim() == _autoGirts)
+            ShedGirtsText = girts;
+        (_autoPurlins, _autoGirts) = (purlins, girts);
+    }
+
+    /// <summary>
+    /// Medidas acima das do galpão da galeria (vão de 20 m, pé-direito de 6 m, módulos de 6 m) com os perfis padrão, que
+    /// só foram conferidos nele: com vão de 30 m as terças, com pé-direito de 12 m o pórtico (206 %) e com módulos de 8 m as
+    /// terças (226 %) reprovavam sem aviso.
+    /// </summary>
+    private bool ShedBeyondGallery() =>
+        ShedInput is { } i && (i.Span > 20 + 1e-6 || i.Eave > 6 + 1e-6 || i.Bays.Max() > 6 + 1e-6)
+        && new[] { ColumnSection?.Name, BeamSection?.Name, PurlinSection?.Name }.Any(n => n is ShedFrame or MonoColumn or MonoRafter or ShedPurlin or TwinPurlin);
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanGenerate), nameof(Summary))] private Section? _purlinSection;
     [ObservableProperty] private Section? _sagRodSection;
     [ObservableProperty] private Section? _girtSection;
@@ -289,6 +333,7 @@ public sealed partial class GeneratorsViewModel : Document
         Swap(ShedBrace, MonoBrace, () => BraceSection, x => BraceSection = x);
         if (Num(ShedNavesText) is not > 1)
             Swap(ShedPurlin, TwinPurlin, () => PurlinSection, x => PurlinSection = x);
+        AutoSpacing();
     }
     [ObservableProperty] private Section? _gablePostSection;
 
@@ -520,13 +565,27 @@ public sealed partial class GeneratorsViewModel : Document
             + (HasGirts ? " " + L.Format("gen.shed.summary.girts", ShedLines.Count(l => l.Girt)) : "")
             + (ShedGableEnds ? " " + L.Format("gen.shed.summary.posts", ShedLines.Count(l => l.Post)) : "")
             + (HasSagRods ? " " + L.Format("gen.shed.summary.sagRods", ShedLines.Count(l => l.SagRod)) : "")
+            + (ShedBeyondGallery() ? " " + L["gen.shed.warn.defaults"] : "")
             + (ShedLongBay() is { } bay ? " " + L.Format("gen.shed.warn.longBay", bay.ToString("0.##", L.Culture)) : "")
             + (ShedFlatRoof() is { } slope ? " " + L.Format("gen.shed.warn.flatRoof", slope.ToString("0.##", L.Culture), Nbr6120.Edition2019.Rules.PondingCheckExemptSlope.ToString("0.##", L.Culture)) : "")
         : IsSteel ? L.Format("gen.steel.summary", Spans.Count, SpansY.Count, Heights.Count, SteelCount(), SteelInput!.Value.Secondaries,
             ((SteelInput.Value.Deck.FormHeight + SteelInput.Value.Deck.TopThickness) * 100).ToString("0.#", L.Culture))
+            + (BuildingBeyondGallery() ? " " + L["gen.warn.defaults"] : "")
         : IsSpace ? L.Format("gen.space.summary", Spans.Count, SpansY.Count, Heights.Count,
             GeneratorEdits.SpaceFrameLines(Origin!.Value, Spans, SpansY, Heights).Count, (Spans.Count + 1) * (SpansY.Count + 1))
-        : L.Format("gen.summary", Spans.Count, Heights.Count, Lines.Count, (Spans.Count + 1) * (Heights.Count + 1), Spans.Count + 1));
+            + (BuildingBeyondGallery() ? " " + L["gen.warn.defaults"] : "")
+        : L.Format("gen.summary", Spans.Count, Heights.Count, Lines.Count, (Spans.Count + 1) * (Heights.Count + 1), Spans.Count + 1)
+            + (BuildingBeyondGallery() ? " " + L["gen.warn.defaults"] : ""));
+
+    /// <summary>
+    /// Pórtico plano, espacial e prédio de aço com medidas acima das da galeria (vãos de até 8 m, 5 m no outro sentido,
+    /// pavimentos de 4,5 e 3,5 m) e os perfis padrão: no pórtico espacial com vãos de 9 m a viga W 200 x 35,9 passava do
+    /// L/r 200 (110 %) sem aviso.
+    /// </summary>
+    private bool BuildingBeyondGallery() =>
+        (IsFrame || IsSpace || IsSteel) && Spans.Count > 0 && Heights.Count > 0
+        && (Spans.Max() > 8 + 1e-6 || (IsSpace || IsSteel) && SpansY.Count > 0 && SpansY.Max() > 5 + 1e-6 || Heights.Count > 2 || Heights.Max() > 4.5 + 1e-6)
+        && new[] { ColumnSection?.Name, BeamSection?.Name, PurlinSection?.Name }.Any(n => n is FrameColumn or FrameBeam or SteelColumn or SteelGirder or SteelSecondary);
 
     /// <summary>
     /// Módulo longo com terça leve: a telha não entra no modelo como travamento lateral, as correntes (só tração) afrouxam
@@ -702,8 +761,9 @@ public sealed partial class GeneratorsViewModel : Document
 
     // Viga de rolamento da ponte da galeria (100 kN pendente, rodas de 60/20 kN a 2,5 m, módulo de 6 m, L/750): com o perfil do
     // pórtico reprovava a 829 %; W 410 x 53,0 a 158 % (FLT), W 360 x 79,0 a 124 % e W 410 x 75,0 a 102 % (flecha); o
-    // W 460 x 74,0 atende (96 %, flecha). Consolos e pilares já atendiam com os padrões do galpão.
-    private const string ShedRunway = "W 460 x 74,0";
+    // W 460 x 74,0 atendia (96 %, flecha). Com a força transversal só na mesa superior (viga de rolamento), o W 460 x 74,0
+    // passou a 103 % na interação. Consolos e pilares já atendiam com os padrões do galpão.
+    private const string ShedRunway = "W 460 x 82,0";
 
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no galpão ou sair dele.</summary>
     /// <summary>
@@ -908,23 +968,37 @@ public sealed partial class GeneratorsViewModel : Document
     }
 
     /// <summary>
-    /// Sobrecarga de 0,25 kN/m² nos panos novos da cobertura (mínimo para coberturas comuns da ABNT NBR 8800:2008, Anexo B,
-    /// B.5.1), no primeiro caso variável ainda vazio que não é de vento; sem caso assim, nada muda. Teste do galpão 10 × 20 m:
-    /// o caso "Sobrecarga de uso" saía vazio e o cálculo rodava só com o peso próprio.
+    /// Sobrecarga de cobertura nos panos novos do telhado (ABNT NBR 6120:2019, 6.4, acesso só para manutenção): 0,5 kN/m² até 2 %
+    /// de inclinação, 0,25 kN/m² de 3 % em diante e linear entre eles (<see cref="Nbr6120Rules.RoofLiveLoad"/>; abaixo do mínimo de
+    /// 1 % da norma vale o 0,5). Vai no primeiro caso variável ainda vazio que não é de vento; sem caso assim, nada muda. Antes
+    /// eram 0,25 kN/m² fixos (mínimo da NBR 8800, Anexo B), metade da carga num telhado quase plano. <paramref name="applied"/>
+    /// lista os valores postos, em kN/m².
     /// </summary>
     private static Reacao.Editor.Document.ModelDocument RoofLiveLoad(Reacao.Editor.Document.ModelDocument before,
-        Reacao.Editor.Document.ModelDocument after, out bool applied)
+        Reacao.Editor.Document.ModelDocument after, out IReadOnlyList<double> applied)
     {
-        applied = false;
-        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline)).Select(p => p.Id).ToList();
+        applied = [];
+        var roof = after.LoadPanels.Values.Where(p => !before.LoadPanels.ContainsKey(p.Id) && !Vertical(p.Outline)).ToList();
         if (roof.Count == 0
             || after.LoadCases.FirstOrDefault(c => c.Nature == LoadNature.Variable && c.WindOrigin is null && c.Loads.IsEmpty) is not { } live)
             return after;
-        applied = true;
-        return Reacao.Editor.Editing.PanelEdits.SetLoad(roof, live.Key, -0.25).Apply(after);
+        var rules = Nbr6120.Edition2019.Rules;
+        var byLoad = roof.GroupBy(p => rules.RoofLiveLoad(Math.Max(Slope(p.Outline), 1.0)).Distributed).OrderByDescending(g => g.Key).ToList();
+        applied = [.. byLoad.Select(g => g.Key)];
+        foreach (var g in byLoad)
+            after = Reacao.Editor.Editing.PanelEdits.SetLoad(g.Select(p => p.Id).ToList(), live.Key, -g.Key).Apply(after);
+        return after;
 
         static bool Vertical(IReadOnlyList<Vector3> o) =>
             o.Count < 3 || Math.Abs(Vector3.Cross(o[1] - o[0], o[2] - o[0]).Normalized().Z) < 1e-6;
+
+        // Inclinação do pano em %: 100·tan do ângulo da normal com a vertical.
+        static double Slope(IReadOnlyList<Vector3> o)
+        {
+            var n = Vector3.Cross(o[1] - o[0], o[2] - o[0]).Normalized();
+            var z = Math.Abs(n.Z);
+            return 100 * Math.Sqrt(Math.Max(0, 1 - z * z)) / z;
+        }
     }
 
     /// <summary>
@@ -1009,7 +1083,7 @@ public sealed partial class GeneratorsViewModel : Document
             {
                 var n = 0;
                 var shed = ShedCommand();
-                var roofLoad = false;
+                IReadOnlyList<double> roofLoad = [];
                 var done = _execute(shed with { Apply = d =>
                 {
                     var after = shed.Apply(d);
@@ -1017,7 +1091,7 @@ public sealed partial class GeneratorsViewModel : Document
                     n = after.Members.Count - d.Members.Count;
                     return RoofLiveLoad(d, after, out roofLoad);
                 } });
-                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n) + (roofLoad ? " " + L["gen.shed.roofLive"] : ""), false) : ("", false);
+                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n) + (roofLoad.Count > 0 ? " " + L.Format("gen.shed.roofLive", string.Join(" e ", roofLoad.Select(q => q.ToString("0.##", L.Culture)))) : ""), false) : ("", false);
                 return done;
             }
 

@@ -504,6 +504,20 @@ public static class LinearStaticAnalysis
         private readonly object _predictorGate = new();
         private (StructuralModel Model, Cholesky Factor, PDeltaPredictor? Predictor)? _predictor;
 
+        private (StructuralModel Model, IReadOnlyList<IReadOnlyList<(AnalysisResult Result, double Factor)>> Combinations)? _expected;
+
+        /// <summary>
+        /// Combinações (pelos resultados de 1ª ordem dos seus casos) que vão passar pelo P-Delta com este cache: a conferência de
+        /// estabilidade confere de uma vez uma envoltória que cobre todas.
+        /// </summary>
+        public void ExpectCombinations(StructuralModel model, IReadOnlyList<IReadOnlyList<(AnalysisResult Result, double Factor)>> combinations)
+        {
+            lock (_predictorGate)
+            {
+                _expected = (model, combinations);
+            }
+        }
+
         /// <summary>Ponto de partida do P-Delta das combinações deste modelo, preparado uma vez para todas.</summary>
         internal PDeltaPredictor? Predictor(StructuralModel model, LoadCase anyCase, CaseData data, Cholesky factor)
         {
@@ -512,6 +526,10 @@ public static class LinearStaticAnalysis
                 if (_predictor is not { } kept || !ReferenceEquals(kept.Model, model) || !ReferenceEquals(kept.Factor, factor))
                 {
                     _predictor = kept = (model, factor, PDeltaPredictor.For(model, anyCase, data, factor, this));
+                    if (_expected is { } expected && ReferenceEquals(expected.Model, model))
+                    {
+                        kept.Predictor?.Expect(expected.Combinations);
+                    }
                 }
 
                 return kept.Predictor;
@@ -542,6 +560,7 @@ public static class LinearStaticAnalysis
             lock (_predictorGate)
             {
                 _predictor = null;
+                _expected = null;
             }
         }
     }

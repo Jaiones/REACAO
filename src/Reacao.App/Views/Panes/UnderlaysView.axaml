@@ -21,6 +21,8 @@
             <CheckBox Content="{l:Tr underlays.structure.steel}" IsChecked="{Binding SteelStructure}" Margin="0,0,14,4" />
             <CheckBox Content="{l:Tr underlays.structure.slabs}" IsChecked="{Binding ProposeSlabs}" Margin="0,0,14,4" />
             <CheckBox Content="{l:Tr underlays.structure.fixed}" IsChecked="{Binding FixedSections}" IsVisible="{Binding !SteelStructure}" Margin="0,0,14,4" />
+            <CheckBox Content="{l:Tr underlays.structure.thin}" IsChecked="{Binding ThinColumns}" IsVisible="{Binding !ShowSections}" Margin="0,0,14,4"
+                      ToolTip.Tip="{l:Tr underlays.structure.thinTip}" />
             <TextBlock Text="{l:Tr underlays.structure.maxSpan}" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,4" />
             <NumericUpDown Value="{Binding MaxSpan}" Minimum="1" Maximum="20" Increment="0.5" FormatString="0.0" Width="110" Margin="0,0,14,4" />
           </WrapPanel>
@@ -35,6 +37,8 @@
             <TextBlock Text="{l:Tr underlays.structure.material}" VerticalAlignment="Center" FontSize="12" />
             <TextBox Text="{Binding StructureMaterial}" Width="150" />
             <Button Content="{l:Tr underlays.structure.propose}" Command="{Binding ProposeStructureCommand}" />
+            <Button Content="{l:Tr underlays.structure.review}" Command="{Binding ReviewStructureCommand}" IsVisible="{Binding !SteelStructure}"
+                    ToolTip.Tip="{l:Tr underlays.structure.reviewTip}" />
           </StackPanel>
           <!-- Paredes de vedação fora da estrutura (#1316 da frente IFC): um tipo por linha, marcado pela regra; trocar e propor de novo. -->
           <StackPanel Spacing="4" IsVisible="{Binding HasWallTypes}" Margin="0,6,0,0">

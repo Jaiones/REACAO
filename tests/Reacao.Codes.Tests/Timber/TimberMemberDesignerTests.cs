@@ -220,6 +220,23 @@ public class TimberMemberDesignerTests
         Assert.Contains("D30", Assert.Single(r[2].Notes, n => n.Id == "MADEIRA_CLASSE_DIVERGE").Message, StringComparison.Ordinal);
     }
 
+    // f_c0,k dado abaixo do da classe: f_v0,k, E_0 e G não ficam nos da classe (contra a segurança). Vale o menor entre a
+    // proporção do f_c0,k e a classe mais forte da família que não passa dele (NBR 7190-1:2022, classes D e C).
+    // D40 com 30 MPa: f_v0,k = min(6 · 0,75; 5) = 4,5 MPa e E_0 = min(14 500 · 0,75; 12 000) = 10 875 MPa.
+    // C50 (29 MPa) com 23 MPa: E_0 = min(16 000 · 23/29; 12 000 da C30) = 12 000 MPa. Acima da classe, ficam os dela.
+    [Fact]
+    public void Fck_abaixo_da_classe_reduz_cortante_e_modulo()
+    {
+        const double MPa = 1000;
+        var d40 = TimberMemberDesigner.ClassOf(TimberClasses.D40.ToCoreMaterial(9e5) with { Fck = 30 * MPa })!;
+        Assert.Equal((30 * MPa, 4.5 * MPa, 10_875 * MPa), (d40.Fc0k, d40.Fv0k, d40.E0Mean));
+        var c50 = TimberMemberDesigner.ClassOf(TimberClasses.C50.ToCoreMaterial(9e5) with { Fck = 23 * MPa })!;
+        Assert.Equal(12_000 * MPa, c50.E0Mean, 6);
+        Assert.Equal(Math.Min(1000 * MPa * 23 / 29, 800 * MPa), c50.ShearModulus, 6);
+        var up = TimberMemberDesigner.ClassOf(TimberClasses.D40.ToCoreMaterial(9e5) with { Fck = 45 * MPa })!;
+        Assert.Equal((45 * MPa, 6 * MPa, 14_500 * MPa), (up.Fc0k, up.Fv0k, up.E0Mean));
+    }
+
     [Fact]
     public void Criterio_le_as_classes_e_recusa_valor_invalido()
     {

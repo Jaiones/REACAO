@@ -118,4 +118,50 @@ public sealed class CompositeDeflectionPropertyTests
         Assert.InRange(S("δ_h"), hand, 1.02 * hand);
         Assert.Equal(double.Hypot(S("δ_a") * S("I_a") / S("I_ef,ℓ"), S("δ_h")), trail.Value, 1e-9);
     }
+
+    [Fact]
+    public void Contraflecha_do_concreto_fresco_desconta_a_flecha_da_nao_escorada()
+    {
+        // NBR 8800:2024, Tabela B.1 (δ_0, contraflecha) e L.5.2.3: a contraflecha é o que a soma passa do limite, ao
+        // milímetro para cima, até a flecha do peso próprio e do concreto fresco no perfil sozinho (δ_c). W 360 x 44,6 com
+        // 9 m, vigas a 3 m e 8 kN/m.
+        var profile = ProfileCatalogs.Gerdau.TryFind("W 360 x 44,6", out var p) ? p : throw new InvalidOperationException();
+        var (span, q) = (9.0, 8.0);
+        MemberCheckResult Run(bool camber)
+        {
+            var model = new StructuralModel();
+            var a = model.AddNode(1, 0, 0, 0);
+            var b = model.AddNode(2, span, 0, 0);
+            model.AddSupport(Support.Pinned(a));
+            model.AddSupport(new Support(b, [false, true, true, true, false, false]));
+            var options = new Dictionary<string, string>
+            {
+                [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "25", [CompositeBeamKeys.BeamSpacing] = "3",
+                [CompositeBeamKeys.StudCount] = "60", [CompositeBeamKeys.StudDiameter] = "0.019", [CompositeBeamKeys.Shored] = "false",
+            };
+            if (camber)
+                options[CompositeBeamKeys.CamberFresh] = "true";
+            var beam = model.AddMember(new Member(1, a, b, profile.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Criterion = new CriterionLink("viga de piso") { Options = options },
+                Design = new MemberDesign { Role = MemberRole.Beam, Deflection = new DeflectionLimits { Total = new DeflectionLimit(350) } },
+            });
+            var load = new LoadCase("Q").Add(new MemberDistributedLoad(beam, LoadDirection.GlobalZ, -q, -q));
+            model.AddLoadCase(load);
+            model.AddCombination(new LoadCombination("ELU", [(load, 1.4)]));
+            model.AddCombination(new LoadCombination("ELS", [(load, 1.0)]));
+            var set = AnalysisRunner.Run(ModelBridge.FromModel(model), 1, TestContext.Current.CancellationToken);
+            return new SteelMemberDesigner().Check(model, new ResultDesignForces(set), cancellationToken: TestContext.Current.CancellationToken).Single();
+        }
+
+        var without = Run(false);
+        Assert.Contains(without.Notes, n => n.Id == PendingChecks.UnshoredCamber);
+        var with = Run(true);
+        var fresh = with.Checks.Single(c => c.Id == "nbr8800.mista.construcao").Trail.Symbols.Single(s => s.Name == "δ_c").Value;
+        var needed = int.Parse(System.Text.RegularExpressions.Regex.Match(without.Notes.Single(n => n.Id == PendingChecks.UnshoredCamber).Message, @"pelo menos (\d+) mm").Groups[1].Value);
+        var note = Assert.Single(with.Notes, n => n.Id == "VIGA_MISTA_CONTRAFLECHA_ADOTADA");
+        Assert.True(needed <= Math.Floor(fresh * 1000));
+        Assert.Contains($"contraflecha de {needed} mm", note.Message);
+        Assert.DoesNotContain(with.Notes, n => n.Id == PendingChecks.UnshoredCamber);
+    }
 }

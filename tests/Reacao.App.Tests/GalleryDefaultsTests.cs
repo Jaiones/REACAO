@@ -31,7 +31,7 @@ public sealed class GalleryDefaultsTests : IDisposable
         vm.Wind.GenerateCommand.Execute(null);
         Assert.Equal("", vm.Wind.Error);
         await vm.RunAnalysisAsync();
-        Assert.True(vm.HasResults);
+        Assert.True(vm.HasResults, string.Join(" · ", vm.LastResults.Messages.Where(m => m.Severity == Reacao.Editor.Results.MessageSeverity.Error).Select(m => m.Code + ": " + m.Text).Append(vm.Message)));
 
         await vm.OpenMemberChecksAsync();
         var rows = vm.MemberChecks!.Rows;
@@ -65,7 +65,7 @@ public sealed class GalleryDefaultsTests : IDisposable
         vm.Wind.GenerateCommand.Execute(null);
         Assert.Equal("", vm.Wind.Error);
         await vm.RunAnalysisAsync();
-        Assert.True(vm.HasResults);
+        Assert.True(vm.HasResults, string.Join(" · ", vm.LastResults.Messages.Where(m => m.Severity == Reacao.Editor.Results.MessageSeverity.Error).Select(m => m.Code + ": " + m.Text).Append(vm.Message)));
 
         await vm.OpenMemberChecksAsync();
         var rows = vm.MemberChecks!.Rows;
@@ -92,7 +92,7 @@ public sealed class GalleryDefaultsTests : IDisposable
         vm.Wind.GenerateCommand.Execute(null);
         Assert.Equal("", vm.Wind.Error);
         await vm.RunAnalysisAsync();
-        Assert.True(vm.HasResults);
+        Assert.True(vm.HasResults, string.Join(" · ", vm.LastResults.Messages.Where(m => m.Severity == Reacao.Editor.Results.MessageSeverity.Error).Select(m => m.Code + ": " + m.Text).Append(vm.Message)));
 
         await vm.OpenMemberChecksAsync();
         var rows = vm.MemberChecks!.Rows;

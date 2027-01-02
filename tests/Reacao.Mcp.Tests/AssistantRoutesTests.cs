@@ -214,9 +214,10 @@ public sealed class AssistantRoutesTests
         // Com a flecha horizontal da viga de rolamento escalada por I_z (Catálogo, #997), a troca converge: sem "os grupos
         // ainda mudavam", e o aproveitamento da troca é o mesmo da verificação.
         Assert.DoesNotContain(sizing.Changes[0], c => c.Alvo == "observação");
-        Assert.Contains(sizing.Changes[0], c => c.Alvo.Contains("vigas de rolamento", StringComparison.Ordinal) && c.Depois.StartsWith("W 530 x 72,0", StringComparison.Ordinal));
+        // W 530 x 72,0 até o #1796, que passou a dar só à mesa superior o momento da força transversal da ponte.
+        Assert.Contains(sizing.Changes[0], c => c.Alvo.Contains("vigas de rolamento", StringComparison.Ordinal) && c.Depois.StartsWith("W 530 x 82,0", StringComparison.Ordinal));
         Assert.Contains(sizing.Changes[0], c => c.Alvo.StartsWith("grupo Column", StringComparison.Ordinal) && c.Depois.StartsWith("W 360 x 58,0", StringComparison.Ordinal));
-        var runwayIds = s.Document.Members.Values.Where(m => m.Section.Name == "W 530 x 72,0").Select(m => m.Id).ToHashSet();
+        var runwayIds = s.Document.Members.Values.Where(m => m.Section.Name == "W 530 x 82,0").Select(m => m.Id).ToHashSet();
         var path = Save(s);
         var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
         try
@@ -225,7 +226,7 @@ public sealed class AssistantRoutesTests
             Assert.Null(checks.Aviso);
             Assert.Equal(0, checks.Resumo!.NaoAtendem);
             var runwayMax = checks.Barras.Where(b => runwayIds.Contains(b.No)).Max(b => b.Aproveitamento!.Value);
-            Assert.InRange(runwayMax, 0.90, 1.0); // a troca deu 0,94
+            Assert.InRange(runwayMax, 0.90, 1.0); // a troca deu 0,99
             // Centenas de combinações da ponte: a estabilidade lista só as 40 mais críticas, a que governa primeiro.
             var stability = StabilityTools.Stability(path);
             Assert.True(stability.Total > 40, $"{stability.Total} linhas");

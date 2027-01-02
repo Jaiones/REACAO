@@ -185,6 +185,17 @@ public sealed partial class PropertiesPaneViewModel
                 v => Message(Edit(o => ribbed ? o with { Enchimento = (string)v } : o with { Produto = (string)v })), Many));
         }
 
+        if (type is SlabType.Lattice or SlabType.PrecastJoist)
+        {
+            // Pelo material: o peso sai do volume entre as nervuras. A designação gravada é a da altura mais próxima.
+            string? Material(SlabSystem s) => s.Filler is { } f && SlabCatalog.Embedded.Find(f) is FillerBlock b ? b.Material : null;
+            string Block(SlabSystemOp o, string material) => SlabCatalog.Embedded.FillerBlocks.Where(b => b.Material == material)
+                .MinBy(b => (Math.Abs(b.Height / 1000 - ((o.AlturaTotal ?? 0) - (o.Capa ?? 0))), Math.Abs(b.Width / 1000 - ((o.EntreEixo ?? 0) - (o.LarguraNervura ?? 0)))))!.Designation;
+            Fields.Add(new ChoiceField(_l["plate.slabBlock"],
+                new[] { ("", "plate.slabBlock.none"), ("ceramico", "plate.slabBlock.ceramic"), ("EPS", "plate.slabBlock.eps") }.Select(x => new Choice<object>(x.Item1, _l[x.Item2])),
+                Common(systems, s => Material(s) ?? ""), v => Message(Edit(o => o with { Enchimento = (string)v is { Length: > 0 } m ? Block(o, m) : null })), Many));
+        }
+
         string Cm(double? v) => v is { } x ? (x * 100).ToString("0.#", _l.Culture) : "";
         Func<string, string?> Length(Func<SlabSystemOp, double, SlabSystemOp> set) => text =>
             Number(text, out var cm) is { } error ? error : !(cm > 0) ? _l["properties.error.number"] : Edit(o => set(o, cm / 100));
