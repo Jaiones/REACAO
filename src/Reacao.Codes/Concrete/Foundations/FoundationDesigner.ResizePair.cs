@@ -37,13 +37,16 @@ public static partial class FoundationDesigner
         var alongA = Math.Abs(ux * cos + uy * sin) >= Math.Abs(-ux * sin + uy * cos);
         (double Along, double Across) Sides(FoundationColumn c) => alongA ? (c.Ap, c.Bp) : (c.Bp, c.Ap);
         var side = Sides(first);
+        // O retângulo equivalente do L, T ou U na direção transversal, a dos tirantes.
+        double Across(FoundationColumn c) => c.Equal is { } q ? (alongA ? q.Bp : q.Ap) : Sides(c).Across;
+        double Cross(FoundationColumn c) => c.Ends(!alongA) is var ends ? 2 * Math.Max(-ends.From, ends.To) : 0;
         var n1 = service.Max(l => l.N);
-        double gap = 0, start, end, center = 0, area;
+        double rim = 0, start, end, center = 0, area;
         if (edge)
         {
-            gap = Math.Max((alongA ? f.A : f.B) / 2 - side.Along / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY), 0);
+            rim = Math.Max((alongA ? f.A : f.B) / 2 - Math.Sqrt(f.OffsetX * f.OffsetX + f.OffsetY * f.OffsetY), OuterReach(f, first));
             area = n1 / soil;
-            (start, end) = (Math.Max(gap + side.Along + 0.10, Math.Sqrt(area / 3)), Math.Min(Math.Sqrt(1.5 * area) + 0.30, Math.Min(span, maxSide)));
+            (start, end) = (Math.Max(rim + OuterReach(f, first, inner: true) + 0.10, Math.Sqrt(area / 3)), Math.Min(Math.Sqrt(1.5 * area) + 0.30, Math.Min(span, maxSide)));
         }
         else
         {
@@ -51,12 +54,13 @@ public static partial class FoundationDesigner
             var (a, b) = (n1, loadsAt(other).Where(l => !l.Ultimate).Select(l => l.N).DefaultIfEmpty(0).Max());
             center = a + b > 0 ? Math.Clamp(b * span / (a + b), 0, span) : span / 2;
             area = Math.Max(a + b, 0) / soil;
-            var ends = (First: center + side.Along / 2, Second: span - center + Sides(f.Columns[1]).Along / 2);
+            double Far(FoundationColumn c, bool forward) => ((alongA ? ux * cos + uy * sin : uy * cos - ux * sin) > 0) == forward ? c.Ends(alongA).To : -c.Ends(alongA).From;
+            var ends = (First: center + Far(first, false), Second: span - center + Far(f.Columns[1], true));
             start = 2 * (Math.Max(ends.First, ends.Second) + 0.10);
             end = Math.Min(1.4 * start, maxSide);
         }
 
-        var across = edge ? side.Across : Math.Max(side.Across, Sides(f.Columns[1]).Across);
+        var across = edge ? Cross(first) : Math.Max(Cross(first), Cross(f.Columns[1]));
         (Foundation Footing, MemberCheckResult Check, double Volume)? best = null, last = null;
         start = Side(Up(Math.Max(start, MinimumSide)), office);
         for (var length = start; length <= Math.Max(end, start) + 1e-9; length = Side(Up(length + 0.05), office))
@@ -165,14 +169,14 @@ public static partial class FoundationDesigner
         double Lowest(double width)
         {
             var h = Math.Max(MinimumHeight, office.FootingMinHeight);
-            while (h < cover + starters - 1e-9 || h < (width - (edge ? side.Across : Math.Min(side.Across, Sides(f.Columns[1]).Across))) / 3 - 1e-9)
+            while (h < cover + starters - 1e-9 || h < (width - (edge ? Across(first) : Math.Min(Across(first), Across(f.Columns[1])))) / 3 - 1e-9)
                 h = Math.Round(h + 0.05, 6);
             return h;
         }
 
         Foundation Place(double length, double width, double h)
         {
-            var e = edge ? length / 2 - gap - side.Along / 2 : center;
+            var e = edge ? length / 2 - rim : center;
             var (a, b) = alongA ? (length, width) : (width, length);
             return f with
             {

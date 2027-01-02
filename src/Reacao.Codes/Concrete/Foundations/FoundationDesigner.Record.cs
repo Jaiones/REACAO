@@ -67,11 +67,9 @@ public static partial class FoundationDesigner
             result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "COBRIMENTO_PILAR_SOLO",
                 $"Pilar em contato com o aterro ({f.FillHeight.Value * 100:0} cm acima da fundação): nesse trecho a armadura do pilar pede cobrimento nominal de pelo menos 4,5 cm. Confira o cobrimento do pilar ou aumente a seção no trecho enterrado.",
                 Norm with { Item = "7.4.7.2 e Tabela 7.2" })] };
-        if (result.Checks.Count > 0 && f.Columns.FirstOrDefault(c => c.Equal is not null) is { } shaped)
-            result = result with { Notes = [.. result.Notes, f.Kind is FoundationKind.Footing or FoundationKind.PileCap
-                ? new(CriteriaIssueKind.Note, "PILAR_COMPOSTO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-                    $"Pilar em L, T ou U: bielas e tirantes com o retângulo de {Square(shaped, f.Kind).Ap * 100:0} × {Square(shaped, f.Kind).Bp * 100:0} cm, que dá o mesmo momento na fundação, e não com o de {shaped.Ap * 100:0} × {shaped.Bp * 100:0} cm em volta dele."), Norm with { Item = "22.6.2.2" })
-                : new(CriteriaIssueKind.Note, "PILAR_COMPOSTO_CAIXA", "Pilar em L, T ou U: a sapata foi verificada com o retângulo em volta dele, e o aço dos tirantes pode sair a menos.", Norm with { Item = "22.6.2.2" })] };
+        if (result.Checks.Count > 0)
+            result = result with { Notes = [.. result.Notes, .. f.Columns.Where(c => c.Equal is not null).Select(c => new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_COMPOSTO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"Pilar em L, T ou U no nó {c.Node}: bielas e tirantes com o retângulo de {Square(c, f.Kind).Ap * 100:0} × {Square(c, f.Kind).Bp * 100:0} cm, que dá o mesmo momento na fundação, e não com o de {c.Ap * 100:0} × {c.Bp * 100:0} cm em volta dele.{EdgeGap(c)}"), Norm with { Item = "22.6.2.2" }))] };
         // Sem altura de aterro (nula, não zero) o peso sobre a sapata é só o dela: a tensão no solo sai menor e o
         // arrancamento maior do que com o aterro que quase sempre existe. Pendência visível em vez de silêncio.
         if (f.FillHeight is null && result.Checks.Count > 0)
@@ -84,6 +82,10 @@ public static partial class FoundationDesigner
         else if (f.Columns.Count > 0)
             result = WithPedestal(f, result, pedestal, centered(f.Columns[0].Node));
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, OnBase(f, loadsAt)) : result, criteria ?? ConcreteCriteria.Default);
+
+        // Na divisa, a face do L, T ou U não fica a meio lado do nó: a folga real, para conferir com a linha da divisa.
+        string EdgeGap(FoundationColumn c) => f.Kind != FoundationKind.EdgeFooting ? "" : string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $" A borda da sapata na divisa fica a {Math.Max(AlongLever(f).Rim - OuterReach(f, c), 0) * 100:0} cm da face dele.");
     }
 
     /// <summary>N, Ha e Hb na base: na associada, a soma dos dois pilares na mesma combinação; nas outras, os do pilar.</summary>
@@ -249,8 +251,7 @@ public static partial class FoundationDesigner
         switch (f.Kind)
         {
             case FoundationKind.Footing:
-                var (reachA, reachB) = real.Equal is { } q ? (q.ReachA, q.ReachB) : (real.Ap / 2, real.Bp / 2);
-                if (Math.Abs(oa) + reachA > f.A / 2 + 1e-6 || Math.Abs(ob) + reachB > f.B / 2 + 1e-6)
+                if (!Covers(f, real, -oa, -ob))
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "O pilar sai da sapata isolada: diminua o deslocamento do centro ou aumente a sapata.")]);
                 var footing = Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic, Sloped = f.IsSloped, ColumnA = -oa, ColumnB = -ob,
                     Faces = real.Equal is null ? (real.Ap, real.Bp) : (column.Ap, column.Bp), Ramp = (f.EdgeHeight ?? f.H, real.Ap + 2 * (f.TopMargin ?? DefaultTopMargin), real.Bp + 2 * (f.TopMargin ?? DefaultTopMargin)) }, loads);
@@ -279,11 +280,16 @@ public static partial class FoundationDesigner
         var (ux, uy) = ((p2.X - p1.X) / span, (p2.Y - p1.Y) / span);
         var alongA = Math.Abs(ux * cos + uy * sin) >= Math.Abs(-ux * sin + uy * cos);
         var (length, width) = alongA ? (f.A, f.B) : (f.B, f.A);
-        var side = alongA ? column.Ap : column.Bp;
         var e = Math.Abs(f.OffsetX * ux + f.OffsetY * uy);
+        var side = alongA ? column.Ap : column.Bp;
+        // No L, T ou U o nó fica a menos de meio lado da borda: o apoio na viga alavanca, menor, não passa dela (a favor da segurança).
+        if (f.Kind == FoundationKind.EdgeFooting && real.Equal is not null)
+            side = Math.Min(side, 2 * (length / 2 - e));
         // Pilares nos eixos a e b a partir do centro da sapata: a distância transversal também dá momento.
         var (p1a, p1b) = (-oa, -ob);
         var (p2a, p2b) = (p1a + (p2.X - p1.X) * cos + (p2.Y - p1.Y) * sin, p1b - (p2.X - p1.X) * sin + (p2.Y - p1.Y) * cos);
+        if (real.Equal is not null && !Covers(f, real, p1a, p1b) || f.Kind == FoundationKind.CombinedFooting && f.Columns[1].Equal is not null && !Covers(f, f.Columns[1], p2a, p2b))
+            return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "O contorno do pilar em L, T ou U sai da sapata: aumente a folga da divisa ou os lados da sapata.")]);
         var soil = f.SoilPressure!.Value;
         // O trecho da viga alavanca fora da sapata apoia metade do peso nela.
         var weight = WeightOf(f) + Pedestal(loads) + (f.LeverBeam is { } lever ? ConcreteUnitWeight * lever.Width * lever.Height * Math.Max(span - length, 0) / 2 : 0);
@@ -585,16 +591,19 @@ public static partial class FoundationDesigner
 
     // Pilar circular como quadrado: na sapata, o de mesmo perímetro (πD/4), que é o que conta na tensão junto ao pilar e na
     // punção; no bloco, o de mesma área (D·√π/2), a da biela junto ao pilar. O D × D gravado tem 27 % a mais dos dois.
-    // Pilar em L, T ou U: o retângulo equivalente, na isolada e no bloco; na divisa e na associada, o da caixa, com a pendência.
-    // No bloco, com a área do pilar no máximo, a da biela junto a ele.
+    // Pilar em L, T ou U: o retângulo equivalente. No bloco, com a área do pilar no máximo, a da biela junto a ele.
     private static FoundationColumn Square(FoundationColumn c, FoundationKind kind) =>
-        c.Equal is { } q && kind == FoundationKind.Footing ? c with { Ap = q.Ap, Bp = q.Bp }
-        : c.Equal is { } p && kind == FoundationKind.PileCap && Math.Min(1, Math.Sqrt(p.Area / (p.Ap * p.Bp))) is var k ? c with { Ap = p.Ap * k, Bp = p.Bp * k }
+        c.Equal is { } q && kind != FoundationKind.PileCap ? c with { Ap = q.Ap, Bp = q.Bp }
+        : c.Equal is { } p && Math.Min(1, Math.Sqrt(p.Area / (p.Ap * p.Bp))) is var k ? c with { Ap = p.Ap * k, Bp = p.Bp * k }
         : !c.Round ? c
         : kind == FoundationKind.PileCap ? c with { Ap = c.Ap * Math.Sqrt(Math.PI) / 2, Bp = c.Bp * Math.Sqrt(Math.PI) / 2 }
         : c with { Ap = c.Ap * Math.PI / 4, Bp = c.Bp * Math.PI / 4 };
 
-    private static double AcrossSide(Foundation f, bool alongA) => f.Columns.Min(c => alongA ? c.Bp : c.Ap);
+    private static double AcrossSide(Foundation f, bool alongA) => f.Columns.Select(c => Square(c with { Round = false }, f.Kind)).Min(c => alongA ? c.Bp : c.Ap);
+
+    // O contorno do pilar, com o nó em (pa, pb) a partir do centro, cabe na base (1 mm de arredondamento).
+    private static bool Covers(Foundation f, FoundationColumn c, double pa, double pb) => c.Ends(true) is var a && c.Ends(false) is var b
+        && Math.Min(pa + a.From + f.A / 2, f.A / 2 - pa - a.To) >= -1e-3 && Math.Min(pb + b.From + f.B / 2, f.B / 2 - pb - b.To) >= -1e-3;
 
     /// <summary>
     /// Sapata de divisa ou associada que pode ser flexível na largura, para o aviso de arquivo antigo: sem os nós à mão, a associada segue
