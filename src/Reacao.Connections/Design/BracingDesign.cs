@@ -2520,7 +2520,7 @@ public static class BracingDesign
                 // shortcut: envoltória dos máximos de cada esforço nas duas pontas (a favor da segurança); por combinação se pesar.
                 var trail = PurlinDesign.CheckLap(lp.Section, lp.Cleat, lp.Lap, lp.EndBolts, lp.A.Material, all.Max(x => Math.Abs(x.N)), all.Max(x => Math.Abs(x.VWeb)),
                     all.Max(x => Math.Abs(x.VLat)), all.Max(x => Math.Abs(x.M)), c.Id);
-                return (all.MaxBy(x => Math.Abs(x.M)).Combination, trail, null);
+                return (all.MaxBy(x => Math.Abs(x.M)).Combination, PurlinDesign.WithWall(model, forces, c, [lp.A, lp.B], lp.Cleat, PurlinLayout.BoltHeight(lp.Section), trail), null);
             }
 
             if (PurlinTemplates.ReadSplice(model, c) is { } ps)
@@ -2549,9 +2549,10 @@ public static class BracingDesign
                     return (f.Combination, Trail: trail);
                 }).ToList();
                 var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
+                CalcStep Wall(CalcStep trail) => PurlinDesign.WithWall(model, forces, c, [.. purlins.Select(p => p.Purlin)], purlins[0].Layout, PurlinLayout.BoltHeight(purlins[0].Section), trail);
                 if (each.Count == 1)
                 {
-                    return (top.Combination.Length > 0 ? top.Combination : null, top.Trail, null);
+                    return (top.Combination.Length > 0 ? top.Combination : null, Wall(top.Trail), null);
                 }
 
                 var both = new CalcStep { Id = "ligacao.terca", Title = $"Ligação {c.Id}: {each.Count} terças na chapa de apoio" };
@@ -2561,7 +2562,7 @@ public static class BracingDesign
                     both.Add(x.Trail);
                 }
 
-                return (top.Combination.Length > 0 ? top.Combination : null, Parts.Close(both), null);
+                return (top.Combination.Length > 0 ? top.Combination : null, Wall(Parts.Close(both)), null);
             }
 
             if (PurlinTemplates.ReadFlange(model, c) is { Count: > 0 } seated)

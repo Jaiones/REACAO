@@ -1106,7 +1106,7 @@ public static class AnalysisRunner
             messages.Add(new ResultMessage(MessageSeverity.Note, "RIGIDEZ_REDUZIDA_80",
                 $"Estrutura de {(worst.Class == SwayClass.Large ? "grande" : "média")} deslocabilidade (u₂/u₁ ou B2 de {(double.IsInfinity(worst.Ratio) ? "valor não finito" : worst.Ratio.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")))} na combinação \"{worst.Combination}\"): "
                 + "as combinações últimas foram calculadas com EI e EA das barras de aço a 80 % (imperfeições iniciais de material, NBR 8800:2024, 4.10.7.1.2). Casos isolados e combinações de serviço seguem com a rigidez integral."
-                + (worst.Class == SwayClass.Large ? " Na grande deslocabilidade a norma pede ainda a não linearidade do material: enrijeça a estrutura se puder." : string.Empty), []));
+                + (worst.Class == SwayClass.Large ? " Na grande deslocabilidade este procedimento só vale a critério do responsável técnico e com o desaprumo também nas combinações com vento (4.10.7.2): confira as combinações ou enrijeça a estrutura." : string.Empty), []));
             return soft;
         }
     }

@@ -207,11 +207,11 @@ public static class GlobalStability
     /// B2 de cada andar, B2 = 1 / (1 − (1/R_s)·(Δh/h)·(ΣN_Sd/ΣH_Sd)) com R_s = 1 − 0,15·ΣN_pr/ΣN_Sd (Anexo C, C.2.3), e
     /// a classificação pela maior razão entre os deslocamentos de 2ª e 1ª ordem, aproximada pelo maior B2 (4.10.4.8).
     /// Os limites são 1,10 e 1,40, ou 1,13 e 1,55 quando os deslocamentos já incluem as imperfeições iniciais
-    /// de material, com EI e EA a 80 % (4.10.3.3 e 4.10.4.5): 1/(1 − (1 − 1/1,1)/0,8) = 1,13 e 1/(1 − (1 − 1/1,4)/0,8) = 1,55. O
+    /// de material, com EI e EA a 80 % (4.10.4.5 e 4.10.7.1.2): 1/(1 − (1 − 1/1,1)/0,8) = 1,13 e 1/(1 − (1 − 1/1,4)/0,8) = 1,55. O
     /// desaprumo (imperfeição geométrica) não muda os limites.
     /// </summary>
     /// <param name="storeys">Andares, com valores de uma combinação última.</param>
-    /// <param name="withReducedStiffness">Verdadeiro quando os deslocamentos saíram com a rigidez reduzida a 80 % (4.10.3.3).</param>
+    /// <param name="withReducedStiffness">Verdadeiro quando os deslocamentos saíram com a rigidez reduzida a 80 % (4.10.7.1.2).</param>
     public static SwayResult Sway(IReadOnlyList<StoreyDrift> storeys, bool withReducedStiffness = false)
     {
         ArgumentNullException.ThrowIfNull(storeys);

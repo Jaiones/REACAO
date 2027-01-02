@@ -432,6 +432,72 @@ public static class PurlinDesign
         return (name, n, web, lat);
     }
 
+    /// <summary>
+    /// Parede do banzo de tubo circular sob a chapa de apoio em pé, de través no banzo: chapa transversal da EN 1993-1-8:2005 (7.4.2,
+    /// tabela 7.5), N_Rd = k_p·f_y0·t₀²·(4 + 20·β²)/γ_a1 com β = b₁/d₀ ≤ 1 e d₀/t₀ ≤ 50; no plano do banzo (a cortante lateral da
+    /// terça tomba a chapa) M_ip,Rd = t₁·N_Rd, e fora dele (a normal que só uma das terças leva) M_op,Rd = 0,5·b₁·N_Rd (Tata Steel,
+    /// Design of welded joints, 2013, 5.1.6). Em cada combinação somam-se os apoios das duas terças. Sem efeito em outro apoio.
+    /// </summary>
+    // shortcut: banzo de tubo retangular fica sem esta conta; entrar com a tabela 7.13 se aparecer tesoura de tubo retangular com terça na chapa.
+    internal static CalcStep WithWall(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<Member> purlins, PurlinLayout l, double height, CalcStep trail)
+    {
+        if (model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } chord || BracingDesign.Section(chord) is not { Shape: BraceShape.CircularTube } tube)
+        {
+            return trail;
+        }
+
+        var (d0, t0, b1) = (tube.Width, tube.Thickness, Math.Min(l.Width, tube.Width));
+        var fy0 = ConnectionMaterials.Steel(chord.Material).Fy;
+        var kp = TubeJointDesign.Kp(BracingDesign.ChordCompression(model, forces, chord, c.Node, tube, BracingTemplates.Kink) / tube.Area / fy0);
+        var nRd = kp * fy0 * t0 * t0 * (4 + 20 * Math.Pow(b1 / d0, 2)) / Nbr8800.GammaA1;
+        var (ipRd, opRd) = (l.Cleat * nRd, 0.5 * b1 * nRd);
+        var (u, nSd, ip, op, combination) = (0.0, 0.0, 0.0, 0.0, "");
+        foreach (var k in forces.Combinations.Where(k => k.Ultimate))
+        {
+            var (web, lat, axial) = (0.0, 0.0, 0.0);
+            foreach (var (p, i) in purlins.Select((p, i) => (p, i)))
+            {
+                if (forces.Stations(p.Id, k.Name) is not { Count: > 0 } s)
+                {
+                    continue;
+                }
+
+                var f = p.Start.Id == c.Node ? s[0] : s[^1];
+                var webOnY = p.Section.AxisOnLocalY == SectionAxis.Y;
+                web += Math.Abs(webOnY ? f.Vy : f.Vz);
+                lat += Math.Abs(webOnY ? f.Vz : f.Vy);
+                axial += i == 0 ? f.N : -f.N;
+            }
+
+            var (mip, mop) = (lat * height, Math.Abs(axial) * height);
+            var x = web / nRd + mip / ipRd + mop / opRd;
+            if (x > u)
+            {
+                (u, nSd, ip, op, combination) = (x, web, mip, mop, k.Name);
+            }
+        }
+
+        var slender = d0 / t0;
+        u = Math.Max(u, slender > 50 ? slender / 50 : 0);
+        trail.Add(new CalcStep
+        {
+            Id = $"{Prefix}.parede-banzo",
+            Title = $"Parede do tubo sob a chapa de apoio (barra {chord.Id})",
+            Formula = "N_Rd = k_p·f_y0·t₀²·(4 + 20·β²)/γ_a1; M_ip,Rd = t₁·N_Rd; M_op,Rd = 0,5·b₁·N_Rd; N/N_Rd + M_ip/M_ip,Rd + M_op/M_op,Rd ≤ 1",
+            Symbols = new[]
+            {
+                new TrailSymbol("β", b1 / d0, "", "largura da chapa / d₀, até 1"), new TrailSymbol("d₀/t₀", slender, "", "até 50"), new TrailSymbol("k_p", kp, "", "compressão no banzo"),
+                new TrailSymbol("N", nSd, "kN", combination), new TrailSymbol("N_Rd", nRd, "kN", ""), new TrailSymbol("M_ip", ip, "kN·m", "V_lat × altura dos parafusos"),
+                new TrailSymbol("M_ip,Rd", ipRd, "kN·m", ""), new TrailSymbol("M_op", op, "kN·m", "normal não equilibrada × altura"), new TrailSymbol("M_op,Rd", opRd, "kN·m", ""),
+            },
+            Value = u,
+            Norm = new NormReference("EN 1993-1-8", "2005", "7.4.2", "Tabela 7.5"),
+            Comment = slender > 50 ? "Banzo esbelto demais para receber chapa: fora do domínio da tabela." : null,
+            Verdict = new TrailVerdict(u <= 1, u),
+        });
+        return Parts.Close(trail);
+    }
+
     /// <summary>Maior tração na ponta da terça nas combinações últimas (kN); zero quando ela só é comprimida.</summary>
     public static double Tension(IDesignForces forces, Member m, int node) =>
         SpliceForces(forces, m, node).Select(f => f.N).Append(0).Max();
