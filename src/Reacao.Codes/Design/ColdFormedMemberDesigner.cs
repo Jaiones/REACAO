@@ -149,7 +149,7 @@ internal static class ColdFormedMemberDesigner
     /// com k_v = 1,2 (borda livre); flexão composta por 9.9 nos eixos principais.
     /// </summary>
     private static void AngleFlexure(Shape shape, SectionProperties p, SteelGrade steel, MemberDesign design, double length,
-        IReadOnlyList<(string Combination, SectionForces F)> all, double? nt, double? nt0, double? nc, AddCheck add, List<CriteriaIssue> notes)
+        IReadOnlyList<(string Combination, SectionForces F)> all, double? nt, double? nt0, double? nc, Func<double, bool> end, AddCheck add, List<CriteriaIssue> notes)
     {
         var (c, s) = (Math.Abs(Math.Cos(p.PrincipalAngle)), Math.Abs(Math.Sin(p.PrincipalAngle)));
         (double M1, double M2) Principal(SectionForces f) => (Math.Abs(f.My) * c + Math.Abs(f.Mz) * s, Math.Abs(f.My) * s + Math.Abs(f.Mz) * c);
@@ -191,7 +191,7 @@ internal static class ColdFormedMemberDesigner
         foreach (var t in all)
         {
             var (q1, q2) = Principal(t.F);
-            var nRd = t.F.N == 0 ? 1.0 : t.F.N > 0 ? (t.F.X <= 1e-6 || t.F.X >= length - 1e-6 ? nt : nt0) : nc;
+            var nRd = t.F.N == 0 ? 1.0 : t.F.N > 0 ? (end(t.F.X) ? nt : nt0) : nc;
             if (nRd is null || (q1 == 0 && q2 == 0) || (t.F.N == 0 && (q1 == 0 || q2 == 0)))
                 continue;
             var step = q1 > 0
@@ -224,8 +224,13 @@ internal static class ColdFormedMemberDesigner
         double? netRatio = null,
         double? netCt = null,
         string? netSource = null,
-        bool upsideDown = false)
+        bool upsideDown = false,
+        (bool Start, bool End)? connected = null)
     {
+        // Na flexo-tração (9.9), a área líquida da ligação (A_n) vale nas seções das pontas com ligação; fora dela, sem
+        // furos, A_n0 = A (9.6.2), e o N_t,Rd é o da seção bruta. O x é o da barra, também quando ela é um trecho da peça:
+        // o nó do meio da terça, onde só passa a corrente, não é ponta.
+        bool End(double x) => x <= 1e-6 ? connected?.Start ?? true : x >= (memberLength ?? length) - 1e-6 && (connected?.End ?? true);
         (string C, SectionForces F) Max(Func<SectionForces, double> pick) => all.MaxBy(t => pick(t.F));
         var (bw, bf, d, t) = (shape.Bw, shape.Bf, shape.D, shape.T);
         var section = shape.Section;
@@ -319,7 +324,7 @@ internal static class ColdFormedMemberDesigner
                 if (section.Symmetry != SectionSymmetry.MonoX || p.W1 is null || p.W2 is null)
                     notes.Add(new(CriteriaIssueKind.Error, "NBR14762_CANTONEIRA_FLEXAO", $"Flexão e cortante na {shape.Name} de abas desiguais ainda não verificados pela fachada (só força axial).", Nbr14762.Ref("9.8")));
                 else
-                    AngleFlexure(shape, p, steel, design, length, all, nt, nt0, nc, add, notes);
+                    AngleFlexure(shape, p, steel, design, length, all, nt, nt0, nc, End, add, notes);
             }
 
             return;
@@ -541,9 +546,6 @@ internal static class ColdFormedMemberDesigner
         double? worstMv = null, worstNm = null;
         (string C, SectionForces F) atMv = (string.Empty, default!), atNm = (string.Empty, default!);
         CalcStep MomentShear(SectionForces f) => Nbr14762Members.MomentShear(Math.Abs(f.My), (f.My >= 0 ? m0Pos : m0Neg)!.Value, Math.Abs(f.Vz), vRd!.Value);
-        // Na flexo-tração (9.9), a área líquida da ligação (A_n) vale nas seções das pontas; fora da região da ligação, sem
-        // furos, A_n0 = A (9.6.2), e o N_t,Rd é o da seção bruta.
-        bool End(double x) => x <= 1e-6 || x >= length - 1e-6;
         double? AxialRd(SectionForces f) => f.N == 0 ? 1.0 : f.N > 0 ? (End(f.X) ? nt : nt0) : nc;
         double? MajorRd(double my) => my == 0 ? 1.0 : MxRd(my);
         foreach (var (c, f) in all)

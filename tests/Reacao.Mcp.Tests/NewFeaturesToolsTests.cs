@@ -269,6 +269,7 @@ public sealed class FixesTests
             Assert.Equal("sapata isolada", footing.Secao);
             Assert.Contains($"\"tipo\":\"dimensionar_sapatas\",\"solo\":50,\"fck\":25,\"nos\":[{foot}]", footing.Proposta);
             Assert.Equal(0, r.GruposFora);
+            Assert.All(group.Posicoes, p => Assert.Matches(@"^\d+: \(.+\) → \(.+\)$", p));
         }
         finally
         {

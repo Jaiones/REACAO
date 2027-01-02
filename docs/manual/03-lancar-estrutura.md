@@ -66,6 +66,7 @@ laje; a altura fica de fora, com aviso, para a laje não virar mesa da viga.
 - **Modelo > Seleção**: Tudo (Ctrl+A), Inverter, Mesma seção, Limpar (Esc).
 - Com várias barras selecionadas, o painel Propriedades edita todas de uma vez; campos com valores diferentes mostram "vários".
 - **Modelo > Editar**: Mover, Copiar, Espelhar, Matriz, Medir e Excluir (Delete).
+- **Alinhar vigas** acha as vigas de concreto que seguem uma da outra com um desvio pequeno em planta, mostra o antes e o depois e deixa a linha reta, para as barras passarem de um vão ao outro. Nós e pilares não saem do lugar.
 - **Unir em peça** junta barras alinhadas numa peça verificada inteira (flambagem e Lb). Barras unidas aparecem em negrito.
 - **Agrupar** liga barras: mudar a seção, o material, as liberações ou o tipo de uma muda as do grupo.
 - **Madeira**: numa barra de madeira, o painel Propriedades mostra a peça composta (lâminas, tipo e ligação entre

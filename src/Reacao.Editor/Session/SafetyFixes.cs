@@ -1,8 +1,10 @@
+using System.Reflection;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Design;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
+using Reacao.Core.Preprocessing;
 
 namespace Reacao.Editor.Session;
 
@@ -14,15 +16,22 @@ namespace Reacao.Editor.Session;
 /// <remarks>Cada correção leva o formato do arquivo no dia em que entrou no main. Arquivo de formato menor foi gravado antes
 /// dela com certeza. No mesmo formato não dá para saber (o formato só muda com o arquivo): vai num aviso mais brando
 /// ("pode ter sido gravado antes"). Desde o formato 50 o arquivo grava o nível (Core.Model.SafetyFixLevel; abrir e
-/// salvar não o sobe): o nível N quer dizer "tem as N primeiras correções desta lista". Ao pôr uma correção aqui, suba
-/// SafetyFixLevel.Current junto.</remarks>
-public static class SafetyFixes
+/// salvar não o sobe): o nível N quer dizer "tem as N primeiras correções desta lista".
+/// A lista numerada está fechada: correção nova é um arquivo em Session/Correcoes, com o nome Correcao + PR (e uma letra se o
+/// PR tem mais de uma), como o LEIAME de lá mostra. Assim dois PRs não disputam o mesmo número (ADR 0291).</remarks>
+public static partial class SafetyFixes
 {
     /// <summary>Uma correção: PR, formato do arquivo quando entrou, os elementos do modelo que ela toca e o que refazer.</summary>
     public sealed record Fix(int Pr, int Format, Func<StructuralModel, IEnumerable<EntityRef>> Targets, string Redo)
     {
-        /// <summary>Posição na lista (ordem de entrada na lista).</summary>
+        /// <summary>Posição na lista numerada; 0 nas que têm arquivo próprio.</summary>
         public int Level { get; init; }
+
+        /// <summary>Nome: o número na lista numerada ou o do arquivo próprio, sem "Correcao".</summary>
+        public string Name { get; init; } = "";
+
+        /// <summary>O projeto já foi conferido com esta correção.</summary>
+        public bool In(SafetyFixLevel saved) => Level > 0 ? Level <= saved.Level : saved.LaterNames.Contains(Name);
 
         /// <summary>O modelo tem algo que a correção toca.</summary>
         public bool Applies(StructuralModel model) => Targets(model).Any();
@@ -282,7 +291,50 @@ public static class SafetyFixes
         new(1730, 67, DeepBeams, "vigas-parede com torção: verifique de novo (as bielas não somavam a compressão da torção, NBR 6118:2023, 17.7.2.2, e a viga saía como atendida)"),
         new(1785, 67, ConstrainedSupports, "apoios em nó ligado a corpo rígido, diafragma ou igualdade de graus: calcule e verifique de novo as fundações e o que usa a reação (a força que os nós dependentes passam ao nó apoiado ficava fora da reação, sem aviso: num pórtico com 14 kN horizontais, a soma das reações dava 5,8 kN)"),
         new(1778, 67, m => m.Members.Where(x => IsConcrete(x.Material) && m.EffectiveDesign(x).Role == MemberRole.Column && x.Section.Area < 0.036 - 1e-9).Select(x => new EntityRef(EntityKind.Member, x.Id)), "pilares de concreto com menos de 360 cm² de seção: aumente a seção e verifique de novo (a área mínima da NBR 6118:2023, 13.2.3, não era cobrada, e um pilar de 14 × 20 cm passava)"),
-    }.Select((f, i) => f with { Level = i + 1 }).ToArray();
+        new(1772, 67, m => m.Connections.Count == 0 ? [] : m.Members.Where(x => m.Pieces.Any(p => p.Members.Count > 1 && p.Members.Contains(x.Id)) && Reacao.Connections.Design.PurlinDesign.Section(x) is not null).Select(x => new EntityRef(EntityKind.Member, x.Id)), "barras de perfil formado a frio em peça de mais de um trecho, com ligação na ponta: verifique de novo (na flexo-tração, a ponta ligada do trecho levava a seção bruta, sem os furos nem o C_t, quando o trecho é mais curto que a peça)"),
+        new(1772, 67, m => m.Connections.OfType<GenericConnection>().Where(c => c.Template == nameof(Reacao.Connections.Model.BracingTemplates.TubeJoint) && m.Members.FirstOrDefault(x => x.Id == c.SupportingMember) is { } chord && Reacao.Connections.Design.BracingDesign.Section(chord) is { Shape: Reacao.Connections.Design.BraceShape.RectangularTube }).Select(c => new EntityRef(EntityKind.Node, c.Node)).Distinct(), "nós soldados K, N e X de tubo retangular: verifique de novo (faltavam a normal do banzo no afastamento, com a cortante que ele leva de uma diagonal à outra, e o cisalhamento do banzo entre os pés do nó X; EN 1993-1-8, tabelas 7.10 e 7.11)"),
+        new(1746, 67, m => m.Plates.Where(p => p.Kind == PlateKind.Slab && IsConcrete(p.Material) && (p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist } || p.System is null or { Type: SlabType.Solid } && (p.MeshSize > 0.5 || p.Thickness < 0.19 - 1e-9 && Results.SlabChecks.HangsFromSlab(m, p)))).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes nervuradas e de vigotas: refaça as barras (o comprimento das de cima não seguia o diagrama de momentos: em duas direções parava a 1/4 do vão junto a um pilar, com a zona negativa indo até 4 m, e na nervura contínua de uma direção, a 1/4 do menor lado da laje; nas de uma e duas direções e na barra adicional da vigota, a barra de baixo passava só 4 cm do eixo da viga de borda, sem gancho quando a reta não ancora) e verifique de novo as que têm abertura (a nervura cortada sem viga na borda passava sem aviso); lajes maciças com malha acima de 0,5 m: verifique de novo (a cortante era lida no centro da casca, e não a d do apoio: numa laje de 4 m com malha de 1 m, 20 % menor); sacadas maciças com menos de 19 cm presas noutra laje ou numa parede, sem viga na raiz: verifique de novo e refaça as barras (os esforços não levavam o γn de até 1,45 da NBR 6118:2023, 13.2.4.1, e a espessura abaixo de 10 cm passava sem aviso)"),
+        new(1770, 67, IsolatedOneSlope, "coberturas isoladas de uma água com vento gerado: gere o vento de novo e verifique as terças e as vigas (a variação do coeficiente de barlavento a sotavento, NBR 6123:2023, 7.2.1, Tabela 24, virava a média do pano, e a terça do beiral ficava com menos carga que a da tabela)"),
+        new(1797, 67, Sheds, "coberturas em shed com vento gerado: gere o vento de novo e verifique (com o vento pelas costas das faces verticais, a água de barlavento passa de −0,20 para −0,65 e a do último tramo de −0,10 para −0,30, pelo túnel virtual)"),
+        new(1806, 67, PanelsInsideSlabs, "panos de carga inteiros sobre uma laje, como a base de uma caixa d'água: calcule e verifique de novo a laje e as vigas (a força dependia da malha e podia ficar até 40 % abaixo de carga × área)"),
+        new(1798, 67, m => m.Plates.Where(p => p.System is { Type: SlabType.Lattice or SlabType.PrecastJoist }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes treliçadas e de vigota: escolha o enchimento nas propriedades e verifique de novo a laje e as vigas que a recebem (o peso da lajota não entrava no peso próprio, de 0,5 a 0,9 kN/m² em casa; quem já o lançou como carga deve tirá-lo); a flecha também saía de 8 a 13 % menor"),
+        new(1805, 67, m => m.Foundations.Where(f => f.Kind == FoundationKind.PileCap && f.Columns.Count > 0).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "blocos sobre estacas: verifique de novo (a ancoragem dos tirantes na estaca, NBR 6118:2023, 22.7.4.1.1, não era conferida, e o bloco flexível, 22.7.1, e a estaca fora do contorno do bloco passavam sem aviso)"),
+        new(1792, 67, m => JoistEdgeShare.Of(m).Select(s => s.Member).Distinct().Select(id => new EntityRef(EntityKind.Member, id)), "vigas em volta de lajes com vigotas biapoiadas: verifique de novo as vigas, os pilares e as fundações, refaça as barras e tire a faixa de laje que tiver somado à mão (o cálculo passa a levar às vigas paralelas às vigotas a parte da carga que a capa dá a elas, e tira o mesmo total das vigas de apoio; antes isso era só uma nota)"),
+        new(1765, 64, WarpedHeatedShells, "cascas empenadas (quatro nós fora de um plano) com temperatura: calcule e verifique de novo (a carga térmica ficava no plano médio sem o momento do desvio e não se equilibrava: numa placa livre de 2 × 2 m com 0,4 m de desnível e 30 °C, a quina subia 12,7 mm no lugar de 0,12 mm; a retração das etapas construtivas tinha o mesmo erro)"),
+        new(1796, 67, m => m.Members.Where(x => Is(x.Material, MaterialKind.Steel) && m.EffectiveDesignOptions(x).ContainsKey(Reacao.Codes.Design.DeflectionKeys.HorizontalRatio)).Select(x => new EntityRef(EntityKind.Member, x.Id)), "vigas de rolamento: verifique de novo (a força transversal da ponte age no topo do trilho e o modelo não tem essa torção; o momento em y ia para a seção inteira, e agora só a mesa superior o leva: a viga da galeria passou de 96 % a 103 % e foi trocada)"),
+        new(1796, 67, m => m.Members.Where(x => Is(x.Material, MaterialKind.Timber) && x.Material.Fck is > 0 and var f && Reacao.Codes.Timber.TimberMemberDesigner.ClassOf(x.Material with { Fck = null }) is { } c && f < c.Fc0k - 1).Select(x => new EntityRef(EntityKind.Member, x.Id)), "barras de madeira com f_c0,k no material abaixo do da classe: verifique de novo (a cortante, a flambagem e a flecha usavam f_v0,k, E_0 e G da classe; agora caem com o f_c0,k, NBR 7190-1:2022)"),
+    }.Select((f, i) => f with { Level = i + 1, Name = $"{i + 1}" }).Concat(Later()).ToArray();
+
+    // As de arquivo próprio, pela ordem dos PRs.
+    private static IEnumerable<Fix> Later() => typeof(SafetyFixes).GetProperties(BindingFlags.NonPublic | BindingFlags.Static)
+        .Where(p => p.PropertyType == typeof(Fix)).Select(p => (Fix)p.GetValue(null)! with { Name = p.Name["Correcao".Length..] })
+        .OrderBy(f => f.Pr).ThenBy(f => f.Name, StringComparer.Ordinal);
+    // Cobertura isolada de uma água: a descrição do caso gerado cita a Tabela 24.
+    private static IEnumerable<EntityRef> IsolatedOneSlope(StructuralModel m) => m.LoadCases
+        .Where(c => c.Description is { } d && d.Contains("cobertura isolada", StringComparison.Ordinal) && d.Contains("(Tabela 24)", StringComparison.Ordinal))
+        .SelectMany(c => c.PanelLoads).Select(l => new EntityRef(EntityKind.Panel, l.Panel)).Distinct();
+
+    // Shed: águas paralelas em planos diferentes, todas caindo para o mesmo lado.
+    private static IEnumerable<EntityRef> Sheds(StructuralModel m)
+    {
+        if (m.Wind is null)
+            return [];
+        var slopes = m.LoadPanels.Select(p => (p.Id, At: p.Outline[0], N: PlaneGeometry.Normal(p.Outline))).Select(p => p with { N = p.N.Z < 0 ? p.N * -1 : p.N })
+            .Where(p => p.N.Z is > 0.1 and < 0.9999).ToList();
+        return slopes.Count > 1 && slopes.All(p => Vector3.Dot(p.N, slopes[0].N) > 0.999) && slopes.Any(p => Math.Abs(Vector3.Dot(p.At - slopes[0].At, p.N)) > 0.05)
+            ? slopes.Select(p => new EntityRef(EntityKind.Panel, p.Id)) : [];
+    }
+
+    // Pano com carga no plano de uma laje e dentro da caixa do contorno dela.
+    private static IEnumerable<EntityRef> PanelsInsideSlabs(StructuralModel m)
+    {
+        var loaded = m.LoadCases.SelectMany(c => c.PanelLoads).Select(l => l.Panel).ToHashSet();
+        return m.LoadPanels.Where(p => loaded.Contains(p.Id) && m.Plates.Any(s => s.Outline.Count >= 3 && PlaneGeometry.Normal(s.Outline) is var n
+            && p.Outline.All(q => Math.Abs(Vector3.Dot(q - s.Outline[0], n)) < 0.01 && Within(q.X, s.Outline.Select(o => o.X)) && Within(q.Y, s.Outline.Select(o => o.Y)) && Within(q.Z, s.Outline.Select(o => o.Z)))))
+            .Select(p => new EntityRef(EntityKind.Panel, p.Id));
+        static bool Within(double v, IEnumerable<double> side) => v >= side.Min() - 0.01 && v <= side.Max() + 0.01;
+    }
+
     // Nó apoiado que é parte de uma restrição (corpo rígido, diafragma ou igualdade de graus).
     private static IEnumerable<EntityRef> ConstrainedSupports(StructuralModel m)
     {
@@ -290,6 +342,21 @@ public static class SafetyFixes
         return m.Supports.Where(s => linked.Contains(s.Node.Id)).Select(s => new EntityRef(EntityKind.Node, s.Node.Id)).Distinct();
     }
 
+    // Cascas com temperatura e o quarto nó fora do plano dos outros três (o elemento empenado).
+    private static IEnumerable<EntityRef> WarpedHeatedShells(StructuralModel m) =>
+        m.LoadCases.SelectMany(c => c.ShellTemperatures).Select(t => t.Shell).Distinct()
+            .Where(s => s.Nodes.Count == 4 && Warp(s) > 1e-6 * Math.Max(1e-9, (V(s.Nodes[0]) - V(s.Nodes[2])).Length))
+            .Select(s => new EntityRef(EntityKind.Shell, s.Id));
+
+    private static Vector3 V(Node n) => new(n.X, n.Y, n.Z);
+
+    private static double Warp(ShellElement s)
+    {
+        var (a, b, c, d) = (V(s.Nodes[0]), V(s.Nodes[1]), V(s.Nodes[2]), V(s.Nodes[3]));
+        var normal = Vector3.Cross(c - a, d - b);
+        var length = normal.Length;
+        return length == 0 ? 0 : Math.Abs(Vector3.Dot(b - a, normal)) / length;
+    }
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
     private static readonly HashSet<string> Library = ["Tee", "SeatedAngle", "StiffenedSeat", "SeatTee", "MomentFlangePlates", "MomentFlangeTees", "HaunchedKnee", "ApexHaunch", "Gusset", "Brace"];
@@ -506,10 +573,10 @@ public static class SafetyFixes
     private static bool TypedLengths(MemberDesign d) => d.BucklingY?.Length is not null || d.BucklingZ?.Length is not null
         || new[] { d.LateralBuckling?.Top, d.LateralBuckling?.Bottom }.Any(f => f?.UnbracedLength is not null || f?.BracePositions is { Count: > 0 });
 
-    /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as correções acima dele;
+    /// <summary>O que refazer, filtrado pelo que o modelo tem. Com o nível gravado (formato 50), as que o projeto não tem;
     /// sem ele, as que entraram num formato posterior ao do arquivo (gravado antes delas com certeza).</summary>
     public static IReadOnlyList<Fix> Missing(int fileFormat, StructuralModel model) =>
-        All.Where(f => (model.SavedFixLevel is { } level ? f.Level > level : fileFormat < f.Format) && f.Applies(model)).ToList();
+        All.Where(f => (model.SavedFixLevel is { } saved ? !f.In(saved) : fileFormat < f.Format) && f.Applies(model)).ToList();
 
     /// <summary>Sem o nível gravado, as correções do mesmo formato do arquivo: ele pode ter sido gravado antes ou depois
     /// delas (aviso mais brando). Arquivo antigo aberto e salvo no formato 50 continua sem nível: aí todas ficam em dúvida.</summary>

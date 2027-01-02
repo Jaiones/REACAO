@@ -778,6 +778,51 @@ public class ShellFeatureTests
         }
     }
 
+    /// <summary>
+    /// Placa empenada livre (z = 0,1·x·y, quatro quadriláteros), aquecida por igual e retraída: dilatação livre, cada nó
+    /// desloca α·ΔT (ou a deformação livre) vezes a sua distância ao nó preso, também na vertical (deformação homogênea), a menos
+    /// de 3% do maior deslocamento (o plano médio do elemento empenado não é exato).
+    /// O elemento empenado leva a carga à projeção do nó no plano médio; sem o momento do desvio, a quina subia 12,7 mm em
+    /// vez de 0,12 mm (relato da ponte com o OpenSees, que dá 0,12).
+    /// </summary>
+    [Theory]
+    [InlineData(30.0, 0.0)]
+    [InlineData(0.0, -4e-4)]
+    public void Placa_empenada_livre_dilata_sem_tensao(double dt, double shrinkage)
+    {
+        const double alpha = 1e-5;
+        var model = new StructuralModel();
+        var material = Iso(30e6, 0.2, 0, alpha);
+        var nodes = new Node[3, 3];
+        var id = 0;
+        for (var i = 0; i < 3; i++)
+            for (var j = 0; j < 3; j++)
+                nodes[i, j] = model.AddNode(++id, i, j, 0.1 * i * j);
+        var lc = new LoadCase("ΔT");
+        var shells = new List<ShellElement>();
+        for (var i = 0; i < 2; i++)
+            for (var j = 0; j < 2; j++)
+            {
+                var shell = model.AddShell(new ShellElement(shells.Count + 1, nodes[i, j], nodes[i + 1, j], nodes[i + 1, j + 1], nodes[i, j + 1], 0.2, material));
+                shells.Add(shell);
+                if (dt != 0)
+                    lc.Add(new ShellTemperature(shell, dt));
+            }
+
+        model.AddSupport(Support.Fixed(nodes[0, 0]));
+        var r = LinearStaticAnalysis.RunOnce(model, lc,
+            new LinearStaticAnalysis.SolveOptions { ShellFreeStrain = shrinkage == 0 ? null : shells.ToDictionary(x => x.Id, _ => shrinkage) }, out _);
+        var strain = alpha * dt + shrinkage;
+        var largest = Math.Abs(strain) * Math.Sqrt(2 * 2 + 2 * 2 + 0.4 * 0.4);
+        foreach (var n in nodes)
+        {
+            var d = r.Displacement(n.Id);
+            Near(strain * n.X, d.Ux, absolute: 0.03 * largest);
+            Near(strain * n.Y, d.Uy, absolute: 0.03 * largest);
+            Near(strain * n.Z, d.Uz, absolute: 0.03 * largest);
+        }
+    }
+
     // ---------------------------------------------------------------- rigidez de membrana na análise modal
 
     /// <summary>

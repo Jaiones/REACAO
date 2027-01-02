@@ -47,6 +47,12 @@ public static class ConnectionLibrary
                 continue;
             }
 
+            if (ConnectionChecks.TooWide(model, c) is not null)
+            {
+                options.Add(new(kind, false, "não cabe entre as mesas do pilar", null, c));
+                continue;
+            }
+
             if (shear is not { } v)
             {
                 options.Add(new(kind, true, null, null, c));

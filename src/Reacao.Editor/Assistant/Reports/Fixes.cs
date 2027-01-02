@@ -39,6 +39,7 @@ public static partial class AssistantReports
             .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(r => r.Aproveitamento ?? 0)).ToList();
         var fixes = groups.Take(Math.Max(1, grupos)).AsParallel().AsOrdered().WithCancellation(Cancel.Value)
             .Select(g => FixGroup(document, forces, g.Key.Titulo, g.Key.Item, g.Key.Secao, [.. g])).ToList();
+        fixes = [.. fixes.Select(f => f with { Posicoes = [.. f.Barras.Select(id => Where(document.Members[id]))] })];
         fixes.AddRange(footings);
         var operations = fixes.Where(f => f.Proposta is not null).Select(f => f.Proposta!).ToList();
         var outside = groups.Count - Math.Min(groups.Count, Math.Max(1, grupos)) + footingGroups - footings.Count;
@@ -64,7 +65,11 @@ public static partial class AssistantReports
         // apoio de viga: quando ela não reproduz a reprovação de agora, cada seção vai à verificação inteira (DesignNow).
         var quick = !concrete || new ConcreteMemberDesigner().Check(ModelOf(document), forces, ids).Any(r => r.Status == CheckStatus.Fails && r.Governing?.Title == cause);
         List<MemberCheckResult> Verify(Core.Model.StructuralModel model, ResultDesignForces f) =>
-            concrete && quick ? [.. new ConcreteMemberDesigner().Check(model, f, ids)] : DesignNow(model, f, ids).Results;
+            !concrete ? DesignNow(model, f, ids).Results
+            : quick ? [.. new ConcreteMemberDesigner().Check(model, f, ids)]
+            // o detalhamento só das vigas do grupo e das que tocam os nós delas (o do modelo inteiro levava 60 s por seção)
+            : [.. ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, f, ids), model, f,
+                ids.Where(id => model.EffectiveDesign(model.GetMember(id)).Role != Core.Model.MemberRole.Column).SelectMany(id => ConcreteMemberDesigner.SpacingIssues(model, f, id)), clashes: false)];
         // Ancoragem no apoio: o que falta é apoio, não viga. Primeiro as vigas que recebem o grupo nessa ponta, 2 cm mais largas
         // de cada vez (no Beachlife as frentes alargaram de 14 para 16 cm as seis vigas de apoio); a altura da própria viga
         // fica como alternativa.
@@ -181,18 +186,21 @@ public static partial class AssistantReports
         var list = groups.Take(max).Select(g =>
         {
             var ids = g.Select(x => x.Check.Foundation.Id).Distinct().Order().ToList();
+            var places = g.Select(x => document.Nodes.TryGetValue(x.Check.Node, out var n) ? FormattableString.Invariant($"{x.Check.Foundation.Id}: nó {n.Id} ({n.X:0.##}; {n.Y:0.##}; {n.Z:0.##})") : $"{x.Check.Foundation.Id}: nó {x.Check.Node}").Distinct().ToList();
             var worst = Math.Round(g.Max(x => x.Row.Aproveitamento ?? 0), 3);
             if (g.Key.Kind != "sapata isolada" || g.Key.SoilPressure is not { } soil)
                 return new FixInfo(g.Key.Titulo, g.Key.Item, g.Key.Kind, ids, worst, null, null,
-                    "Mude pela janela de Fundações ou pela proposta fundacao, com as medidas que o usuário escolher; só a sapata isolada tem busca automática.") { Elemento = "fundação" };
+                    "Mude pela janela de Fundações ou pela proposta fundacao, com as medidas que o usuário escolher; só a sapata isolada tem busca automática.") { Elemento = "fundação", Posicoes = places };
             var nodes = g.Select(x => x.Check.Node).Distinct().Order();
             var fill = g.Key.FillHeight is { } h ? FormattableString.Invariant($",\"aterro\":{h}") : "";
             return new FixInfo(g.Key.Titulo, g.Key.Item, g.Key.Kind, ids, worst, "sapata redimensionada",
                 FormattableString.Invariant($$"""{"tipo":"dimensionar_sapatas","solo":{{soil}},"fck":{{g.Key.Fck / 1000}}{{fill}},"nos":[{{string.Join(",", nodes)}}]}"""),
-                "A sapata mais econômica que atende com as reações de agora (Otimizar as sapatas), com o solo e o fck gravados nela; a diferença do cartão mostra as medidas novas.") { Elemento = "fundação" };
+                "A sapata mais econômica que atende com as reações de agora (Otimizar as sapatas), com o solo e o fck gravados nela; a diferença do cartão mostra as medidas novas.") { Elemento = "fundação", Posicoes = places };
         }).ToList();
         return (list, groups.Count);
     }
+
+    private static string Where(Core.Model.Member m) => FormattableString.Invariant($"{m.Id}: ({m.Start.X:0.##}; {m.Start.Y:0.##}; {m.Start.Z:0.##}) → ({m.End.X:0.##}; {m.End.Y:0.##}; {m.End.Z:0.##})");
 
     private const string SupportLabel = "vigas de apoio mais largas";
 
@@ -265,4 +273,7 @@ public sealed record FixInfo(string Causa, string Item, string Secao, IReadOnlyL
 {
     /// <summary>barra ou fundação; na fundação, Barras são os números das fundações e Secao o tipo.</summary>
     public string Elemento { get; init; } = "barra";
+
+    /// <summary>Onde está cada peça, "número: (x; y; z) → (x; y; z)" em m (a fundação pelo nó do pilar): os números mudam entre arquivos.</summary>
+    public IReadOnlyList<string> Posicoes { get; init; } = [];
 }

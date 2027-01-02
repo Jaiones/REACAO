@@ -224,7 +224,7 @@ public static class CriteriaFields
             ?
             [
                 new(DeflectionKeys.HorizontalRatio, new("Flecha horizontal: n de L/n", "Horizontal deflection: n of L/n", null), CriteriaFieldKind.Number, string.Empty, null,
-                    new("Viga de rolamento: separa a flecha em vertical (eixo local z, contra o limite total) e horizontal (eixo local y, contra L/n; 500 na Tabela B.1, 750 no regime severo). Vazio: só a flecha total.",
+                    new("Viga de rolamento: separa a flecha em vertical (eixo local z, contra o limite total) e horizontal (eixo local y, contra L/n; 500 na Tabela B.1, 750 no regime severo), e o momento em y do perfil I fica só com a mesa superior (força transversal no topo do trilho). Vazio: só a flecha total.",
                         "Crane runway beam: splits the deflection into vertical (local z, against the total limit) and horizontal (local y, against L/n; 500 in Table B.1, 750 for severe service). Empty: total deflection only.", Nbr8800.Ref("Anexo B", "Tabela B.1"))),
                 new(CompositeColumnKeys.Fck, new("Pilar misto: f_ck do concreto (MPa)", "Composite column: concrete f_ck (MPa)", null), CriteriaFieldKind.Number, "MPa", null,
                     new("Tubo de aço preenchido sem armadura ou perfil I revestido (Anexo M, modelo de cálculo I). Vazio: perfil de aço só.",

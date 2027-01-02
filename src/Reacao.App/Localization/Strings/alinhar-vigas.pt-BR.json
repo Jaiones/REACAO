@@ -1,0 +1,16 @@
+{
+  "cmd.model.alignBeams": "Alinhar vigas",
+  "tip.model.alignBeams": "Vigas de concreto que seguem uma da outra com um desvio pequeno em planta: mostra o antes e o depois e deixa a linha reta, para as barras passarem de um vão ao outro.",
+  "alignBeams.title": "Alinhar vigas",
+  "alignBeams.intro": "Vigas de concreto da mesma largura que seguem uma da outra com até 3° de desvio em planta. Para o detalhamento elas são linhas separadas, cada uma com gancho no apoio. Alinhar muda só o afastamento das pontas das vigas: os nós, os pilares e as outras peças ficam onde estão. Dá para desfazer num passo, e é preciso calcular de novo.",
+  "alignBeams.legend": "Tracejado: como está. Cheio: como fica. O desvio sai aumentado no desenho.",
+  "alignBeams.line": "Vigas {0}",
+  "alignBeams.move": "Viga {0}, no nó {1}: anda {2} cm",
+  "alignBeams.node": "nó {0}",
+  "alignBeams.show": "Selecionar no modelo",
+  "alignBeams.apply": "Alinhar as marcadas",
+  "alignBeams.choose": "Marque ao menos uma linha de vigas.",
+  "alignBeams.none": "Nenhuma viga quase alinhada no modelo.",
+  "alignBeams.done": "{0} linha(s) de vigas alinhada(s). Calcule de novo.",
+  "edit.alignBeams": "alinhamento de {0} viga(s)"
+}
