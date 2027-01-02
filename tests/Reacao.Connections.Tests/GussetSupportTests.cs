@@ -92,6 +92,18 @@ public class GussetSupportTests
         var plain = BracingDesign.Check(s, l, g, tube.Material, 80, 0, 1).All().Single(x => x.Title == "Solda do tubo na cartela, por cordão");
         var weld = trail.All().Single(x => x.Title == "Solda do tubo na cartela, por cordão");
         Assert.Equal(expected / 20, weld.Verdict!.Utilization / plain.Verdict!.Utilization, 6);
+
+        // Cartela de 0,2 × 9,5 mm e tubo sem os dois rasgos de 11,5 mm com o mesmo momento; a solda do apoio, a u = 0,1 m, com
+        // √(N² + V²)/2 + 3·(M + V·u)/L.
+        var steps = trail.All().ToList();
+        double Value(string id) => steps.Single(x => x.Id.EndsWith(id, StringComparison.Ordinal)).Value;
+        Assert.Equal(80 / (0.15 * 0.0095 * 250e3 / 1.10) + mc / (0.0095 * 0.2 * 0.2 / 6 * 250e3 / 1.10), Value(".plano-cartela"), 6);
+        var (r, t) = ((s.Width - s.Thickness) / 2, s.Thickness);
+        var w = (Math.PI * r * r * r * t - 2 * 0.0115 * t * r * r) / (s.Width / 2);
+        Assert.Equal(80 / ((s.Area - 2 * 0.0115 * t) * 250e3 / 1.10) + mc / (w * 250e3 / 1.10), Value(".plano-tubo"), 6);
+        var support = steps.Single(x => x.Title.StartsWith("Solda da cartela no apoio", StringComparison.Ordinal)).Verdict!.Utilization;
+        var bare = BracingDesign.Check(s, l, g, tube.Material, 80, 0, 1).All().Single(x => x.Title.StartsWith("Solda da cartela no apoio", StringComparison.Ordinal)).Verdict!.Utilization;
+        Assert.Equal((Math.Sqrt(80 * 80 + 16) / 2 + 3 * (1.5 + 4 * 0.1) / 0.3) / 40, support / bare, 6);
     }
 
     /// <summary>

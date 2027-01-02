@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Core.Meshing;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
@@ -179,8 +180,16 @@ public static class PlateEdits
     public static EditCommand SetSoilModulus(IReadOnlyCollection<int> ids, double? modulus) =>
         SetSoil(ids, p => p with { FoundationModulus = modulus, SoilPressure = modulus is null ? null : p.SoilPressure });
 
-    /// <summary>Radier: tensão admissível do solo sob as lajes (kN/m²); nulo = não informada.</summary>
-    public static EditCommand SetSoilPressure(IReadOnlyCollection<int> ids, double? pressure) => SetSoil(ids, p => p with { SoilPressure = pressure });
+    /// <summary>
+    /// Radier: tensão admissível do solo sob as lajes (kN/m²); nulo = não informada. Na laje ainda sem coeficiente de reação, ou com
+    /// <paramref name="newModulus"/>, ele sai da tabela pela tensão (<see cref="SoilSubgrade"/>).
+    /// </summary>
+    public static EditCommand SetSoilPressure(IReadOnlyCollection<int> ids, double? pressure, bool newModulus = false) => SetSoil(ids, p => p with
+    {
+        SoilPressure = pressure,
+        FoundationModulus = pressure is not { } q || (p.FoundationModulus is not null && !newModulus) ? p.FoundationModulus
+            : SoilSubgrade.Modulus(q) is { } k ? Math.Round(k) : throw new InvalidOperationException("Tensão admissível fora da tabela do coeficiente de reação (25 a 390 kN/m²): digite o coeficiente."),
+    });
 
     private static EditCommand SetSoil(IReadOnlyCollection<int> ids, Func<Plate, Plate> change) =>
         new("edit.setPlates", d =>

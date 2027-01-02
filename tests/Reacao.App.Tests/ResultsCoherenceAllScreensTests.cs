@@ -5,6 +5,8 @@ using Reacao.Core.Model;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Document;
 using Reacao.Editor.Reports;
+using Reacao.Editor.Results;
+using Reacao.App.ViewModels.Panes;
 using Xunit;
 
 namespace Reacao.App.Tests;
@@ -71,6 +73,14 @@ public sealed class ResultsCoherenceAllScreensTests : IDisposable
                 bad.Add($"laje {n}: em vermelho no memorial ({string.Join("; ", (chapter?.Tables ?? []).Where(t => t.Rows.Where((r, i) => t.Failing.Contains(i) && Norm(r[0]) == n).Any()).Select(t => t.Title + ": " + string.Join(" | ", t.Rows.First(r => Norm(r[0]) == n))))}) e sem \"não atende\" na aba Status ({string.Join("; ", status.Where(r => Norm(r.Member) == n).Select(r => r.Kind + " " + r.Code))})");
             foreach (var n in screenFail.Except(memFail))
                 bad.Add($"laje {n}: \"não atende\" na aba Status e sem vermelho no memorial ({string.Join("; ", status.Where(r => Norm(r.Member) == n && r.Kind == fails).Select(r => r.Code))})");
+
+            // 3D: laje pintada de vermelho ⇔ vermelho no memorial.
+            var red = (s.Vm.Display.PlateColorOverride ?? new Dictionary<int, uint>()).Where(p => p.Value == MemberChecksViewModel.Bands[^1])
+                .Select(p => model.Plates.FirstOrDefault(x => x.Id == p.Key) is { } plate ? Norm(SlabChecks.NameOf(model, plate)) : $"L{p.Key}").ToHashSet();
+            foreach (var n in memFail.Except(red))
+                bad.Add($"laje {n}: em vermelho no memorial e não no 3D");
+            foreach (var n in red.Where(memSeen.Contains).Except(memFail))
+                bad.Add($"laje {n}: vermelha no 3D e sem vermelho no memorial");
 
             // Punção: linha da tabela do memorial ⇔ linha da aba Punção, pelo pilar e pela laje.
             var punch = chapter?.Tables.FirstOrDefault(t => t.Title.StartsWith("Punção", StringComparison.Ordinal));

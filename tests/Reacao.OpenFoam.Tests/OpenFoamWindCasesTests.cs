@@ -97,6 +97,30 @@ public class OpenFoamWindCasesTests
     }
 
     /// <summary>
+    /// Pano 7 (barlavento a 0°, Ce +0,7) com Cp −0,9: com Cpi +0,2 o túnel dá carga maior (−1,1 contra +0,5) e de sinal
+    /// contrário, então o caso principal fica com o túnel e um caso alternativo "(OpenFOAM, tabela)" leva o Ce só nesse
+    /// pano. Com Cpi −0,3 a tabela dá mais (+1,0 contra −0,6) e entra no principal, sem alternativo.
+    /// </summary>
+    [Fact]
+    public void Opposite_sign_gets_an_alternative_case_with_the_table()
+    {
+        var m = Model();
+        var ce = Nbr6123BenchmarkTests.NormCe(m, 0);
+        var g = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, p => p == 7 ? -0.9 : ce[p])], [0.2, -0.3], tableFloor: true);
+        var atTable = OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, p => ce[p])], [0.2, -0.3]);
+        Assert.Equal(["Vento 0° Cpi +0.2 (OpenFOAM)", "Vento 0° Cpi +0.2 (OpenFOAM, tabela)", "Vento 0° Cpi -0.3 (OpenFOAM)"], g.Cases.Select(c => c.Case.Name));
+        var (main, alt) = (g.Cases[0].Case, g.Cases[1].Case);
+        Assert.Equal(main.WindOrigin, alt.WindOrigin);
+        foreach (var l in alt.PanelLoads)
+            Assert.Equal(l.Panel == 7 ? atTable.Cases[0].Case.PanelLoads.Single(x => x.Panel == 7).Value : main.PanelLoads.Single(x => x.Panel == l.Panel).Value, l.Value, 9);
+        Assert.True(Math.Sign(alt.PanelLoads.Single(l => l.Panel == 7).Value) != Math.Sign(main.PanelLoads.Single(l => l.Panel == 7).Value));
+        Assert.EndsWith("com o sinal da tabela nos panos: 7.", alt.Description, StringComparison.Ordinal);
+        Assert.Single(g.Warnings, w => w.StartsWith("CASO_ALTERNATIVO: vento 0°, Cpi +0.2:", StringComparison.Ordinal));
+        // Sem a tabela como piso nada muda: um caso por Cpi.
+        Assert.Equal(2, OpenFoamWindCases.Generate(m, Nbr6123.Edition2023, Installation, [Run(m, 0, p => p == 7 ? -0.9 : ce[p])], [0.2, -0.3]).Cases.Count);
+    }
+
+    /// <summary>
     /// Pano solto com a tabela como piso: o líquido do túnel (+0,3 no sentido da tabela) perde para Ce − Cpi (+0,6 e
     /// +1,1), e a carga sai no sentido do contorno, qualquer que seja a ordem dos pontos.
     /// </summary>

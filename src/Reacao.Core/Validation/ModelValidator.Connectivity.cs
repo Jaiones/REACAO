@@ -238,6 +238,32 @@ public static partial class ModelValidator
             Join(inside);
         }
 
+        // Com placa no modelo, o cálculo também divide toda barra nos nós sobre ela (AnalysisModel.SplitMembers): eles se ligam.
+        if (model.Plates.Count > 0)
+        {
+            var nodes = model.Nodes.ToList();
+            foreach (var m in model.Members)
+            {
+                var (a, ab) = (P(m.Start), P(m.End) - P(m.Start));
+                var length = ab.Length;
+                if (length <= GeometricTolerance)
+                    continue;
+                var tolerance = 1e-6 * length + GeometricTolerance;
+                var (p0, p1) = (P(m.Start), P(m.End));
+                var lo = new Vector3(Math.Min(p0.X, p1.X) - tolerance, Math.Min(p0.Y, p1.Y) - tolerance, Math.Min(p0.Z, p1.Z) - tolerance);
+                var hi = new Vector3(Math.Max(p0.X, p1.X) + tolerance, Math.Max(p0.Y, p1.Y) + tolerance, Math.Max(p0.Z, p1.Z) + tolerance);
+                foreach (var n in nodes)
+                {
+                    var q = P(n);
+                    if (q.X < lo.X || q.Y < lo.Y || q.Z < lo.Z || q.X > hi.X || q.Y > hi.Y || q.Z > hi.Z || n.Id == m.Start.Id || n.Id == m.End.Id)
+                        continue;
+                    var t = Vector3.Dot(q - a, ab) / (length * length);
+                    if ((a + ab * t - q).Length <= tolerance)
+                        Join([m.Start, n]);
+                }
+            }
+        }
+
         var groundedRoots = new HashSet<int>();
         foreach (var s in model.Supports.Where(s => s.Fixes.Any(f => f) || s.Springs.Any(k => k > 0)))
         {

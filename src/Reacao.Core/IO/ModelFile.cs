@@ -240,6 +240,10 @@ namespace Reacao.Core.IO;
 /// <c>height</c>, m), omitida quando nula, e as barras dela em <c>foundations[].bars</c>, nas posições que começam com "viga".
 /// </para>
 /// <para>
+/// Versão 73 (ADR 0296): produto de inércia da seção nos eixos locais (<c>sections[].productOfInertia</c>, m⁴), omitido quando
+/// zero. Cantoneira e Z passam a fletir nos eixos principais; arquivo antigo tira o valor do catálogo no cálculo.
+/// </para>
+/// <para>
 /// Versão 71 (ADR 0292): radier, laje sobre o solo: coeficiente de reação (<c>plates[].foundationModulus</c>, kN/m³) e tensão
 /// admissível (<c>plates[].soilPressure</c>, kN/m²), omitidos quando nulos.
 /// </para>
@@ -276,7 +280,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 72;
+    public const int FormatVersion = 73;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -1286,7 +1290,8 @@ public static class ModelFile
             // As validações do próprio Reação já falam português; as do .NET (chave, índice, nulo) viram um texto genérico.
             throw new InvalidDataException(e is ArgumentException and not ArgumentOutOfRangeException && e.TargetSite?.DeclaringType?.Namespace?.StartsWith("Reacao", StringComparison.Ordinal) == true
                 ? $"O arquivo de modelo está inconsistente: {e.Message}"
-                : "O arquivo está danificado: um registro aponta para um nó, barra, seção, material ou caso que não existe, ou falta um dado obrigatório.", e);
+                : "O arquivo está danificado: um registro aponta para um nó, barra, seção, material ou caso que não existe, ou falta um dado obrigatório."
+                  + (e is KeyNotFoundException && System.Text.RegularExpressions.Regex.Match(e.Message, "'([^']+)'") is { Success: true } key ? $" O número que falta é {key.Groups[1].Value}." : ""), e);
         }
     }
 

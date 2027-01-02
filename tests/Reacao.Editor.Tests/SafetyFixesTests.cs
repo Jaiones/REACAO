@@ -150,4 +150,17 @@ public sealed class TriangleSlabFixTests
         Assert.True(Warns(Slab([new(0, 0, 0), new(6, 0, 0), new(6, 2, 0), new(4, 4, 0), new(0, 4, 0)])));
         Assert.True(Warns(Slab([new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)], [[new(2, 1, 0), new(3, 1, 0), new(3, 2, 0), new(2, 2, 0)]])));
     }
+
+    // #1870: flexão composta do formado a frio com o C_b de outra combinação; o aviso vai às barras de perfil formado a frio.
+    [Theory]
+    [InlineData("Ue 200 x 75 x 20 x 2,00", true)]
+    [InlineData("W 200 x 15,0", false)]
+    public void Correcao_1870_marca_so_formado_a_frio(string profile, bool expected)
+    {
+        var model = new StructuralModel();
+        var section = Reacao.Catalogs.Profiles.ProfileCatalogs.FindAll(profile).First(p => p.Designation == profile);
+        model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 3, 0, 0), Reacao.Catalogs.CoreAdapters.ToCoreSection(section),
+            Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.SteelGrades.MR250)));
+        Assert.Equal(expected, SafetyFixes.All.Single(f => f.Name == "1870").Applies(model));
+    }
 }

@@ -52,6 +52,8 @@ public class TorsionInMemberDesignTests
         // WarpingTorsionBridgeTests): σ_w = T·W_n/(λ·C_w), W_n = h_o·b_f/4, λ = √(G·J/(E·C_w)).
         var cw = q.Cw!.Value;
         var sw = 5.6 * ((i.D - i.Tf) * i.Bf / 4) / (Math.Sqrt(Mr250.G * q.J / (Mr250.E * cw)) * cw);
+        // A τ da força cortante (V/V_Rd da barra, 0,5 kN) soma à da torção.
+        tau += r.Checks.Single(c => c.Id == "nbr8800.cortante.z" || c.Id == "nbr8800.cortante.alma").Utilization * 0.6 * 250e3 / 1.10;
         var expected = Nbr8800Torsion.Stresses(1.5 / q.Wx + sw, tau, Mr250).Value;
         var torsion = r.Checks.Single(c => c.Id == "nbr8800.torcao");
         Assert.Equal(expected, torsion.Utilization, 9);
@@ -100,6 +102,25 @@ public class TorsionInMemberDesignTests
         Assert.Equal(Nbr8800Torsion.Stresses(0.5 / q.Wx + sw, 0.05 * Math.Max(u.Tf, u.Tw) / q.J, Mr250).Value, r.Checks.Single(c => c.Id == "nbr8800.torcao").Utilization, 9);
         Assert.Contains(r.Notes, n => n.Id == "TORCAO_EMPENAMENTO_LIMITE");
         Assert.DoesNotContain(r.Notes, n => n.Id == PendingChecks.TorsionWarpingUnchecked);
+    }
+
+    /// <summary>
+    /// I monossimétrico: antes voltava não verificado. Mesas de larguras diferentes, ω_n na ponta da mesa mais longe do centro
+    /// de cisalhamento.
+    /// </summary>
+    [Fact]
+    public void Perfil_I_monossimetrico_com_torcao_soma_o_empenamento()
+    {
+        var vsm = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(x => x.Section is Reacao.Catalogs.Sections.MonosymmetricISection);
+        var r = Steel(vsm, SteelGrades.MR250.ToCoreMaterial(), new SteelMemberDesigner(), new(0, 0, 0, 0, 0.1, 1, 0), new(3, 0, 0, 0, 0.1, 0, 0));
+
+        var s = (Reacao.Catalogs.Sections.MonosymmetricISection)vsm.Section;
+        var q = vsm.Properties;
+        var (h0, sc) = (s.D - (s.Tfs + s.Tfi) / 2, q.ShearCenterY!.Value - s.Tfi / 2);
+        var wn = Math.Max(sc * s.Bfi / 2, (h0 - sc) * s.Bfs / 2);
+        var sw = 0.1 * wn * Math.Sqrt(Mr250.E / (Mr250.G * q.J * q.Cw!.Value));
+        Assert.Equal(Nbr8800Torsion.Stresses(1 / q.Wx + sw, 0.1 * new[] { s.Tfs, s.Tfi, s.Tw }.Max() / q.J, Mr250).Value, r.Checks.Single(c => c.Id == "nbr8800.torcao").Utilization, 9);
+        Assert.Contains(r.Notes, n => n.Id == "TORCAO_EMPENAMENTO_LIMITE");
     }
 
     [Fact]

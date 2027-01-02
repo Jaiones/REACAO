@@ -17,6 +17,7 @@ public sealed partial class MainWindowViewModel
         {
             Display.StressLegend = null;
             Display.MemberColorOverride = null;
+            Display.PlateColorOverride = null;
             Display.MemberHoverNotes = null;
             ResultsView.DesignView = false;
             return;
@@ -51,6 +52,7 @@ public sealed partial class MainWindowViewModel
         Display.StressLegend = max;
         Display.MemberHoverNotes = stresses.ToDictionary(s => s.Member, s => _l.Format("stress.hover", s.Member,
             (s.Tension / 1000).ToString("0.#", c), (s.Compression / 1000).ToString("0.#", c)));
+        Display.PlateColorOverride = null;
         Display.MemberColorOverride = stresses.ToDictionary(s => s.Member, s => Reacao.Editor.Scene.ColorScale.Diverging(s.Governing / max));
         ResultsView.DesignView = true; // sem deformada nem diagramas por cima das cores
         Message = _l.Format("stress.shown", state.Name, (max / 1000).ToString("0.#", c));

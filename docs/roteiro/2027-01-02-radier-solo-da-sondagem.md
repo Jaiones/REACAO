@@ -1,0 +1,1 @@
+- [x] Radier: coeficiente de reação pela tensão admissível e pela sondagem, com a fonte no memorial; reação do solo na punção do pilar interno; e comparação com o OpenSees também onde a base descola.

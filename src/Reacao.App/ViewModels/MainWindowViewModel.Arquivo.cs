@@ -69,6 +69,7 @@ public sealed partial class MainWindowViewModel
         {
             _refitViews = true;
             Session.Open(path);
+            Message = ""; // a mensagem do projeto anterior ("Cálculo concluído…") não fica ao lado do que acabou de abrir
             ExampleName = null;
             Ribbon.IsLocked = false;
             RefreshTexts();

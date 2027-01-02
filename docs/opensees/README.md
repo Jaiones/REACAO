@@ -31,7 +31,7 @@ O OpenSees tem direitos da Universidade da Califórnia e licença própria, inco
 | Localizador | `OpenSeesLocator` | Acha o Python (`REACAO_OPENSEES_PYTHON`, `python3`, `python`, `py -3`) e o OpenSeesPy, informa as versões e consulta no PyPI se há versão nova. Localiza um executável do OpenSees (Tcl) indicado e confere a versão; com ele, os modelos rodam pelo Tcl. |
 | Termos e instalação | `OpenSeesLicense`, `OpenSeesInstaller` | Mostra os termos; instala ou atualiza só com o aceite (`TermsAcceptance`). |
 | Exportador | `OpenSeesExporter` | Modelo → script determinístico, em Python (OpenSeesPy) ou em Tcl (executável), com os mesmos comandos. O que não tem equivalente bloqueia o modo OpenSees, com a lista do que faltou. |
-| Executor | `OpenSeesRunner` | Processo separado, tempo limite (padrão 10 min), cancelamento, captura da saída e dos erros. |
+| Executor | `OpenSeesRunner` | Processo separado, tempo limite (padrão 10 min, mais 1 min por mil nós em cada análise de 2ª ordem), cancelamento, captura da saída e dos erros. |
 | Leitor | `OpenSeesResultReader` | JSON → resultados nas grandezas, eixos e sinais do Reação. |
 | Comparador | `EngineComparer` | Diferença absoluta e relativa por grandeza, tolerância configurável, maiores desvios. |
 | Catálogo | `FormulationCatalog` | Diferenças de formulação conhecidas, com explicação e referência. |

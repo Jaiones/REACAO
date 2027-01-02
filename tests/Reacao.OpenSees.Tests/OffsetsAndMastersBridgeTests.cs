@@ -54,6 +54,34 @@ public class OffsetsAndMastersBridgeTests(ITestOutputHelper output) : BridgeTest
     }
 
     /// <summary>
+    /// Achado num prédio: trecho rígido de 0,14 mm numa viga-faixa de 3,5 cm entre dois nós. O elemento 10⁶ vezes mais rígido tinha
+    /// 12EI/ℓ³ perto de 10²², o sistema perdia a precisão e a 2ª ordem não convergia. Num pórtico pequeno ela converge dos dois
+    /// jeitos, por isso o teste olha o script: o trecho curto vai só no rigidLink, e o de 10 cm segue no elemento.
+    /// </summary>
+    [Theory]
+    [InlineData(0.000137, false)]
+    [InlineData(0.1, true)]
+    public async Task Trecho_rigido_de_decimo_de_milimetro_em_segunda_ordem(double length, bool element)
+    {
+        var concrete = new Material("C40", 3.125942e7, 25, 1.3024767e7, 1e-5, 2.5);
+        var column = new Section("30x60", 0.18, 3.7e-3, 5.4e-3, 1.35e-3);
+        var band = new Section("120x80", 0.96, 1.98e-3, 1.152e-2, 8.192e-2);
+        var model = new StructuralModel();
+        var nodes = new[] { (0.0, 0.0), (0, 4), (length + 0.035, 4), (4, 4), (8, 4), (8, 0) }.Select((p, i) => model.AddNode(i + 1, p.Item1, 0, p.Item2)).ToArray();
+        model.AddSupport(Support.Fixed(nodes[0]));
+        model.AddSupport(Support.Fixed(nodes[5]));
+        model.AddMember(new Member(1, nodes[0], nodes[1], column, concrete));
+        model.AddMember(new Member(2, nodes[1], nodes[2], band, concrete) { OffsetAtEnd = new Vector3(-length, 0, 0) });
+        model.AddMember(new Member(3, nodes[2], nodes[3], band, concrete));
+        model.AddMember(new Member(4, nodes[3], nodes[4], band, concrete));
+        model.AddMember(new Member(5, nodes[5], nodes[4], column, concrete));
+        var load = model.AddLoadCase(new LoadCase("ELU").Add(new NodalLoad(nodes[3], 60, 20, -900)).Add(new NodalLoad(nodes[1], 0, 0, -1500)));
+        EngineAnalysis[] analyses = [new StaticAnalysis(load, SecondOrder: true)];
+        Assert.Equal(element, OpenSeesExporter.Export(model, analyses).Script!.Contains("trecho rígido da barra 2, parte ao longo dela"));
+        await AssertAgreesAsync(model, analyses, 1e-4);
+    }
+
+    /// <summary>
     /// A transformação corrotacional do OpenSees 3.8 não leva o -jntOffset em conta: a ponta saía em Ux = −3,8 mm em vez de
     /// 7,5 mm. O mesmo balanço com barras quase rígidas no lugar dos trechos dá o valor do Reação nos dois motores.
     /// </summary>
