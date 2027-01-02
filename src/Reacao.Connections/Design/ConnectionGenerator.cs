@@ -504,6 +504,14 @@ public static class ConnectionGenerator
         }).Select(c => (c.Node, c.SupportedMember))];
     }
 
+    /// <summary>Pilar com a ponta do nó rotulada nos dois eixos sob duas vigas opostas, contínuas uma com a outra.</summary>
+    private static bool PostUnder(Member post, IReadOnlyList<Member> beams, int node)
+    {
+        static EndConnection End(Member m, int node) => m.Start.Id == node ? m.ConnectionAtStart : m.ConnectionAtEnd;
+        return post.Design?.Role == MemberRole.Column && End(post, node) is { My: 0, Mz: 0 } && beams is [var a, var b]
+            && new[] { a, b }.All(m => m.Design?.Role == MemberRole.Beam && End(m, node) is { My: > 0, Mz: > 0 }) && Dot(Direction(a, node), Direction(b, node)) < -0.6;
+    }
+
     private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,
         Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose, Func<List<SteelConnection>, List<SteelConnection>>? finish = null,
         Action<UnresolvedJunction>? skipped = null, bool anyWidth = false)
@@ -542,6 +550,10 @@ public static class ConnectionGenerator
                     // Topo do pilar (nenhum pilar sobe do nó): só a chapa de extremidade na mesa, com o pilar prolongado
                     // até a borda de cima da chapa e chapa de topo (ConnectionTemplates).
                     top = !columns.Any(c => Direction(c, node.Id).Z > 0);
+                    // Pilarete de oitão, rotulado no topo sob a viga que passa (ou sob a cumeeira): quem termina no nó é ele, e a
+                    // chapa dele sai em BracingTemplates.Generate. Não se corta a viga para ligá-la no pilarete.
+                    if (top && PostUnder(support, beams, node.Id))
+                        continue;
                     if (top && face != SupportFace.ColumnFlange)
                     {
                         // Na alma só quando uma viga na mesa, ao menos tão alta, prolonga o pilar até acima desta: a

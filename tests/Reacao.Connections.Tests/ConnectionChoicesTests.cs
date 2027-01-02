@@ -79,6 +79,28 @@ public class ConnectionChoicesTests
     }
 
     /// <summary>
+    /// Pilarete do oitão sob a viga que passa direto: a proposta liga o pilarete na viga e não aponta as duas pontas dela
+    /// como encontro sem tipo (galpão com pilaretes, 02/01/2027: 16 avisos de nós que já tinham ligação), nem a corta para
+    /// ligá-la nas mesas do pilarete.
+    /// </summary>
+    [Fact]
+    public void Viga_que_passa_sobre_o_pilarete_nao_vira_pendencia()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.A572Grade50.ToCoreMaterial();
+        static Section P(string d) => ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == d).ToCoreSection();
+        var mid = model.AddNode(1, 4, 0, 6.6);
+        model.AddMember(new Member(10, model.AddNode(2, 2.5, 0, 6.375), mid, P("W 250 x 32,7"), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(96, mid, model.AddNode(3, 5, 0, 6.75), P("W 250 x 32,7"), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        model.AddMember(new Member(95, model.AddNode(4, 4, 0, 4), mid, P("W 150 x 18,0"), steel) { ConnectionAtEnd = EndConnection.Pinned, Design = new MemberDesign { Role = MemberRole.Column } });
+
+        var p = ConnectionChoices.Propose(model, new Forces(10), cancel: TestContext.Current.CancellationToken);
+
+        Assert.Equal(95, Assert.Single(p.Connections).SupportedMember);
+        Assert.DoesNotContain(p.Unresolved, u => u.Node == 1);
+    }
+
+    /// <summary>
     /// Padronização: o segundo pórtico, com cortante maior, pede chapa mais pesada. Com limite zero de peso a mais os dois
     /// detalhes ficam; com limite folgado o primeiro leva a chapa do segundo (a mais leve não passa no segundo).
     /// </summary>
