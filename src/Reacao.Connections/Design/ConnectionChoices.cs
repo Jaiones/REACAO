@@ -111,9 +111,7 @@ public static class ConnectionChoices
         ArgumentNullException.ThrowIfNull(forces);
         var taken = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
         var unresolved = new List<UnresolvedJunction>();
-        var junctions = ConnectionGenerator.Generate(model, ConnectionKind.ShearPlate, false, null, unresolved.Add).Connections
-            .Where(c => c.SupportingMember != 0 && c is not ColumnBaseConnection and not SpliceConnection && !taken.Contains((c.Node, c.SupportedMember)))
-            .Select(c => new Junction(c.Node, c.SupportingMember, c.SupportedMember, c.Face)).ToList();
+        var junctions = ConnectionGenerator.Junctions(model, unresolved.Add).Where(j => !taken.Contains((j.Node, j.Supported))).ToList();
         var chosen = new List<SteelConnection>();
         // A escolha rápida aprova chapa estendida, joelho e cumeeira só pela conta fechada; os elementos finitos podem dar
         // mais (galpão com cargas ×4: joelho 0,77 na conta e 0,82 na malha), então o tipo escolhido passa pela verificação
@@ -212,6 +210,12 @@ public static class ConnectionChoices
             {
                 if (check is { Problem: null, Trail.Verdict.Ok: true })
                     chosen.Add(c);
+                else if (Tube(c) && check.Trail?.All().Any(t => t.Id == BracingDesign.MultiplanarId) == false && Model.BracingTemplates.GussetInstead(model, forces, (GenericConnection)c) is { } gusset
+                    && ConnectionChecks.Alone(passed, gusset, forces) is { Problem: null, Trail.Verdict.Ok: true }
+                    && (passed.Connections.Where(x => x.Node == c.Node).ToList() is not { Count: > 0 } around || !Crosses(model, around, gusset)))
+                    // O nó soldado não atende e a cartela no banzo sim (a saída recomendada na ficha): a proposta já vem com ela.
+                    // Nó com diagonais em vários planos fica pendente: uma chapa só não recebe todas.
+                    chosen.Add(gusset);
                 else
                     unresolved.Add(check.Problem is { } problem ? new UnresolvedJunction(c.Node, c.SupportedMember, problem) : Failure(c, check.Trail!));
             }

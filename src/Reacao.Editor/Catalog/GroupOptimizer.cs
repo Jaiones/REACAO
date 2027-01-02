@@ -39,6 +39,9 @@ public sealed record OptimizeResult(IReadOnlyList<GroupChoice> Groups, int Analy
     /// </summary>
     public double? Drift { get; init; }
 
+    /// <summary>Por que o cálculo parou no meio da troca (memória insuficiente, por exemplo); nulo se todos fecharam.</summary>
+    public string? Blocked { get; init; }
+
     /// <summary>A última análise da troca foi a P-Delta (com secondOrder e as combinações todas convergindo).</summary>
     public bool SecondOrder { get; init; }
 
@@ -94,6 +97,10 @@ public static class GroupOptimizer
         ProfileShape.RectangularTube => p.Dimensions.GetValueOrDefault("b"),
         _ => null,
     };
+
+    /// <summary>As medidas de fora do tubo (diâmetro, ou largura e altura), em mm.</summary>
+    private static (double, double) Faces(CatalogProfile p) =>
+        (Outer(p) ?? 0, p.Dimensions.TryGetValue("h", out var h) ? h : p.Dimensions.GetValueOrDefault("d"));
 
     /// <summary>
     /// Perfil de tubo dentro do domínio do nó soldado (EN 1993-1-8, tabelas 7.1 e 7.8): banzo d₀/t₀ ≤ 50 no circular e
@@ -261,6 +268,27 @@ public static class GroupOptimizer
         double? drift = null;
         var (pDeltaClosed, firstOrderStep, lastClosed) = (false, false, false);
         IDesignForces? firstForces = null;
+        // Cálculo recusado por falta de memória volta sem combinação nenhuma: antes isso passava por resultado, nenhum grupo
+        // atendia e a tela dizia "perfis estáveis" (galpão com ponte rolante, 6.000 combinações). Solta o cálculo anterior, que
+        // ocupa o mesmo tanto, e tenta de novo; se ainda não der, para e diz o motivo.
+        string? blocked = null;
+        Func<ModelDocument, IDesignForces?> Whole(Func<ModelDocument, IDesignForces?> run) => d =>
+        {
+            bool Empty(IDesignForces? f) => f is { Combinations.Count: 0 } && d.Combinations.Count > 0;
+            var found = run(d);
+            if (!Empty(found))
+                return found;
+            if (!ReferenceEquals(lastForces, firstForces))
+                (lastForces as CachedDesignForces)?.Release();
+            lastForces = null;
+            found = run(d);
+            if (!Empty(found))
+                return found;
+            blocked = (found as ResultDesignForces)?.Set.Messages.FirstOrDefault(m => m.Severity == MessageSeverity.Error)?.Text ?? "O cálculo não devolveu combinações.";
+            return null;
+        };
+        analyze = Whole(analyze);
+        firstOrder = firstOrder is null ? null : Whole(firstOrder);
         while (analyses < maxAnalyses)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -275,9 +303,12 @@ public static class GroupOptimizer
             if (raw is null)
                 break;
             var forces = new CachedDesignForces(raw);
-            firstForces ??= forces;
+            // Só a conferência das ligações usa o primeiro cálculo; sem ligações, guardá-lo dobrava a memória.
+            if (document.Connections.Count > 0)
+                firstForces ??= forces;
             var model = ModelBridge.ToModel(current);
             drift = driftRatio is { } n ? Drift(model, raw, n, DriftCombinations(model)) : null;
+            raw = null; // só o forces segura o cálculo daqui em diante, e ele se solta (Whole)
             for (var i = 0; i < work.Count; i++)
                 // shortcut: deslocamento ∝ 1/I com pilares e vigas mudando juntos; a análise seguinte confere.
                 minInertia[i] = frame[i] && drift is { } r ? Make(chosen[i], work[i].Axis, document.Members[work[i].Group.Members[0]].Section)!.InertiaY * r : 0;
@@ -364,6 +395,35 @@ public static class GroupOptimizer
 
         var jointGroups = passingJoints is { Count: > 0 } && lastForces is not null
             ? KeepJoints(document, work, chosen, ok, utilization, passingJoints, lastForces, designer, leads, cancellationToken) : [];
+        // Banzo ou pilar de tubo que recebe cartela de travamento: a parede sobe, com o mesmo diâmetro ou as mesmas faces (os nós
+        // soldados não mudam de forma), até aguentar a cartela; sem nenhuma, fica a da troca, e a verificação mostra.
+        // shortcut: esforços da última análise, como nos nós de tubo; a análise abaixo confirma.
+        if (tubes && lastForces is not null)
+        {
+            var thin = TubeJoints.ThinWalls(ModelBridge.ToModel(ApplyAll(document, work, chosen)), lastForces);
+            for (var i = 0; i < work.Count; i++)
+            {
+                var at = thin.Where(x => work[i].Group.Members.Contains(x.Tube)).Select(x => x.Node).ToHashSet();
+                if (!ok[i] || at.Count == 0)
+                    continue;
+                var (now, face) = (chosen[i], Faces(chosen[i]));
+                foreach (var p in work[i].Profiles.Where(p => p.Shape == now.Shape && Faces(p) == face && Web(p) > Web(now)).OrderBy(Web))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var trial = chosen.ToArray();
+                    trial[i] = p;
+                    if (TubeJoints.ThinWalls(ModelBridge.ToModel(ApplyAll(document, work, trial)), lastForces, at).Any(x => work[i].Group.Members.Contains(x.Tube)))
+                        continue;
+                    var results = Screened(ApplyAll(document, work, chosen), work[i].Group.Members, p, work[i].Axis, lastForces, designer, leads, i, cancellationToken);
+                    if (results.Count != work[i].Group.Members.Count || !results.All(Passes))
+                        continue;
+                    (chosen[i], utilization[i]) = (p, results.Max(r => r.Utilization));
+                    jointGroups.Add(i);
+                    break;
+                }
+            }
+        }
+
         // Viga com a diagonal presa nela junto ao pilar: a ligação dela passa a força das duas, e a viga baixa não tem alma
         // para os parafusos. Sobe até o mais leve em que a ligação atende; sem nenhum, fica a da troca, e a verificação mostra.
         // shortcut: esforços da última análise, como nos nós de tubo; a análise abaixo confirma.
@@ -453,13 +513,13 @@ public static class GroupOptimizer
                 Mass(document, w.Group.Members), Mass(document, w.Group.Members), 0, false)
             {
                 Section = document.Members[w.Group.Members[0]].Section,
-                Reason = Why(current, w.Group.Members, w.Profiles[^1], w.Axis, lastForces, designer, cancellationToken),
+                Reason = blocked ?? Why(current, w.Group.Members, w.Profiles[^1], w.Axis, lastForces, designer, cancellationToken),
             }).ToList();
         var changed = choices.Where(g => g.Ok && g.Before != g.After).ToList();
         var edit = Accept(changed);
         return new OptimizeResult(choices, analyses, converged, edit, skipped)
         {
-            Drift = drift, SecondOrder = secondOrder && lastClosed, ConnectionsLost = changed.Count > 0 ? ConnectionsLost(document, edit, firstForces, analyze) : [],
+            Blocked = blocked, Drift = drift, SecondOrder = secondOrder && lastClosed, ConnectionsLost = changed.Count > 0 ? ConnectionsLost(document, edit, firstForces, analyze) : [],
             JointGroups = jointGroups.Where(i => ok[i]).Select(i => work[i].Group.Name).ToList(),
         };
     }

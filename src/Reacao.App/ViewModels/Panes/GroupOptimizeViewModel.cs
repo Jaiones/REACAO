@@ -151,7 +151,7 @@ public sealed partial class GroupOptimizeViewModel : ObservableObject
                 Rows.Add(new GroupOptimizeRow(g));
             Totals = _l.Format("optgroups.totals", result.MassBefore.ToString("N0", _l.Culture), result.MassAfter.ToString("N0", _l.Culture),
                 result.MassBefore > 0 ? (1 - result.MassAfter / result.MassBefore).ToString("P0", _l.Culture) : "—");
-            Message = (result.Converged ? _l.Format("optgroups.done", result.Analyses) : _l.Format("optgroups.notConverged", result.Analyses))
+            Message = (result.Blocked is { } blocked ? _l.Format("optgroups.blocked", result.Analyses, blocked) : result.Converged ? _l.Format("optgroups.done", result.Analyses) : _l.Format("optgroups.notConverged", result.Analyses))
                 + (result.Skipped.Count > 0 ? " " + _l.Format("optgroups.skipped", string.Join(", ", result.Skipped)) : "")
                 + (result.Drift is { } drift && ratio is { } n
                     ? " " + _l.Format(drift <= 1 ? "optgroups.drift.ok" : "optgroups.drift.over", drift.ToString("P0", _l.Culture), n.ToString("0", _l.Culture))

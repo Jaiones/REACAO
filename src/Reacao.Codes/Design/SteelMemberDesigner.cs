@@ -917,17 +917,12 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     : $"Cada presilha precisa levar F = V_y·Q/I·ℓ = {cf.Force.ToString("0.##", CultureInfo.InvariantCulture)} kN entre os perfis (V_y = {vMax.F.Vy.ToString("0.##", CultureInfo.InvariantCulture)} kN na combinação {vMax.Combination}, q = {cf.Flow.ToString("0.##", CultureInfo.InvariantCulture)} kN/m, ℓ = {cf.Spacing.ToString("0.###", CultureInfo.InvariantCulture)} m). Confira a presilha e a ligação dela (solda pela Tabela 9, parafusos por 6.3) para essa força: a verificação não as dimensiona.",
                     Nbr8800.Ref("6.2.5")));
         }
-        // Solda contínua das chapas e do U de capa: o arquivo não guarda a perna, então sai a menor que leva o fluxo.
-        if (m.Section.Profile is { Connection: nameof(CompositeConnection.Welded) } joined)
+        // Solda contínua entre as peças: o arquivo não guarda a perna, então sai a menor que leva o fluxo.
+        if (m.Section.Profile is { Connection: nameof(CompositeConnection.Welded) } joined && ContinuousWeld(profile, joined, m.Section, all, steel) is var (seam, seamLeg, seamAt))
         {
-            var onSide = m.Section.AxisOnLocalY == SectionAxis.Y;
-            var at = all.MaxBy(t => Math.Abs(onSide ? t.F.Vy : t.F.Vz));
-            var v = Math.Abs(onSide ? at.F.Vy : at.F.Vz);
-            if (v > 1e-6 && ContinuousWeld(profile, joined, onSide ? m.Section.InertiaZ : m.Section.InertiaY, v, steel) is var (seam, leg))
-            {
-                Add("nbr8800.composta.soldacontinua", "Barra composta: solda contínua ao fluxo de cisalhamento", Nbr8800.Ref("6.2.5.1", "Tabela 9"), at, seam);
-                notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_SOLDA_CONTINUA", $"Solda contínua entre as peças: use filete de {(leg * 1e3).ToString("0.#", CultureInfo.InvariantCulture)} mm nos dois lados, com eletrodo E70XX, em toda a barra.", Nbr8800.Ref("6.2.5.1", "Tabela 9")));
-            }
+            Add("nbr8800.composta.soldacontinua", "Barra composta: solda contínua ao fluxo de cisalhamento", Nbr8800.Ref("6.2.5.1", "Tabela 9"), seamAt, seam);
+            notes.Add(new(CriteriaIssueKind.Note, "COMPOSTA_SOLDA_CONTINUA", $"Solda contínua entre as peças: use filete de {(seamLeg * 1e3).ToString("0.#", CultureInfo.InvariantCulture)} mm nos dois lados, com eletrodo E70XX, em toda a barra"
+                + (joined.Arrangement == nameof(CompositeArrangement.DoubleBox) ? " (nas bordas de topo, solda de penetração parcial com a mesma garganta, 0,7 da perna)." : "."), Nbr8800.Ref("6.2.5.1", "Tabela 9")));
         }
         // Com presilhas ou solda intermitente, 5.3.6.2 só vale com as ligações das pontas soldadas ou com parafusos
         // protendidos; as intermediárias não têm força a resistir na norma (o efeito delas está em 5.3.6.3).
@@ -1463,49 +1458,84 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     }
 
     /// <summary>
-    /// Solda contínua da platabanda, do U de capa e das chapas laterais: q = V·Q/I, com Q da peça presa em torno do centro
-    /// geométrico da composta, dividido por dois filetes. A perna é a menor, em mm inteiros, entre a mínima da Tabela 11 e a máxima
-    /// de 6.2.6.2.2 que leva q; se nem a máxima leva, a verificação reprova. Nas chapas laterais, Q é o da mesa inteira, como no
-    /// caixão que dá a resistência (sem a alma do I). Nulo nas outras disposições.
+    /// Solda contínua entre as peças da composta, com dois filetes por junta: q = V·Q/I. Platabanda, U de capa e chapas laterais: Q da
+    /// peça presa em torno do centro da composta (nas chapas laterais, o da mesa inteira, como no caixão que dá a resistência,
+    /// sem a alma do I), com V no plano da alma. Duas peças iguais (caixão, 2U em I, 2L em T): Q = A·d de uma peça, pelo teorema
+    /// dos eixos paralelos, com V perpendicular à junta; no plano da junta cada peça leva a sua metade e nada passa de uma à outra.
+    /// Nas seções fechadas soma o fluxo da torção, q_T = T/(2·A_m) (Bredt), igual em todo filete da célula. A perna é a menor, em
+    /// mm inteiros, entre a mínima da Tabela 11 e a máxima de 6.2.6.2.2 que leva q; se nem a máxima leva, a verificação reprova.
+    /// Nulo nas outras disposições e sem esforço na junta.
     /// </summary>
-    private static (CalcStep Step, double Leg)? ContinuousWeld(CatalogProfile profile, CatalogReference r, double inertia, double shear, CodeSteel steel)
+    // shortcut: no perfil aberto (2U em I, platabandas) a torção não entra na solda; somar o fluxo secundário se a torção governar.
+    private static (CalcStep Step, double Leg, (string Combination, SectionForces F) At)? ContinuousWeld(CatalogProfile profile, CatalogReference r, Section section,
+        IReadOnlyList<(string Combination, SectionForces F)> all, CodeSteel steel)
     {
-        if (profile.Section is not CatalogI i || inertia <= 0)
-            return null;
         double Mm(string key) => (r.Data?.GetValueOrDefault(key) ?? 0) * 1e-3;
+        var onSide = section.AxisOnLocalY == SectionAxis.Y;
+        var (strong, weak) = onSide ? (section.InertiaZ, section.InertiaY) : (section.InertiaY, section.InertiaZ);
+        var p = profile.Properties;
         // Peças presas ao I: área, ordenada do centro a partir do centro do I, e espessura mais fina da junta.
         List<(double A, double Y, double T)> parts = [];
-        switch (r.Arrangement)
+        // Juntas: momento estático e espessura mais fina.
+        List<(double Q, double T)> seams = [];
+        double inertia = strong, thinnest = 0;
+        switch (r.Arrangement, profile.Section)
         {
-            case nameof(CompositeArrangement.FlangePlates):
+            case (nameof(CompositeArrangement.FlangePlates), CatalogI i):
                 double ts = Mm(nameof(CompositeData.PlateThickness)), ti = Mm(nameof(CompositeData.BottomPlateThickness));
                 if (ts > 0)
                     parts.Add((Mm(nameof(CompositeData.PlateWidth)) * ts, (i.D + ts) / 2, Math.Min(ts, i.Tf)));
                 if (ti > 0)
                     parts.Add((Mm(nameof(CompositeData.BottomPlateWidth)) * ti, -(i.D + ti) / 2, Math.Min(ti, i.Tf)));
                 break;
-            case nameof(CompositeArrangement.CapChannel) when r.Second is { } second
+            case (nameof(CompositeArrangement.CapChannel), CatalogI i) when r.Second is { } second
                 && ProfileCatalogs.FindAll(second).FirstOrDefault(c => c.Shape is ProfileShape.TaperedFlangeChannel) is { } cap:
                 var tw = cap["tw"] * 1e-3;
                 parts.Add((cap.Properties.Area, i.D / 2 + tw - cap.Properties.CentroidX, Math.Min(tw, i.Tf)));
                 break;
-            case nameof(CompositeArrangement.SidePlates) when Mm(nameof(CompositeData.PlateThickness)) is > 0 and var tp:
-                parts.Add((i.Bf * i.Tf, (i.D - i.Tf) / 2, Math.Min(tp, i.Tf)));
+            case (nameof(CompositeArrangement.SidePlates), CatalogI i) when Mm(nameof(CompositeData.PlateThickness)) is > 0 and var tp:
+                seams.Add((i.Bf * i.Tf * (i.D - i.Tf) / 2, thinnest = Math.Min(tp, i.Tf)));
+                break;
+            case (nameof(CompositeArrangement.DoubleBox) or nameof(CompositeArrangement.DoubleI) or nameof(CompositeArrangement.DoubleTee), _)
+                when (r.Second is null || r.Second == profile.Designation) && profile.Section switch
+                {
+                    AngleSection a => (a.T, a.T),
+                    TaperedChannelSection u => (r.Arrangement == nameof(CompositeArrangement.DoubleI) ? u.Tw : u.Tf, Math.Min(u.Tf, u.Tw)),
+                    CatalogI i => (i.Tf, Math.Min(i.Tf, i.Tw)),
+                    _ => (0.0, 0.0),
+                } is ( > 0, _) and var (t, wall):
+                var own = r.Arrangement == nameof(CompositeArrangement.DoubleTee) && r.Data?.GetValueOrDefault(nameof(CompositeData.SwapLegs)) is > 0 ? p.Ix : p.Iy;
+                (inertia, thinnest) = (weak, r.Arrangement == nameof(CompositeArrangement.DoubleBox) ? wall : 0);
+                seams.Add((p.Area * Math.Sqrt(Math.Max(0, (weak / 2 - own) / p.Area)), t));
+                onSide = !onSide;
                 break;
         }
 
-        if (parts.Count == 0)
-            return null;
-        var centroid = r.Arrangement == nameof(CompositeArrangement.SidePlates) ? 0 : parts.Sum(x => x.A * x.Y) / (profile.Properties.Area + parts.Sum(x => x.A));
-        (CalcStep Step, double Leg)? worst = null;
-        foreach (var (a, y, t) in parts)
+        if (parts.Count > 0)
         {
-            var q = a * Math.Abs(y - centroid);
-            var flow = shear * q / inertia;
-            var basePlate = Nbr8800Connections.ElementShear(t, t, steel, flow / 2);
+            var centroid = parts.Sum(x => x.A * x.Y) / (p.Area + parts.Sum(x => x.A));
+            seams.AddRange(parts.Select(x => (x.A * Math.Abs(x.Y - centroid), x.T)));
+        }
+
+        if (seams.Count == 0 || inertia <= 0)
+            return null;
+        // Célula única (o I das chapas laterais fica no eixo, sem fluxo na alma): a maior τ por unidade de torque está na parede mais
+        // fina, e o fluxo é τ·t.
+        var perTorque = thinnest > 0 && all.Max(x => Math.Abs(x.F.T)) > TorqueNoise
+            ? (CompositeSection.From(r, d => ProfileCatalogs.WithUser.SelectMany(c => c.Profiles).FirstOrDefault(x => x.Designation == d))?.ShearPerTorque ?? 0) * thinnest : 0;
+        double Shear(SectionForces f) => Math.Abs(onSide ? f.Vy : f.Vz);
+        (CalcStep Step, double Leg, (string, SectionForces) At)? worst = null;
+        foreach (var (q, t) in seams)
+        {
+            double PerFillet(SectionForces f) => Shear(f) * q / inertia / 2 + Math.Abs(f.T) * perTorque;
+            var at = all.MaxBy(x => PerFillet(x.F));
+            var (shear, torque, flow) = (Shear(at.F), perTorque > 0 ? Math.Abs(at.F.T) : 0, PerFillet(at.F));
+            if (shear <= 1e-6 && torque <= TorqueNoise)
+                continue;
+            var basePlate = Nbr8800Connections.ElementShear(t, t, steel, flow);
             double leg = Nbr8800Connections.MinFilletLeg(t), max = Math.Max(leg, Nbr8800Connections.MaxFilletLeg(t));
-            ConnectionResult Weld(double w) => Nbr8800Connections.FilletWeld(w, 1, 485e3, force: flow / 2);
-            while (Weld(leg).Resistance < flow / 2 && leg < max - 1e-9)
+            ConnectionResult Weld(double w) => Nbr8800Connections.FilletWeld(w, 1, 485e3, force: flow);
+            while (Weld(leg).Resistance < flow && leg < max - 1e-9)
                 leg = Math.Min(leg + 0.001, max);
             var weld = Weld(leg);
             var rd = Math.Min(weld.Resistance, basePlate.Resistance);
@@ -1513,22 +1543,24 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             {
                 Id = "nbr8800.composta.soldacontinua",
                 Title = "Barra composta: solda contínua ao fluxo de cisalhamento",
-                Formula = "q = V·Q/I; q/2 ≤ min(F_w,Rd; 0,6·f_y·t/γ_a1), por metro",
+                Formula = (torque > 0 ? "q = V·Q/I; q_T = T/(2·A_m); q/2 + q_T" : "q = V·Q/I; q/2") + " ≤ min(F_w,Rd; 0,6·f_y·t/γ_a1), por metro",
                 Symbols =
                 [
-                    new("V", shear, "kN", "maior cortante"), new("Q", q, "m³", "momento estático da peça presa"), new("I", inertia, "m⁴", "inércia da composta"),
-                    new("q", flow, "kN/m", "fluxo de cisalhamento"), new("w", leg, "m", "perna do filete adotada"), new("t", t, "m", "parte mais fina da junta"),
+                    new("V", shear, "kN", "cortante"), new("Q", q, "m³", "momento estático da peça presa"), new("I", inertia, "m⁴", "inércia da composta"),
+                    new("q", shear * q / inertia, "kN/m", "fluxo de cisalhamento"),
+                    .. torque > 0 ? new TrailSymbol[] { new("T", torque, "kN·m", "momento de torção na mesma seção"), new("q_T", torque * perTorque, "kN/m", "fluxo da torção na célula (Bredt)") } : [],
+                    new("w", leg, "m", "perna do filete adotada"), new("t", t, "m", "parte mais fina da junta"),
                 ],
-                Value = flow / 2,
+                Value = flow,
                 Unit = "kN/m",
                 Norm = Nbr8800.Ref("6.2.5.1", "Tabela 9"),
-                Verdict = new TrailVerdict(flow / 2 <= rd * (1 + 1e-9), flow / 2 / rd),
+                Verdict = new TrailVerdict(flow <= rd * (1 + 1e-9), flow / rd),
                 Comment = $"Filete de {(leg * 1e3).ToString("0.#", CultureInfo.InvariantCulture)} mm nos dois lados da peça, com eletrodo E70XX (f_w = 485 MPa): a menor perna que leva o fluxo.",
             };
             step.Add(weld.Trail);
             step.Add(basePlate.Trail);
             if (worst is null || leg > worst.Value.Leg || leg == worst.Value.Leg && step.Verdict.Utilization > worst.Value.Step.Verdict!.Utilization)
-                worst = (step, leg);
+                worst = (step, leg, at);
         }
 
         return worst;

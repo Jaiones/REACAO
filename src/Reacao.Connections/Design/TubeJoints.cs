@@ -164,6 +164,25 @@ public static class TubeJoints
     }
 
     /// <summary>
+    /// Os tubos cuja parede não aguenta a cartela soldada neles (<see cref="BracingDesign.ChordWall"/>), com as ligações do
+    /// modelo e as que o gerador faria nos nós ainda sem ligação. Com <paramref name="nodes"/>, só esses nós.
+    /// </summary>
+    public static IReadOnlyList<(int Node, int Tube)> ThinWalls(StructuralModel model, IDesignForces forces, IReadOnlySet<int>? nodes = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        var tubes = model.Members.Where(m => BracingDesign.Section(m) is { Tube: true }).ToDictionary(m => m.Id);
+        var at = tubes.Values.SelectMany(m => new[] { m.Start.Id, m.End.Id }).Where(n => nodes?.Contains(n) != false).ToHashSet();
+        if (at.Count == 0)
+            return [];
+        return model.Connections.Concat(BracingTemplates.Generate(model, new ConnectionPreference(), forces, nodes: at).Connections)
+            .OfType<GenericConnection>().Where(c => at.Contains(c.Node) && tubes.ContainsKey(c.SupportingMember))
+            .Where(c => BracingTemplates.ReadAll(model, c).Select(r => r.Brace).ToList() is { Count: > 0 } braces
+                && BracingDesign.ChordWall(model, forces, c, braces) is { Verdict.Ok: false })
+            .Select(c => (c.Node, c.SupportingMember)).Distinct().ToList();
+    }
+
+    /// <summary>
     /// "Saída proposta" da cartela soldada na face de um tubo cuja parede reprova mesmo depois de o gerador alongar a
     /// cartela: no tubo retangular, chapa de reforço na face (de 8 a 25 mm, com t_p ≥ 2·t₁ e l_p ≥ h₁ + √(b_p·(b_p − t₁)),
     /// as regras da tabela 7.14 da EN 1993-1-8); e o tubo de parede mais grossa do mesmo catálogo. As duas são verificadas

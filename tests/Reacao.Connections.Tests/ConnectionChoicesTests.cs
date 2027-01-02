@@ -255,6 +255,24 @@ public class ConnectionChoicesTests
     }
 
     /// <summary>
+    /// Viga baixa contínua no pilar (W 150 x 13,0, galpão de 8 m): a chapa e as cantoneiras da alma não cabem nela, mas a ponta
+    /// rígida pede chapa de extremidade estendida. Antes o encontro era recusado na busca, sem tentar as rígidas.
+    /// </summary>
+    [Fact]
+    public void Viga_baixa_continua_recebe_ligacao_rigida()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.A572Grade50.ToCoreMaterial();
+        static Section P(string d) => ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == d).ToCoreSection();
+        var top = model.AddNode(1, 0, 0, 3);
+        model.AddMember(new Member(1, model.AddNode(2, 0, 0, 0), top, P("W 150 x 13,0"), steel) { Design = new MemberDesign { Role = MemberRole.Column } });
+        model.AddMember(new Member(2, top, model.AddNode(3, 4, 0, 3.6), P("W 150 x 13,0"), steel) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var p = ConnectionChoices.Propose(model, new Forces(5), cancel: TestContext.Current.CancellationToken);
+        Assert.True(p.Unresolved.Count == 0, string.Join(" | ", p.Unresolved));
+        Assert.Contains(p.Connections, c => c is GenericConnection { Node: 1, Face: SupportFace.ColumnFlange });
+    }
+
+    /// <summary>
     /// Pilar sem perfil I de catálogo (2 U em caixão, como no galpão de Pinheiro, Estruturas metálicas, 2ª ed., 2005, cap. 11)
     /// num apoio: a proposta não tem base para ele, e diz isso em vez de omitir em silêncio.
     /// </summary>
