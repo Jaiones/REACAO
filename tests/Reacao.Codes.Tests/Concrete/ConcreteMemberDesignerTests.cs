@@ -540,6 +540,24 @@ public class ConcreteMemberDesignerTests
         Assert.Contains(Check(Simple(0.80, 0.5, end: false)).Notes, n => n.Id == "VIGA_PAREDE" && n.Message.Contains("consolo"));
     }
 
+    [Theory]
+    [InlineData(0.60, false)] // a ponta de 22 cm fica dentro da meia altura de 30 cm do pilar
+    [InlineData(0.40, true)]  // e aqui passa 2 cm da face dele
+    public void A_stub_inside_the_column_is_not_a_corbel(double side, bool corbel)
+    {
+        // Viga de borda fora do eixo do pilar, ligada ao nó dele por um trecho de 22 cm: balanço e consolo (22.5) contam da face do pilar.
+        var m = Model(0.30, 0.60, MemberRole.Beam, 0.22);
+        var (section, material) = (m.Members.First().Section, m.Members.First().Material);
+        m.AddNode(3, 0, 0, -3);
+        m.AddNode(4, 0.22, 5, 0);
+        m.AddSupport(Support.Fixed(m.GetNode(3)));
+        m.AddMember(new Member(2, m.GetNode(3), m.GetNode(1), new RectangleSection(side, side).ToCoreSection(), material) { Design = new MemberDesign { Role = MemberRole.Column } });
+        m.AddMember(new Member(3, m.GetNode(2), m.GetNode(4), section, material) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var r = new ConcreteMemberDesigner().Check(m, new Forces([new(0, 0, 0, 10, 0, 2, 0)])).First(x => x.MemberId == 1);
+        Assert.Equal(corbel, r.Notes.Any(n => n.Id == "VIGA_PAREDE"));
+        Assert.Equal(corbel ? CheckStatus.NotChecked : CheckStatus.Ok, r.Status);
+    }
+
     [Fact]
     public void BeamWithTorsionChecksTheStrutsWithTheShearAtTheSamePoint()
     {

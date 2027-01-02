@@ -1,0 +1,2 @@
+- [x] Laje maciça com barras grossas (PR 1955): a área de aço usa a altura útil da barra adotada, e não a de φ10 (NBR 6118:2023, 17.2.2); quando φ16 a cada 10 cm não basta, a malha vai a φ20 e, por último, até 8 cm, como na região maciça da nervurada, e a flecha e a fissura deixam de sair em branco; malha grossa junto a pilar com viga deixa a laje com a pendência LAJE_MALHA_GROSSA.
+- [x] Ponta de viga dentro do pilar (PR 1955): o trecho curto que liga a viga de borda ao nó do pilar, sem passar da face dele, não sai mais como consolo não verificado (22.5).

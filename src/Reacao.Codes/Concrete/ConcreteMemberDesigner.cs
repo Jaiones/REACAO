@@ -1205,6 +1205,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         var (a, b) = (Follow(m, m.Start), Follow(m, m.End));
         var ratio = span / h;
+        // Ponta que não sai do pilar (viga de borda fora do eixo dele, ligada por um trecho curto): não há balanço nem consolo.
+        if (a.Free != b.Free && a.Path.Count + b.Path.Count == 0 && m.Length <= ColumnFace(model, m, a.Free ? m.End : m.Start) + 1e-6)
+            return (null, null);
         if (a.Free || b.Free)
             return (a.Free && b.Free || span > d ? null
                 : new CriteriaIssue(CriteriaIssueKind.Error, "VIGA_PAREDE",
