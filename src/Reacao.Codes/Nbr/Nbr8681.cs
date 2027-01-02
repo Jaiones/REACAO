@@ -698,7 +698,7 @@ public sealed class Nbr8681 : IDesignCode, IActionRules
                 if (note)
                 {
                     Issues.Add(new(CriteriaIssueKind.Note, "PADRAO_PSI",
-                        $"Caso \"{c.Name}\": sem classe de uso para os fatores ψ; adotada a de maiores fatores (bibliotecas, arquivos, depósitos, oficinas e garagens)."));
+                        $"Caso \"{c.Name}\": sem classe de uso para os fatores ψ; adotada a de maiores fatores entre as de edifícios (bibliotecas, arquivos, depósitos, oficinas e garagens); reservatório, silo e ponte rolante pedem fatores maiores."));
                 }
 
                 key = "uso-deposito";

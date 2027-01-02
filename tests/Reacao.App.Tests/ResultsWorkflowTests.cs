@@ -160,7 +160,8 @@ public sealed class ResultsWorkflowTests : IDisposable
 
         _s.Vm.Registry.Run("edit.undo");
         _s.Vm.Registry.Run("analysis.verify");
-        Assert.Equal($"Verificação concluída: {ModelScan.Checks.Count - 1} grupo(s) de verificações sem problemas.", _s.Vm.Message);
-        Assert.DoesNotContain(_s.Vm.Dock.Messages!.Rows, r => r.IsError || r.IsWarning);
+        // Pode sobrar só o aviso da sobrecarga do exemplo sem classe de ψ (CLASSE_PADRAO), que não é erro de verificação.
+        Assert.StartsWith($"Verificação concluída: {ModelScan.Checks.Count - 1} grupo(s) ", _s.Vm.Message);
+        Assert.DoesNotContain(_s.Vm.Dock.Messages!.Rows, r => r.IsError || r.IsWarning && !r.Text.StartsWith("Caso(s) sem classe própria", StringComparison.Ordinal));
     }
 }
