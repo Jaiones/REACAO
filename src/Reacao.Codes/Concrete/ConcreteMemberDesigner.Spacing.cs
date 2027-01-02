@@ -275,6 +275,10 @@ public sealed partial class ConcreteMemberDesigner
                         "Numa emenda das barras os estribos só somam, em cada terço extremo, a força de uma barra emendada com passo menor que 3 cm, que não se monta: use estribo mais grosso ou barra mais fina.",
                         Norm with { Item = "9.5.2.4" })] : Array.Empty<CriteriaIssue>(), .. new[] { m.Start, m.End }.Where(n => d.Result.Checks.Any(c => !c.Ok && double.IsNaN(c.Provided)) && EndSupportOf(model, m, n, forces).Unknown).Select(n =>
                 {
+                    // A linha que segue com um desvio pequeno não entra como continuação: a transversal, que se apoia nela, passava por apoio desta.
+                    if (Following(model, model.Members, m, n).Select(f => (Member?)f.Beam).FirstOrDefault() is { } next)
+                        return new CriteriaIssue(CriteriaIssueKind.Error, "ANCORAGEM_APOIO_PENDENTE",
+                            $"Ancoragem das barras de baixo não verificada no nó {n.Id}: a viga {next.Id} segue esta com um desvio pequeno em planta, e as barras das duas param no nó. Se é uma linha só, use Alinhar vigas (aba Modelo): as barras passam direto.", Norm with { Item = "18.3.2.4.1" });
                     var on = Carrier(model, m, n, forces)!;
                     var why = WebOf(on) is var (_, height) && height < d.Height - 1e-3 && !IsRole(model, on, MemberRole.Column)
                         ? $"tem {height * 100:0} cm de altura, contra {d.Height * 100:0} cm desta, e as barras de baixo passam sob ela. Aumente a altura da peça {on.Id}, diminua a desta viga ou ponha um pilar no nó"

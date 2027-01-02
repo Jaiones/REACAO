@@ -10,7 +10,7 @@ O main já passou do escopo da v0.4 (aço e estabilidade): entraram em paralelo 
 
 ### Correções contra a segurança (o programa avisa ao abrir)
 
-Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o que refazer e seleciona no modelo os elementos tocados (lista em `src/Reacao.Editor/Session/SafetyFixes.cs`; nível gravado no arquivo desde o formato 50). Correção nova contra a segurança entra no fim desta lista, na do código e com +1 em `SafetyFixLevel.Current`: um teste cobra os três juntos.
+Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o que refazer e seleciona no modelo os elementos tocados (lista em `src/Reacao.Editor/Session/SafetyFixes.cs`; nível gravado no arquivo desde o formato 50). Esta lista está fechada: desde 02/01/2027 cada correção nova é um arquivo em [`src/Reacao.Editor/Session/Correcoes`](src/Reacao.Editor/Session/Correcoes/LEIAME.md), sem número (ADR 0291).
 
 1. #1029: Emendas parafusadas: verifique de novo (mesa na seção dos furos).
 2. #1034: Galpões gerados: gere de novo (terças e longarinas com carga a menos).
