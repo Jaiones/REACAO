@@ -265,9 +265,9 @@ public static partial class FoundationDesigner
             case FoundationKind.PileCap:
                 // Estacas a partir do centro do pilar (o centro do bloco fica a (oa, ob) dele).
                 var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
-                // Quatro estacas com os lados em a e b sob pilar retangular: bielas a ap/4 e bp/4 (PileCapGeneral), e não pelo menor lado nas duas direções.
+                // Quatro estacas com os lados em a e b sob pilar retangular: bielas a ap/4 e bp/4 (PileCapGeneral), e não pelo menor lado nas duas direções. Com barras gravadas nos lados, o anel de Blévot, que as confere.
                 // shortcut: nos outros polígonos o pilar retangular segue pelo menor lado; os tirantes em anel não fecham o equilíbrio com dois braços.
-                var square = piles.Length == 4 && Math.Abs(column.Ap - column.Bp) > 1e-6 && piles.Select(p => Math.Round(Math.Abs(p.X), 3)).Concat(piles.Select(p => Math.Round(Math.Abs(p.Y), 3))).Distinct().Count() == 1;
+                var square = piles.Length == 4 && f.Bars?.Any(b => CapBars.Is(b, CapBars.Sides)) != true && Math.Abs(column.Ap - column.Bp) > 1e-6 && piles.Select(p => Math.Round(Math.Abs(p.X), 3)).Concat(piles.Select(p => Math.Round(Math.Abs(p.Y), 3))).Distinct().Count() == 1;
                 return !square && Regular(piles) is { } polygon
                     ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
                         f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads), StrutSpread = StrutSpread(f, criteria), Settings = criteria.PileCap }, loads)

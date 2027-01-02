@@ -130,5 +130,9 @@ public class PileCapGeneralTests
         double As(string name) => r.Checks.Single(c => c.Id == "BIELA_PILAR").Trail.Symbols.Single(x => x.Name == name).Value;
         Assert.Equal(2 * 350 * 0.40 / 0.64 / (50 / 1.15), As("As,x"), 9);
         Assert.Equal(2 * 350 * 0.55 / 0.64 / (50 / 1.15), As("As,y"), 9);
+        // Com barras gravadas nos lados, segue o anel, que as confere.
+        var sides = FoundationDesigner.Check(f with { Bars = [new(CapBars.Sides, 0.02, 20)] }, _ => [new("ELS", false, 1000), new("ELU", true, 1400)], _ => (0, 0));
+        Assert.Contains(sides.Checks, c => c.Id == "ARMADURA_ADOTADA");
+        Assert.DoesNotContain(sides.Notes, n => n.Id == "MALHA_NAO_VERIFICADA");
     }
 }
