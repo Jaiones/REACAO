@@ -73,23 +73,26 @@ public sealed class SlabChecksTests
         Assert.False(saved.MeshOk);
         m.SlabReinforcements = [];
 
-        // Para os negativos: um ponto por casca dentro da laje; biapoiada, sem momento negativo (o mínimo parte de zero).
+        // Para os negativos: um ponto por casca dentro da laje, com sinal; biapoiada, sem momento negativo.
         var moments = SlabChecks.Moments(m, set);
         Assert.Equal(set.Model!.Shells.Count, moments.Count);
-        Assert.All(moments, x => Assert.True(x.Point.X is > 0 and < L && x.Point.Y is > 0 and < B && x.Mx <= 0 && x.Mx > -1.0));
+        Assert.All(moments, x => Assert.True(x.Point.X is > 0 and < L && x.Point.Y is > 0 and < B && x.Mx > -1.0));
+        Assert.InRange(moments.Max(x => x.Mx), 17.0, 20.0);
     }
 
     [Theory]
-    [InlineData(1.0)]
-    [InlineData(10.0)]
-    public void One_way_slab_shear_is_checked_without_stirrups(double factor)
+    [InlineData(1.0, 0.5)]
+    [InlineData(10.0, 0.5)]
+    [InlineData(1.0, 1.0)]
+    public void One_way_slab_shear_is_checked_without_stirrups(double factor, double mesh)
     {
-        // NBR 6118:2023, 19.4.1: laje biapoiada de 4 m, V = q·(L/2 − x) no centro da casca junto ao apoio (x = 0,25 m na
+        // NBR 6118:2023, 19.4.1: laje biapoiada de 4 m, V = q·(L/2 − x) a x = d da face do apoio (centro da casca a 0,25 m na
         // malha de 0,5 m; Martha, Análise de Estruturas, 2. ed., 2017, cap. 3), contra VRd1 com a armadura mínima, que
         // governa junto ao apoio sem momento. A cortante própria do elemento dava até 2,6 vezes isso nesta laje; a do
         // equilíbrio dos momentos fica a 5 %. Com 10 kN/m² passa folgado; com 100 kN/m² a laje de 16 cm pede estribos.
         const double L = 4, B = 2;
         var (m, q) = Slab(L, B);
+        m.SetPlate(m.Plates.Single() with { MeshSize = mesh });
         m.RemoveCombinations(_ => true);
         m.AddCombination("ELU", (q, factor));
         var id = 1;
@@ -108,8 +111,9 @@ public sealed class SlabChecksTests
 
         var row = Assert.Single(SlabChecks.Flexure(m, Run(m)));
         Assert.True(row.Ok, row.Error);
-        var expected = factor * Q * (L / 2 - 0.25) / SlabShear.VRd1(1, row.D, row.AsMinBottom, new ConcreteDesignParameters(30));
-        Assert.Equal(expected, row.ShearUtilization, 0.05 * expected);
+        var expected = factor * Q * (L / 2 - row.D) / SlabShear.VRd1(1, row.D, row.AsMinBottom, new ConcreteDesignParameters(30));
+        // Com 100 kN/m² a casca junto ao apoio já pede mais que a mínima, e VRd1 sobe.
+        Assert.InRange(row.ShearUtilization, (factor > 1 ? 0.88 : 0.95) * expected, 1.05 * expected);
         Assert.Equal("ELU", row.ShearCombination);
         Assert.Equal(expected <= 1, row.MeshOk);
     }
@@ -520,6 +524,65 @@ public sealed class SlabChecksTests
         var face = 1.35 * 1.4 * Q * 1.1 * 1.1 / 2;
         Assert.Equal(face, -row.MdTopX, 0.15 * face);
         Assert.True(row.MdBottomX < 1.4 * Q * L * L / 8); // o vão segue sem o fator
+    }
+
+    [Theory]
+    [InlineData("nada", 1.35)]
+    [InlineData("viga", 1)]
+    [InlineData("parede", 1)]
+    [InlineData("guarda-corpo", 1.35)]
+    public void Balcony_that_continues_another_slab_without_a_beam_carries_gamma_n(string tip, double gammaN)
+    {
+        // Sala de 3 × 3 m sobre vigas em x = 0 e x = 3 e sacada de 1,2 m e 12 cm noutra placa, que começa 0,2 m além da viga,
+        // presa só na laje da sala. Tabela 13.2: γn = 1,35. Na raiz da placa da sacada, M = γn·1,4·q·C²/2 (estática).
+        const double L = 3, C = 1.2, B = 3, Root = L + 0.2;
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(Root, 0, 0), new(Root, B, 0), new(0, B, 0)], 0.12, C30, 0.2) { LocalAxisX = new Vector3(1, 0, 0) });
+        m.SetPlate(new Plate(2, [new(Root, 0, 0), new(Root + C, 0, 0), new(Root + C, B, 0), new(Root, B, 0)], 0.12, C30, 0.2) { LocalAxisX = new Vector3(1, 0, 0) });
+        var beam = new Section("viga", 0.12, 1e-3, 1e-3, 1e-3) { Bounds = new SectionBounds(-0.1, 0.1, -0.3, 0.3) };
+        var id = 1;
+        foreach (var x in tip == "viga" ? new[] { 0.0, L, Root + C } : [0.0, L])
+            for (var i = 0; i <= 6; i++, id++)
+            {
+                m.AddSupport(Support.Fixed(m.AddNode(id, x, i * 0.5, 0)));
+                if (i > 0)
+                    m.AddMember(new Member(id, m.GetNode(id - 1), m.GetNode(id), beam, C30));
+            }
+
+        if (tip is "parede" or "guarda-corpo")
+        {
+            var z = tip == "parede" ? -2.8 : 1.1;
+            m.SetPlate(new Plate(3, [new(Root + C, 0, z), new(Root + C, B, z), new(Root + C, B, 0), new(Root + C, 0, 0)], 0.12, C30, 0.4) { Kind = PlateKind.Wall });
+        }
+
+        Assert.Equal(gammaN > 1, SlabChecks.Overhangs(m, m.Plates.Single(p => p.Id == 2)).Count > 0);
+        Assert.Equal(gammaN > 1, SlabChecks.Overhangs(m, m.Plates.Single(p => p.Id == 1)).Count > 0); // os 0,2 m além da viga
+        Assert.Equal(gammaN > 1, Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Pr == 1746).Applies(m)); // aviso ao abrir
+        if (tip != "nada")
+            return;
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -Q));
+        q.Add(new PlatePressure(2, -Q));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.4));
+        var row = SlabChecks.Flexure(m, Run(m)).Single(r => r.Plate == 2);
+        Assert.True(row.Ok, row.Error);
+        Assert.Equal(gammaN, row.GammaN, 9);
+        var root = gammaN * 1.4 * Q * C * C / 2;
+        Assert.InRange(-row.MdTopX, 0.8 * root, 1.1 * root); // lido no centro da primeira casca, a 10 cm da raiz: (1,1/1,2)² = 0,84
+    }
+
+    [Fact]
+    public void Balcony_held_only_by_a_wall_is_an_overhang()
+    {
+        var m = new StructuralModel();
+        m.SetPlate(new Plate(1, [new(0, 0, 3), new(1.2, 0, 3), new(1.2, 3, 3), new(0, 3, 3)], 0.12, C30, 0.4));
+        Assert.Empty(SlabChecks.Overhangs(m, m.Plates.Single())); // solta
+        Plate Wall(int id, double x) => new(id, [new(x, 0, 0), new(x, 3, 0), new(x, 3, 3), new(x, 0, 3)], 0.15, C30, 0.4) { Kind = PlateKind.Wall };
+        m.SetPlate(Wall(2, 0));
+        Assert.Single(SlabChecks.Overhangs(m, m.Plates.Single(p => p.Id == 1)));
+        m.SetPlate(Wall(3, 1.2)); // parede dos dois lados
+        Assert.Empty(SlabChecks.Overhangs(m, m.Plates.Single(p => p.Id == 1)));
     }
 
     // Laje em balanço de C × 3 m sobre uma viga presa em nós a cada 0,5 m, com 1,4·q.
@@ -1175,6 +1238,43 @@ public sealed class SlabChecksTests
         Assert.Equal(["NERVURADA_SEM_ELS"], row.Pending.Select(x => x.Code));
     }
 
+    // A mesma nervurada, VSd = 15 kN: 18.3.2.4 pede 1,5·15/43,48 = 0,52 cm² ancorados por nervura, de 2 φ12,5 (ℓb de uns 42 cm em C30).
+    // Com gancho, a viga de 8 cm ancora 5,5/0,7 cm dos 42 (0,46 cm²); a de 14 cm, o dobro, mas os 11,5 cm retos não chegam ao
+    // mínimo de 9.4.2.5, o maior entre 0,3·42 = 12,6, 10φ = 12,5 e 10 cm. A de 16 cm passa.
+    [Theory]
+    [InlineData(0.08, "cm² ancorados")]
+    [InlineData(0.14, "11,5 cm retos")]
+    [InlineData(0.16, null)]
+    public void Ribs_that_do_not_anchor_in_the_edge_beam_are_pending(double width, string? pending)
+    {
+        var m = RibbedOneWay();
+        var set = Run(m);
+        m.AddMember(new Member(200, m.AddNode(200, 0, 0, 0), m.AddNode(201, 0, 2, 0), Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(width, 0.40)), C30) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var row = Assert.Single(SlabChecks.Ribbed(m, set));
+        var text = row.Pending.SingleOrDefault(x => x.Code == "NERVURA_ANCORAGEM").Message;
+        if (pending is null)
+            Assert.Null(text);
+        else
+            Assert.Contains(pending, text);
+    }
+
+    // Nervuras em y = 0,25, 0,75, 1,25 e 1,75. A abertura de y = 0,5 a 1,5 corta duas, de cada lado; uma viga a 10 cm de uma borda
+    // segura as duas pontas desse lado, e a abertura entre nervuras (y de 0,8 a 1,2) não corta nenhuma.
+    [Theory]
+    [InlineData(0.5, 1.5, false, 4)]
+    [InlineData(0.5, 1.5, true, 2)]
+    [InlineData(0.8, 1.2, false, 0)]
+    public void Ribs_cut_by_an_opening_without_an_edge_beam_are_pending(double y0, double y1, bool beam, int cut)
+    {
+        var m = RibbedOneWay();
+        m.SetPlate(m.Plates.Single() with { Openings = [[new(2, y0, 0), new(3, y0, 0), new(3, y1, 0), new(2, y1, 0)]] });
+        if (beam)
+            m.AddMember(new Member(200, m.AddNode(200, 1.9, 0, 0), m.AddNode(201, 1.9, 2, 0), m.Members.First().Section, C30));
+        Assert.Equal(cut, SlabChecks.CutRibs(m, m.Plates.Single()));
+        if (!beam)
+            Assert.Equal(cut > 0, Assert.Single(SlabChecks.Ribbed(m, Run(m))).Pending.Any(x => x.Code == "NERVURA_ABERTURA"));
+    }
+
     [Fact]
     public void One_way_ribbed_slab_deflection_and_cracks_use_the_tee_rib()
     {
@@ -1342,6 +1442,11 @@ public sealed class SlabChecksTests
         Assert.True(longer.AsPositive < 0.7 * shorter.AsPositive);
         var steel = SlabChecks.RibbedSteel(m, Run(m))[1];
         Assert.Equal((x.AsPositive, y.AsPositive), (steel.AsPerRib, steel.Cross!.Value.Bottom));
+        // Comprimento dos negativos: o diagrama da casca, já com o que a malha da mesa leva (0,9 cm²/m ou mais, no meio da capa).
+        var mesh = ConcreteMemberDesigner.FlangeMeshMoment(m, m.Plates.Single());
+        Assert.InRange(mesh, 0.9e-4 * 434_783 * 0.9 * (0.30 - 0.025 - 0.0063), 1.3 * 0.9e-4 * 434_783 * 0.9 * 0.275);
+        var moments = SlabChecks.Moments(m, Run(m));
+        Assert.InRange(moments.Max(p => a < b ? p.Mx : p.My) - mesh, 0.9 * shorter.MdPositive / 0.6, 1.02 * shorter.MdPositive / 0.6);
     }
 
     /// <summary>
@@ -1430,6 +1535,17 @@ public sealed class SlabChecksTests
         {
             Assert.InRange(mPos, 0.9 * 12.66, 1.1 * 12.66);
             Assert.InRange(-mNeg, 0.85 * 22.5, 1.05 * 22.5);
+
+            // O momento anula a L/4 = 1,5 m do apoio do meio; dali a barra segue 1,5·d e a ancoragem mínima (18.3.2.3.1 e 9.4.2.5). Pela
+            // regra prática (0,25 do menor lado, de 2 m) ela parava a 0,5 m.
+            var moments = SlabChecks.Moments(m, set);
+            Assert.InRange(moments.Min(x => x.Mx), 1.05 * -45, 0.85 * -45); // por metro, nervura a cada 0,5 m
+            var ribbed = SlabChecks.RibbedSteel(m, set);
+            var top = m.Plates.SelectMany(p => ConcreteMemberDesigner.PlateRebars(m, p.Id, ConcreteMemberDesigner.WithJoists(m, null, ribbed), moments, ribbed)!.Bars)
+                .Where(b => b.Mark.StartsWith("N3", StringComparison.Ordinal)).ToList();
+            Assert.NotEmpty(top);
+            Assert.All(top, b => Assert.InRange(b.Points.Max(p => p.X) - L, 1.9, 2.4));
+            Assert.All(top, b => Assert.InRange(L - b.Points.Min(p => p.X), 1.9, 2.4));
         }
     }
 

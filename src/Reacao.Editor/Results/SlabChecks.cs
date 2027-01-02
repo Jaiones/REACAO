@@ -511,15 +511,20 @@ public static partial class SlabChecks
             return ([], null, null);
         var forces = new ResultDesignForces(set);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
-        // A grelha do modelo calculado (sem ela, refeita do documento: mesma malha e mesmos números).
-        var (ribs, ribModel) = AnalysisRunner.RibsOf(set.Plumb) is { } known ? (known, set.Plumb)
-            : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
+        var (ribs, ribModel) = GridOf(document, set.Plumb);
         return ([.. plates.Select(p =>
         {
-            var topping = ribs.GetValueOrDefault(p.Id) is [var first, ..] && !p.System!.PinnedRibs ? WithTopping(ribModel.GetMember(first), p.System!.RibSpacing ?? 0, p.System.Topping ?? 0) : 1;
+            var topping = ToppingOf(p, ribs.GetValueOrDefault(p.Id), ribModel);
             return (p, RibbedOf(document, set, forces, ultimate, p, ribs.GetValueOrDefault(p.Id), topping), topping);
         })], ribs, ribModel);
     }
+
+    // A grelha do modelo calculado (sem ela, refeita do documento: mesma malha e mesmos números).
+    private static (IReadOnlyDictionary<int, IReadOnlyList<int>> Ribs, StructuralModel Model) GridOf(StructuralModel document, StructuralModel plumb) =>
+        AnalysisRunner.RibsOf(plumb) is { } known ? (known, plumb) : AnalysisModel.Build(document) is var built ? (built.PlateRibs, built.Model) : default;
+
+    private static double ToppingOf(Plate plate, IReadOnlyList<int>? ribs, StructuralModel model) =>
+        ribs is [var first, ..] && !plate.System!.PinnedRibs ? WithTopping(model.GetMember(first), plate.System!.RibSpacing ?? 0, plate.System.Topping ?? 0) : 1;
 
     /// <summary>Texto da pendência da vigota engastada no contorno.</summary>
     internal const string FixedJoistText = "A vigota foi calculada engastada nas vigas (nervura contínua com a capa): o momento positivo sai menor que o da vigota "
@@ -539,12 +544,73 @@ public static partial class SlabChecks
                 ? [("NERVURA_BARRAS", RibBarsText)] : Array.Empty<(string, string)>(),
             .. plate.System is { Type: SlabType.Ribbed } && row.AswPerS is { } asw
                 ? [("NERVURA_ESTRIBOS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Com este entre-eixo as nervuras são vigas no cortante (13.2.4.2) e pedem estribos de {asw * 1e4:0.00} cm²/m por nervura, que ainda não entram na lista de barras nem no Revit: detalhe à mão."))] : Array.Empty<(string, string)>(),
+            .. RibAnchorage(document, plate, row) is { } loose ? [("NERVURA_ANCORAGEM", loose)] : Array.Empty<(string, string)>(),
+            .. CutRibs(document, plate) is > 0 and var cut
+                ? [("NERVURA_ABERTURA", $"{cut} {(cut == 1 ? "ponta" : "pontas")} de nervura ou vigota {(cut == 1 ? "para" : "param")} numa abertura sem viga na borda: no cálculo, só a capa passa a carga às vizinhas, e ela não é verificada nisso. Lance uma viga em cada borda da abertura que corta as nervuras.")] : Array.Empty<(string, string)>(),
             .. row.CoarseSolid is { } side
                 ? [("MACICO_MALHA_GROSSA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"A malha da região maciça chega a {side:0.00} m, mais que a altura útil ({row.D:0.00} m): a cortante junto aos pilares sai abaixo da real, até a metade. Calcule de novo com a malha desta laje em até {Math.Floor(row.D * 20) / 20:0.00} m."))] : Array.Empty<(string, string)>(),
             .. row.Flange is not null && document.LoadCases.Any(c => c.PlateLineLoads.Any(l => l.Plate == plate.Id))
                 ? [("MESA_CARGA_LINEAR", "A flexão da mesa entre as nervuras (13.2.4.2) foi verificada só com as cargas por área: confira à mão a mesa sob as paredes lançadas na laje.")] : Array.Empty<(string, string)>(),
             .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false } ? [("VIGOTA_ENGASTADA", FixedJoistText)] : Array.Empty<(string, string)>(),
             .. service.Error is { } e ? [("NERVURADA_SEM_ELS", $"{RibbedServiceText} {e}")] : Array.Empty<(string, string)>()];
+
+    /// <summary>
+    /// Pontas de nervura da laje em uma direção que param numa abertura sem viga nem parede embaixo a até 30 cm da borda dela. As
+    /// nervuras são as do cálculo: a primeira a meio entre-eixo do contorno.
+    /// </summary>
+    internal static int CutRibs(StructuralModel document, Plate plate)
+    {
+        if (plate.System is not { IsOneWay: true, RibSpacing: > 0 and var s } system || plate.Openings is not { Count: > 0 } openings)
+            return 0;
+        const double Reach = 0.30;
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        var origin = plate.Outline[0];
+        var d = system.Direction ?? plate.Outline[1] - origin;
+        var along = (d - normal * Vector3.Dot(d, normal)).Normalized();
+        var across = Vector3.Cross(normal, along);
+        (double U, double V) To(Vector3 p) => (Vector3.Dot(p - origin, along), Vector3.Dot(p - origin, across));
+        bool InPlane(Vector3 p) => Math.Abs(Vector3.Dot(p - origin, normal)) < 0.01;
+        var supports = document.Members.Select(m => (A: new Vector3(m.Start.X, m.Start.Y, m.Start.Z), B: new Vector3(m.End.X, m.End.Y, m.End.Z)))
+            .Concat(WallsUnder(document, plate).SelectMany(w => w.Outline.Select((p, i) => (A: p, B: w.Outline[(i + 1) % w.Outline.Count]))))
+            .Where(x => InPlane(x.A) && InPlane(x.B)).Select(x => (A: To(x.A), B: To(x.B))).Where(x => Math.Abs(x.A.V - x.B.V) > 0.01).ToList();
+        var (v0, v1) = (plate.Outline.Min(p => To(p).V), plate.Outline.Max(p => To(p).V));
+        var cut = 0;
+        foreach (var o in openings.Select(o => o.Select(To).ToList()))
+            for (var c = v0 + s / 2; c < v1 - 1e-6; c += s)
+                if (c > o.Min(p => p.V) && c < o.Max(p => p.V))
+                    foreach (var (edge, sign) in new[] { (o.Min(p => p.U), -1), (o.Max(p => p.U), 1) })
+                        if (Inside(plate.Outline, origin + along * (edge + sign * 0.05) + across * c, normal) && !supports.Any(x => c > Math.Min(x.A.V, x.B.V) - 0.01 && c < Math.Max(x.A.V, x.B.V) + 0.01
+                            && sign * (x.A.U + (x.B.U - x.A.U) * (c - x.A.V) / (x.B.V - x.A.V) - edge) is > -0.01 and < Reach))
+                            cut++;
+        return cut;
+    }
+
+    // Barra de baixo na viga de borda (18.3.2.4): FSd = 1,5·VSd contra o que ancora entre as faces da viga. A cortante é a maior da
+    // laje. Na nervurada em duas direções ela pode ser a do contorno do maciço, e não passa da faixa biengastada (16,2·d/ℓ de As).
+    private static string? RibAnchorage(StructuralModel document, Plate plate, RibbedSlabRow row)
+    {
+        const double fyd = 500_000 / 1.15;
+        (double Need, double Has)? worst = null;
+        (double Room, double Minimum)? tight = null;
+        foreach (var (rib, cross) in row.Ways is var (x, y) ? new[] { (x, false), (y, true) } : [(new RibSteel(row.D, row.MdPositive, row.AsPositive, row.MdNegative, row.AsNegative, row.Vd), false)])
+        {
+            if (ConcreteMemberDesigner.RibAnchored(document, plate, rib.AsPositive, cross) is not { } at)
+                continue;
+            if (at.Short is { } s && !(tight?.Room <= s.Room))
+                tight = s;
+            var need = 1.5 * rib.Vd / fyd;
+            if (row.Ways is not null)
+                need = Math.Min(need, 16.2 * rib.D / at.Span * rib.AsPositive);
+            if (need > at.Area * (1 + 1e-6) && (worst is not { } w || need / at.Area > w.Need / w.Has))
+                worst = (need, at.Area);
+        }
+
+        var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        return worst is var (required, anchored) ? string.Create(pt,
+            $"Na viga de borda a cortante pede {required * 1e4:0.00} cm² ancorados por nervura, e entre as faces da viga ancoram {anchored * 1e4:0.00} cm² (18.3.2.4 e 9.4.2.5): alargue a viga ou ponha grampos ou mais barras finas no apoio.")
+            : tight is var (room, minimum) ? string.Create(pt,
+            $"A viga de borda deixa {room * 100:0.0} cm retos para o gancho da barra de baixo, e o mínimo é {minimum * 100:0.0} cm (9.4.2.5): alargue a viga ou ponha mais barras finas no apoio.") : null;
+    }
 
     /// <summary>Por que a nervurada bidirecional com triângulos na malha fica sem verificação.</summary>
     internal const string TwistLockedText = "A malha desta nervurada em duas direções tem triângulos (contorno torto ou abertura fora do esquadro), "
@@ -931,8 +997,10 @@ public static partial class SlabChecks
     }
 
     /// <summary>
-    /// Mx e My mínimos (envoltória das combinações últimas) no centro de cada casca das lajes maciças de concreto, para o
-    /// comprimento dos negativos (<see cref="ConcreteMemberDesigner.SlabRebars"/>). Vazio sem resultados.
+    /// Mx e My mínimos, com sinal (envoltória das combinações últimas), no centro de cada casca das lajes maciças e das nervuradas em
+    /// duas direções e nas seções das nervuras contínuas da grelha (por metro, só na direção delas), para o comprimento dos negativos (<see cref="ConcreteMemberDesigner.SlabRebars"/>). Vazio sem resultados.
+    /// shortcut: só a flexão. Com |Mxy| e a tração no plano, a casca do canto esticava as barras da borda inteira e dobrava o aço de cima
+    /// num prédio de nervuradas; separar a faixa do canto quando o detalhamento tiver barras de canto.
     /// </summary>
     public static IReadOnlyList<SlabMoment> Moments(StructuralModel document, ResultSet set)
     {
@@ -941,13 +1009,14 @@ public static partial class SlabChecks
         var forces = new ResultDesignForces(set);
         var states = set.States.Where(s => s.State is not null && forces.Combinations.Any(c => c.Ultimate && c.Name == s.Name)).ToList();
         var list = new List<SlabMoment>();
-        foreach (var plate in Slabs(document))
+        foreach (var plate in Slabs(document).Concat(document.Plates.Where(p => p.System is { Type: SlabType.Ribbed, TwoWay: true } && ConcreteMemberDesigner.IsConcrete(p.Material))))
         {
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var axes = plate.DesignAxes().X;
+            var mesh = ConcreteMemberDesigner.FlangeMeshMoment(document, plate); // o que a malha da capa já leva, na nervurada
             foreach (var sh in set.Plumb.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock))
             {
-                double mx = 0, my = 0;
+                var (mx, my) = (double.PositiveInfinity, double.PositiveInfinity);
                 foreach (var st in states)
                 {
                     try
@@ -961,7 +1030,38 @@ public static partial class SlabChecks
                 }
 
                 var c = new Vector3(sh.Nodes.Average(n => n.X), sh.Nodes.Average(n => n.Y), sh.Nodes.Average(n => n.Z));
-                list.Add(new SlabMoment(c, mx, my));
+                if (mx < double.PositiveInfinity)
+                    list.Add(new SlabMoment(c, mx + mesh, my + mesh));
+            }
+        }
+
+        var grids = document.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false, RibSpacing: > 0 }
+            && ConcreteMemberDesigner.IsConcrete(p.Material)).ToList();
+        if (grids.Count == 0)
+            return list;
+        var (ribs, ribModel) = GridOf(document, set.Plumb);
+        foreach (var plate in grids)
+        {
+            var lines = ribs.GetValueOrDefault(plate.Id) ?? [];
+            var perMeter = ToppingOf(plate, lines, ribModel) / plate.System!.RibSpacing!.Value;
+            var mesh = ConcreteMemberDesigner.FlangeMeshMoment(document, plate);
+            var (ex, ey, _) = plate.DesignAxes();
+            foreach (var rib in lines.Select(ribModel.GetMember))
+            {
+                var axis = (rib.EndPoint - rib.StartPoint).Normalized();
+                // Nervura enviesada em relação às barras de cima: fica a regra prática.
+                var (alongX, alongY) = (Math.Abs(Vector3.Dot(axis, ex)) > 0.99, Math.Abs(Vector3.Dot(axis, ey)) > 0.99);
+                if (!alongX && !alongY)
+                    continue;
+                try
+                {
+                    list.AddRange(states.SelectMany(st => forces.Stations(rib.Id, st.Name)).GroupBy(f => Math.Round(f.X, 3))
+                        .Select(g => (At: rib.StartPoint + axis * g.Key, M: g.Min(f => f.My) * perMeter + mesh))
+                        .Select(x => new SlabMoment(x.At, alongX ? x.M : 0, alongY ? x.M : 0)));
+                }
+                catch (Exception e) when (e is KeyNotFoundException or NotSupportedException)
+                {
+                }
             }
         }
 
@@ -1274,11 +1374,13 @@ public static partial class SlabChecks
         // vem do equilíbrio dos momentos (Qx = ∂Mx/∂x + ∂Mxy/∂y), com uma superfície de 2º grau ajustada por mínimos
         // quadrados nos centros das cascas de duas voltas em torno desta e derivada no centro dela: a cortante própria do
         // elemento chega a errar o dobro junto aos apoios.
-        // shortcut: cortante no centro da casca (a meia malha do apoio) e face de maior armadura como tracionada; trocar pela
-        // cortante levada à face do apoio e pela face tracionada se aparecer laje que passa por pouco.
+        // Ao lado do apoio vale a cortante a d da face dele (19.4.1), e não a do centro da casca, que com malha de 1 m fica a uns 40 cm.
+        // shortcut: a face de maior armadura conta como a tracionada; trocar se aparecer laje que passa por pouco.
         var (shearU, shearCombination) = (0.0, "");
         var punched = Punched(shells, columns, axes, across, d - Bar / 2);
-        var q = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all, punched);
+        var toD = toFace.Where(x => !inside.ContainsKey(x.Key)).ToDictionary(x => x.Key, x => x.Value.Where(v => v.Length > d).Select(v => v * (1 - d / v.Length)).ToList());
+        var nearFace = new Dictionary<(string Combination, int Shell), List<(double Qx, double Qy)>>();
+        var q = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all, punched, toD, nearFace);
         foreach (var sh in shells.Where(sh => !inside.ContainsKey(sh.Id) && !punched.Contains(sh.Id)))
         {
             var a = perShell[sh.Id];
@@ -1286,13 +1388,15 @@ public static partial class SlabChecks
             var vy = SlabShear.VRd1(1, dy, Math.Max(Math.Max(a.By, a.Ty), minBottom), concrete);
             foreach (var st in states)
             {
-                var (qx, qy) = (GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qx, GammaOf(sh.Id) * q[(st.Name, sh.Id)].Qy);
-                // Nas direções da armadura (a de x com d, a de y com d − φ).
-                var r = Along(all[(st.Name, sh.Id)] with { Qx = qx, Qy = qy }, sh, axes);
                 // A tração no plano da laje baixa a resistência (0,15·σcp, com a compressão desprezada).
                 double Lower(double v, double n, double dd) => Math.Max(v - 0.15 * Math.Max(n, 0) / h * dd, 1e-6);
-                if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
-                    (shearU, shearCombination) = (u, st.Name);
+                foreach (var (qx, qy) in nearFace.GetValueOrDefault((st.Name, sh.Id), []).Prepend(q[(st.Name, sh.Id)]))
+                {
+                    // Nas direções da armadura (a de x com d, a de y com d − φ).
+                    var r = Along(all[(st.Name, sh.Id)] with { Qx = GammaOf(sh.Id) * qx, Qy = GammaOf(sh.Id) * qy }, sh, axes);
+                    if (Math.Max(Math.Abs(r.Qx) / Lower(vx, r.Nx, d), Math.Abs(r.Qy) / Lower(vy, r.Ny, dy)) is var u && u > shearU)
+                        (shearU, shearCombination) = (u, st.Name);
+                }
             }
         }
 
@@ -1356,10 +1460,11 @@ public static partial class SlabChecks
     }
 
     // Cortante por metro de cada casca em cada combinação pelo equilíbrio dos momentos (Qx = ∂Mx/∂x + ∂Mxy/∂y), com uma
-    // superfície de 2º grau ajustada nos centros das cascas de duas voltas em torno dela; a do elemento se faltar vizinho.
+    // superfície de 2º grau ajustada nos centros das cascas de duas voltas em torno dela; a do elemento se faltar vizinho. Em
+    // atPoints, a mesma superfície nos pontos points, medidos do centro da casca.
     private static Dictionary<(string Combination, int Shell), (double Qx, double Qy)> EquilibriumShear(
         IReadOnlyList<Reacao.Core.Model.ShellElement> shells, IReadOnlyList<string> states, Dictionary<(string Combination, int Shell), Reacao.Solver.ShellForces> all,
-        IReadOnlySet<int>? punched = null)
+        IReadOnlySet<int>? punched = null, IReadOnlyDictionary<int, List<Vector3>>? points = null, Dictionary<(string Combination, int Shell), List<(double Qx, double Qy)>>? atPoints = null)
     {
         var result = new Dictionary<(string, int), (double, double)>();
         var around = shells.SelectMany(sh => sh.Nodes.Select(n => (n.Id, sh))).ToLookup(x => x.Id, x => x.sh);
@@ -1371,23 +1476,28 @@ public static partial class SlabChecks
             var near = ring.SelectMany(o => o.Nodes.SelectMany(n => around[n.Id])).Distinct().Where(o => punched?.Contains(o.Id) != true)
                 .Select(o => (Shell: o, X: Vector3.Dot(o.LocalAxes().Item4 - center, ex), Y: Vector3.Dot(o.LocalAxes().Item4 - center, ey))).ToList();
             var fit = Gradient(near.Select(o => (o.X, o.Y)).ToList());
+            var fits = points?.GetValueOrDefault(sh.Id)?.Select(v => Gradient([.. near.Select(o => (o.X - Vector3.Dot(v, ex), o.Y - Vector3.Dot(v, ey)))])).ToList();
             foreach (var st in states)
             {
                 var own = all[(st, sh.Id)];
-                if (fit is null)
+                // Derivadas pelos pesos; a cortante do próprio elemento se faltar vizinho.
+                (double Qx, double Qy) Shear((double Dx, double Dy)[]? weights)
                 {
-                    result[(st, sh.Id)] = (own.Qx, own.Qy);
-                    continue;
+                    if (weights is null)
+                        return (own.Qx, own.Qy);
+                    var (qx, qy) = (0.0, 0.0);
+                    for (var i = 0; i < near.Count; i++)
+                    {
+                        var (f, (dx, dy)) = (all[(st, near[i].Shell.Id)], weights[i]);
+                        (qx, qy) = (qx + dx * f.Mx + dy * f.Mxy, qy + dx * f.Mxy + dy * f.My);
+                    }
+
+                    return (qx, qy);
                 }
 
-                var (qx, qy) = (0.0, 0.0);
-                for (var i = 0; i < near.Count; i++)
-                {
-                    var (f, (dx, dy)) = (all[(st, near[i].Shell.Id)], fit[i]);
-                    (qx, qy) = (qx + dx * f.Mx + dy * f.Mxy, qy + dx * f.Mxy + dy * f.My);
-                }
-
-                result[(st, sh.Id)] = (qx, qy);
+                result[(st, sh.Id)] = Shear(fit);
+                if (fits is { Count: > 0 })
+                    atPoints![(st, sh.Id)] = [.. fits.Select(Shear)];
             }
         }
 
