@@ -732,7 +732,7 @@ public static partial class SlabChecks
     private static double? CantileverLength(StructuralModel document, Plate plate) => CantileverRoot(document, plate)?.Length;
 
     // Bordas do contorno com viga em cima, sem ponta livre.
-    private static List<(Vector3 P, Vector3 Q)> SupportedEdges(StructuralModel document, Plate plate)
+    internal static List<(Vector3 P, Vector3 Q)> SupportedEdges(StructuralModel document, Plate plate)
     {
         var o = plate.Outline;
         var beams = document.Members.Where(m => Math.Abs(m.End.Z - m.Start.Z) < 0.01 && Math.Abs(m.Start.Z - o[0].Z) < 0.01).ToList();

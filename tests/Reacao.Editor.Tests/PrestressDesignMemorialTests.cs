@@ -80,6 +80,7 @@ public sealed class PrestressDesignMemorialTests
             Tendons = [.. new[] { 0.5, 1.5 }.Select(y => new SlabTendon($"C{y}", [.. at.Select(x => new Vector3(x, y, 0))], [.. at.Select(x => -4 * sag * x / L * (1 - x / L))], 150, "P") { Area = 1.4e-4 })],
         });
         var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+        Assert.True(Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Pr == 1931 && f.Redo.StartsWith("lajes protendidas", StringComparison.Ordinal)).Applies(m)); // aviso ao abrir
         var row = SlabChecks.PrestressedShear(m, set).Single(r => r.Direction == 'x');
         Assert.Equal(L / 2 - 0.25, Math.Abs(L / 2 - row.Station), 6);
         var force = 1.2 * 2 * 150 / B;
