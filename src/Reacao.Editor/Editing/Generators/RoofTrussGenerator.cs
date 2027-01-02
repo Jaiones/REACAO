@@ -118,6 +118,10 @@ public static partial class GeneratorEdits
                     stations = interior.Where(x => lines.Any(l => x > l) && lines.Any(l => x < l)).ToList();
                 var braces = new List<(Vec3 From, Vec3 To)>();
                 var split = new List<(Vec3 From, Vec3 To)>(); // escoras com as duas diagonais no meio do vão
+                // Escora de tubo passa por baixo das diagonais; em outro perfil, a diagonal fica no nó do banzo.
+                var longest = Strut(stations.Count == 0 ? 0 : frames.Zip(frames.Skip(1)).Max(b => b.Second - b.First), chord, web);
+                var tubular = Reacao.Editor.Catalog.ProfileFamilies.Of(longest)?.Current.Shape
+                    is Reacao.Catalogs.Profiles.ProfileShape.CircularTube or Reacao.Catalogs.Profiles.ProfileShape.RectangularTube;
                 foreach (var x in stations)
                 {
                     var zb = bottomZ[Key(x)];
@@ -131,7 +135,7 @@ public static partial class GeneratorEdits
                             continue;
                         // Diagonal muito deitada (módulo longo): ela e a escora ficam quase paralelas no banzo de baixo, e as duas
                         // cartelas não montam. As diagonais descem então dos dois nós de cima ao meio da escora.
-                        var flat = Math.Abs(to - from) > FlatBrace * (far.Z - zb);
+                        var flat = tubular && Math.Abs(to - from) > FlatBrace * (far.Z - zb);
                         var bay = struts.FindIndex(b => Math.Min(from, to) > b.From.Y - tol && Math.Max(from, to) < b.To.Y + tol);
                         if (flat && bay >= 0 && Top(from) is { } near)
                         {

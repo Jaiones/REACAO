@@ -108,13 +108,29 @@ public static partial class BracingTemplates
                 && Math.Abs(Vector3.Dot(n, Axes(ConnectionGeometry.Frame(model, node, new PartPlacement(x.Member.Id, 0, 0, 0, PartPlane.XY)), q.Kind).N)) > 0.99
                 && Vector3.Dot(Normal(brace, support, node), Normal(x.Member, support, node)) <= 0.99)
             .OrderByDescending(x => Vector3.Dot(x.Dir, d)).Select(x => x.Dir).ToList();
+        // Barras redondas dos dois X da cobertura na cumeeira, cada uma na cartela da sua água: com menos de 40° entre elas (módulo
+        // longo), as duas cartelas se cruzavam sobre a cumeeira. A mesma bissetriz as separa; mais abertas, elas não se tocam.
+        if (near.Count == 0 && BracingDesign.Section(brace) is { Shape: BraceShape.RoundBar })
+        {
+            bool Ridge(Member m) => m != support && m.Section.Name == support.Section.Name && (m.Start.Id == node || m.End.Id == node)
+                && Vector3.Dot(Direction(m, node), Direction(support, node)) is < -0.9 and > -0.9999;
+            if (model.Members.FirstOrDefault(Ridge) is { } slope)
+            {
+                near = [.. model.Members.Where(m => m != brace && (m.Start.Id == node || m.End.Id == node) && BracingDesign.Section(m) is { Shape: BraceShape.RoundBar })
+                    .Select(m => Direction(m, node))
+                    .Where(x => Vector3.Dot(x, d) > Math.Cos(40 * Math.PI / 180) && Vector3.Dot(x, Direction(slope, node)) > Vector3.Dot(x, Direction(support, node)))];
+            }
+        }
+
         if (near.Count == 0)
         {
             return p;
         }
 
         var m0 = d - near[0];
-        return p with { Split = (Vector3.Dot(m0, f.U) / m0.Length, Vector3.Dot(m0, v) / m0.Length, 0) };
+        var (a, b) = (Vector3.Dot(m0, f.U), Vector3.Dot(m0, v));
+        var size = Math.Sqrt(a * a + b * b);
+        return p with { Split = (a / size, b / size, 0) };
     }
 
     /// <summary>Normal da cartela e eixo v dela no sistema da diagonal (ver <see cref="Place"/>).</summary>
@@ -2439,7 +2455,7 @@ public static partial class BracingTemplates
             }
 
             // Banzo de cantoneira emendado no nó: as duas pontas vão para a chapa de nó, como as diagonais.
-            var braces = here.Where(m => IsBrace(m, node.Id, model) || (IsStrut(m, node.Id, here) && !continuous.Contains(m.Id))
+            var braces = here.Where(m => (!continuous.Contains(m.Id) && (IsBrace(m, node.Id, model) || IsStrut(m, node.Id, here)))
                 || (chordSplices.TryGetValue(node.Id, out var cut) && (m.Id == cut.A || m.Id == cut.B) && BracingDesign.Section(m) is { Tube: false })).ToList();
             BraceLayout SizeAt(Member brace, GussetPlane plane, Member? support = null)
             {

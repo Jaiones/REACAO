@@ -2,3 +2,5 @@
 - [x] Aviso da rigidez a 80 %: conferido no texto da NBR 8800:2024 (4.10.4.5, 4.10.7 e 4.10.8). Na grande deslocabilidade a mensagem passa a dizer que o desaprumo entra também nas combinações com vento (4.10.7.2).
 - [x] Terça em perfil I sobre tesoura de tubo circular (galpão com módulo de 8 m): assento em tê, com parafusos, chapas, solda e parede do tubo verificados (`PurlinTemplates.FlangeSeat`).
 - [x] Longarina em perfil I no pilar de canto, pelo lado da alma: chapa entre as mesas do pilar, com solda e mesa verificadas (`PurlinTemplates.FlangeInfill`).
+- [x] Galpão em tesoura de tubo com módulo de 8 m fecha sem reprovação (523 barras e 293 ligações): diagonais entre tesouras no meio da escora, em cartela quando ficam a menos de 30° dela (EN 1993-1-8, Tabela 7.1), e cartelas das barras redondas aparadas na cumeeira.
+- [x] Detalhe comum das bases de pilar parecidas leva a mesma folga de 3 % do dimensionamento de cada uma: antes podia ficar no limite e passar de 100 % no cálculo seguinte.
