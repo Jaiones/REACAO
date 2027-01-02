@@ -138,8 +138,8 @@ public sealed record RibbedSlabRow(int Plate, string Name, SlabType Type, int Ri
 {
     public bool Ok => Error is null && GeometryOk && FlexureOk && ShearUtilization <= 1 && Flange is not { Ok: false } && Service is not { Error: null, Ok: false };
 
-    /// <summary>Flexão da mesa entre as nervuras (kN·m/m e m²/m), com entre-eixo acima de 65 cm (13.2.4.2); nulo até ali.</summary>
-    public (double Md, double As, bool Ok)? Flange { get; init; }
+    /// <summary>Mesa entre as nervuras, com entre-eixo acima de 65 cm (13.2.4.2) ou força concentrada nela; nulo nos outros casos.</summary>
+    public RibFlange? Flange { get; init; }
 
     /// <summary>
     /// Nervurada em duas direções: a nervura de cada uma, x a das nervuras (<see cref="SlabSystem.Direction"/>) e y a outra; os
@@ -519,18 +519,6 @@ public static partial class SlabChecks
         return t >= -0.01 && t <= along.Length + 0.01 && Math.Abs((p.X - a.X) * side.X + (p.Y - a.Y) * side.Y) <= (ConcreteMemberDesigner.WebOf(m)?.B ?? 0) / 2 + Tolerance;
     }
 
-    /// <summary>
-    /// Nós com carga concentrada na mesa da nervurada: no plano da laje, sem barra nem apoio no nó, fora da região maciça e das vigas.
-    /// A carga vai para a grelha ou a casca, e a mesa entre as nervuras não é verificada sob ela.
-    /// </summary>
-    internal static IEnumerable<Node> FlangePointLoads(StructuralModel document, Plate plate)
-    {
-        var nodes = document.LoadCases.SelectMany(c => c.NodalLoads).Where(l => l.Fx != 0 || l.Fy != 0 || l.Fz != 0 || l.Mx != 0 || l.My != 0 || l.Mz != 0).Select(l => l.Node).Distinct()
-            .Where(n => OnPlane(plate, n) && !InSolid(plate, new(n.X, n.Y, n.Z))).ToList();
-        return nodes.Count == 0 ? nodes : nodes.Where(n => !document.Supports.Any(s => s.Node == n) && !document.Members.Any(m => m.Start == n || m.End == n
-            || (Math.Abs(m.Start.Z - n.Z) < 0.01 && Math.Abs(m.End.Z - n.Z) < 0.01 && InBeam(m, new(n.X, n.Y, n.Z)))));
-    }
-
     private const string NoSolidZoneText = "Laje nervurada, treliçada ou steel deck direto no pilar, sem região maciça de nervurada em duas direções que atenda à flexão em volta dele: punção não verificada.";
 
     // Regiões maciças das nervuradas como laje de altura total, com a armadura delas.
@@ -725,14 +713,16 @@ public static partial class SlabChecks
                 ? [("NERVURA_ABERTURA", $"{cut} {(cut == 1 ? "ponta" : "pontas")} de nervura ou vigota {(cut == 1 ? "para" : "param")} numa abertura sem viga na borda: no cálculo, só a capa passa a carga às vizinhas, e ela não é verificada nisso. Lance uma viga em cada borda da abertura que corta as nervuras.")] : Array.Empty<(string, string)>(),
             .. row.CoarseSolid is { } side
                 ? [("MACICO_MALHA_GROSSA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"A malha da região maciça chega a {side:0.00} m, mais que a altura útil ({row.D:0.00} m): a cortante junto aos pilares sai abaixo da real, até a metade. Calcule de novo com a malha desta laje em até {Math.Floor(row.D * 20) / 20:0.00} m."))] : Array.Empty<(string, string)>(),
-            .. row.Flange is not null && document.LoadCases.Any(c => c.PlateLineLoads.Any(l => l.Plate == plate.Id))
-                ? [("MESA_CARGA_LINEAR", "A flexão da mesa entre as nervuras (13.2.4.2) foi verificada só com as cargas por área: confira à mão a mesa sob as paredes lançadas na laje.")] : Array.Empty<(string, string)>(),
-            .. FlangePointLoads(document, plate).ToList() is { Count: > 0 } points
-                ? [("MESA_CARGA_CONCENTRADA", $"Há força concentrada na mesa, entre as vigas ({(points.Count == 1 ? "nó" : "nós")} {string.Join(", ", points.Take(5).Select(n => n.Id))}{(points.Count > 5 ? " e outros" : "")}): a flexão e a punção da mesa sob ela não são verificadas (13.2.4.2 e 19.5). Confira à mão ou ponha uma região maciça ou uma viga ali.")] : Array.Empty<(string, string)>(),
+            .. LooseFlangeNodes(document, plate) is { Count: > 0 } points
+                ? [("MESA_CARGA_CONCENTRADA", $"Há força ou momento concentrado na mesa, entre as vigas ({(points.Count == 1 ? "nó" : "nós")} {string.Join(", ", points.Take(5).Select(n => n.Id))}{(points.Count > 5 ? " e outros" : "")}), que não entra na verificação da mesa (13.2.4.2 e 19.5): {(plate.System!.Type == SlabType.Ribbed ? "ela cobre força fora do contorno da laje e sem momento" : "ela só existe na laje nervurada moldada no local")}. Confira à mão ou ponha uma região maciça ou uma viga ali.")] : Array.Empty<(string, string)>(),
             .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false } ? [("VIGOTA_ENGASTADA", FixedJoistText)] : Array.Empty<(string, string)>(),
             .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, Filler: null } open
                 ? [("ENCHIMENTO_SEM_PESO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"O enchimento desta laje não foi escolhido e o peso próprio conta só o concreto. Com lajota cerâmica faltam cerca de {SlabTypeDesign.FillerWeight(open with { Filler = "Lajota H8 30x20" }):0.00} kN/m²; com EPS, quase nada. Escolha o enchimento nas propriedades da laje."))] : Array.Empty<(string, string)>(),
             .. service.Error is { } e ? [("NERVURADA_SEM_ELS", $"{RibbedServiceText} {e}")] : Array.Empty<(string, string)>()];
+
+    // Nós carregados da mesa que RibbedFlange não cobre: todos na treliçada e na vigota; na nervurada, os com momento e os do contorno, onde a mesa é um balanço.
+    private static List<Node> LooseFlangeNodes(StructuralModel document, Plate plate) => [.. ConcreteMemberDesigner.FlangeNodes(document, plate).Where(n => plate.System!.Type != SlabType.Ribbed
+        || ConcreteMemberDesigner.OnOutline(plate, new(n.X, n.Y, n.Z)) || document.LoadCases.Any(c => c.NodalLoads.Any(l => l.Node == n && (l.Mx != 0 || l.My != 0 || l.Mz != 0))))];
 
     private static bool RibStirrupsFit(StructuralModel document, Plate plate, RibbedSlabRow row, double asw) =>
         (row.Ways is var (x, y) ? new[] { x.AsPositive, y.AsPositive } : [row.AsPositive]).All(a => ConcreteMemberDesigner.RibStirrups(plate,
@@ -1917,23 +1907,7 @@ public static partial class SlabChecks
         return count;
     }
 
-    // Ponto no polígono, projetado no plano mais aberto da normal.
-    private static bool Inside(IReadOnlyList<Vector3> outline, Vector3 p, Vector3 normal)
-    {
-        var (ax, ay, az) = (Math.Abs(normal.X), Math.Abs(normal.Y), Math.Abs(normal.Z));
-        Func<Vector3, (double, double)> uv = az >= ax && az >= ay ? v => (v.X, v.Y) : ax >= ay ? v => (v.Y, v.Z) : v => (v.X, v.Z);
-        var (px, py) = uv(p);
-        var inside = false;
-        for (int i = 0, j = outline.Count - 1; i < outline.Count; j = i++)
-        {
-            var (xi, yi) = uv(outline[i]);
-            var (xj, yj) = uv(outline[j]);
-            if ((yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi)
-                inside = !inside;
-        }
-
-        return inside;
-    }
+    private static bool Inside(IReadOnlyList<Vector3> outline, Vector3 p, Vector3 normal) => PlaneGeometry.Contains(outline, p, normal);
 
     /// <summary>
     /// Fator que leva o esforço da barra da nervura (ou da faixa) ao da seção inteira: no cálculo a capa é casca nos mesmos

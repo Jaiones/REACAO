@@ -4,6 +4,18 @@ using Reacao.Core.Model;
 
 namespace Reacao.Codes.Concrete;
 
+/// <summary>
+/// Mesa da nervurada entre as nervuras (13.2.4.2): momento (kN·m/m), armadura da malha (m²/m) e se a flexão atende; com força concentrada, a maior
+/// delas (kN) e a punção, e a cortante junto à nervura, em aproveitamento.
+/// </summary>
+public readonly record struct RibFlange(double Md, double As, bool FlexureOk)
+{
+    public double Point { get; init; }
+    public double Punching { get; init; }
+    public double Shear { get; init; }
+    public bool Ok => FlexureOk && Punching <= 1 && Shear <= 1;
+}
+
 public sealed partial class ConcreteMemberDesigner
 {
     /// <summary>Bitolas da nervura, m (até duas barras por nervura).</summary>
@@ -51,33 +63,104 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     /// <summary>
-    /// Flexão da mesa entre as nervuras, exigida com entre-eixo acima de 65 cm (13.2.4.2 b e c); nulo até ali. Faixa de 1 m
-    /// engastada nas nervuras, q·ℓ0²/12 em cima e embaixo com ℓ0 = s − bw, com a carga por área da pior combinação última e uma
-    /// malha só no meio da mesa (d = hf/2), nunca abaixo de 0,15 % (Tabela 19.1) e de 0,9 cm²/m (20.1). Acima de 110 cm a mesa é
-    /// laje maciça (13.2.4.2 c), com pelo menos 7 cm (13.2.4.1).
-    /// shortcut: a mesa apoiada nos quatro lados fletiria menos; parede e carga concentrada na mesa ficam fora (pendência de quem chama).
+    /// Mesa da nervurada entre as nervuras, exigida com entre-eixo acima de 65 cm (13.2.4.2 b e c) ou com força concentrada nela; nulo sem
+    /// nenhum dos dois. Faixa de 1 m engastada nas nervuras, com vão livre ℓ0 = s − bw e uma malha só no meio da mesa (d = hf/2), nunca
+    /// abaixo de 0,15 % (Tabela 19.1) e de 0,9 cm²/m (20.1). Somam-se, na pior combinação última:
+    /// <list type="bullet">
+    /// <item>carga por área: q·ℓ0²/12;</item>
+    /// <item>parede (carga em linha) no meio do vão e ao longo das nervuras, a pior posição: p·ℓ0/8 e cortante p junto à nervura;</item>
+    /// <item>força concentrada em 5 × 5 cm: <see cref="FlangePointMoment"/>, e punção (19.5) nos contornos C e C'.</item>
+    /// </list>
+    /// Acima de 110 cm a mesa é laje maciça (13.2.4.2 c), com pelo menos 7 cm (13.2.4.1).
+    /// shortcut: a posição das nervuras não está no modelo, então cada carga fica na pior; trocar quando a forma estiver nele. Momento aplicado num nó
+    /// da mesa fica fora (pendência de quem chama).
     /// </summary>
-    public static (double Md, double As, bool Ok)? RibbedFlange(StructuralModel model, Plate plate)
+    public static RibFlange? RibbedFlange(StructuralModel model, Plate plate)
     {
-        if (plate.System is not { Type: SlabType.Ribbed, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } || !(bw < s) || Fck(plate.Material) is not { } fck
-            || !SlabGeometry.Ribbed(s, bw, hf).FlangeBendingRequired)
+        if (plate.System is not { Type: SlabType.Ribbed, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } || !(bw < s) || Fck(plate.Material) is not { } fck)
             return null;
-        var q = model.Combinations.Where(c => c.Kind is CombinationKind.User or CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional
-                && !(c.Kind == CombinationKind.User && c.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase)))
-            .Select(c => Math.Abs(c.Terms.Sum(t => t.Factor * ((t.Case.IncludeSelfWeight ? -t.Case.SelfWeightFactor * plate.Material.UnitWeight * hf : 0)
-                + t.Case.PlatePressures.Where(p => p.Plate == plate.Id).Sum(p => p.Value))))).DefaultIfEmpty(0).Max();
-        var md = q * (s - bw) * (s - bw) / 12;
-        var minimum = Math.Max(0.0015 * hf, SecondaryMinimum);
+        var nodes = FlangeNodes(model, plate).ToList();
+        if (nodes.Count == 0 && !SlabGeometry.Ribbed(s, bw, hf).FlangeBendingRequired)
+            return null;
+        var (span, d, normal) = (s - bw, hf / 2, PlaneGeometry.Normal(plate.Outline));
+        var at = nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).ToList();
+        var lines = model.LoadCases.SelectMany(c => c.PlateLineLoads.Where(l => l.Plate == plate.Id).Select(l => (l.Start, l.End))).Distinct()
+            .Where(l => Enumerable.Range(0, 21).Any(i => OnFlange(model, plate, l.Start + (l.End - l.Start) * (i / 20.0)))).ToList();
+        var (md, vd, punch) = (0.0, 0.0, 0.0);
+        foreach (var c in model.Combinations.Where(c => c.Kind is CombinationKind.User or CombinationKind.UltimateNormal or CombinationKind.UltimateSpecial or CombinationKind.UltimateExceptional
+                && !(c.Kind == CombinationKind.User && c.Name.StartsWith("ELS", StringComparison.OrdinalIgnoreCase))))
+        {
+            var q = Math.Abs(c.Terms.Sum(t => t.Factor * ((t.Case.IncludeSelfWeight ? -t.Case.SelfWeightFactor * plate.Material.UnitWeight * hf : 0)
+                + t.Case.PlatePressures.Where(p => p.Plate == plate.Id).Sum(p => p.Value))));
+            var walls = lines.Select(l => Math.Abs(c.Terms.Sum(t => t.Factor * t.Case.PlateLineLoads.Where(x => x.Plate == plate.Id && x.Start == l.Start && x.End == l.End).Sum(x => x.Value)))).ToList();
+            var points = nodes.Select(n => Math.Abs(c.Terms.Sum(t => t.Factor * t.Case.NodalLoads.Where(x => x.Node == n).Sum(x => Vector3.Dot(new(x.Fx, x.Fy, x.Fz), normal))))).ToList();
+            // Paredes a menos de um vão uma da outra (cantos e cruzamentos) somam.
+            var wall = lines.Select((l, i) => lines.Select((o, j) => i == j || SegmentDistance(l.Start, l.End, o.Start, o.End) < span ? walls[j] : 0).Sum()).DefaultIfEmpty(0).Max();
+            var point = at.Select(p => (Field: at.Select((o, j) => points[j] * FlangePointMoment(span, (o - p).Length).Field).Sum(),
+                Support: at.Select((o, j) => points[j] * FlangePointMoment(span, (o - p).Length).Support).Sum())).Select(x => Math.Max(x.Field, x.Support)).DefaultIfEmpty(0).Max();
+            md = Math.Max(md, q * span * span / 12 + wall * span / 8 + point);
+            vd = Math.Max(vd, q * span / 2 + wall);
+            // Forças dentro do mesmo contorno C' furam juntas.
+            punch = Math.Max(punch, at.Select(p => at.Select((o, j) => (o - p).Length <= 4 * d + FlangePatch ? points[j] : 0).Sum()).DefaultIfEmpty(0).Max());
+        }
+
+        var (minimum, concrete) = (Math.Max(0.0015 * hf, SecondaryMinimum), new ConcreteDesignParameters(fck));
         var thick = !SlabGeometry.Ribbed(s, bw, hf).FlangeAsSolidSlab || hf >= 0.07 - 1e-9;
         try
         {
-            var flexure = Beams.RectangularBeamFlexure.Design(1, hf, hf / 2, hf / 4, md, new ConcreteDesignParameters(fck));
-            return (md, Math.Max(flexure.As, minimum), thick && !flexure.ExceedsMaximum && !flexure.DoubleReinforced);
+            var flexure = Beams.RectangularBeamFlexure.Design(1, hf, d, hf / 4, md, concrete);
+            var steel = Math.Max(flexure.As, minimum);
+            return new(md, steel, thick && !flexure.ExceedsMaximum && !flexure.DoubleReinforced)
+            {
+                Shear = vd / SlabShear.VRd1(1, d, steel, concrete),
+                Point = punch,
+                Punching = punch == 0 ? 0 : Math.Max(punch / (Punching.Perimeter(FlangePatch, FlangePatch, 0) * d) / Punching.TauRd2(concrete),
+                    punch / (Punching.Perimeter(FlangePatch, FlangePatch, 2 * d) * d) / Punching.TauRd1(d, steel / d, steel / d, concrete)),
+            };
         }
         catch (ArgumentException)
         {
-            return (md, minimum, false);
+            return new(md, minimum, false) { Point = punch };
         }
+    }
+
+    /// <summary>Lado da área em que a força concentrada entra na mesa, m: 5 cm, o da carga concentrada de piso da EN 1991-1-1, 6.3.1.2.</summary>
+    public const double FlangePatch = 0.05;
+
+    /// <summary>
+    /// Momento por metro na mesa, para força unitária a <paramref name="distance"/> do ponto: no vão, o da faixa infinita apoiada de
+    /// vão <paramref name="span"/> com a força no meio, num círculo de raio c, P/(4π)·[(1 + ν)·ln(2ℓ/(π·c)) + 1] (TIMOSHENKO e WOINOWSKY-KRIEGER,
+    /// Theory of Plates and Shells, 2ª ed., art. 35); na nervura, o limite da força junto ao engaste, P/π·cos⁴φ (placa em balanço infinita, art. 49). A mesa
+    /// engastada dos dois lados fica abaixo dos dois: no meio do vão, 0,168·P na nervura (Tabela 37).
+    /// </summary>
+    public static (double Field, double Support) FlangePointMoment(double span, double distance = 0)
+    {
+        const double Poisson = 0.2;
+        var c = Math.Max(distance, FlangePatch / Math.Sqrt(Math.PI));
+        var cos2 = span * span / (span * span + distance * distance);
+        return (Math.Max(0, (1 + Poisson) * Math.Log(2 * span / (Math.PI * c)) + 1) / (4 * Math.PI), cos2 * cos2 / Math.PI);
+    }
+
+    /// <summary>
+    /// Nós com força concentrada na mesa da laje de nervuras: no plano da laje, sem barra nem apoio no nó, fora da região maciça e das vigas.
+    /// </summary>
+    public static IEnumerable<Node> FlangeNodes(StructuralModel model, Plate plate)
+    {
+        var nodes = model.LoadCases.SelectMany(c => c.NodalLoads).Where(l => l.Fx != 0 || l.Fy != 0 || l.Fz != 0 || l.Mx != 0 || l.My != 0 || l.Mz != 0).Select(l => l.Node).Distinct().ToList();
+        return nodes.Count == 0 ? nodes : nodes.Where(n => !model.Supports.Any(x => x.Node == n) && !model.Members.Any(m => m.Start == n || m.End == n) && OnFlange(model, plate, new(n.X, n.Y, n.Z)));
+    }
+
+    /// <summary>Ponto no contorno da laje.</summary>
+    public static bool OnOutline(Plate plate, Vector3 p) => plate.Outline.Where((a, i) => PointToSegment(p, a, plate.Outline[(i + 1) % plate.Outline.Count]) <= 1e-3).Any();
+
+    // Ponto da laje fora das regiões maciças e da largura das vigas.
+    private static bool OnFlange(StructuralModel model, Plate plate, Vector3 p)
+    {
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        return Math.Abs(Vector3.Dot(p - plate.Outline[0], normal)) <= 1e-3 && (PlaneGeometry.Contains(plate.Outline, p, normal) || OnOutline(plate, p))
+            && !(plate.Regions ?? []).Any(g => g.Kind == SlabRegionKind.Solid && PlaneGeometry.Contains(g.Outline, p, normal))
+            && !model.Members.Any(m => WebOf(m) is var (b, _) && Math.Abs(m.Start.Z - p.Z) < 0.01 && Math.Abs(m.End.Z - p.Z) < 0.01
+                && PointToSegment(new(p.X, p.Y, 0), new(m.StartPoint.X, m.StartPoint.Y, 0), new(m.EndPoint.X, m.EndPoint.Y, 0)) <= b / 2 + 1e-3);
     }
 
     /// <summary>

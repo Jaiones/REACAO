@@ -284,7 +284,7 @@ public sealed partial class MemberChecksViewModel
         {
             Add(r.Plate, r.Name, r.Error is null ? "Fails" : "Error", "LAJE_NERVURA",
                 r.Error ?? (!r.GeometryOk ? _l["slab.ribbed.geometry"] : !r.FlexureOk ? _l["slab.status.flexure"] : r.ShearUtilization > 1 ? _l["slab.status.shear"]
-                    : r.Flange is { Ok: false } ? _l["slab.status.flange"]
+                    : r.Flange is { Ok: false } mesa ? _l[!mesa.FlexureOk ? "slab.status.flange" : mesa.Punching > 1 ? "slab.status.flangePunching" : "slab.status.flangeShear"]
                     : r.Service is { } sv ? SlabChecks.ServiceText(sv) : _l["slab.status.shear"]));
         }
 
