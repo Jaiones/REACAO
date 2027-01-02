@@ -337,6 +337,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 // Asl repartida pelo perímetro ue: a face de cima e a de baixo levam cada uma a parte do lado horizontal de Ae.
                 Sym("Asl,face", steel.Face * 1e4, "cm²", "parte de Asl na face de cima e na de baixo"),
                 Sym("Asl,lado", steel.Side * 1e4, "cm²", "parte de Asl em cada lateral"))) { Forces = twistAt.F });
+        // A opção dos 15 % existe mas vem desligada: quem vê a viga reprovar precisa saber dela (não a ligamos sozinhos).
+        if (uTorsion > 1 && !(m.Modifiers?.Torsion <= 0.15 + 1e-9))
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_COMPATIBILIDADE",
+                "Se esta torção vem só da laje ou da viga que se apoia nesta (torção de compatibilidade), a NBR 6118 permite reduzir a rigidez à torção das vigas a 15 % (14.6.6.2) ou desprezá-la (17.5.1.2). A opção fica na janela Concreto, em Configurações do concreto…, aba Modelo de cálculo: \"Rigidez à torção das vigas em 15 % da elástica\". A torção necessária ao equilíbrio, como a de uma marquise engastada na viga, continua inteira."));
         return steel.A90PerS;
     }
 
