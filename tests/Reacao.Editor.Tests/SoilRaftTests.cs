@@ -16,6 +16,19 @@ public sealed class SoilRaftTests
     private static Plate Raft(double a, double b, double h, double mesh) =>
         new(1, [new(0, 0, 0), new(a, 0, 0), new(a, b, 0), new(0, b, 0)], h, C30, mesh) { LocalAxisX = new Vector3(1, 0, 0), FoundationModulus = K };
 
+    /// <summary>Bloco de 2 × 2 m sobre o solo, com 300 kN em serviço.</summary>
+    internal static StructuralModel Footing(double eccentricity = 0)
+    {
+        var m = new StructuralModel();
+        m.SetPlate(Raft(2, 2, 1.5, 0.1) with { SoilPressure = 180 });
+        var q = new LoadCase("Q");
+        q.Add(new NodalLoad(m.AddNode(1, 1 + eccentricity, 1, 0), Fz: -300));
+        m.AddLoadCase(q);
+        m.AddCombination(new LoadCombination("ELU", [new(q, 2.0)]) { Kind = CombinationKind.UltimateNormal });
+        m.AddCombination(new LoadCombination("ELS", [new(q, 1.0)]) { Kind = CombinationKind.ServiceRare });
+        return m;
+    }
+
     private static (StructuralModel Model, ResultSet Set, IResultStateView State) Solve(StructuralModel m, LoadCase load)
     {
         m.AddLoadCase(load);
@@ -117,13 +130,7 @@ public sealed class SoilRaftTests
     public void Soil_pressure_and_contact_come_from_the_service_combination(double eccentricity, double pressure, double contact)
     {
         // Mesmo bloco rígido de 2 × 2 m: centrado, N/A; a 0,50 m, triângulo de 1,50 m. A combinação última (2·N) não entra.
-        var m = new StructuralModel();
-        m.SetPlate(Raft(2, 2, 1.5, 0.1) with { SoilPressure = 180 });
-        var q = new LoadCase("Q");
-        q.Add(new NodalLoad(m.AddNode(1, 1 + eccentricity, 1, 0), Fz: -300));
-        m.AddLoadCase(q);
-        m.AddCombination(new LoadCombination("ELU", [new(q, 2.0)]) { Kind = CombinationKind.UltimateNormal });
-        m.AddCombination(new LoadCombination("ELS", [new(q, 1.0)]) { Kind = CombinationKind.ServiceRare });
+        var m = Footing(eccentricity);
         var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
         var row = Assert.Single(SlabChecks.RaftSoil(m, set));
         Assert.Equal("ELS", row.Combination);

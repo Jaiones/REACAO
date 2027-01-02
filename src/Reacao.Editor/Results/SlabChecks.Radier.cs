@@ -49,6 +49,8 @@ public static partial class SlabChecks
             var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
             var shells = model.Shells.Where(s => s.Id > first && s.Id <= first + AnalysisModel.PlateShellBlock).ToList();
             var nodes = shells.SelectMany(s => s.Nodes).DistinctBy(n => n.Id).ToList();
+            if (nodes.Count == 0)
+                return new RaftSoilRow(plate.Id, name, 0, 0, 0, "", plate.SoilPressure ?? 0, 0, 0, "", "Sem resultado da laje: calcule de novo.");
             var rows = service.Select(s =>
             {
                 var w = nodes.ToDictionary(n => n.Id, n => -s.State!.Displacement(n.Id).Uz);
