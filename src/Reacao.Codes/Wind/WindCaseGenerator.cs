@@ -199,6 +199,8 @@ public static class WindCaseGenerator
             selected = selected.Except(interior).ToList();
             warnings.AddPt($"Piso interno: {interior.Count} pano(s) horizontal(is) com cobertura em cima ficam sem vento (não são cobertura): {string.Join(", ", interior.Take(12).Select(p => $"P{p.Id}"))}{(interior.Count > 12 ? "…" : "")}.");
         }
+        foreach (var (side, top, needed) in UncoveredFaces(selected))
+            warnings.AddPt($"Fachada {side} {(top is { } t ? $"com panos só até {t:0.##} m, abaixo da cobertura ({needed:0.##} m)" : "sem pano de parede")}: o vento que bate nela não tem onde agir, e a força dessa direção sai só com as outras faces. Contra a segurança: lance os panos dessa fachada e inclua-os no vento; se ela é aberta, lance o pano e informe-o como abertura dominante.");
         if (code.Status != DataStatus.Reviewed) warnings.AddPt($"DADOS_A_CONFERIR: os dados da {code.Designation}:{code.Edition} ainda não foram conferidos.");
 
         var info = selected.Select(p => (Panel: p, Normal: PlaneGeometry.Normal(p.Outline), Center: Centroid(p.Outline))).ToList();
@@ -1319,6 +1321,35 @@ public static class WindCaseGenerator
                 && r.Center.X > o.Panel.Outline.Min(v => v.X) + 1e-3 && r.Center.X < o.Panel.Outline.Max(v => v.X) - 1e-3
                 && r.Center.Y > o.Panel.Outline.Min(v => v.Y) + 1e-3 && r.Center.Y < o.Panel.Outline.Max(v => v.Y) - 1e-3))
             .Select(r => r.Panel).ToList();
+    }
+
+    /// <summary>
+    /// Fachadas (+X, −X, +Y, −Y) sem parede de vento, ou com paredes que não chegam a 0,5 m da cobertura mais baixa (sem
+    /// cobertura nos panos, só a falta de parede conta): o vento que bate ali não tem onde agir e a força da direção sai só com as outras
+    /// faces. Top é o topo das paredes da face (nulo sem parede) e Needed a cota da cobertura. Vazio sem paredes (cobertura
+    /// isolada). Pisos internos, platibandas e volumes acima da cobertura não contam.
+    /// </summary>
+    // shortcut: uma parede qualquer na metade do lado basta; fachada com buraco no meio (pano faltando entre outros) não é achada.
+    public static IReadOnlyList<(string Side, double? Top, double Needed)> UncoveredFaces(IEnumerable<LoadPanel> panels)
+    {
+        var all = panels.Where(p => p.Outline.Count >= 3).ToList();
+        var info = all.Except(InteriorPanels(all)).Select(p => (Panel: p, Normal: PlaneGeometry.Normal(p.Outline), Center: Centroid(p.Outline))).ToList();
+        var walls = info.Where(i => Math.Abs(i.Normal.Z) < 0.05).ToList();
+        if (walls.Count == 0) return [];
+        var roofBase = info.Where(i => Math.Abs(i.Normal.Z) >= 0.05).Select(i => i.Panel.Outline.Min(p => p.Z)).DefaultIfEmpty(double.PositiveInfinity).Min();
+        var body = walls.Where(i => i.Panel.Outline.Min(p => p.Z) < roofBase - 1).ToList();   // oitão só acima do beiral (galpão aberto) não é fachada
+        if (body.Count == 0) return [];
+        var pts = body.SelectMany(i => i.Panel.Outline).ToList();
+        var (cx, cy) = ((pts.Min(p => p.X) + pts.Max(p => p.X)) / 2, (pts.Min(p => p.Y) + pts.Max(p => p.Y)) / 2);
+        var list = new List<(string, double?, double)>();
+        foreach (var (side, alongX, sign) in new[] { ("+X", true, 1), ("−X", true, -1), ("+Y", false, 1), ("−Y", false, -1) })
+        {
+            bool On((LoadPanel Panel, Vector3 Normal, Vector3 Center) i) => Math.Abs(alongX ? i.Normal.X : i.Normal.Y) > 0.9 && sign * (alongX ? i.Center.X - cx : i.Center.Y - cy) > -1e-6;
+            // o topo conta também o oitão acima do beiral, que fecha a fachada até a cobertura
+            double? top = body.Any(On) ? walls.Where(i => On(i) && i.Panel.Outline.Min(p => p.Z) < roofBase - 1e-6).Max(i => i.Panel.Outline.Max(p => p.Z)) : null;
+            if (top is not { } t || !double.IsPositiveInfinity(roofBase) && t < roofBase - 0.5) list.Add((side, top, roofBase));
+        }
+        return list;
     }
 
     private static Vector3 Centroid(IReadOnlyList<Vector3> outline) =>
