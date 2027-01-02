@@ -97,7 +97,7 @@ Consequência prática: numa viga sem giro, a carga de gravidade flete a barra n
 
 Forças e momentos positivos no sentido dos eixos locais (mão direita), atuando **sobre a barra**. Ordem: Fx, Fy, Fz, Mx, My, Mz na extremidade inicial e depois na final. Com trecho rígido, são os esforços no fim do trecho rígido, não no nó.
 
-Barra fora do plano dos nós (trecho rígido transversal, como nervura sob laje ou duas barras coladas): o esforço normal é constante em cada elemento e não acompanha o momento variável. A flecha sai exagerada e o normal, baixo; o erro cai com o quadrado do número de elementos. Use pelo menos 8 elementos por vão; abaixo disso o verificador avisa (Cook, 3. ed., p. 221; `Pag_221_barras_excentricas_pedem_malha`).
+Barra fora do plano dos nós (trecho rígido transversal, como nervura sob laje ou duas barras coladas): o esforço normal é constante em cada elemento e não acompanha o momento variável. A flecha sai exagerada e o normal, baixo; o erro cai com o quadrado do número de elementos. Use pelo menos 8 elementos por vão; abaixo disso o verificador avisa (Cook, 3. ed., p. 221; `Pag_221_barras_excentricas_pedem_malha`), e o modelo de análise divide sozinho as barras coladas entre os mesmos nós (`Modelo_de_analise_divide_as_barras_excentricas_em_8`).
 
 ## Esforços internos (convenção de engenharia, Martha apêndice A)
 

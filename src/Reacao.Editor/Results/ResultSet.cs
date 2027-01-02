@@ -1344,9 +1344,10 @@ public static class AnalysisRunner
     /// <summary>Trechos mínimos de cada barra de pórtico nas combinações em 2ª ordem (P-Delta).</summary>
     public const int SecondOrderDivisions = 2;
 
-    private static ResultMessage ToMessage(ModelIssue i) => new(
-        i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning,
-        i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
+    private static ResultMessage ToMessage(ModelIssue i) => i.Diagnostic.Code == "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS"
+        // O modelo de análise divide esses vãos (AnalysisModel.SubdivideComposite): fica a nota, não o aviso.
+        ? new(MessageSeverity.Note, i.Diagnostic.Code, i.Message.Split(": a flecha")[0] + $": o cálculo divide cada vão em pelo menos {ModelValidator.MinimumEccentricPieces} trechos, com nós comuns.", i.Diagnostic.Entities)
+        : new(i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning, i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
         new(d.Code is "MAL_CONDICIONADO" or "FLAMBAGEM_FATOR_NAO_CONFIRMADO" or "PDELTA_TIRANTES_MANTIDOS" && severity == MessageSeverity.Note ? MessageSeverity.Warning : severity, d.Code, $"{state}: {d.Message}", d.Entities);

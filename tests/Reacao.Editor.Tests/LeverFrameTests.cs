@@ -76,6 +76,25 @@ public sealed class LeverFrameTests
         Assert.Null(FoundationChecks.LeverFrame(split.Set, foundation with { LeverBeam = new(0.30, 0.60) }, "ELU"));
     }
 
+    [Fact]
+    public void Trial_lever_height_gives_the_forces_of_a_new_analysis()
+    {
+        var model = Frame(1, 0, false);
+        var forces = new ResultDesignForces(AnalysisRunner.Run(ModelBridge.FromModel(model), 1, TestContext.Current.CancellationToken));
+        var trial = forces.WithLeverHeight(1, 0.80)!;
+        model.Foundations = [model.Foundations[0] with { LeverBeam = new(0.25, 0.80) }, model.Foundations[1]];
+        var again = new ResultDesignForces(AnalysisRunner.Run(ModelBridge.FromModel(model), 1, TestContext.Current.CancellationToken));
+        foreach (var member in Enumerable.Range(1, 5))
+        {
+            var (a, b) = (again.Stations(member, "ELU")[0], trial.Stations(member, "ELU")[0]);
+            foreach (var (p, q) in new[] { (a.N, b.N), (a.Vz, b.Vz), (a.Vy, b.Vy), (a.My, b.My), (a.Mz, b.Mz) })
+                Assert.Equal(p, q, 6);
+        }
+
+        Assert.True(Math.Abs(forces.Stations(1, "ELU")[0].My) + Math.Abs(forces.Stations(1, "ELU")[0].Mz) > 1.05 * (Math.Abs(trial.Stations(1, "ELU")[0].My) + Math.Abs(trial.Stations(1, "ELU")[0].Mz)));
+        Assert.Null(forces.WithLeverHeight(9, 0.80));
+    }
+
     // Pilares 1, 2 (divisa) e 3 (interno) com os topos 4, 5 e 6, vigas 4 (1–interno) e 5 (2–interno); sapatas centradas em 7 e 8.
     private static StructuralModel Frame(double dx, double dy, bool levers)
     {

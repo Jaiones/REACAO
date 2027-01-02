@@ -1,0 +1,1 @@
+- [x] Encontro de placas fora das linhas da malha: a laje e a parede ganham nós na linha em que se tocam, em qualquer ordem de desenho; antes a parede podia ficar solta da laje. Na ponte com o OpenSees, a capa da laje treliçada não flamba mais sozinha na 2ª ordem (#1818).

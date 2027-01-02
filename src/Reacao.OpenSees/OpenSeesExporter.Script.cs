@@ -647,7 +647,10 @@ public static partial class OpenSeesExporter
                     if (HasSecondOrder || _analyses.Any(a => a is LargeDisplacementRequest))
                     {
                         // A força interna do -corotational tem a rigidez geométrica; a matriz tangente (3.8), não: ver _geometrica_cascas.
-                        args = args.Append(new Arg("*(['-corotational'] if transformacao in ('PDelta', 'Corotational') else [])", "{*}[expr {$transformacao in {PDelta Corotational} ? {-corotational} : {}}]"));
+                        // A capa sobre nervuras (Topping) fica linear no P-Delta: só com a flexão reduzida dela, a força no plano a faria flambar sozinha.
+                        args = args.Append(s.Shell.Modifiers is { Topping: true }
+                            ? new Arg("*(['-corotational'] if transformacao == 'Corotational' else [])", "{*}[expr {$transformacao eq {Corotational} ? {-corotational} : {}}]")
+                            : new Arg("*(['-corotational'] if transformacao in ('PDelta', 'Corotational') else [])", "{*}[expr {$transformacao in {PDelta Corotational} ? {-corotational} : {}}]"));
                     }
 
                     body.Add(new Cmd("element", args.ToArray(), $"casca {s.Shell.Id}"));
@@ -1398,7 +1401,7 @@ public static partial class OpenSeesExporter
 
             var sections = _shellSections.ToDictionary(s => s.Value, s => s.Key);
             static double[] A(Vector3 v) => new[] { v.X, v.Y, v.Z };
-            foreach (var plan in _shellPlans)
+            foreach (var plan in _shellPlans.Where(p => p.Shell.Modifiers is not { Topping: true })) // a capa fica linear, como no P-Delta
             {
                 var (x, y, z, center) = plan.Shell.LocalAxes();
                 var p = plan.Shell.Nodes.Select(n => new Vector3(n.X, n.Y, n.Z)).ToArray();
