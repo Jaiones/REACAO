@@ -1,0 +1,1 @@
+- [x] Viga de tubo articulada em pilar tubular ou I: o gerador cria a cartela em pé no pilar, com a cortante e a força mínima da ligação na conta e a parede do pilar verificada ao corte e à punção; antes essas vigas ficavam sem ligação, sem aviso, ou eram soldadas ao pilar como um nó de treliça que ignorava a cortante.

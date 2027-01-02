@@ -449,23 +449,23 @@ public static class BracingDesign
             var cords = s.Tube ? 4 * tabs : 2 * legs;
             var what = tabbed ? $"Solda da{(sandwich ? "s chapas" : " chapa")} no rasgo do tubo, por cordão" : s.Tube ? "Solda do tubo na cartela, por cordão" : "Solda da diagonal na cartela, por cordão";
             var cord = n / cords;
-            if (s.Tube && l.Welded && (shear > 0 || moment > 0) && l.WeldLength > 0)
+            if (s.Tube && (shear > 0 || moment > 0) && l.WeldLength > 0)
             {
-                // Tubo no rasgo: quatro cordões ao longo do eixo, dois em cada parede, a ±a do eixo no plano da cartela. Método elástico
-                // do grupo de linhas: momento no centro dos cordões, M + V·e, com I_p = 4·(L³/12 + L·a²) por unidade de garganta.
+                // Tubo no rasgo: quatro cordões por chapa ao longo do eixo, dois em cada parede, a ±a do eixo no plano da cartela. Método
+                // elástico do grupo de linhas: momento no centro dos cordões, M + V·e, com I_p = n_c·(L³/12 + L·a²) por unidade de garganta.
                 // shortcut: a = metade da largura do catálogo (tubo quadrado ou circular); no retangular deitado vale a outra face.
                 var (lw, a) = (l.WeldLength, s.Width / 2);
                 var e = g.TubeEnd + lw / 2;
                 var mc = moment + shear * e;
-                var ip = 4 * (lw * lw * lw / 12 + lw * a * a);
-                var fx = n / (4 * lw) + mc * a / ip;
-                var fy = shear / (4 * lw) + mc * (lw / 2) / ip;
+                var ip = cords * (lw * lw * lw / 12 + lw * a * a);
+                var fx = n / (cords * lw) + mc * a / ip;
+                var fy = shear / (cords * lw) + mc * (lw / 2) / ip;
                 cord = Math.Sqrt(fx * fx + fy * fy) * lw;
                 root.Add(new CalcStep
                 {
                     Id = Prefix + ".solda-resultante",
                     Title = "Força no cordão mais solicitado (normal, cortante e momento no plano da cartela)",
-                    Formula = "F = L·√[(N/4L + (M + V·e)·a/I_p)² + (V/4L + (M + V·e)·(L/2)/I_p)²], I_p = 4·(L³/12 + L·a²)",
+                    Formula = $"F = L·√[(N/{cords}L + (M + V·e)·a/I_p)² + (V/{cords}L + (M + V·e)·(L/2)/I_p)²], I_p = {cords}·(L³/12 + L·a²)",
                     Symbols = new[]
                     {
                         new TrailSymbol("N", n, "kN", "normal"), new TrailSymbol("V", shear, "kN", "cortante no plano"),
@@ -1910,7 +1910,7 @@ public static class BracingDesign
         }
 
         var (u, nSd, mSd, combination) = (0.0, 0.0, 0.0, "");
-        var minimum = braces.Select(b => scale ?? (GoverningAxial(forces, b, c.Node) is var g ? MinimumForce.Scale(model, forces, b, Math.Max(g.Tension, g.Compression)) : 1)).ToList();
+        var minimum = braces.Select(b => scale ?? MinimumForce.EndScale(model, forces, b, c.Node)).ToList();
         foreach (var k in forces.Combinations.Where(k => k.Ultimate))
         {
             var (normal, moment) = (0.0, 0.0);
@@ -1955,6 +1955,53 @@ public static class BracingDesign
             Verdict = new TrailVerdict(u <= 1, u),
         };
     }
+
+    /// <summary>
+    /// Pilar sob a cartela em pé da viga de tubo: o corte local e a punção da parede do tubo ou da alma do I pela cortante da viga e, na alma do I,
+    /// o escoamento fora do plano pela normal, como na chapa de cisalhamento. Nulo na mesa do pilar I, que a alma dele escora.
+    /// </summary>
+    private static CalcStep? BeamWall(StructuralModel model, IDesignForces forces, GenericConnection c, Member column, Member beam, double gusset)
+    {
+        if (c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == column.Id) is not { } weld)
+        {
+            return null;
+        }
+
+        if (BeamWallThickness(column, beam, c.Node) is not { } wall)
+        {
+            return null;
+        }
+
+        var tube = Section(column) is { Tube: true };
+        var root = new CalcStep { Id = Prefix + ".pilar-apoio", Title = $"Pilar {column.Id} sob a cartela da viga" };
+        var (v, _, outV, _, _) = MinimumForce.Ends(model, forces, beam, c.Node, BracingTemplates.GussetNormal(model, c.Node, beam, column));
+        ShearPlateDesign.SupportWall(root, weld.Weld.Length, gusset, ConnectionMaterials.Steel(Steel), wall, ConnectionMaterials.Steel(column.Material), Math.Sqrt(v * v + outV * outV), tube);
+        if (!tube && ConnectionChecks.WebPull(model, forces, column, c.Node, gusset, weld.Weld.Length, MinimumForce.EndScale(model, forces, beam, c.Node)) is { } pull)
+        {
+            root.Add(pull);
+        }
+
+        return Parts.Close(root);
+    }
+
+    /// <summary>A espessura da parede do pilar em que a cartela da viga é soldada: a do tubo ou a da alma do I; nula na mesa.</summary>
+    private static double? BeamWallThickness(Member column, Member beam, int node)
+    {
+        if (Section(column) is { Tube: true } tube)
+        {
+            return tube.Thickness;
+        }
+
+        var axes = column.LocalAxes();
+        var row = column.Section.AxisOnLocalY == SectionAxis.Y ? 2 : 1;
+        return Shape(column) is not null && Math.Abs(Vector3.Dot(BracingTemplates.Away(beam, node), new Vector3(axes[row, 0], axes[row, 1], axes[row, 2]))) >= 0.5
+            ? ConnectionChecks.Dimension(column, "tw") : null;
+    }
+
+    /// <summary>A cartela mais grossa que não punciona a parede do pilar sob a viga de tubo; sem limite nas outras.</summary>
+    internal static double MaxGusset(StructuralModel model, Member brace, Member? support, int node) =>
+        support is not null && BracingTemplates.TubeBeam(brace, node, model) && BeamWallThickness(support, brace, node) is { } wall
+            ? ShearPlateDesign.MaxThickness(wall, ConnectionMaterials.Steel(support.Material), ConnectionMaterials.Steel(Steel)) : double.PositiveInfinity;
 
     /// <summary>f_b = χ·f_y0 da parede lateral do tubo retangular (EN 1993-1-8, tabela 7.11, β = 1): flambagem na altura da face reta, curva c.</summary>
     internal static double SideWall(double h0, double t0, Material material)
@@ -2159,13 +2206,13 @@ public static class BracingDesign
     /// máxima da borda). Fica o primeiro degrau que passa; se nenhum passar, o de menor aproveitamento.
     /// </summary>
     public static BraceLayout Size(BraceSection s, Func<BraceLayout, BraceGeometry> geometry, ConnectionSteel braceSteel, double tension, double compression, bool welded,
-        (double Shear, double Moment, double OutShear, double OutMoment, double Torsion) end = default)
+        (double Shear, double Moment, double OutShear, double OutMoment, double Torsion) end = default, double maxGusset = double.PositiveInfinity)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(geometry);
         BraceLayout? best = null;
         var lowest = double.MaxValue;
-        foreach (var l in Ladder(s, welded))
+        foreach (var l in Ladder(s, welded).Where(l => l.Gusset <= Math.Max(maxGusset, Thicknesses[0]) + 1e-9))
         {
             CalcStep trail;
             try
@@ -2638,8 +2685,7 @@ public static class BracingDesign
                 var checks = braces.Select(brace =>
                 {
                     var (name, tension, compression) = MinimumForce.Axial(model, forces, brace.Brace, c.Node);
-                    var (v, mo) = planes.TryGetValue(brace.Brace.Id, out var normal) ? InPlane(forces, brace.Brace, c.Node, normal) : (0.0, 0.0);
-                    var (vn, mn, tn) = planes.TryGetValue(brace.Brace.Id, out var normal2) ? OutPlane(forces, brace.Brace, c.Node, normal2) : (0.0, 0.0, 0.0);
+                    var (v, mo, vn, mn, tn) = planes.TryGetValue(brace.Brace.Id, out var normal) ? MinimumForce.Ends(model, forces, brace.Brace, c.Node, normal) : default;
                     return (Name: name, Force: Math.Max(tension, compression),
                         Trail: Check(brace.Section, brace.Layout, brace.Geometry, brace.Brace.Material, tension, compression, c.Id, v, mo, vn, mn, tn, brace.FlangeAngles));
                 }).ToList();
@@ -2653,6 +2699,13 @@ public static class BracingDesign
                 var wall = ChordWall(model, forces, c, braces.Select(b => b.Brace).ToList());
                 var wallFix = wall is { Verdict.Ok: false } ? TubeJoints.WallProposal(model, forces, c, braces.Select(b => b.Brace).ToList()) : null;
                 wall ??= SupportWeb(model, forces, c, braces.Select(b => b.Brace).ToList());
+                if (supportMember is not null && braces.FirstOrDefault(b => BracingTemplates.TubeBeam(b.Brace, c.Node, model)) is { } tubeBeam
+                    && BeamWall(model, forces, c, supportMember, tubeBeam.Brace, tubeBeam.Layout.Gusset) is { } beamWall)
+                {
+                    if (wall is not null) beamWall.Add(wall);
+                    wall = Parts.Close(beamWall);
+                }
+
                 // Chapa de nó aparafusada na perna de cantoneira: os parafusos na perna pela resultante das barras.
                 var legBolts = BracingTemplates.LegBoltsOf(c) is { } lb && model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } legMember
                     ? BracingTemplates.LegLap(model, c.Node, braces[0].Brace, legMember, braces[0].Layout.Gusset) is { } lap

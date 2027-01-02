@@ -72,8 +72,28 @@ public static class MinimumForce
     internal static (string Combination, double Tension, double Compression) Axial(StructuralModel model, IDesignForces forces, Member m, int node)
     {
         var (name, tension, compression) = BracingDesign.GoverningAxial(forces, m, node);
-        var k = Scale(model, forces, m, Math.Max(tension, compression));
+        var k = EndScale(model, forces, m, node);
         return (name, tension * k, compression * k);
+    }
+
+    /// <summary>A maior força da ponta que a ligação na cartela leva (kN): a normal ou, na viga de tubo, a resultante com a cortante.</summary>
+    internal static double EndForce(StructuralModel model, IDesignForces forces, Member m, int node)
+    {
+        var (_, tension, compression) = BracingDesign.GoverningAxial(forces, m, node);
+        return BracingTemplates.TubeBeam(m, node, model)
+            ? forces.Combinations.Where(k => k.Ultimate).Select(k => forces.Stations(m.Id, k.Name)).Where(s => s.Count > 0)
+                .Select(s => m.Start.Id == node ? s[0] : s[^1]).Select(f => Math.Sqrt(f.N * f.N + f.Vy * f.Vy + f.Vz * f.Vz)).DefaultIfEmpty(0).Max()
+            : Math.Max(tension, compression);
+    }
+
+    internal static double EndScale(StructuralModel model, IDesignForces forces, Member m, int node) => Scale(model, forces, m, EndForce(model, forces, m, node));
+
+    /// <summary>Cortante e momentos da ponta na cartela. Na viga de tubo, as cortantes crescem com a força mínima; o momento fica o da análise.</summary>
+    internal static (double Shear, double Moment, double OutShear, double OutMoment, double Torsion) Ends(StructuralModel model, IDesignForces forces, Member m, int node, Vector3 normal)
+    {
+        var f = BracingDesign.EndForces(forces, m, node, normal);
+        var k = BracingTemplates.TubeBeam(m, node, model) ? EndScale(model, forces, m, node) : 1;
+        return f with { Shear = f.Shear * k, OutShear = f.OutShear * k };
     }
 
     /// <summary>

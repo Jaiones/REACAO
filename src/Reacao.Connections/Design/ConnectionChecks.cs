@@ -641,8 +641,7 @@ public static class ConnectionChecks
             double force;
             if (c is GenericConnection)
             {
-                var (_, tension, compression) = BracingDesign.GoverningAxial(forces, m, c.Node);
-                force = Math.Max(tension, compression);
+                force = MinimumForce.EndForce(model, forces, m, c.Node);
             }
             else if (c is SpliceConnection splice)
             {
@@ -877,8 +876,14 @@ public static class ConnectionChecks
             return BracingDesign.ChordWall(model, forces, ConnectionTemplates.ToGeneric(model, c), [beam], scale: scale);
         }
 
-        if (c.Face == SupportFace.ColumnFlange || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support
-            || Dimension(support, "tw") is not { } tw || Dimension(support, "d") is not { } d || Dimension(support, "tf") is not { } tf)
+        return c.Face == SupportFace.ColumnFlange || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } support
+            ? null : WebPull(model, forces, support, c.Node, c.Plate.Thickness, c.Plate.Height, scale);
+    }
+
+    /// <summary>A mesma conta para uma chapa qualquer de espessura <paramref name="tp"/> e altura <paramref name="hp"/> soldada na alma do apoio I.</summary>
+    internal static CalcStep? WebPull(StructuralModel model, IDesignForces forces, Member support, int node, double tp, double hp, double scale)
+    {
+        if (Dimension(support, "tw") is not { } tw || Dimension(support, "d") is not { } d || Dimension(support, "tf") is not { } tf)
         {
             return null;
         }
@@ -888,8 +893,8 @@ public static class ConnectionChecks
         var normal = new Vector3(axes[row, 0], axes[row, 1], axes[row, 2]);
         var along = (support.EndPoint - support.StartPoint).Normalized();
         // Diagonal com o pé num nó do apoio logo acima da viga (folga do gusset) chega à mesma região da alma.
-        var here = model.GetNode(c.Node);
-        var near = model.Nodes.Where(n => n.Id == c.Node || new Vector3(n.X - here.X, n.Y - here.Y, n.Z - here.Z) is var v && v.Length <= d / 2 && Vector3.Cross(v, along).Length < 1e-3)
+        var here = model.GetNode(node);
+        var near = model.Nodes.Where(n => n.Id == node || new Vector3(n.X - here.X, n.Y - here.Y, n.Z - here.Z) is var v && v.Length <= d / 2 && Vector3.Cross(v, along).Length < 1e-3)
             .Select(n => n.Id).ToHashSet();
         Vector3 Away(Member m) => (near.Contains(m.Start.Id) ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
         var others = model.Members.Where(m => near.Contains(m.Start.Id) != near.Contains(m.End.Id) && Math.Abs(Vector3.Dot(Away(m), along)) < 0.99)
@@ -904,8 +909,8 @@ public static class ConnectionChecks
         }
 
         var (steel, h) = (ConnectionMaterials.Steel(support.Material), d - 2 * tf);
-        var beta = c.Plate.Thickness / h;
-        var rd = steel.Fy * tw * tw / (1 - beta) * (2 * c.Plate.Height / h + 4 * Math.Sqrt(1 - beta)) / Nbr8800.GammaA1;
+        var beta = tp / h;
+        var rd = steel.Fy * tw * tw / (1 - beta) * (2 * hp / h + 4 * Math.Sqrt(1 - beta)) / Nbr8800.GammaA1;
         return new CalcStep
         {
             Id = "ligacao.chapa-cisalhamento.alma-do-apoio",
@@ -914,7 +919,7 @@ public static class ConnectionChecks
             Symbols =
             [
                 new TrailSymbol("N", force, "kN", $"força fora do plano da alma, {worst.Name}"), new TrailSymbol("t_w", tw, "m", "alma do apoio"), new TrailSymbol("h", h, "m", "alma entre as mesas"),
-                new TrailSymbol("h_p", c.Plate.Height, "m", "altura da chapa"), new TrailSymbol("t_p", c.Plate.Thickness, "m", "espessura da chapa"),
+                new TrailSymbol("h_p", hp, "m", "altura da chapa"), new TrailSymbol("t_p", tp, "m", "espessura da chapa"),
             ],
             Value = rd,
             Unit = "kN",
