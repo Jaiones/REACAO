@@ -102,6 +102,23 @@ public static class IfcStructureProposal
         var sections = split.Select(b => fck is { } fb ? BeamSection(layout, b, warnings, fb) : choice == IfcStructureChoice.Steel ? SteelBeam(layout, b) : choice.BeamOn(b.WallThickness)).ToList();
         if (fck is not null)
             Carriers(layout, split, sections);
+        // Topo do último lance de pilar fino: a viga da parede fina (12 cm) fica tão larga quanto ele, para as barras do pilar
+        // dobrarem dentro dela (sem isso, ANCORAGEM_TOPO_PILAR no Duplex); sai 1 cm de cada lado da parede, como o pilar.
+        if (columnSections is not null)
+            for (var k = 0; k < split.Count; k++)
+            {
+                var b = split[k];
+                if (Regex.Match(sections[k], @"^Ret (\d+)x(\d+)$") is not { Success: true } bm)
+                    continue;
+                var width = int.Parse(bm.Groups[1].Value);
+                var need = layout.Columns.Where(c => Math.Abs(c.Top - b.Z) < Near
+                        && ((Math.Abs(c.X - b.X1) < Near && Math.Abs(c.Y - b.Y1) < Near) || (Math.Abs(c.X - b.X2) < Near && Math.Abs(c.Y - b.Y2) < Near))
+                        && !layout.Columns.Any(o => Math.Abs(o.Bottom - c.Top) < Near && Math.Abs(o.X - c.X) < Near && Math.Abs(o.Y - c.Y) < Near))
+                    .Select(c => Regex.Match(columnSections[c].Section, @"^Ret (\d+)x(\d+)$")).Where(m => m.Success)
+                    .Select(m => Math.Min(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value))).Where(t => t < 19).DefaultIfEmpty(0).Max();
+                if (need > width)
+                    sections[k] = $"Ret {need}x{bm.Groups[2].Value}";
+            }
         for (var k = 0; k < split.Count; k++)
         {
             var b = split[k];
@@ -396,6 +413,9 @@ public static class IfcStructureProposal
     /// <summary>Esbeltez de través até a qual o pilar de parede fina (14 a 18 cm) é proposto.</summary>
     public const double ThinSlenderness = 70;
 
+    /// <summary>Lado ao longo da parede do pilar fino no último lance (m).</summary>
+    public const double TopThinAlong = 0.5;
+
     /// <summary>
     /// Prumada de cima para baixo: o lance de baixo cobre o de cima, no mesmo giro e com cada lado pelo menos o dele. Cada lance
     /// pela própria carga saía às vezes mais estreito ou girado em relação ao de cima, e a verificação reprova o de baixo
@@ -457,21 +477,25 @@ public static class IfcStructureProposal
             (theta, seated) = (Math.Atan2(seat.Y2 - seat.Y1, seat.X2 - seat.X1), true);
         // Parede fina reta (abaixo de 19 cm, todas as vigas do topo na mesma linha; no encontro em T ou L o lado comprido
         // sairia da parede que cruza): pilar embutido, com a espessura dela (14 cm no mínimo) de través e γn nos esforços
-        // (13.2.3, Tabela 13.1); a área pela carga cresce por γn, nunca abaixo de 360 cm². Só com pilar seguindo acima: no topo
-        // do último lance a viga da parede fina é mais estreita que ele e as barras do pilar não têm onde dobrar
-        // (ANCORAGEM_TOPO_PILAR no Duplex).
+        // (13.2.3, Tabela 13.1); a área pela carga cresce por γn, nunca abaixo de 360 cm². No topo do último lance a viga da
+        // parede fina cresce até a espessura dele (Build), para as barras do pilar dobrarem dentro dela.
         // shortcut: λ de través até 70, e não os 90 da norma: no Duplex o 14 × 40 com λ 77 (lance de 3,1 m) não coube as barras;
         // subir quando a proposta puder rodar a verificação do pilar.
         var wall = beams.Max(x => x.B!.WallThickness);
         var straight = beams.All(x => Math.Abs(x.Dx * main.Dx + x.Dy * main.Dy) > 0.999);
-        var continues = layout.Columns.Any(o => Math.Abs(o.Bottom - c.Top) < Near && Math.Abs(o.X - c.X) < Near && Math.Abs(o.Y - c.Y) < Near);
-        if (thin && straight && continues && wall > 0 && wall < 0.19 - 1e-9 && !seated)
+        if (thin && straight && wall > 0 && wall < 0.19 - 1e-9 && !seated)
         {
             var t = Math.Max(Math.Max(0.14, Math.Ceiling(wall * 100 - 1e-9) / 100), Math.Ceiling(3.46 * (c.Top - c.Bottom) / ThinSlenderness * 100 - 1e-9) / 100);
             if (t < 0.19 - 1e-9)
             {
                 var need = Math.Max(0.036, PreDesign.ColumnArea(area, above, fck, position) * Reacao.Codes.Concrete.Columns.ColumnSecondOrder.GammaN(t));
                 (across, along) = (t, Math.Max(Math.Ceiling(need / t / 0.05 - 1e-9) * 0.05, t));
+                // último lance: o momento do pórtico no topo pede barras grossas no 14 × 30 (φ16, ℓb de 60 cm) que não ancoram
+                // na viga de 45 cm; com 50 cm ao longo da parede elas afinam e passam (casa de teste, 0,72; no Duplex um de 16 × 50
+                // ainda fica em 1,14, como o 20 × 20 que estava lá, e o Conferir seções resolve)
+                // shortcut: 50 cm medidos em dois modelos; trocar pela ancoragem das barras quando a proposta puder detalhar.
+                if (!layout.Columns.Any(o => Math.Abs(o.Bottom - c.Top) < Near && Math.Abs(o.X - c.X) < Near && Math.Abs(o.Y - c.Y) < Near))
+                    along = Math.Max(along, TopThinAlong);
             }
         }
 

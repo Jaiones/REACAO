@@ -184,7 +184,7 @@ public sealed class IfcStructurePreSizeTests
     }
 
     [Fact]
-    public void Column_in_a_thin_wall_is_not_thinner_than_the_one_above()
+    public void Column_in_a_thin_wall_is_14_cm_up_to_the_top()
     {
         var columns = new List<IfcProposedColumn>();
         var beams = new List<IfcProposedBeam>();
@@ -205,11 +205,13 @@ public sealed class IfcStructurePreSizeTests
 
         var layout = new IfcStructureLayout(columns, beams, slabs, []);
         var (ops, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete, preSize: true);
-        // no topo do último lance a viga de 12 cm não recebe as barras de um pilar mais largo: fica o mínimo de 19 → 20 cm
-        Assert.Equal("Ret 20x20", Section(ops, 4, 0, 2.8, 5.6));
-        // o de baixo sairia 14 × 30 (b de través, em Y; h ao longo da parede, em X), mas o de cima, mais largo, ficaria com
-        // 3 cm de cada lado sem pilar embaixo (LANCE_DE_CIMA_MAIOR): volta ao de 20 cm
-        Assert.Equal("Ret 20x20", Section(ops, 4, 0, 0, 2.8));
+        // último lance também fino, com 50 cm ao longo da parede (no 14 × 30 as barras engrossavam e não ancoravam na viga),
+        // e a viga do topo tão larga quanto ele, para as barras dobrarem dentro dela
+        Assert.Equal("Ret 14x50", Section(ops, 4, 0, 2.8, 5.6));
+        Assert.Contains(ops.OfType<AddMemberOp>(), o => o.Funcao == "viga" && o.Zi == 5.6 && o.Secao!.StartsWith("Ret 14x", StringComparison.Ordinal));
+        Assert.DoesNotContain(ops.OfType<AddMemberOp>(), o => o.Funcao == "viga" && o.Zi == 2.8 && o.Secao!.StartsWith("Ret 14x", StringComparison.Ordinal));
+        // o de baixo (14 × 30 pela carga) cobre o de cima
+        Assert.Equal("Ret 14x50", Section(ops, 4, 0, 0, 2.8));
 
         // a alternativa: lado mínimo de 19 cm, saliente na parede de 12
         var (wide, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete with { ThinColumns = false }, preSize: true);
