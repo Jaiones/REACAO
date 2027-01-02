@@ -81,9 +81,10 @@ public sealed class SteelBuildingTests(ITestOutputHelper output)
         Case("VY", LoadNature.Variable, false, x => Math.Abs(x.Start.Y) < 1e-6 ? (LoadDirection.GlobalY, 1.2 * q * Trib(x.Start.X, SpansX)) : null);
         var d = ModelBridge.FromModel(m);
         int K(int i) => d.LoadCases[i].Key;
-        var panels = d.LoadPanels.Values.Where(p => p.Outline.All(v => Math.Abs(v.Z - p.Outline[0].Z) < 1e-9)).Select(p => p.Id).ToList();
-        d = PanelEdits.SetLoad(panels, K(0), -3.5).Apply(d);
-        d = PanelEdits.SetLoad(panels, K(1), -3.0).Apply(d);
+        // Laje de steel deck lançada pelo gerador: o peso dela entra no peso próprio; na laje, 1,0 kN/m² de revestimento e 3,0 de uso.
+        var slabs = d.Plates.Keys.ToList();
+        d = PlateEdits.AddPlatePressure(slabs, K(0), -1.0).Apply(d);
+        d = PlateEdits.AddPlatePressure(slabs, K(1), -3.0).Apply(d);
         d = PropertyEdits.AddCombination("ELU 01 — 1,4 G + 1,5 Q", [new(K(0), 1.4), new(K(1), 1.5)]).Apply(d);
         d = PropertyEdits.AddCombination("ELU 02 — 1,4 G + 1,5 Q + 0,84 VX", [new(K(0), 1.4), new(K(1), 1.5), new(K(2), 0.84)]).Apply(d);
         d = PropertyEdits.AddCombination("ELU 03 — 1,4 G + 1,5 Q + 0,84 VY", [new(K(0), 1.4), new(K(1), 1.5), new(K(3), 0.84)]).Apply(d);
@@ -111,7 +112,11 @@ public sealed class SteelBuildingTests(ITestOutputHelper output)
         Assert.Equal(5 * 12, d.Members.Values.Count(m => C(m) == "Prédio · vigas secundárias"));
         Assert.Equal(5, d.Diaphragms.Count);
         Assert.All(d.Diaphragms, x => Assert.Equal(12 + 3 * 6, x.Nodes.Count)); // pilares e pontas das secundárias
-        Assert.Equal(5 * 6 + 5 * (2 * 3 + 2 * 2), d.LoadPanels.Count); // pisos e fachadas
+        Assert.Equal(5 * (2 * 3 + 2 * 2), d.LoadPanels.Count); // fachadas
+        // Laje de steel deck em cada vão de cada piso (no lugar dos panos de piso): nervuras ao longo de X, peso no peso próprio.
+        Assert.Equal(5 * 6, d.Plates.Count);
+        Assert.All(d.Plates.Values, p => Assert.Equal(SlabType.SteelDeck, p.System!.Type));
+        Assert.All(d.Plates.Values, p => Assert.Equal(new Vector3(1, 0, 0), p.System!.Direction));
         Assert.Equal(5 * 9, d.Pieces.Count);
 
         // Secundária: torção solta no início, rotulada no fim; viga mista com fôrma perpendicular e conectores até o meio do vão.
@@ -139,6 +144,38 @@ public sealed class SteelBuildingTests(ITestOutputHelper output)
             d.Members.Values.First().Section, d.Members.Values.First().Section, d.Members.Values.First().Section, d.Members.Values.First().Material,
             SupportType.Pinned, bracedX: [3]));
     }
+    [Fact]
+    public void Peso_da_laje_de_steel_deck_entra_no_peso_proprio()
+    {
+        // Antes, o prédio gerado com steel deck só tinha o peso das barras no peso próprio: o concreto e a fôrma não entravam em
+        // caso nenhum. Agora a laje é lançada e a reação do peso próprio soma barras e laje. Peso da laje por metro (conta à
+        // mão, NBR 8800:2024, Anexo N): nervura trapezoidal do catálogo, fôrma de aço e 75 mm de concreto a 25 kN/m³.
+        var deck = new DeckSlab(FormHeight: 0.075, TopThickness: 0.075, Fck: 25);
+        var doc = GeneratorEdits.SteelBuilding(new Vec3(0, 0, 0), [8], [6], [3.5], S("W 250 x 25,3"), S("W 360 x 44,6"), S("W 250 x 25,3"),
+            S("W 200 x 26,6"), SteelGrades.A572Grade50.ToCoreMaterial(), SupportType.Pinned, secondaries: 2, deck: deck).Apply(ModelDocument.Empty());
+        var m = ModelBridge.ToModel(doc);
+        var g = new LoadCase("G", true) { Nature = LoadNature.Permanent };
+        m.AddLoadCase(g);
+        m.AddCombination(new LoadCombination("ELU", [(g, 1.0)]) { Kind = CombinationKind.UltimateNormal });
+        var set = Reacao.Editor.Results.AnalysisRunner.Run(ModelBridge.FromModel(m), 0, TestContext.Current.CancellationToken);
+        var state = set.States.First(x => x.Name == "G").State!;
+        var reaction = m.Supports.Sum(x => state.Reaction(x.Node.Id).Fz);
+
+        var sheet = Reacao.Catalogs.Slabs.SlabCatalog.Embedded.SteelDecks.First(x => x.Designation == doc.Plates.Values.First().System!.Product);
+        var p = sheet.Pitch!.Value;
+        var (b1, b2) = ((p - sheet.RibBaseWidth!.Value) / p, (p - sheet.TopWidth!.Value) / p);
+        var steelArea = Reacao.Codes.Nbr.DeckSection.FromCatalog(sheet, sheet.Thicknesses.Min()).Area;
+        var slab = ((b1 + b2) / 2 * 0.075 + 0.075) * 25 + steelArea * 77;
+        var bars = m.Members.Sum(x => x.Section.Area * x.Material.UnitWeight * x.Length);
+        Assert.Equal(bars + slab * 8 * 6, reaction, 0.02 * (bars + slab * 8 * 6));
+        Assert.True(slab * 48 > 3 * bars, $"laje {slab * 48:0} kN, barras {bars:0} kN");
+
+        // Aviso ao abrir: o prédio gerado antes, com viga mista e sem a laje lançada, é marcado; o de agora não.
+        var fix = Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Name == "1831");
+        Assert.False(fix.Applies(ModelBridge.ToModel(doc)));
+        Assert.True(fix.Applies(ModelBridge.ToModel(doc with { Plates = doc.Plates.Clear() })));
+    }
+
     [Fact]
     public void Predio_gerado_fica_mais_leve_e_todas_as_barras_atendem()
     {
