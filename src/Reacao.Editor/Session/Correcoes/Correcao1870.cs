@@ -6,9 +6,9 @@ namespace Reacao.Editor.Session;
 
 public static partial class SafetyFixes
 {
-    // Perfil formado a frio antes do #0000: na flexão composta (NBR 14762, 9.9) o M_Rd de cada combinação vinha do C_b da
+    // Perfil formado a frio antes do #1870: na flexão composta (NBR 14762, 9.9) o M_Rd de cada combinação vinha do C_b da
     // combinação que governa a flexão pura; com força axial e diagrama uniforme, a interação saía até uns 30 % menor.
-    private static Fix Correcao0000 => new(0000, 71, ColdFormedSteel,
+    private static Fix Correcao1870 => new(1870, 71, ColdFormedSteel,
         "barras de perfil formado a frio com força axial e flexão: a interação usava o C_b de outra combinação; verifique de novo");
 
     private static IEnumerable<EntityRef> ColdFormedSteel(StructuralModel m) => m.Members

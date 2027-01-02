@@ -446,14 +446,20 @@ internal static class ColdFormedMemberDesigner
             // Na flexão composta (9.9) cada combinação usa o M_Rd do seu trecho e do seu diagrama: o do trecho que governa a
             // flexão pura vinha de outra combinação, e com força axial o C_b dela podia ser o maior.
             var cache = new Dictionary<(string, int), double?>();
+            // Seção no travamento: fica com o menor dos dois trechos (e o resultado não depende do sentido da barra).
             double? RdAt(string c, SectionForces f)
             {
-                var i = segments.FindIndex(s => Px(f.X) >= s.A - 1e-9 && Px(f.X) <= s.B + 1e-9);
-                if (i < 0)
-                    return null;
-                if (!cache.TryGetValue((c, i), out var v))
-                    cache[(c, i)] = v = Segment(c, segments[i].A, segments[i].B, segments[i].L) is { } sg ? Rd(segments[i].L, sg.Cb) : null;
-                return v;
+                double? rd = null;
+                for (var i = 0; i < segments.Count; i++)
+                {
+                    if (Px(f.X) < segments[i].A - 1e-9 || Px(f.X) > segments[i].B + 1e-9)
+                        continue;
+                    if (!cache.TryGetValue((c, i), out var v))
+                        cache[(c, i)] = v = Segment(c, segments[i].A, segments[i].B, segments[i].L) is { } sg ? Rd(segments[i].L, sg.Cb) : null;
+                    if (v is { } x && (rd is null || x < rd))
+                        rd = x;
+                }
+                return rd;
             }
             return best is { } x ? (x.Lb, x.Cb, x.At, RdAt) : fallback;
         }

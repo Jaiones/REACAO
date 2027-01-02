@@ -10,7 +10,7 @@ namespace Reacao.Codes.Tests.Design;
 /// Flexão composta do perfil formado a frio (NBR 14762:2010, 9.9) com o C_b de 9.8.2.2: cada combinação usa o M_Rd do seu
 /// próprio diagrama. Antes, o M_Rd vinha da combinação que governa a flexão pura; com outra combinação de momento uniforme
 /// (C_b = 1) e compressão, a interação saía com o C_b de 1,67 do diagrama linear da outra, contra a segurança. Achado no
-/// teste sorteado do gerador de galpão (terças espelhadas de frente e fundo com 2 % de diferença, 02/01/2027).
+/// teste sorteado do gerador de galpão (terças espelhadas de frente e fundo com 2 % de diferença, 02/01/2027). Aqui a interação ia de 0,433 para 0,295.
 /// </summary>
 public class ColdFormedCombinedCbTests
 {
