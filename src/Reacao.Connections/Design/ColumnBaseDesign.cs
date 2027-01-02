@@ -67,6 +67,19 @@ public static class ColumnBaseDesign
     internal static (ColumnBaseCheck? Check, string? Problem) Governing(StructuralModel model, IDesignForces forces, ColumnBaseConnection c, IReadOnlyList<MemberEndForces>? ends)
     {
         var (checks, problem) = Each(model, forces, c, ends);
+        // No dimensionamento, antes de a sapata existir: o concreto folgado dela (A₂/A₁ até 4) encurta a faixa comprimida e leva a resultante para
+        // a borda da placa, que pede mais espessura no caso C3. A base nasce servindo aos dois extremos.
+        if (forces is Reserve && c.ConcreteAreaRatio <= 1 && AnchorBreakout.AreaRatio(model, c.Node, 1, 1) is null)
+        {
+            var confined = new ColumnBaseConnection(c.Id, c.Node, c.Column, c.Type, c.Anchors, c.AnchorDiameter, c.A1, c.A2, c.PlateThickness, c.PlateSteel, c.AnchorSteel, c.Fck, 4)
+            {
+                AnchorArm = c.AnchorArm,
+                ShearLug = c.ShearLug,
+                WeldLeg = c.WeldLeg,
+            };
+            checks = [.. checks, .. Each(model, forces, confined, ends).Checks];
+        }
+
         var governing = checks.OrderBy(x => x.Result.Ok ? 1 : 0).ThenByDescending(x => x.Result.Trail.Verdict?.Utilization ?? 0).FirstOrDefault();
         if (governing is not null && c.ShearLug is { } lug && governing.Result.Trail.Find(LugWeldId) is null)
         {
