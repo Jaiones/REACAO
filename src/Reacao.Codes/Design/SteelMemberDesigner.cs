@@ -1028,11 +1028,36 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         }
 
         var my = Max(f => Math.Abs(f.Mz));
+        // Viga de rolamento (critério com flecha horizontal, como o gerador de galpão grava): a força transversal da ponte
+        // age no topo do trilho, acima do centro de cisalhamento, e o modelo não tem essa torção. A mesa superior leva
+        // sozinha o momento em y: a resistência da seção vezes Z_mesa/min(Z_y; 1,5·W_y), que guarda a flambagem local da mesa.
+        var railFlange = !lying && composite is null && m.Section.Profile?.Arrangement is null && options.ContainsKey(DeflectionKeys.HorizontalRatio)
+            && profile.Shape == ProfileShape.ParallelFlangeI && profile.Section is CatalogI ri && p.Zy > 0
+            ? Math.Min(1.0, ri.Tf * ri.Bf * ri.Bf / 4 / Math.Min(p.Zy, 1.5 * p.Wy)) : 1.0;
         double? minorRd = null;
-        double MyRd() => minorRd ??= cap.Minor(null).Resistance;
+        double MyRd() => minorRd ??= cap.Minor(null).Resistance * railFlange;
         if (flex is { } fx)
             Add("nbr8800.flexao.x", "Flexão em x", Nbr8800.Ref("5.4.2"), (fx.C, fx.F), cap.Major(fx.Lb, fx.Cb, Math.Abs(fx.F.My), fx.F.My < 0).Trail);
-        if (Math.Abs(my.F.Mz) > 0)
+        if (Math.Abs(my.F.Mz) > 0 && railFlange < 1)
+        {
+            var (sd, rd) = (Math.Abs(my.F.Mz), MyRd());
+            var step = new CalcStep
+            {
+                Id = "nbr8800.flexao.y.mesa",
+                Title = "Flexão em y só na mesa superior (viga de rolamento)",
+                Formula = "M_y,Rd,mesa = (b_f² · t_f / 4) / min(Z_y; 1,5·W_y) · M_y,Rd",
+                Symbols = [new("Z_mesa/min(Z_y; 1,5·W_y)", railFlange, "", "fração da mesa superior na resistência em y"), new("M_y,Sd", sd, "kN·m", "momento solicitante em y")],
+                Value = rd,
+                Unit = "kN·m",
+                Norm = Nbr8800.Ref("5.4.2"),
+                Books = [new BookReference("fisher-dg7", "vigas de rolamento: força lateral da ponte na mesa superior")],
+                Comment = "A força transversal da ponte age no topo do trilho; sem a torção no modelo, a mesa superior resiste sozinha ao momento em y.",
+                Verdict = new TrailVerdict(sd <= rd, sd / rd),
+            };
+            step.Add(cap.Minor(sd).Trail);
+            Add("nbr8800.flexao.y", "Flexão em y", Nbr8800.Ref("5.4.2"), my, step);
+        }
+        else if (Math.Abs(my.F.Mz) > 0)
             Add("nbr8800.flexao.y", "Flexão em y", Nbr8800.Ref("5.4.2"), my, cap.Minor(Math.Abs(my.F.Mz)).Trail);
 
         var vx = Max(f => Math.Abs(f.Vz));

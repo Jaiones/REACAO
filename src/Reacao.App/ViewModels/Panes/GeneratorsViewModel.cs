@@ -702,8 +702,9 @@ public sealed partial class GeneratorsViewModel : Document
 
     // Viga de rolamento da ponte da galeria (100 kN pendente, rodas de 60/20 kN a 2,5 m, módulo de 6 m, L/750): com o perfil do
     // pórtico reprovava a 829 %; W 410 x 53,0 a 158 % (FLT), W 360 x 79,0 a 124 % e W 410 x 75,0 a 102 % (flecha); o
-    // W 460 x 74,0 atende (96 %, flecha). Consolos e pilares já atendiam com os padrões do galpão.
-    private const string ShedRunway = "W 460 x 74,0";
+    // W 460 x 74,0 atendia (96 %, flecha). Com a força transversal só na mesa superior (viga de rolamento), o W 460 x 74,0
+    // passou a 103 % na interação. Consolos e pilares já atendiam com os padrões do galpão.
+    private const string ShedRunway = "W 460 x 82,0";
 
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no galpão ou sair dele.</summary>
     /// <summary>
