@@ -66,39 +66,38 @@ public class BalconyBeamTests
     }
 
     [Theory]
-    [InlineData("W 310 x 32,7", true)] // mesma altura da principal: chapas por fora, inteiriças
-    [InlineData("W 250 x 25,3", false)] // mais baixa, com o topo no nível: a chapa de cima bateria na mesa da principal
-    public void Secundaria_em_balanco_com_o_topo_no_nivel_da_principal(string secondary, bool linked)
+    [InlineData("W 310 x 32,7", "W 310 x 32,7", 2)] // mesma altura da principal: chapas por fora em cima e embaixo
+    [InlineData("W 410 x 46,1", "W 250 x 25,3", 1)] // mais baixa, com o topo no nível: por fora só em cima, e a de baixo atravessa a alma
+    public void Secundaria_em_balanco_com_o_topo_no_nivel_da_principal(string girder, string secondary, int over)
     {
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
         var node = model.AddNode(1, 0, 0, 3);
-        var top = linked ? default : new Vector3(0, 0, (0.313 - 0.257) / 2);
-        model.AddMember(new Member(1, model.AddNode(2, -3, 0, 3), node, P("W 310 x 32,7"), steel));
-        model.AddMember(new Member(2, node, model.AddNode(3, 3, 0, 3), P("W 310 x 32,7"), steel));
-        model.AddMember(new Member(3, model.AddNode(4, 0, -6, 3), node, P(secondary), steel) { OffsetAtStart = top, OffsetAtEnd = top });
-        model.AddMember(new Member(4, node, model.AddNode(5, 0, 1.5, 3), P(secondary), steel) { OffsetAtStart = top, OffsetAtEnd = top });
-        if (!linked)
-        {
-            Assert.Throws<ArgumentException>(() => ClassicTemplates.MomentBeamToBeam(model, 1, 1, 1, 3, 4, 0.0095, 0.016));
-            return;
-        }
-
+        // Vigas lançadas pelo topo, como vêm do Revit.
+        var top = new SectionPlacement { Point = InsertionPoint.TopCenter };
+        model.AddMember(new Member(1, model.AddNode(2, -3, 0, 3), node, P(girder), steel) { Placement = top });
+        model.AddMember(new Member(2, node, model.AddNode(3, 3, 0, 3), P(girder), steel) { Placement = top });
+        model.AddMember(new Member(3, model.AddNode(4, 0, -6, 3), node, P(secondary), steel) { Placement = top });
+        model.AddMember(new Member(4, node, model.AddNode(5, 0, 1.5, 3), P(secondary), steel) { Placement = top });
         var c = ClassicTemplates.MomentBeamToBeam(model, 1, 1, 1, 3, 4, 0.0095, 0.016);
         model.Connections = [c];
         Assert.Empty(ConnectionInterference.Find(model));
-        // Duas chapas inteiriças, encostadas por fora nas mesas de 313 mm: a mesa da principal (102 mm) mais 10 mm, 40 + 2·70 + 40 mm de cada lado.
-        var plates = c.Operations.OfType<PlateOperation>().Where(o => o.At.Plane == PartPlane.XY).ToList();
-        Assert.Equal(2, plates.Count);
-        Assert.All(plates, o => Assert.Equal(2 * (0.051 + 0.010 + 0.220), o.Outline.Max(q => q.U) - o.Outline.Min(q => q.U), 1e-9));
-        Assert.Equal(0.1565, plates.Max(o => o.At.Z), 1e-9);
-        Assert.Equal(4, c.Operations.OfType<CopeOperation>().Count());
+        // A de cima encosta por fora, no nível 3,00 m: meia mesa da principal, 10 mm e 40 + 2·70 + 40 mm de cada lado.
+        var plates = c.Operations.OfType<PlateOperation>().Where(o => o.At.Plane == PartPlane.XY)
+            .Select(o => ConnectionGeometry.Plates(model, c).Single(x => x.Part == o.Id).Faces.SelectMany(f => f).ToList()).ToList();
+        Assert.Equal(over == 2 ? 2 : 3, plates.Count);
+        var upper = plates.MaxBy(f => f.Max(v => v.Z))!;
+        Assert.Equal(3, upper.Min(v => v.Z), 1e-9);
+        Assert.Equal((over == 2 ? 0.102 : 0.140) / 2 + 0.010 + 0.220, upper.Max(v => v.Y), 1e-9);
+        // Embaixo, na face de fora da mesa da secundária (d = 313 ou 257 mm).
+        Assert.Equal(3 - (over == 2 ? 0.313 : 0.257), plates.MinBy(f => f.Min(v => v.Z))!.Max(v => v.Z), 1e-9);
+        Assert.Equal(2 * over, c.Operations.OfType<CopeOperation>().Count());
 
         // Negativo de 25 kN·m do balanço, em equilíbrio através da principal: a proposta escolhe esta ligação e ela atende.
         var forces = new Balance(25, 20);
         model.Connections = [];
         var chosen = Assert.IsType<GenericConnection>(Assert.Single(ConnectionChoices.Propose(model, forces, cancel: TestContext.Current.CancellationToken).Connections, x => x.Node == 1));
-        Assert.Equal((nameof(ClassicTemplates.MomentBeamToBeam), 4), (chosen.Template, chosen.Operations.OfType<CopeOperation>().Count()));
+        Assert.Equal((nameof(ClassicTemplates.MomentBeamToBeam), 2 * over), (chosen.Template, chosen.Operations.OfType<CopeOperation>().Count()));
         model.Connections = [chosen];
         var check = ConnectionChecks.Run(model, forces).Single();
         Assert.True(check.Trail!.Verdict!.Ok, $"{check.Problem} {check.Trail.Verdict.Utilization}");

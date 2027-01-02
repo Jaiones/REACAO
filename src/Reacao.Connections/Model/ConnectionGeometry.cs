@@ -1,3 +1,4 @@
+using Reacao.Connections.Design;
 using Reacao.Catalogs.Profiles;
 using Reacao.Core.Model;
 
@@ -624,6 +625,22 @@ public static class ConnectionGeometry
     }
 
     /// <summary>
+    /// Altura do eixo da viga em relação ao nó, pela disposição da seção, no encontro só de vigas I no nível (a secundária com o
+    /// topo no nível da principal). shortcut: com pilar, diagonal ou terça no nó, a barra segue desenhada pelo eixo dos nós,
+    /// porque as peças presas no apoio se posicionam por ele; trocar quando os modelos prontos lerem o nível da viga.
+    /// </summary>
+    private static double Rise(StructuralModel model, Member member, int nodeId)
+    {
+        if (BeamNotch.Level(member, nodeId) is var level && Math.Abs(level) < 1e-9)
+        {
+            return 0;
+        }
+
+        return model.Members.Where(m => m.Start.Id == nodeId || m.End.Id == nodeId)
+            .All(m => Math.Abs(m.End.Z - m.Start.Z) < 0.0175 * m.Length && ConnectionChecks.Dimension(m, "tf") is not null && ConnectionChecks.Dimension(m, "bf") is not null) ? level : 0;
+    }
+
+    /// <summary>
     /// Origem e eixos (u, v, normal) da peça: x local da barra apontando do nó para dentro dela, y e z locais.
     /// </summary>
     internal static (Vector3 Origin, Vector3 U, Vector3 V, Vector3 N) Frame(StructuralModel model, int nodeId, PartPlacement at)
@@ -637,7 +654,7 @@ public static class ConnectionGeometry
         var y = new Vector3(r[1, 0], r[1, 1], r[1, 2]);
         var z = new Vector3(r[2, 0], r[2, 1], r[2, 2]);
         var node = model.Nodes.First(n => n.Id == nodeId);
-        var origin = new Vector3(node.X, node.Y, node.Z) + x * at.X + y * at.Y + z * at.Z;
+        var origin = new Vector3(node.X, node.Y, node.Z + Rise(model, member, nodeId)) + x * at.X + y * at.Y + z * at.Z;
         var (u, v, normal) = at.Plane switch
         {
             PartPlane.XY => (x, y, z),
