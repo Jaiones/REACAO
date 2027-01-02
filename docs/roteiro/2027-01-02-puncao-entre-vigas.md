@@ -1,0 +1,1 @@
+- [x] Punção da laje maciça em pilar com viga estreita (PR 1958): verificada na laje entre as vigas, com a cortante das cascas a 2d da face do pilar (NBR 6118:2023, 19.5), cada espessura com o contorno dela; dentro dele o pico da malha encostado no pilar sai da cortante de 19.4.1. O critério da viga-faixa não muda.

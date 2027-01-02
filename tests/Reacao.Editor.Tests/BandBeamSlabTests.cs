@@ -103,14 +103,18 @@ public sealed class BandBeamSlabTests
         Assert.Null(over.Studs);
     }
 
-    // Viga que não passa do pilar mais que d/2 de cada lado: quem governa é a cortante dela, e não há linha de punção.
+    // Viga que não passa do pilar mais que d/2 de cada lado: quem governa é a cortante dela; a punção fica só na laje entre as vigas, com a cortante das cascas.
     [Theory]
     [InlineData(0.3)]
     [InlineData(0.9)]
-    public void An_ordinary_beam_has_no_punching_row(double width)
+    public void Under_an_ordinary_beam_only_the_slab_between_the_beams_is_checked(double width)
     {
         var m = Grid(width, 0.6);
-        Assert.Empty(SlabChecks.PunchingChecks(m, Run(m)));
+        var rows = SlabChecks.PunchingChecks(m, Run(m));
+        Assert.Equal(9, rows.Select(r => r.Column).Distinct().Count());
+        Assert.All(rows, r => Assert.Equal((PunchingCase.Framed, true), (r.Case, r.Ok)));
+        Assert.Equal([1, 2, 3, 4], SlabChecks.SlabsAtFramedColumns(m).Order());
+        Assert.Empty(SlabChecks.SlabsAtFramedColumns(Grid(1.6, 0.6)));
         Assert.Empty(SlabChecks.ColumnsUnderBands(m));
         Assert.Equal(9, SlabChecks.ColumnsUnderBands(Grid(1.6, 0.6)).Count());
     }

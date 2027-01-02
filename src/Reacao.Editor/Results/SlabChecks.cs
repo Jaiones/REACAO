@@ -52,7 +52,7 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
 
     /// <summary>O que falta conferir na laje que atende: código (para a tela) e texto.</summary>
     public IReadOnlyList<(string Code, string Message)> Pending => MeshOk && CoarseMesh is { } side
-        ? [("LAJE_MALHA_GROSSA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"A malha junto aos pilares com viga chega a {side:0.00} m, mais que a altura útil ({D:0.00} m): a cortante ali sai abaixo da real. Calcule de novo com a malha desta laje em até {Math.Floor(D * 20) / 20:0.00} m. A punção do pilar com viga não é verificada."))]
+        ? [("LAJE_MALHA_GROSSA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"A malha junto aos pilares com viga chega a {side:0.00} m, mais que a altura útil ({D:0.00} m): a cortante ali sai abaixo da real. Calcule de novo com a malha desta laje em até {Math.Floor(D * 20) / 20:0.00} m."))]
         : [];
 
     /// <summary>
@@ -97,7 +97,7 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
 /// <param name="Fsd">Força de punção: o normal do pilar de baixo menos o do de cima, kN; no pilar que nasce na laje (radier), o normal dele.</param>
 /// <param name="TendonLift">Σ Pk,inf·sen α dos cabos que atravessam C' (19.5.5), kN; a conta usa FSd − ela.</param>
 /// <param name="Utilization">O maior entre τSd/τRd2 no contorno C e τSd/τRd1 no C' (acima de 1 no C' pede armadura de punção).</param>
-public sealed record PunchingRow(int Column, int Plate, PunchingPosition Position, string Combination, double Fsd, double Msd1, double Msd2,
+public sealed partial record PunchingRow(int Column, int Plate, PunchingPosition Position, string Combination, double Fsd, double Msd1, double Msd2,
     PunchingResult Result, double Utilization, PunchingCase Case = PunchingCase.Plain, double TendonLift = 0)
 {
     /// <summary>Reações das estacas sob o radier com centro dentro de C', que descem direto; a conta usa FSd menos elas (kN).</summary>
@@ -128,8 +128,8 @@ public sealed record PunchingRow(int Column, int Plate, PunchingPosition Positio
 
 public enum PunchingPosition { Interior, Edge, Corner }
 
-/// <summary>Como o pilar foi verificado: sem nada, com capitel ou ábaco (19.5.2.5), com aberturas a menos de 8d (19.5.2.6) ou sob viga-faixa bem mais larga que ele, sem ou com os estribos dela (<see cref="PunchingResult.TauRd1"/> é então o τRd3).</summary>
-public enum PunchingCase { Plain, Capital, Openings, Band, BandTied }
+/// <summary>Como o pilar foi verificado: sem nada, com capitel ou ábaco (19.5.2.5), com aberturas a menos de 8d (19.5.2.6) sob viga-faixa bem mais larga que ele, sem ou com os estribos dela (<see cref="PunchingResult.TauRd1"/> é então o τRd3), ou com vigas estreitas no nó, só nos trechos de laje entre elas.</summary>
+public enum PunchingCase { Plain, Capital, Openings, Band, BandTied, Framed }
 
 /// <summary>Uma direção da nervurada em duas direções: altura útil (m), momentos (kN·m) e cortante (kN) por nervura, armaduras em m².</summary>
 public sealed record RibSteel(double D, double MdPositive, double AsPositive, double MdNegative, double AsNegative, double Vd)
@@ -207,7 +207,7 @@ public static partial class SlabChecks
                 .Where(x => x.Item1 is not null).Select(x => x.Item2 / (Math.PI * x.Item1!.Diameter * x.Item1.Diameter / 4 / x.Item1.Spacing)).DefaultIfEmpty(0).Max() }
             : r).ToList();
 
-    /// <summary>Punção nos pilares de concreto que apoiam as lajes sem viga chegando no nó ou sob viga-faixa (<see cref="BandAt"/>).</summary>
+    /// <summary>Punção nos pilares de concreto que apoiam as lajes sem viga chegando no nó, sob viga-faixa (<see cref="BandAt"/>) ou entre vigas estreitas (<see cref="FramedPunching"/>).</summary>
     public static IReadOnlyList<PunchingRow> PunchingChecks(StructuralModel document, ResultSet set)
     {
         var rows = new List<PunchingRow>();
@@ -415,6 +415,7 @@ public static partial class SlabChecks
                 });
         }
 
+        rows.AddRange(FramedPunching(document, set));
         return rows;
     }
 
@@ -1739,7 +1740,9 @@ public static partial class SlabChecks
         var (shearU, shearCombination) = (0.0, "");
         var punched = Punched(shells, columns, axes, across, d - Bar / 2);
         // Sobre o pilar com viga a cortante também é o pico do nó: vale a partir da face dele e, com cascas de até 2d, de d da face (19.4.1).
-        punched.UnionWith(Inside(shells, framed).Concat(Inside(shells.Where(Fine), framed, d)).Select(x => x.Id));
+        // Fora da viga-faixa, dentro de C' (a 2d) quem verifica é a punção (FramedPunching), como no pilar direto na laje.
+        punched.UnionWith(Inside(shells, framed).Concat(Inside(shells.Where(Fine), framed, d))
+            .Concat(Inside(shells.Where(Fine), [.. framed.Where(c => BandAt(document, c.Node, [.. document.Members.Where(m => m.Start == c.Node || m.End == c.Node)]) is null)], 2 * d)).Select(x => x.Id));
         var toD = toFace.Where(x => !inside.ContainsKey(x.Key)).ToDictionary(x => x.Key, x => x.Value.Where(v => v.Length > d).Select(v => v * (1 - d / v.Length)).ToList());
         var nearFace = new Dictionary<(string Combination, int Shell), List<(double Qx, double Qy)>>();
         var q = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all, punched, toD, nearFace);

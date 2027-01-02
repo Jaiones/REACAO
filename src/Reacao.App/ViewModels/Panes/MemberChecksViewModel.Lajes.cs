@@ -419,7 +419,7 @@ public sealed partial class MemberChecksViewModel
         }
 
         OnPropertyChanged(nameof(HasRibbed));
-        foreach (var p in punching.OrderByDescending(p => p.Error is not null).ThenByDescending(p => p.Utilization))
+        foreach (var p in punching.Where(p => !p.Minor).OrderByDescending(p => p.Error is not null).ThenByDescending(p => p.Utilization))
         {
             if (p.Error is { } error)
             {
