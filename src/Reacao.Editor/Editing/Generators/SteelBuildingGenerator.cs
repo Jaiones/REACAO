@@ -188,6 +188,12 @@ public static partial class GeneratorEdits
                     ["composite.stud.diameter"] = F(deck.StudDiameter),
                     ["composite.stud.fu"] = F(deck.StudFu),
                     ["composite.shored"] = "false",
+                    // Não escorada: contraflecha do peso próprio e do concreto fresco (δ_0 da Tabela B.1), só onde a flecha pede.
+                    ["composite.camberFresh"] = "true",
+                    // Armadura da laje que cruza a viga (L.5.3.4 a L.5.3.6); sem ela a ficha pede a armadura como pendência. Tela
+                    // Q 138 (1,38 cm²/m) sobre as secundárias; na principal, com as nervuras paralelas e o dobro de conectores,
+                    // barras de costura φ 8 c/ 15 (3,35 cm²/m; a galeria pede 2,97).
+                    ["composite.slab.transverseSteel"] = kind == 3 ? "3.35" : "1.38",
                 };
                 // Vibração: largura do piso na direção das principais (n_p·L_p, o prédio ao longo de X); a massa sai das cargas.
                 if (deck.Damping > 0 && deck.PeakLimit > 0)

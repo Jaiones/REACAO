@@ -129,7 +129,7 @@ public static partial class SlabChecks
                     .GroupBy(x => x.Check.Situation)
                     .Select(g => g.MaxBy(x => x.Check.Utilization));
                 foreach (var (f, c) in worst)
-                    rows.Add(new PrestressedSlabRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name), combination, c,
+                    rows.Add(new PrestressedSlabRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : NameOf(document, plate)), combination, c,
                         f.At.X, f.At.Y, f.Direction));
             }
 
@@ -274,7 +274,7 @@ public static partial class SlabChecks
                             var r = PrestressedSlabFlexure.Design(m, width, d, dp, ap, sigmaPd, concrete);
                             if (reinforced && r.Ok)
                                 r = r with { As = Math.Max(r.As, width * SlabMinimumSteel.PerMeter(top ? SlabSteelPosition.Negative : SlabSteelPosition.PositiveTwoWay, h, d, concrete)) };
-                            var row = new PrestressedUltimateRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name), combination, direction, station, width, top, m, miso, ap, r,
+                            var row = new PrestressedUltimateRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : NameOf(document, plate)), combination, direction, station, width, top, m, miso, ap, r,
                                 band.Kind, band.From, band.To)
                             {
                                 Span = span,
@@ -363,7 +363,7 @@ public static partial class SlabChecks
 
                 var elastic = nodes.Select(id => Math.Abs(terms.Sum(t => t.Factor * t.State.Displacement(id).Uz))).DefaultIfEmpty(0).Max();
                 var stiffness = stresses.Where(r => r.Plate == plate.Id && r.Combination == combination.Name).Select(Factor).DefaultIfEmpty(1).Max();
-                rows.Add(new PrestressedDeflectionRow(plate.Id, string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name, combination.Name,
+                rows.Add(new PrestressedDeflectionRow(plate.Id, string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : NameOf(document, plate), combination.Name,
                     span, elastic, creep, elastic * stiffness * (1 + creep), span / 250, stiffness));
             }
         }
@@ -456,7 +456,7 @@ public static partial class SlabChecks
                             var sigma = steel > 0 ? PrestressedSlabCracking.SteelStress(width, h, d, steel, n, face) : double.PositiveInfinity;
                             var acr = Math.Min(h - d + 7.5 * phi, h / 2) * width;
                             var wk = sigma <= 0 ? 0 : double.IsFinite(sigma) ? BeamCracking.Width(phi, sigma, steel / acr, concrete).Wk : double.PositiveInfinity;
-                            var row = new PrestressedCrackRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name), combination.Name, direction, station, band.Kind, band.From, band.To,
+                            var row = new PrestressedCrackRow(plate.Id, (string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : NameOf(document, plate)), combination.Name, direction, station, band.Kind, band.From, band.To,
                                 top, n, face, steel, sigma, wk, limit) { Diameter = phi, Spacing = layer?.Spacing };
                             var index = rows.FindIndex(x => x.Plate == plate.Id && x.Direction == direction && x.From == band.From && x.To == band.To
                                 && x.Top == top && x.Combination == combination.Name);

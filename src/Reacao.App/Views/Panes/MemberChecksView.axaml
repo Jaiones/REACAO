@@ -142,7 +142,7 @@
                   </DataGrid.Columns>
                 </DataGrid>
               </StackPanel>
-              <!-- Flecha e fissuração das maciças: só aparece quando há laje maciça. -->
+              <!-- Flecha e fissuração das maciças e das nervuradas (nervura como viga T). -->
               <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding HasService}" x:CompileBindings="False" Margin="0,8,0,0">
                 <TextBlock Text="{l:Tr slabService.title}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
                 <DataGrid ItemsSource="{Binding ServiceRows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False"

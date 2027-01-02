@@ -33,7 +33,7 @@ public static partial class SlabChecks
             .Select(p => (Plate: p, Critical: Criteria(document, p).FloorFrequency)).Where(x => x.Critical is not null).ToList();
         if (slabs.Count == 0)
             return [];
-        IReadOnlyList<SlabFrequencyRow> All(string error) => [.. slabs.Select(x => new SlabFrequencyRow(x.Plate.Id, x.Plate.Name ?? "", 0, false, x.Critical!.Value, error))];
+        IReadOnlyList<SlabFrequencyRow> All(string error) => [.. slabs.Select(x => new SlabFrequencyRow(x.Plate.Id, NameOf(document, x.Plate), 0, false, x.Critical!.Value, error))];
         if (!document.Combinations.Any(c => c.Kind == CombinationKind.ServiceFrequent))
             return All("Vibração não verificada: falta a combinação frequente; gere as combinações de serviço.");
         // Sem a flecha não se sabe a fissuração: a laje fica sem verificação em vez de passar com a rigidez integral.
@@ -72,9 +72,9 @@ public static partial class SlabChecks
                     break;
             }
 
-            return [.. slabs.Select(x => failed.TryGetValue(x.Plate.Id, out var why) ? new SlabFrequencyRow(x.Plate.Id, x.Plate.Name ?? "", 0, false, x.Critical!.Value, why)
-                : found.TryGetValue(x.Plate.Id, out var f) ? new SlabFrequencyRow(x.Plate.Id, x.Plate.Name ?? "", f, false, x.Critical!.Value, null)
-                : new(x.Plate.Id, x.Plate.Name ?? "", top, true, x.Critical!.Value, top > 1.2 * x.Critical!.Value ? null : "Vibração não verificada: a laje não apareceu nos modos calculados."))];
+            return [.. slabs.Select(x => failed.TryGetValue(x.Plate.Id, out var why) ? new SlabFrequencyRow(x.Plate.Id, NameOf(document, x.Plate), 0, false, x.Critical!.Value, why)
+                : found.TryGetValue(x.Plate.Id, out var f) ? new SlabFrequencyRow(x.Plate.Id, NameOf(document, x.Plate), f, false, x.Critical!.Value, null)
+                : new(x.Plate.Id, NameOf(document, x.Plate), top, true, x.Critical!.Value, top > 1.2 * x.Critical!.Value ? null : "Vibração não verificada: a laje não apareceu nos modos calculados."))];
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException or NotSupportedException)
         {
