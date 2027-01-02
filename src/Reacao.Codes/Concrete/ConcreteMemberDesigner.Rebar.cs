@@ -295,6 +295,28 @@ public sealed partial class ConcreteMemberDesigner
             && ((o.Start.Id == top.Id && o.End.Z > top.Z + 1e-6) || (o.End.Id == top.Id && o.Start.Z > top.Z + 1e-6))).MinBy(o => o.Id);
     }
 
+    // Barra do último lance sob vigas, de start ao topo (foot) e à perna que dobra para inward.
+    private static IReadOnlyList<Vector3> LastStoreyBar(ColumnTop ta, Vector3 start, Vector3 foot, Vector3 inward, Vector3 ex, double cover, double phi)
+    {
+        // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
+        var legLength = ta.Bend / 2 + phi / 2 + ta.Leg;
+        // Barra fora da largura das vigas: desvia a 1:6 até entrar nela antes da face de baixo; longe demais
+        // (mais que a dobra de mudança de seção), sobe reta no pilar ao lado da viga ou, se ele acaba embaixo dela, para ali.
+        var shift = ta.Shift(foot);
+        if (shift.Length > MaxColumnBarOffset)
+        {
+            var low = foot + ex * (ta.FarRise is { } rise ? rise - (inward.X + 1e-3 * inward.Y < 0 ? phi : 0) : ta.Lower - cover - phi / 2 - ta.Bend / 2);
+            return [start, low, low + inward * legLength];
+        }
+
+        // A perna fica dentro da largura da viga: se para dentro ela sairia, vai ao longo da viga.
+        var along = ta.LegAlong(foot + shift, inward, legLength);
+        var bendAt = foot + shift + ex * (ta.Rise - (along.X + 1e-3 * along.Y < 0 ? phi : 0));
+        return shift.Length < 1e-6
+            ? [start, bendAt, bendAt + along * legLength]
+            : [start, foot + ex * (ta.Lower - 6 * shift.Length), foot + shift + ex * ta.Lower, bendAt, bendAt + along * legLength];
+    }
+
     // Componente horizontal (a planta).
     private static Vector3 Flat(Vector3 v) => new(v.X, v.Y, 0);
 
@@ -451,28 +473,8 @@ public sealed partial class ConcreteMemberDesigner
             if (detail.Lap <= 0 && topAnchor is { } ta)
             {
                 // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
-                var inward = Flat(Inward(foot)).Normalized();
                 pinTop = ta.Bend;
-                var legLength = ta.Bend / 2 + phi / 2 + ta.Leg;
-                var leg = inward * legLength;
-                // Barra fora da largura das vigas: desvia a 1:6 até entrar nela antes da face de baixo; longe demais
-                // (mais que a dobra de mudança de seção), sobe reta no pilar ao lado da viga ou, se ele acaba embaixo dela, para ali.
-                var shift = ta.Shift(foot);
-                if (shift.Length > MaxColumnBarOffset)
-                {
-                    var low = foot + ex * (ta.FarRise is { } rise ? rise - (inward.X + 1e-3 * inward.Y < 0 ? phi : 0) : ta.Lower - c - phi / 2 - ta.Bend / 2);
-                    points = [At(bottom, p.Y, p.Z), low, low + leg];
-                }
-                else
-                {
-                    // A perna fica dentro da largura da viga: se para dentro ela sairia, vai ao longo da viga.
-                    var along = ta.LegAlong(foot + shift, inward, legLength);
-                    leg = along * legLength;
-                    var bendAt = foot + shift + ex * (ta.Rise - (along.X + 1e-3 * along.Y < 0 ? phi : 0));
-                    points = shift.Length < 1e-6
-                        ? [At(bottom, p.Y, p.Z), bendAt, bendAt + leg]
-                        : [At(bottom, p.Y, p.Z), foot + ex * (ta.Lower - 6 * shift.Length), foot + shift + ex * ta.Lower, bendAt, bendAt + leg];
-                }
+                points = LastStoreyBar(ta, At(bottom, p.Y, p.Z), foot, Flat(Inward(foot)).Normalized(), ex, c, phi);
             }
             else if (detail.Lap <= 0)
                 points = [At(bottom, p.Y, p.Z), foot];

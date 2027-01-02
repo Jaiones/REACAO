@@ -90,4 +90,44 @@ public sealed class CrackedGridTests
         Assert.True(Value(a, "δ") < Value(Deflection(off, 1), "δ"));
         Assert.True(Value(b, "δ") > Value(Deflection(off, 2), "δ"));
     }
+
+    /// <summary>
+    /// Viga de 6 m apoiada no meio de outra de 6 m (apoio indireto, sem pilar): com a grelha desligada e a flecha perto do
+    /// limite, a nota FLECHA_APOIO_EM_VIGA pede a grelha; com ela ligada, a nota some. A viga de apoio, com as pontas em
+    /// apoios, não leva a nota.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Beam_hanging_on_another_beam_near_the_limit_asks_for_the_grid(bool grid)
+    {
+        var m = new StructuralModel();
+        var c30 = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
+        var beam = new RectangleSection(0.20, 0.50).ToCoreSection();
+        var design = new MemberDesign { Role = MemberRole.Beam };
+        m.SetDesignCriterion(new DesignCriterion("Viga", MaterialKind.CastInPlaceConcrete, design)
+        {
+            Options = grid ? new Dictionary<string, string> { [ConcreteCriteriaKeys.CrackedGrid] = "true" } : new Dictionary<string, string>(),
+        });
+        var (a, c, b, d) = (m.AddNode(1, 0, 0, 3), m.AddNode(2, 3, 0, 3), m.AddNode(3, 6, 0, 3), m.AddNode(4, 3, 6, 3));
+        m.AddSupport(new Support(a, [true, true, true, true, false, false]));
+        m.AddSupport(new Support(b, [false, true, true, false, false, false]));
+        m.AddSupport(new Support(d, [true, false, true, false, false, false]));
+        var g = new LoadCase("G");
+        Member Add(int id, Node from, Node to) => m.AddMember(new Member(id, from, to, beam, c30) { Design = design, Criterion = new CriterionLink("Viga") });
+        var (g1, g2, hung) = (Add(1, a, c), Add(3, c, b), Add(2, c, d));
+        g.Add(new MemberUniformLoad(hung, LoadDirection.GlobalZ, -Load));
+        m.AddLoadCase(g);
+        m.AddCombination(new LoadCombination("ELU", [(g, 1.4)]) { Kind = CombinationKind.UltimateNormal });
+        m.AddCombination(new LoadCombination("QP", [(g, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        var doc = ModelBridge.FromModel(m);
+        var forces = new ResultDesignForces(AnalysisRunner.Run(doc, 1, TestContext.Current.CancellationToken));
+        var r = new ConcreteMemberDesigner().Check(ModelBridge.ToModel(doc), forces, cancellationToken: TestContext.Current.CancellationToken);
+        var hanging = r.Single(x => x.MemberId == 2);
+        Assert.InRange(Deflection(r, 2).Utilization, 0.57, 1);
+        Assert.Equal(!grid, hanging.Notes.Any(n => n.Id == "FLECHA_APOIO_EM_VIGA" && n.Message.Contains("nó 2")));
+        Assert.DoesNotContain(r.Single(x => x.MemberId == 1).Notes, n => n.Id == "FLECHA_APOIO_EM_VIGA");
+    }
+
+    private const double Load = 16;
 }

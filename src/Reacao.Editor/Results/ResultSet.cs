@@ -295,7 +295,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -440,6 +440,27 @@ public static class AnalysisRunner
                 [.. x.Members.Take(50).Select(EntityRef.Member)])]
             : [];
 
+    /// <summary>
+    /// Fachadas sem pano de vento, ou com panos que não chegam à cobertura, nos panos escolhidos para o vento gerado
+    /// (FACE_SEM_VENTO): a força da direção sai só com as outras faces. Vazio sem casos de vento gerados.
+    /// </summary>
+    public static IReadOnlyList<(string Side, double? Top, double Needed)> UncoveredWindFaces(StructuralModel model)
+    {
+        if (!model.LoadCases.Any(c => c.WindOrigin is not null)) return [];
+        var chosen = model.Wind?.Panels?.ToHashSet();
+        return Reacao.Codes.Wind.WindCaseGenerator.UncoveredFaces(model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false));
+    }
+
+    private static IEnumerable<ResultMessage> UncoveredFaceMessages(StructuralModel model)
+    {
+        var faces = UncoveredWindFaces(model);
+        if (faces.Count == 0) return [];
+        var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        var what = string.Join("; ", faces.Select(f => f.Top is { } t ? string.Create(pt, $"{f.Side} com panos só até {t:0.##} m (cobertura em {f.Needed:0.##} m)") : $"{f.Side} sem pano"));
+        return [new ResultMessage(MessageSeverity.Warning, "FACE_SEM_VENTO",
+            $"Fachada(s) sem vento: {what}. O vento que bate nelas não tem onde agir, e a força dessas direções sai só com as outras faces. Contra a segurança: lance os panos dessas fachadas, inclua-os nos panos do vento e gere o vento de novo; fachada aberta entra como pano com abertura dominante.", [])];
+    }
+
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
     {
         var bare = UnloadedWindPanels(model);
@@ -548,7 +569,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
