@@ -1,0 +1,1 @@
+- [x] Enrijecedor da ligação no pilar: o par modelado numa ligação do nó vale nas forças localizadas da barra (NBR 8800:2024, 5.7.9), que antes pedia outro; o método dos componentes da chapa estendida, do joelho e da cumeeira leva a força mínima de 45 kN; e a chapa de continuidade comum a duas ligações entra uma vez na lista de materiais.

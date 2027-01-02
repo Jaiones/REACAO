@@ -709,6 +709,15 @@ public class SteelMemberDesignerTests
         var pending = new SteelMemberDesigner().Check(bare, forces).Single();
         Assert.Contains(pending.Pending(), n => n.Id == "FADIGA_PONTE_NAO_VERIFICADA");
         Assert.DoesNotContain(pending.Checks, c => c.Id == "nbr8800.fadiga");
+
+        // Com a categoria e os ciclos, como a tela grava, entram sozinhas as posições da ponte que carregam a barra.
+        bare.ReplaceMember(new Member(1, beam.Start, beam.End, beam.Section, beam.Material)
+        {
+            Design = beam.Design, Criterion = new CriterionLink("rolamento") { Options = new Dictionary<string, string> { [FatigueKeys.Category] = "C", [FatigueKeys.Cycles] = "2000000" } },
+        });
+        var byScreen = new SteelMemberDesigner().Check(bare, forces).Single();
+        Assert.Equal(range / allowable, byScreen.Checks.Single(c => c.Id == "nbr8800.fadiga").Utilization, 9);
+        Assert.DoesNotContain(byScreen.Notes, n => n.Id == "FADIGA_PONTE_NAO_VERIFICADA");
     }
 
     /// <summary>
