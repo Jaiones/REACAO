@@ -784,7 +784,7 @@ public static class ConnectionGenerator
     }
 
     /// <summary>Rigidez da ponta da barra no nó, no eixo forte: +∞ contínua, 0 liberada, outro valor semirrígida; nulo se não chega ao nó.</summary>
-    private static double? Strong(Member m, int node)
+    internal static double? Strong(Member m, int node)
     {
         if (m.Start.Id != node && m.End.Id != node)
         {

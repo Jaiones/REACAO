@@ -63,7 +63,7 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     /// <summary>
-    /// Mesa da nervurada entre as nervuras, exigida com entre-eixo acima de 65 cm (13.2.4.2 b e c) ou com força concentrada nela; nulo sem
+    /// Mesa da nervurada, ou capa da treliçada e da de vigotas (sem contar o apoio no enchimento), entre as nervuras, exigida com entre-eixo acima de 65 cm (13.2.4.2 b e c) ou com força concentrada nela; nulo sem
     /// nenhum dos dois. Faixa de 1 m engastada nas nervuras, com vão livre ℓ0 = s − bw e uma malha só no meio da mesa (d = hf/2), nunca
     /// abaixo de 0,15 % (Tabela 19.1) e de 0,9 cm²/m (20.1). Somam-se, na pior combinação última:
     /// <list type="bullet">
@@ -78,7 +78,7 @@ public sealed partial class ConcreteMemberDesigner
     /// </summary>
     public static RibFlange? RibbedFlange(StructuralModel model, Plate plate)
     {
-        if (plate.System is not { Type: SlabType.Ribbed, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } || !(bw < s) || Fck(plate.Material) is not { } fck)
+        if (plate.System is not { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist, RibSpacing: { } s, RibWidth: { } bw, Topping: { } hf } || !(bw < s) || Fck(plate.Material) is not { } fck)
             return null;
         var nodes = FlangeNodes(model, plate).ToList();
         if (nodes.Count == 0 && !SlabGeometry.Ribbed(s, bw, hf).FlangeBendingRequired)

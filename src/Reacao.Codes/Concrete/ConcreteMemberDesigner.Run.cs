@@ -6,10 +6,18 @@ namespace Reacao.Codes.Concrete;
 
 /// <summary>Vão da viga contínua no x dela: a peça do modelo, o detalhe e o gráfico de As (pontos no x da viga inteira).</summary>
 /// <param name="Reversed">A peça foi lançada do fim para o começo da viga.</param>
-public sealed record BeamRunSpan(int Member, double From, double To, bool Reversed, ConcreteBeamDetail Detail, BeamSteelChart Steel);
+public sealed record BeamRunSpan(int Member, double From, double To, bool Reversed, ConcreteBeamDetail Detail, BeamSteelChart Steel)
+{
+    /// <summary>Furos na alma: no x da viga inteira e na altura, da face de baixo (m).</summary>
+    public IReadOnlyList<(double From, double To, double Low, double High, bool Round)> Openings { get; init; } = [];
+}
 
 /// <summary>Barras iguais e juntas: a posição na viga inteira e as camadas (1 junto à face). <see cref="Side"/>: laterais, grampos e reforços de abertura.</summary>
-public sealed record BeamRunBar(DetailedBar Bar, bool Side, IReadOnlyList<int> Layers);
+public sealed record BeamRunBar(DetailedBar Bar, bool Side, IReadOnlyList<int> Layers)
+{
+    /// <summary>Barra dobrada em U deitada, com os dois ramos no mesmo trecho: o grampo do apoio extremo ou o par de laterais que fecha nele.</summary>
+    public bool Loop { get; init; }
+}
 
 /// <summary>Faixa cotada de estribos; mais de uma posição no estribo de mais de dois ramos. <see cref="Lap"/>: os que se somam nas emendas.</summary>
 public sealed record BeamRunStirrups(int Member, double From, double To, double Spacing, bool Lap, IReadOnlyList<(string Mark, int Count)> Sets);
@@ -85,7 +93,11 @@ public sealed partial class ConcreteMemberDesigner
             var (from, to) = (Math.Min(x0, x1), Math.Max(x0, x1));
             double At(double x) => reversed ? to - x : from + x;
             var chart = steel! with { Points = [.. steel.Points.Select(p => p with { X = At(p.X) }).OrderBy(p => p.X)], Start = reversed ? steel.End : steel.Start, End = reversed ? steel.Start : steel.End };
-            spans.Add(new BeamRunSpan(m.Id, from, to, reversed, detail! with { Envelope = [.. detail.Envelope.Select(p => p with { X = At(p.X) }).OrderBy(p => p.X)] }, chart));
+            spans.Add(new BeamRunSpan(m.Id, from, to, reversed, detail! with { Envelope = [.. detail.Envelope.Select(p => p with { X = At(p.X) }).OrderBy(p => p.X)] }, chart)
+            {
+                Openings = [.. m.WebOpenings.Select(o => (From: At(o.Position) - o.Width / 2, To: At(o.Position) + o.Width / 2, Low: detail!.Height / 2 + o.Offset - o.Height / 2,
+                    High: detail.Height / 2 + o.Offset + o.Height / 2, Round: o.Shape == WebOpeningShape.Circle))],
+            });
 
             var axes = m.LocalAxes();
             var (up, axis) = (new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]), m.StartPoint + AxisOffsets(m).Start);
@@ -125,7 +137,10 @@ public sealed partial class ConcreteMemberDesigner
         var bottom = !side && low(Leg(p[0], p[1]) > 0 ? p[1] : p[0]);
         var at = bars.FindIndex(b => b.Bar.Mark == mark && b.Side == side && b.Bar.Bottom == bottom && Math.Abs(b.Bar.Start - from) < Together && Math.Abs(b.Bar.End - to) < Together);
         if (at < 0)
-            bars.Add(new BeamRunBar(new DetailedBar(mark, bottom, bar.Count, bar.Diameter, from, to, start > 0, end > 0, sides.Sum(), "", start, end) { Bend = bar.BendDiameter }, side, side ? [] : [bar.Layer]));
+            bars.Add(new BeamRunBar(new DetailedBar(mark, bottom, bar.Count, bar.Diameter, from, to, start > 0, end > 0, sides.Sum(), "", start, end) { Bend = bar.BendDiameter }, side, side ? [] : [bar.Layer])
+            {
+                Loop = side && p.Count == 4 && Math.Abs(x(p[0]) - x(p[3])) < 1e-3 && Math.Abs(x(p[1]) - x(p[2])) < 1e-3 && Math.Abs(x(p[0]) - x(p[1])) > 0.01,
+            });
         else
             bars[at] = bars[at] with { Bar = bars[at].Bar with { Quantity = bars[at].Bar.Quantity + bar.Count }, Layers = [.. bars[at].Layers.Append(bar.Layer).Where(l => l > 0).Distinct().Order()] };
     }

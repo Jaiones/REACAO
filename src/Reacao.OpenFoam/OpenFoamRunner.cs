@@ -189,6 +189,11 @@ public static class OpenFoamRunner
     /// </summary>
     internal static string Failure(string utility, int code, string logPath, string stderr = "")
     {
+        // Continuar sem a pasta de trabalho do WSL (some quando o WSL reinicia ou depois de 12 h): o log na pasta é o da
+        // rodada anterior e enganaria; o motivo é o "cd" que falhou.
+        if (stderr.Contains(WorkRoot, StringComparison.Ordinal) && (stderr.Contains("No such file", StringComparison.Ordinal) || stderr.Contains("inexistente", StringComparison.Ordinal)))
+            return $"{utility} falhou (código {code})." + Environment.NewLine +
+                   "A rodada anterior não está mais no Linux (o WSL reiniciou, o computador foi desligado ou passaram 12 h). Use Rodar em vez de Continuar.";
         // Sem log (a cópia para a pasta de trabalho falhou, por exemplo), o motivo vem da saída de erro do script.
         var lines = (File.Exists(logPath) ? File.ReadAllLines(logPath) : stderr.Split('\n'))
             .Select(l => l.Trim()).Where(l => l.Length > 0 && !l.All(c => c is '-' or '=')).ToList();
@@ -462,9 +467,12 @@ public static class OpenFoamRunner
     /// caminho com espaço ou aspas (<c>fileName::stripInvalid</c>, fatal na Foundation: código 134); no WSL o caso roda
     /// sempre no <c>/tmp</c> da distribuição, que também é bem mais rápido que o <c>/mnt/c</c>.
     /// </summary>
+    /// <summary>Pasta do Linux onde as rodadas pelo WSL (ou com espaço no caminho) trabalham.</summary>
+    internal const string WorkRoot = "/tmp/reacao-openfoam";
+
     internal static string? WorkDirectory(OpenFoamInstallation installation, string directory) =>
         installation.Host == OpenFoamHost.Wsl || !IsFoamPath(directory)
-            ? "/tmp/reacao-openfoam/" + Guid.NewGuid().ToString("N")[..12]
+            ? WorkRoot + "/" + Guid.NewGuid().ToString("N")[..12]
             : null;
 
     internal static bool IsFoamPath(string path) => !path.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'');

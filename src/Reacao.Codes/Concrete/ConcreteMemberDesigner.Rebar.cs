@@ -217,7 +217,7 @@ public sealed partial class ConcreteMemberDesigner
         var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
         if (model.Members.Where(o => o.Id != m.Id && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column
                 && (o.Start.Id == foot.Id || o.End.Id == foot.Id)).FirstOrDefault(o => Above(model, o)?.Id == m.Id) is { } below)
-            return ColumnFrame(model, below.Id, forces)?.Detail.Lap ?? 0;
+            return DifferentWalls(m, below) ? SplicesOf(model, below, m, forces)?.Lap ?? 0 : ColumnFrame(model, below.Id, forces)?.Detail.Lap ?? 0;
         // No cálice o pilar desce inteiro, sem emenda com esperas.
         if (model.Foundations.Any(f => f.Socket is not null && f.Columns.Any(c => c.Node == foot.Id)))
             return 0;
@@ -465,12 +465,16 @@ public sealed partial class ConcreteMemberDesigner
             topAnchor = TopAnchor(model, m, b, h, c, stirrups.Diameter, bars, asCalc, new ConcreteDesignParameters(fckTop))?.Top;
         }
 
+        // Lance de cima em L, T ou U: a emenda de JointBars.
+        var joint = JointBars(model, m, forces);
         for (var i = 0; i < feet.Count; i++)
         {
             var (p, foot) = (positions[i], feet[i]);
             IReadOnlyList<Vector3> points;
             var pinTop = BeamDetailing.MandrelDiameter(phi);
-            if (detail.Lap <= 0 && topAnchor is { } ta)
+            if (joint is { } next)
+                points = next.Bar(i, At(bottom, p.Y, p.Z), foot, ex);
+            else if (detail.Lap <= 0 && topAnchor is { } ta)
             {
                 // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
                 pinTop = ta.Bend;
@@ -494,6 +498,8 @@ public sealed partial class ConcreteMemberDesigner
 
             list.Add(new RebarPlacement("N1", RebarKind.Longitudinal, phi, points, 0, 0, pinTop));
         }
+
+        list.AddRange((joint?.Starters ?? []).Select(x => new RebarPlacement("N4", RebarKind.Longitudinal, x.Phi, x.Points, 0, 0, BeamDetailing.MandrelDiameter(x.Phi))));
 
         // Esperas próprias das barras de cima que ficaram sem par ou longe demais.
         if (upper is not null && Fck(m.Material) is { } fckLap)
@@ -728,7 +734,7 @@ public sealed partial class ConcreteMemberDesigner
                 Vector3[] Shape(double up, double back) => pin.AtStart
                     ? [At(leg, y0, z + up), At(loop + back, y0, z + up), At(loop + back, y1, z + up), At(leg, y1, z + up)]
                     : [At(leg, y0, z + up), At(loop - back, y0, z + up), At(loop - back, y1, z + up), At(leg, y1, z + up)];
-                var (up, back) = (from u in Enumerable.Range(0, 21) from k in Enumerable.Range(0, 3) select (Up: u * 0.0025, Back: k * 0.005))
+                var (up, back) = (from u in Enumerable.Range(0, (int)Math.Round(pin.Climb / 0.0025) + 1) from k in Enumerable.Range(0, 3) select (Up: u * 0.0025, Back: k * 0.005))
                     .MinBy(x => Math.Round(taken.Overlap(phi, Shape(x.Up, x.Back)), 4) + 1e-4 * (x.Up + x.Back) + (x.Up > 0.02 + 1e-9 ? 0.01 : 0));
                 z += up;
                 list.Add(new RebarPlacement($"N{detail.Result.Bars.Count + 3}", RebarKind.Longitudinal, phi, Shape(0, back), 0, 0, BeamDetailing.MandrelDiameter(phi)));

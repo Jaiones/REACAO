@@ -110,3 +110,36 @@ public sealed class TrussGalleryTests : IDisposable
         Assert.Contains("nó(s) soldado(s) de tubo não fecham", vm.MemberChecks!.Pendencies);
     }
 }
+
+// Gerar sapatas na treliça plana da galeria: os 12 nós são apoios (dez só travados fora do plano) e saíam 12 sapatas, dez delas
+// sobrepostas e não verificadas. Só os dois apoios que seguram a vertical (fixo e móvel nas pontas) levam sapata.
+public sealed class TrussGalleryFootingsTests : IDisposable
+{
+    private readonly Shell _s = new();
+
+    public void Dispose() => _s.Dispose();
+
+    [Fact]
+    public async Task Footings_go_only_under_supports_that_hold_the_vertical()
+    {
+        var vm = _s.Vm;
+        vm.Registry.Run("file.new");
+        vm.Registry.Run("model.generators");
+        var g = vm.Generators!;
+        g.Kind = g.Kinds.Single(k => k.Key == "truss");
+        Assert.True(g.Generate(), g.Summary);
+        await vm.RunAnalysisAsync();
+        Assert.True(vm.HasResults, vm.Message);
+        var vertical = vm.Session.Document.Supports.Where(x => x.Value.Fixes[2]).Select(x => x.Key).ToHashSet();
+        Assert.Equal(2, vertical.Count);
+        Assert.True(vm.Session.Document.Supports.Count > vertical.Count);
+
+        Assert.True(vm.Registry.Run("model.foundations"));
+        var f = vm.Foundations!;
+        f.Soil = "150";
+        f.GenerateFootingsCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var d = vm.Session.Document;
+        Assert.Equal(vertical, d.Foundations.SelectMany(x => x.Columns.Select(c => c.Node)).ToHashSet());
+    }
+}

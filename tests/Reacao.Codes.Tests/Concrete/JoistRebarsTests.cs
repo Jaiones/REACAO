@@ -40,6 +40,23 @@ public class JoistRebarsTests
         Assert.All(bars.Skip(3), m => Assert.True(Math.PI * m.Diameter * m.Diameter / 4 / m.Spacing >= 0.9e-4 - 1e-9));
     }
 
+    // Força de 2 kN (1,4·2 = 2,8 kN) na capa de 4 cm, ℓ0 = 42 − 10 = 32 cm e d = 2 cm: manda a borda na vigota, 2,8/π = 0,891 kN·m/m (Timoshenko e
+    // Woinowsky-Krieger, Theory of Plates and Shells, 2ª ed., art. 51), e As ≈ 0,891/(43,48·0,0186) = 1,10 cm²/m, acima de 0,9. A malha a cobre.
+    [Fact]
+    public void Topping_mesh_covers_a_point_force_between_the_joists()
+    {
+        var m = Model();
+        Assert.Null(ConcreteMemberDesigner.RibbedFlange(m, m.Plates.Single())); // sem força, entre-eixo até 65 cm dispensa (13.2.4.2 a)
+        var live = m.AddLoadCase(new LoadCase("Q"));
+        live.Add(new NodalLoad(m.AddNode(1, 1.5, 2, 3), Fz: -2));
+        m.AddCombination("ELU", (live, 1.4));
+        var flange = ConcreteMemberDesigner.RibbedFlange(m, m.Plates.Single())!.Value;
+        Assert.Equal(0.891, flange.Md, 0.001);
+        Assert.Equal(1.10e-4, flange.As, 0.02e-4);
+        Assert.True(flange.Ok && flange.Punching > 0);
+        Assert.All(ConcreteMemberDesigner.JoistRebars(m, 1, 0.80e-4, 0)!.Bars.Where(b => b.Mark is "N5" or "N6"), b => Assert.True(Math.PI * b.Diameter * b.Diameter / 4 / b.Spacing >= flange.As - 1e-9));
+    }
+
     // C25 e φ8 (ℓb = 30,2 cm): a barra leva sozinha 5,4·d/ℓ·As = 5,4·0,131/4·0,80 = 0,14 cm² de 0,50, ou 0,28·ℓb: manda o mínimo de
     // 10 cm (9.4.2.5). Viga de 12 cm: 9,5 cm da face de dentro à de fora menos o cobrimento, gancho. De 30 cm: reta, 4 cm além do eixo.
     [Theory]

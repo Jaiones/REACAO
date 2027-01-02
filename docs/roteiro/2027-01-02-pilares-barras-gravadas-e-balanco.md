@@ -1,0 +1,2 @@
+- [x] Pilar em L, T ou U: barras e estribos gravados na tela do concreto entram na verificação, na lista de ferros e no desenho (NBR 6118:2023, 17.3.5.3, 18.4 e 18.5).
+- [x] Pilar de concreto em balanço com vigas rotuladas: aviso `PILAR_EM_BALANCO_RIGIDEZ` por direção.

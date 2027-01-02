@@ -26,13 +26,23 @@ public sealed class GalleryOtherDefaultsTests : IDisposable
         var g = vm.Generators!;
         g.Kind = g.Kinds.Single(k => k.Key == kind);
         Assert.True(g.Generate(), g.Summary);
+        if (kind == "space")
+        {
+            // Com o vento de 30 m/s nas fachadas: o pórtico de 26 × 10 m com o eixo forte dos pilares em X passava o
+            // deslocamento entre pavimentos em 315 % com o vento em Y (o gerador agora gira os pilares para a fachada maior).
+            Assert.True(vm.Registry.Run("loads.wind"));
+            vm.Wind!.V0 = "30";
+            vm.Wind.GenerateCommand.Execute(null);
+            Assert.Equal("", vm.Wind.Error);
+        }
+
         await vm.RunAnalysisAsync();
         Assert.True(vm.HasResults, string.Join("; ", vm.LastResults.Messages.Select(m => m.Text)));
 
         await vm.OpenMemberChecksAsync();
         var rows = vm.MemberChecks!.Rows;
         Assert.Equal(vm.Session.Document.Members.Count, rows.Count);
-        var failing = rows.Where(r => r.Result.Status == CheckStatus.Fails).Select(r => $"{r.Section} {r.Result.Utilization:P0}").Distinct().ToList();
+        var failing = rows.Where(r => r.Result.Status == CheckStatus.Fails).Select(r => $"{r.Section} {r.Result.Utilization:P0} {r.Governing}").Distinct().ToList();
         Assert.True(failing.Count == 0, string.Join(" · ", failing));
     }
 }

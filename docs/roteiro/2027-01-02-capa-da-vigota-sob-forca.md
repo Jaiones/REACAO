@@ -1,0 +1,1 @@
+- [x] Lajes treliçadas e de vigota: a capa sob força concentrada é verificada à flexão, à cortante e à punção, como a mesa da nervurada, e a malha dela cobre a força.

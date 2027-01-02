@@ -94,6 +94,7 @@
   "assistant.op.GenerateCombinationsOp": "Combinations (NBR 8681)",
   "assistant.op.OpeningOp": "Openings",
   "assistant.op.PlateLoadOp": "Slab loads",
+  "assistant.op.LibraryLoadOp": "Library loads",
   "assistant.op.PanelOp": "Load panels",
   "assistant.op.SlabReinforcementOp": "Slab reinforcement",
   "assistant.op.OptimizeOp": "Lightest passing profiles",

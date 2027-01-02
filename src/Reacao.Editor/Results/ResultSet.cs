@@ -1326,34 +1326,49 @@ public static class AnalysisRunner
     }
 
     /// <summary>
-    /// Prumadas de concreto com todas as vigas rotuladas e fator acima de 0,4: o pilar trabalha em balanço, engastado só na
-    /// base, e El Debs (Concreto pré-moldado, 2000, 3.7) usa 0,4·EI no lugar do fator de pórtico. Parede ou barra de
-    /// contraventamento no modelo calam o aviso.
+    /// Prumadas de concreto com todas as vigas de uma direção (X ou Y) rotuladas e fator acima de 0,4 nela: nessa direção o pilar
+    /// trabalha em balanço, engastado só na base, e El Debs (Concreto pré-moldado, 2000, 3.7) usa 0,4·EI no lugar do fator de
+    /// pórtico. Parede ou barra de contraventamento calam o aviso na direção em que estão.
     /// </summary>
     internal static ResultMessage? CantileverColumns(ModelDocument document)
     {
+        // A peça trabalha na direção de que está a 60° ou menos.
+        static bool Along(double dx, double dy, int axis) => Math.Abs(axis == 0 ? dx : dy) >= 0.5 * Math.Sqrt(dx * dx + dy * dy) - 1e-9 && dx * dx + dy * dy > 1e-12;
+        static (double Dx, double Dy) Course(Member m) => (m.End.X - m.Start.X, m.End.Y - m.Start.Y);
         var roles = document.Members.Values.Select(m => (Member: m, Editing.CriterionEdits.Effective(document, m).Role)).ToList();
-        if (roles.Any(r => r.Role == MemberRole.Brace) || document.Plates.Values.Any(p => p.Kind == PlateKind.Wall))
-            return null;
         static (double, double) Plan(Node n) => (Math.Round(n.X, 3), Math.Round(n.Y, 3));
         var ends = roles.Where(r => r.Role != MemberRole.Column)
-            .SelectMany(r => new[] { (At: Plan(r.Member.Start), r.Member.Start.Z, r.Member.ConnectionAtStart.My), (At: Plan(r.Member.End), r.Member.End.Z, r.Member.ConnectionAtEnd.My) }).ToLookup(e => e.At);
+            .SelectMany(r => new[] { (At: Plan(r.Member.Start), r.Member.Start.Z, r.Member.ConnectionAtStart.My, r.Member), (At: Plan(r.Member.End), r.Member.End.Z, r.Member.ConnectionAtEnd.My, r.Member) }).ToLookup(e => e.At);
         var slabs = document.Plates.Values.Where(p => p is { Kind: PlateKind.Slab, Hinged: false }).ToList();
-        var soft = new List<Member>();
-        foreach (var line in roles.Where(r => r.Role == MemberRole.Column && r.Member.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete && Plan(r.Member.Start) == Plan(r.Member.End))
-                     .Select(r => r.Member).GroupBy(m => Plan(m.Start)))
+        var soft = new SortedSet<int>();
+        for (var axis = 0; axis < 2; axis++)
         {
-            var nodes = line.SelectMany(m => new[] { m.Start, m.End }).DistinctBy(n => n.Id).ToList();
-            var (low, high) = (nodes.Min(n => n.Z), nodes.Max(n => n.Z));
-            var beams = ends[line.Key].Where(e => e.Z > low + 1e-3 && e.Z <= high + 1e-3).ToList();
-            if (beams.Count > 0 && beams.All(b => b.My == 0) && !nodes.Any(n => n.Z > low + 1e-3 && slabs.Any(p => SlabChecks.OnPlane(p, n))))
-                soft.AddRange(line.Where(m => Math.Max(m.Modifiers?.BendingY ?? 1, m.Modifiers?.BendingZ ?? 1) > 0.4 + 1e-9));
+            bool Braced((double Dx, double Dy) d) => Along(d.Dx, d.Dy, axis);
+            if (roles.Any(r => r.Role == MemberRole.Brace && Braced(Course(r.Member)))
+                || document.Plates.Values.Any(p => p.Kind == PlateKind.Wall && p.Outline.Zip(p.Outline.Skip(1)).Any(e => Braced((e.Second.X - e.First.X, e.Second.Y - e.First.Y)))))
+                continue;
+            foreach (var line in roles.Where(r => r.Role == MemberRole.Column && r.Member.Material.Kind is MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete && Plan(r.Member.Start) == Plan(r.Member.End))
+                         .Select(r => r.Member).GroupBy(m => Plan(m.Start)))
+            {
+                var nodes = line.SelectMany(m => new[] { m.Start, m.End }).DistinctBy(n => n.Id).ToList();
+                var (low, high) = (nodes.Min(n => n.Z), nodes.Max(n => n.Z));
+                var beams = ends[line.Key].Where(e => e.Z > low + 1e-3 && e.Z <= high + 1e-3 && Course(e.Member) is var d && Along(d.Dx, d.Dy, axis)).ToList();
+                if (beams.Count > 0 && beams.All(b => b.My == 0) && !nodes.Any(n => n.Z > low + 1e-3 && slabs.Any(p => SlabChecks.OnPlane(p, n))))
+                    soft.UnionWith(line.Where(m => Bending(m, axis) > 0.4 + 1e-9).Select(m => m.Id));
+            }
+        }
+
+        // Fator à flexão para deslocar em X (0) ou Y (1): o do eixo local perpendicular; girado, o maior dos dois.
+        static double Bending(Member m, int axis)
+        {
+            var (a, y, z) = (m.LocalAxes(), m.Modifiers?.BendingY ?? 1, m.Modifiers?.BendingZ ?? 1);
+            return Math.Abs(a[2, axis]) > 0.99 ? y : Math.Abs(a[1, axis]) > 0.99 ? z : Math.Max(y, z);
         }
 
         return soft.Count == 0 ? null : new ResultMessage(MessageSeverity.Warning, "PILAR_EM_BALANCO_RIGIDEZ",
-            $"{(soft.Count == 1 ? "Um pilar de concreto recebe" : $"{soft.Count} pilares de concreto recebem")} só vigas rotuladas e {(soft.Count == 1 ? "trabalha" : "trabalham")} em balanço, com a rigidez à flexão acima de 0,4·EcIc. "
+            $"{(soft.Count == 1 ? "Um pilar de concreto só tem" : $"{soft.Count} pilares de concreto só têm")} vigas rotuladas em X ou em Y e {(soft.Count == 1 ? "trabalha" : "trabalham")} em balanço nessa direção, com a rigidez à flexão acima de 0,4·EcIc. "
             + "O 0,8 da NBR 6118:2023, 15.7.3, vale para pilares de pórtico; no engastado só na base, El Debs (Concreto pré-moldado, 2000, 3.7) usa 0,4, e com 0,8 o γz e os deslocamentos saem menores, contra a segurança. "
-            + "Se nada mais trava o prédio, digite 0,4 nos pilares, na configuração do concreto, e calcule de novo.", [.. soft.Select(m => new EntityRef(EntityKind.Member, m.Id))]);
+            + "Se nada mais trava o prédio, digite 0,4 nos pilares, na configuração do concreto, e calcule de novo.", [.. soft.Select(id => new EntityRef(EntityKind.Member, id))]);
     }
 
     public static ResultSet RunModal(ModelDocument document, long version, CancellationToken cancel = default)

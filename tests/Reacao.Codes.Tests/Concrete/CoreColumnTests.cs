@@ -23,6 +23,12 @@ public class CoreColumnTests
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => stations;
     }
 
+    private sealed class TwoStoreys(SectionForces[] lower, SectionForces[] upper) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true)];
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => memberId == 1 ? lower : upper;
+    }
+
     private static StructuralModel Model(string section, double length, double fck = 40, BendingAxis axis = BendingAxis.X, int storeys = 1)
     {
         Assert.True(ConcreteSections.TryParse(section, out var profile));
@@ -57,17 +63,47 @@ public class CoreColumnTests
         // 15.9.3: 2,20 m em faixas de até 60 cm = 4 de 55 cm. Sem momento da análise, a mais comprimida sai do momento mínimo.
         Assert.Equal(0.55, Get(r, "LAMINA_PILAR_PAREDE", "a"), 9);
         Assert.True(Get(r, "LAMINA_PILAR_PAREDE", "Nd,i") > 15000 / 1.24 * 0.55 * 0.20);
-        // Barras gravadas não entram na conta do pilar composto: o aviso diz.
-        Assert.DoesNotContain(r.Notes, n => n.Id == "BARRAS_GRAVADAS_SEM_USO");
-        var model = Model("U 20x220 mesa 220x20", 4);
-        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(20, 0.016) }];
-        var saved = Check(model, new Forces(Constant(4, -15000)));
-        Assert.Contains(saved.Notes, n => n.Id == "BARRAS_GRAVADAS_SEM_USO");
-        Assert.Equal(Get(r, "PILAR_COMPOSTO", "As"), Get(saved, "PILAR_COMPOSTO", "As"));
         // Com o pé-direito de 2,20 m as bordas ficam em λ = 34 e o efeito localizado se dispensa (15.9.2).
         var low = Check(Model("U 20x220 mesa 220x20", 2.2), new Forces(Constant(2.2, -15000)));
         Assert.Equal(3.46 * 2.2 / (1 + Math.Pow(2.2 / 6.3, 2)) / 0.20, Get(low, "LAMINA_PILAR_PAREDE", "λi"), 9);
         Assert.Contains(low.Checks, c => c.Id == "LAMINA_PILAR_PAREDE" && c.Reference.Item == "15.9.2");
+    }
+
+    [Fact]
+    public void Saved_bars_of_a_composite_column_are_the_ones_checked_and_drawn()
+    {
+        // U 20x220, mesas de 220x20: Ac = 3·2,20·0,20 − 2·0,20² = 1,24 m², As,máx = 496 cm².
+        var forces = new Forces(Constant(4, -15000));
+        (MemberCheckResult, StructuralModel) With(BarSet? bars, StirrupSet? stirrups = null)
+        {
+            var model = Model("U 20x220 mesa 220x20", 4);
+            model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = bars, Stirrups = stirrups }];
+            return (Check(model, forces), model);
+        }
+
+        var auto = Check(Model("U 20x220 mesa 220x20", 4), forces);
+        var (r, model) = With(new(100, 0.016), new(0.008, 0.10));
+        var n = Get(r, "PILAR_COMPOSTO", "n,adot");
+        Assert.True(n >= 100 && Get(auto, "PILAR_COMPOSTO", "As") < Get(r, "PILAR_COMPOSTO", "As"));
+        Assert.Equal(n * Math.PI * 0.8 * 0.8, Get(r, "PILAR_COMPOSTO", "As"), 9);
+        Assert.Equal(n != 100, r.Notes.Any(x => x.Id == "BARRAS_GRAVADAS_DISTRIBUICAO"));
+        Assert.Equal(CheckStatus.Ok, r.Status);
+        Assert.Equal(n * Math.PI * 0.8 * 0.8 / 496, r.Checks.Single(c => c.Id == "AS_MAXIMA").Utilization, 9);
+        // 18.5: 25 % da vertical da face mais armada, em cm²/m; φ 8 c/ 10 tem 5,03.
+        Assert.Equal(Math.PI * 0.4 * 0.4 / 0.10, Get(r, "ESTRIBOS_GRAVADOS", "Ash"), 9);
+        Assert.Equal((int)n, ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal).Sum(b => b.Count));
+
+        // Barras de menos: reprovam (As,mín = 0,15·Nd/fyd = 15000·0,15/43,48 = 51,75 cm²), e seguem no desenho.
+        var (few, fewModel) = With(new(20, 0.010));
+        Assert.Equal(0.15 * 15000 / (500 / 1.15) * 10, Get(few, "AS_MINIMA", "As,mín"), 6);
+        Assert.True(few.Checks.Single(c => c.Id == "AS_MINIMA").Utilization > 1);
+        Assert.NotNull(ConcreteMemberDesigner.CompositeBars(fewModel, 1, forces));
+        // Estribo aberto demais reprova: com φ 10, 12φ = 12 cm (18.4.3).
+        Assert.Equal(0.25 / 0.12, With(null, new(0.008, 0.25)).Item1.Checks.Single(c => c.Id == "ESTRIBOS_GRAVADOS").Utilization, 9);
+        // Bitola acima de 1/8 da lâmina: fica a automática, com aviso.
+        var (thick, _) = With(new(40, 0.032));
+        Assert.Contains(thick.Notes, x => x.Id == "BARRAS_GRAVADAS_SEM_USO");
+        Assert.Equal(Get(auto, "PILAR_COMPOSTO", "As"), Get(thick, "PILAR_COMPOSTO", "As"));
     }
 
     [Fact]
@@ -348,14 +384,104 @@ public class CoreColumnTests
         Assert.True(check.Utilization > 1);
     }
 
-    [Fact]
-    public void Lap_between_different_sections_is_reported_as_not_checked()
+    /// <summary>
+    /// Emenda entre lances de seções diferentes (NBR 6118:2023, 9.5.2 e 17.3.5.3.2): toda barra de cima encontra, ao lado dela e dentro do
+    /// concreto de baixo, uma barra que segue ou uma espera ancorada, e a taxa na emenda confere com as barras contadas no desenho.
+    /// </summary>
+    [Theory]
+    [InlineData("U 20x220 mesa 180x20", "U 20x220 mesa 170x20")]
+    [InlineData("U 25x220 mesa 180x25", "U 20x215 mesa 177x20")]
+    [InlineData("T 30x100 mesa 100x30", "30 x 30")]
+    [InlineData("80 x 80", "L 20x60 mesa 60x20")]
+    [InlineData("L 20x120 mesa 120x20", "L 20x120 mesa 120x20", 1500)] // mesma seção: em cima o momento pede outras barras
+    public void Every_upper_bar_is_spliced_where_the_section_changes(string below, string above, double upperMoment = 0)
     {
+        var model = Stack(below, above);
+        IDesignForces forces = new TwoStoreys(Constant(3, -900), Constant(3, -900, my: upperMoment));
+        var composite = ConcreteMemberDesigner.IsComposite(model.GetMember(1)) ? 1 : 2;
+        var r = new ConcreteMemberDesigner().Check(model, forces, [composite]).Single();
+        Assert.DoesNotContain(r.Notes, n => n.Id == "EMENDA_PILAR_COMPOSTO");
+        var check = r.Checks.Single(c => c.Id == "EMENDA_LANCES");
+        Assert.True(check.Utilization <= 1, $"{check.Utilization}");
+
+        List<RebarPlacement> Main(int id) => [.. ConcreteMemberDesigner.ColumnRebars(model, id, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal)];
+        var (low, high) = (Main(1), Main(2));
+        var rising = low.Where(b => b.Points[^1].Z > 3.1).ToList();
+        Assert.Equal(high.Count, rising.Count);
+        static double Flat(Vector3 a, Vector3 b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+        var lap = check.Trail.Symbols.Single(s => s.Name == "ℓ0c").Value;
+        Assert.True(lap > 0.2);
+        foreach (var b in high)
+        {
+            var foot = b.Points[0];
+            var s = rising.MinBy(o => Flat(o.Points[^1], foot))!;
+            var clear = Flat(s.Points[^1], foot) - (s.Diameter + b.Diameter) / 2;
+            Assert.True(clear >= -1e-9, "barra da emenda por cima da de cima");
+            Assert.True(s.Diameter >= b.Diameter - 1e-9);
+            Assert.True(s.Points[^1].Z - 3 >= lap + (clear > 4 * Math.Max(s.Diameter, b.Diameter) ? clear : 0) - 1e-6);
+        }
+
+        // Toda a emenda dentro do concreto do lance de baixo, com cobrimento.
+        var m = model.GetMember(1);
+        var box = m.Section.Bounds!;
+        var corners = ConcreteMemberDesigner.CompositeCorners(m) ?? [(box.YMin, box.ZMin), (box.YMax, box.ZMin), (box.YMax, box.ZMax), (box.YMin, box.ZMax)];
+        var axes = m.LocalAxes();
+        Assert.All(rising, b =>
+        {
+            var (y, z) = (axes[1, 0] * b.Points[^1].X + axes[1, 1] * b.Points[^1].Y, axes[2, 0] * b.Points[^1].X + axes[2, 1] * b.Points[^1].Y);
+Assert.All(new[] { (0.03, 0.0), (-0.03, 0.0), (0.0, 0.03), (0.0, -0.03) }, d => Assert.Contains(corners.Chunk(4), q =>
+                y + d.Item1 >= q.Min(c => c.Item1) - 1e-9 && y + d.Item1 <= q.Max(c => c.Item1) + 1e-9 && z + d.Item2 >= q.Min(c => c.Item2) - 1e-9 && z + d.Item2 <= q.Max(c => c.Item2) + 1e-9));
+        });
+
+        static double Steel(IEnumerable<RebarPlacement> bars) => bars.Sum(b => Math.PI * b.Diameter * b.Diameter / 4);
+        var (foot2, top) = ((Steel(high) + Steel(rising)) / model.GetMember(2).Section.Area, Steel(low) / m.Section.Area);
+        Assert.Equal(Math.Max(foot2, top), Get2(check, "As,emenda") / Get2(check, "8 % de Ac") * 0.08, 6);
+    }
+
+    private static double Get2(MemberCheck c, string name) => c.Trail.Symbols.Single(s => s.Name == name).Value;
+
+    private static StructuralModel Stack(string below, string above)
+    {
+        static Section Of(string name)
+        {
+            if (ConcreteSections.TryParse(name, out var p))
+                return p!.ToCoreSection(BendingAxis.X);
+            var sides = name.Split(" x ").Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture) / 100).ToArray();
+            return new RectangleSection(sides[0], sides[1]).ToCoreSection();
+        }
+
         var model = Model("U 20x220 mesa 180x20", 3, storeys: 2);
-        var forces = new Forces(Constant(3, -4000));
-        Assert.DoesNotContain(Check(model, forces).Notes, n => n.Id == "EMENDA_PILAR_COMPOSTO");
-        Assert.True(ConcreteSections.TryParse("U 20x220 mesa 160x20", out var other));
-        model = model.WithMember(model.GetMember(2).WithSection(other!.ToCoreSection(BendingAxis.X)));
-        Assert.Equal(CriteriaIssueKind.Error, Check(model, forces).Notes.Single(n => n.Id == "EMENDA_PILAR_COMPOSTO").Kind);
+        model = model.WithMember(model.GetMember(1).WithSection(Of(below)));
+        return model.WithMember(model.GetMember(2).WithSection(Of(above)));
+    }
+
+    [Fact]
+    public void Upper_wall_out_of_the_lower_column_goes_through_the_common_section()
+    {
+        // Mesa 10 cm mais curta em cima: o centroide anda e a alma de cima sai do contorno da de baixo.
+        var model = Stack("U 20x220 mesa 180x20", "U 20x220 mesa 170x20");
+        double At(double n) => Get2(Check(model, new Forces(Constant(3, n))).Checks.Single(c => c.Id == "EMENDA_LANCES"), "η");
+        static double Centroid(double flange) => (2.20 * 0.20 * 0.10 + 2 * (flange - 0.20) * 0.20 * (flange + 0.20) / 2) / (2.20 * 0.20 + 2 * (flange - 0.20) * 0.20);
+        var check = Check(model, new Forces(Constant(3, -900))).Checks.Single(c => c.Id == "EMENDA_LANCES");
+        var shift = Centroid(1.80) - Centroid(1.70);
+        Assert.Equal(shift, Get2(check, "fora"), 3);
+        // σct = 0,25·(Nd/Acomum)·(1 − a0/a), a lâmina de 20 cm com a parte comum.
+        var common = Get2(check, "σct") / (0.25 * shift / 0.20);
+        Assert.InRange(common, 900 / (model.GetMember(2).Section.Area), 900 / (0.8 * model.GetMember(2).Section.Area));
+        Assert.True(At(-9000) > At(-900));
+    }
+
+    [Fact]
+    public void Joint_out_of_reach_is_reported_as_not_checked()
+    {
+        var forces = new Forces(Constant(3, -900));
+        // Mesma seção: nem verificação nem aviso.
+        var same = Check(Model("U 20x220 mesa 180x20", 3, storeys: 2), forces);
+        Assert.DoesNotContain(same.Notes, n => n.Id == "EMENDA_PILAR_COMPOSTO");
+        Assert.DoesNotContain(same.Checks, c => c.Id == "EMENDA_LANCES");
+        // U sobre um pilar de 30 × 30: as lâminas ficam sem pilar embaixo.
+        var model = Stack("30 x 30", "U 20x220 mesa 180x20");
+        var r = new ConcreteMemberDesigner().Check(model, forces, [2]).Single();
+        Assert.Equal(CriteriaIssueKind.Error, r.Notes.Single(n => n.Id == "EMENDA_PILAR_COMPOSTO").Kind);
     }
 }

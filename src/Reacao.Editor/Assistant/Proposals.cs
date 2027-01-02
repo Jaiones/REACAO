@@ -63,6 +63,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(GenerateCombinationsOp), "gerar_combinacoes")]
 [JsonDerivedType(typeof(OpeningOp), "abertura")]
 [JsonDerivedType(typeof(PlateLoadOp), "carga_laje")]
+[JsonDerivedType(typeof(LibraryLoadOp), "carga_biblioteca")]
 [JsonDerivedType(typeof(PanelOp), "acrescentar_pano")]
 [JsonDerivedType(typeof(ReservoirLoadOp), "reservatorio")]
 [JsonDerivedType(typeof(SlabReinforcementOp), "armadura_laje")]
@@ -1274,6 +1275,7 @@ public sealed class Proposal
         ["acrescentar_carga_barra"] = "Cargas > Na barra",
         ["carga_laje"] = "Cargas > Superfície",
         ["carga_pano"] = "Cargas > Superfície",
+        ["carga_biblioteca"] = "Cargas > Biblioteca",
         ["gerar_combinacoes"] = "Cargas > Combinações",
         ["acrescentar_combinacao"] = "Cargas > Combinações",
         ["gerar_vento"] = "Cargas > Vento NBR 6123",

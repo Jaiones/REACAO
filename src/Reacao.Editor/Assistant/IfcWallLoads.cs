@@ -22,6 +22,22 @@ public sealed record WallMaterial(string Id, string Name)
     /// Peso (kN/m²) da parede com a espessura total <paramref name="thickness"/> (m), revestimento incluído. O bloco é o da
     /// espessura mais próxima da tabela; a mais de 1,5 cm dele, o peso do bloco cresce ou cai na proporção da espessura.
     /// </summary>
+    /// <summary>
+    /// Item da biblioteca de cargas da linha da tabela usada em <see cref="Weight"/>, quando o peso é o dela (bloco da espessura
+    /// da tabela, com a linha do revestimento); nulo no concreto, no bloco fora da tabela e sem a linha revestida.
+    /// </summary>
+    public string? Item(double thickness, int coating)
+    {
+        if (Density is not null)
+            return null;
+        if (Rows[0].Thickness is null)
+            return "nbr6120:componente:" + Rows[0].Id;
+        var block = Math.Max(thickness * 100 - 2 * coating, 1);
+        var bare = Rows.Where(r => r.CoatingPerFace is 0 or null).MinBy(r => Math.Abs(r.Thickness!.Value - block))!;
+        var row = coating == 0 || bare.CoatingPerFace is null ? bare : Rows.FirstOrDefault(r => r.Thickness == bare.Thickness && r.CoatingPerFace == coating);
+        return Math.Abs(bare.Thickness!.Value - block) > 1.5 || row is null ? null : "nbr6120:componente:" + row.Id;
+    }
+
     public (double Weight, string Basis) Weight(double thickness, int coating)
     {
         if (Density is { } gamma)
@@ -159,12 +175,13 @@ public static class IfcWallLoads
                 unsupported.Add((w.Storey, missing));
 
             var q = Math.Round(weight, 2);
+            var item = material.Item(w.Thickness, choice.Coating);
             foreach (var s in spots)
             {
                 if (s.Member is { } m)
-                    beams.Add((m.Start.Z, w.Storey, new WallOnBeam(m.Id, R(s.MemberFrom), R(s.MemberTo), q)));
+                    beams.Add((m.Start.Z, w.Storey, new WallOnBeam(m.Id, R(s.MemberFrom), R(s.MemberTo), q) { Item = item }));
                 else if (s.Plate is { } p)
-                    plates.Add((p.Outline[0].Z, w.Storey, new WallOnSlab(p.Id, R(s.Start.X), R(s.Start.Y), R(s.End.X), R(s.End.Y), q)));
+                    plates.Add((p.Outline[0].Z, w.Storey, new WallOnSlab(p.Id, R(s.Start.X), R(s.Start.Y), R(s.End.X), R(s.End.Y), q) { Item = item }));
             }
         }
 

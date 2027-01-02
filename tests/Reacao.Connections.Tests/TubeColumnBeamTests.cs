@@ -121,4 +121,57 @@ public class TubeColumnBeamTests
         Assert.Contains(reasons, r => r.Contains("fora do esquadro"));
         Assert.Single(ConnectionGenerator.Generate(Model(Round, true, "W 310 x 32,7", EndConnection.Pinned, 30)).Connections, x => x.Node == 2);
     }
+
+    [Theory]
+    [InlineData(Square, Square)] // mesma seção do pilar
+    [InlineData(Square, Flat)]
+    [InlineData(Round, "Tubo Ø 168,30 x 6,35")]
+    [InlineData("W 250 x 73,0", Square)]
+    public void Viga_de_tubo_articulada_vai_em_cartela_em_pe_no_pilar(string column, string beam)
+    {
+        // Duas vigas em linha e uma a 90°, com o pilar terminando no nó: nenhuma passa pelo nó como banzo.
+        var model = Model(column, false, beam, EndConnection.Pinned, 0, 90, 180);
+        var forces = new Forces(30, 0);
+        var p = ConnectionChoices.Propose(model, forces, cancel: TestContext.Current.CancellationToken);
+        var gussets = p.Connections.OfType<GenericConnection>().Where(c => c.Node == 2).ToList();
+        Assert.Equal(3, gussets.Count);
+        Assert.All(gussets, g => Assert.Equal((1, "Gusset"), (g.SupportingMember, g.Template)));
+        model.Connections = [.. p.Connections];
+        var checks = ConnectionChecks.Run(model, forces).Where(r => r.Connection.Node == 2).ToList();
+        Assert.All(checks, r => Assert.True(r.Trail!.Verdict!.Ok, r.Problem));
+        Assert.Empty(ConnectionInterference.Find(model));
+        // 30 kN na viga: a conta leva os 45 kN da NBR 8800:2024, 6.1.5.2, também na cortante.
+        Assert.All(checks, r => Assert.Contains(r.Trail!.All(), s => s.Id.StartsWith(MinimumForce.StepId)));
+        // A cartela fica em pé: a normal dela é horizontal.
+        Assert.All(gussets, g => Assert.Equal(0, BracingTemplates.GussetNormal(model, 2, model.Members.First(m => m.Id == g.SupportedMember), model.Members.First(m => m.Id == 1)).Z, 1e-9));
+    }
+
+    [Theory]
+    [InlineData(Square, "parede do tubo")]
+    [InlineData("W 250 x 73,0", "alma do apoio")]
+    public void Parede_do_pilar_sob_a_cartela_da_viga_de_tubo_pela_conta_a_mao(string column, string what)
+    {
+        // SCI P358 (2014), Check 10, com V = 60 kN na viga de tubo a 90° (na alma do pilar I) e a cartela gerada.
+        var model = Model(column, true, Square, EndConnection.Pinned, 90);
+        var forces = new Forces(60, 0);
+        var g = Assert.Single(ConnectionChoices.Propose(model, forces, cancel: TestContext.Current.CancellationToken).Connections.OfType<GenericConnection>(), c => c.Node == 2);
+        model.Connections = [g];
+        var trail = ConnectionChecks.Run(model, forces).Single().Trail!;
+        var (t, fu) = (column == Square ? 0.00635 : 0.0086, 450e3);
+        var h = g.Operations.OfType<WeldOperation>().Single(w => w.Target == 1 && w.TargetIsMember).Weld.Length;
+        var tp = g.Operations.OfType<PlateOperation>().First(o => o.Name == "Cartela").Thickness;
+        Assert.Equal(30 / (0.6 * 345e3 * h * t / 1.10), trail.All().Single(s => s.Title == $"Cisalhamento local da {what}").Verdict!.Utilization, 1e-3);
+        Assert.Equal(tp / (t * fu / (250e3 * 1.35)), trail.All().Single(s => s.Title == $"Punção da {what} pela chapa").Verdict!.Utilization, 1e-3);
+    }
+
+    [Fact]
+    public void Base_engastada_de_tubo_usa_filete_de_ate_16_mm()
+    {
+        // Com 12 mm a solda chegava a 1,0x do momento do pé do pilar e a base ficava sem tipo.
+        var s = BracingDesign.Section(Model(Round, true, Square, EndConnection.Pinned, 0).Members.First())!;
+        var f = new BaseForces("ELU1", 150, 0, 40, [new("ELU1", -150, 85, 0)]);
+        var l = TubeBaseDesign.Size(s, f);
+        Assert.InRange(l.WeldLeg, 0.0121, 0.0161);
+        Assert.True(TubeBaseDesign.Check(s, l, f).Verdict!.Ok);
+    }
 }
