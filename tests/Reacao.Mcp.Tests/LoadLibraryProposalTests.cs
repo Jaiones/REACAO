@@ -50,6 +50,15 @@ public sealed class LoadLibraryProposalTests
         Assert.Equal(-wall.Valor * 2.8, w.Value, 9);
         Assert.Equal(2.8, w.Source!.Factor, 9);
 
+        // O revisor aponta a laje sem sobrecarga e a carga da biblioteca mudada à mão.
+        var findings = AssistantReports.Findings(s.Document, Reacao.Editor.Document.ModelBridge.ToModel(s.Document));
+        Assert.Equal([other], Assert.Single(findings, f => f.Achado.Contains("sem carga variável")).Elementos);
+        Assert.DoesNotContain(findings, f => f.Achado.Contains("diferente do da tabela"));
+        var g = s.Document.LoadCases.FindIndex(c => c.Name == "G");
+        var edited = s.Document with { LoadCases = s.Document.LoadCases.SetItem(g, s.Document.LoadCases[g] with { Loads = [w with { Value = -1 }] }) };
+        Assert.Equal([beam], Assert.Single(AssistantReports.Findings(edited, Reacao.Editor.Document.ModelBridge.ToModel(edited)),
+            f => f.Achado.Contains("diferente do da tabela")).Elementos);
+
         var path = Path.Combine(Path.GetTempPath(), $"biblioteca-{Guid.NewGuid():N}.reacao");
         try
         {
