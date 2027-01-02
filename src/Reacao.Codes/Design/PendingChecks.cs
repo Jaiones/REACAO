@@ -76,6 +76,7 @@ public static class PendingChecks
         WebOpeningsNote, // barra com furo na alma que a norma da barra ainda não verifica
         LocalForcesUnchecked, // forças localizadas (5.7) fora do que a fachada verifica
         TorsionWarpingUnchecked, // torção de perfil aberto com empenamento (composta) só por Saint-Venant
+        ShearCenterLoad, // U ou cartola com carga no vão fora do centro de torção, sem o torque no cálculo
         ColdFormedInteriorCrippling, // enrugamento da alma no apoio interno de terça contínua (NBR 14762, Anexo D)
         "COMPOSTA_SOLDA_SEM_DADOS", // solda intermitente sem trecho ou perna: trecho mínimo não conferido
         PreliminaryBaseNote, // base de apoio pré-dimensionada pelo programa, não gravada no modelo
@@ -89,6 +90,9 @@ public static class PendingChecks
 
     /// <summary>Torção de perfil aberto em que o empenamento conta, verificada só por Saint-Venant (5.5.2).</summary>
     public const string TorsionWarpingUnchecked = "TORCAO_SAINT_VENANT";
+
+    /// <summary>Carga no vão de U, U enrijecido ou cartola fora do centro de torção: o empenamento do torque não entra.</summary>
+    public const string ShearCenterLoad = "CARGA_FORA_DO_CENTRO_DE_TORCAO";
 
     /// <summary>Enrugamento da alma no apoio interno de barra formada a frio contínua (NBR 14762, Anexo D).</summary>
     public const string ColdFormedInteriorCrippling = "NBR14762_ENRUGAMENTO_APOIO_INTERNO";

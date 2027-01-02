@@ -84,6 +84,13 @@ public static class ColdFormedKeys
     public const string PanelOnTensionFlange = "coldFormed.panelOnTensionFlange";
 }
 
+/// <summary>Torção da barra de seção aberta monossimétrica (U, U enrijecido, cartola).</summary>
+public static class TorsionKeys
+{
+    /// <summary>Barra travada contra o giro (laje, telha, travamentos): a carga no vão fora do centro de torção não gira a seção.</summary>
+    public const string Restrained = "torsion.restrained";
+}
+
 /// <summary>Área líquida da tração quando a ligação não está no modelo (5.2.4 e 5.2.5): o usuário informa pela ligação que vai usar.</summary>
 public static class TensionKeys
 {
@@ -279,14 +286,18 @@ public static class CriteriaFields
         var topRare = new CriteriaField(DeflectionKeys.ColumnTopRare, new("Topo do pilar também na combinação rara", "Column top also in the rare combination", null), CriteriaFieldKind.Boolean, string.Empty, false,
             new("Marque quando o deslocamento pode danificar elementos sujeitos à fissuração, como alvenaria. Desmarcado: só as combinações frequentes, quando o modelo as tem.",
                 "Check when the displacement may damage elements prone to cracking, such as masonry. Unchecked: only the frequent combinations, when the model has them.", annexB));
+        var restrained = new CriteriaField(TorsionKeys.Restrained, new("Travada contra o giro", "Restrained against twist", null), CriteriaFieldKind.Boolean, string.Empty, false,
+            new("U, U enrijecido ou cartola com carga no vão: marque quando laje, telha ou travamentos impedem o giro da seção. Desmarcado, a carga fora do centro de torção fica como pendência, porque o cálculo não leva o torque.",
+                "Channel, lipped channel or hat with span loads: check when a slab, sheeting or bracing prevents the section from twisting. Unchecked, the load off the shear centre stays pending, because the analysis carries no torque.",
+                code == SteelDesignCode.Nbr14762 ? Nbr14762.Ref("9.8.2.2") : Nbr8800.Ref("5.5.2.3")));
         return role switch
         {
-            MemberRole.Column => [by, bz, skip, cb, top, topRare, .. filled, .. slender, .. net, checkOnly],
-            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. runway, .. composite, .. bearing, .. net, checkOnly],
+            MemberRole.Column => [by, bz, skip, cb, top, topRare, restrained, .. filled, .. slender, .. net, checkOnly],
+            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. runway, .. composite, .. bearing, restrained, .. net, checkOnly],
             MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, .. net, checkOnly],
-            MemberRole.Brace => [by, bz, skip, .. slender, .. net, checkOnly],
+            MemberRole.Brace => [by, bz, skip, restrained, .. slender, .. net, checkOnly],
             MemberRole.Tie => [pretensioned, .. slender, .. net, checkOnly],
-            _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, .. runway, .. slender, .. net, checkOnly],
+            _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, restrained, .. runway, .. slender, .. net, checkOnly],
         };
     }
 }
