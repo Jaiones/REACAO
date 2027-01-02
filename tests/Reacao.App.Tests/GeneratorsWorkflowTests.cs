@@ -58,7 +58,8 @@ public sealed class GeneratorsWorkflowTests : IDisposable
         (g.SpansText, g.SpansYText, g.HeightsText) = ("3x6", "2x5", "3x3");
 
         // 4 × 3 = 12 pilares por pavimento em 3 pavimentos; vigas: 3·3 em X e 4·2 em Y por pavimento.
-        Assert.Equal("3 vão(s) em X × 2 em Y × 3 pavimento(s): 87 barras, 12 pilares por pavimento.", g.Summary);
+        // Três pavimentos: mais que os dois da galeria, com os perfis padrão.
+        Assert.Equal("3 vão(s) em X × 2 em Y × 3 pavimento(s): 87 barras, 12 pilares por pavimento. " + _s.L["gen.warn.defaults"], g.Summary);
         Assert.Equal(4 * 3 + 3 * 3, g.Lines.Count); // esboço: o pórtico do primeiro eixo
         Assert.True(g.Generate());
         var d = _s.Vm.Session.Document;

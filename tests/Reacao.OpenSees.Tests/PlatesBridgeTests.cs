@@ -450,6 +450,59 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
         });
     }
 
+    /// <summary>
+    /// Parede esbelta em triângulos perto da flambagem: os elementos são diferentes (como na 1ª ordem) e a distância entre os
+    /// motores cai com a malha. As reações nó a nó do engaste ficam fora: cada elemento divide a resultante de um jeito.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Triangulos_em_segunda_ordem_e_grandes_deslocamentos(bool large)
+    {
+        async Task<Dictionary<ComparedQuantity, double>> Differences(int n)
+        {
+            // Parede de 0,6 × 3 m e 3 cm engastada no pé: carga de 60% da de Euler e empurrão fora do plano no topo.
+            var model = new StructuralModel();
+            Node At(int k, int i) => model.GetNode((n + 1) * k + i + 1);
+            var levels = 5 * n;
+            for (var k = 0; k <= levels; k++)
+            {
+                for (var i = 0; i <= n; i++)
+                {
+                    model.AddNode((n + 1) * k + i + 1, 0.6 / n * i, 0, 3.0 / levels * k);
+                }
+            }
+
+            for (var k = 0; k < levels; k++)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    model.AddShell(new ShellElement(2 * (n * k + i) + 1, At(k, i), At(k, i + 1), At(k + 1, i + 1), 0.03, Concrete));
+                    model.AddShell(new ShellElement(2 * (n * k + i) + 2, At(k, i), At(k + 1, i + 1), At(k + 1, i), 0.03, Concrete));
+                }
+            }
+
+            var load = model.AddLoadCase(new LoadCase("q"));
+            for (var i = 0; i <= n; i++)
+            {
+                model.AddSupport(Support.Fixed(At(0, i)));
+                var share = (i == 0 || i == n ? 0.5 : 1.0) / n;
+                load.Add(new NodalLoad(At(levels, i), Fy: 0.1 * share, Fz: -0.6 * Math.PI * Math.PI * 28e6 * 0.6 * 0.03 * 0.03 * 0.03 / 12 / 36 * share));
+            }
+
+            var (report, _, opensees) = await CompareAsync(model, [large ? new LargeDisplacementRequest(load, 5) : new StaticAnalysis(load, SecondOrder: true)]);
+            Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
+            return report.Summaries.ToDictionary(s => s.Quantity, s => s.MaxRelativeDifference);
+        }
+
+        var (coarse, fine) = (await Differences(2), await Differences(4));
+        Assert.All(new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation }, q =>
+        {
+            Assert.True(fine[q] < 0.015, $"{q}: {fine[q]:E2}");
+            Assert.True(fine[q] < 0.6 * coarse[q], $"{q}: {coarse[q]:E2} → {fine[q]:E2}");
+        });
+    }
+
     /// <summary>Pilar-parede de 3 m com o topo num corpo rígido e a carga no nó mestre, 0,30 m acima e fora do eixo.</summary>
     internal static (StructuralModel Model, LoadCase Load) RigidHead(int levels = 8, int across = 2)
     {
