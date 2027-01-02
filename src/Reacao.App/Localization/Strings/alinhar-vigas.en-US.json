@@ -1,0 +1,16 @@
+{
+  "cmd.model.alignBeams": "Align beams",
+  "tip.model.alignBeams": "Concrete beams that follow each other with a small deviation in plan: shows before and after and straightens the line, so the bars run from one span to the next.",
+  "alignBeams.title": "Align beams",
+  "alignBeams.intro": "Concrete beams of the same width that follow each other with up to 3° of deviation in plan. For detailing they are separate lines, each with a hook at the support. Aligning changes only the offsets of the beam ends: nodes, columns and the other members stay where they are. It is one undo step, and the model must be calculated again.",
+  "alignBeams.legend": "Dashed: as it is. Solid: as it will be. The deviation is magnified in the sketch.",
+  "alignBeams.line": "Beams {0}",
+  "alignBeams.move": "Beam {0}, at node {1}: moves {2} cm",
+  "alignBeams.node": "node {0}",
+  "alignBeams.show": "Select in the model",
+  "alignBeams.apply": "Align the checked ones",
+  "alignBeams.choose": "Check at least one line of beams.",
+  "alignBeams.none": "No almost aligned beams in the model.",
+  "alignBeams.done": "{0} line(s) of beams aligned. Calculate again.",
+  "edit.alignBeams": "alignment of {0} beam(s)"
+}

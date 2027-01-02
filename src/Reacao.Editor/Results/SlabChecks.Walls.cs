@@ -105,7 +105,7 @@ public static partial class SlabChecks
     private static WallRow WallOf(StructuralModel document, ResultSet set, Plate plate)
     {
         var normal = PlaneGeometry.Normal(plate.Outline);
-        var row = new WallRow(plate.Id, plate.Name ?? "", plate.Thickness, Side(normal), Side(normal * -1), null);
+        var row = new WallRow(plate.Id, NameOf(document, plate), plate.Thickness, Side(normal), Side(normal * -1), null);
         if (Fck(plate.Material) is not { } fck || fck < 20 || fck > 90)
             return row with { Error = $"O nome do concreto \"{plate.Material.Name}\" não diz a classe (C20 a C90)." };
         if (set.Plumb is null)

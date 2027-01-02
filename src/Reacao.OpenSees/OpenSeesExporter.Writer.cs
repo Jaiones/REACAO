@@ -111,12 +111,12 @@ public static partial class OpenSeesExporter
             Line("# Número do Reação -> (identificador no OpenSees, graus de liberdade).");
             Line($"NOS = {{{string.Join(", ", _nodes.Select(n => $"{n.Id}: ({_nodeTag[n.Id]}, {Ndf(n.Id)})"))}}}");
             Line("# Apoios: nó do Reação -> (nó no OpenSees, graus fixos do apoio, nó do terreno das molas ou None,");
-            Line("# nós presos ao do apoio por equalDOF, elemento do apoio inclinado ou None). A reação é a força do nó nos graus");
+            Line("# nós presos ao do apoio por equalDOF ou rigidLink, elemento do apoio inclinado ou None). A reação é a força do nó nos graus");
             Line("# fixos mais a dos nós presos e a das molas (a do nó do terreno); no apoio inclinado, o equilíbrio do nó.");
             Line("APOIOS = {");
             foreach (var (id, tag, fixes, ground, attached, penalty) in SupportTable())
             {
-                Line($"    {id}: ({tag}, [{string.Join(", ", fixes.Select(x => x ? 1 : 0))}], {(ground is { } g ? g.ToString(CultureInfo.InvariantCulture) : "None")}, [{string.Join(", ", attached)}], {(penalty is { } p ? p.ToString(CultureInfo.InvariantCulture) : "None")}),");
+                Line($"    {id}: ({tag}, [{string.Join(", ", fixes.Select(x => x ? 1 : 0))}], {(ground is { } g ? g.ToString(CultureInfo.InvariantCulture) : "None")}, [{string.Join(", ", attached.Select(x => x.Mask is { } m ? $"({x.Tag}, [{string.Join(", ", m)}], {Py(x.Arm)})" : $"{x.Tag}"))}], {(penalty is { } p ? p.ToString(CultureInfo.InvariantCulture) : "None")}),");
             }
 
             Line("}");
@@ -266,7 +266,7 @@ public static partial class OpenSeesExporter
             Line("set APOIOS [dict create]");
             foreach (var (id, tag, fixes, ground, attached, penalty) in SupportTable())
             {
-                Line($"dict set APOIOS {id} {{{tag} {{{string.Join(" ", fixes.Select(x => x ? 1 : 0))}}} {ground ?? -1} {{{string.Join(" ", attached)}}} {penalty ?? -1}}}");
+                Line($"dict set APOIOS {id} {{{tag} {{{string.Join(" ", fixes.Select(x => x ? 1 : 0))}}} {ground ?? -1} {{{string.Join(" ", attached.Select(x => x.Mask is { } m ? $"{{{x.Tag} {{{string.Join(" ", m)}}} {(x.Arm ? 1 : 0)}}}" : $"{x.Tag}"))}}} {penalty ?? -1}}}");
             }
 
             Line("# Barras: número do Reação -> {identificador, tipo, eixos locais x, y, z do Reação, trecho rígido inicial, final}.");
@@ -414,18 +414,21 @@ public static partial class OpenSeesExporter
         };
 
         /// <summary>
-        /// Apoios: nó, graus fixos, terreno das molas e nós presos ao nó do apoio por <c>equalDOF</c> (nó duplicado de
-        /// rótula, nó de três graus do sólido), cuja força também chega ao apoio; no apoio inclinado, o elemento de
+        /// Apoios: nó, graus fixos, terreno das molas e nós presos ao nó do apoio por <c>equalDOF</c> ou <c>rigidLink</c> (nó
+        /// duplicado de rótula, nó de três graus do sólido, fim de trecho rígido), cuja força também chega ao apoio; no apoio inclinado, o elemento de
         /// penalidade, tirado antes de a reação ser calculada pelo equilíbrio do nó (a força da mola de penalidade, k·δ
         /// com δ minúsculo, perde algarismos).
         /// </summary>
-        private IEnumerable<(int Id, int Tag, bool[] Fixes, int? Ground, int[] Attached, int? Penalty)> SupportTable()
+        private IEnumerable<(int Id, int Tag, bool[] Fixes, int? Ground, (int Tag, int[]? Mask, bool Arm)[] Attached, int? Penalty)> SupportTable()
         {
             foreach (var s in _model.Supports.OrderBy(s => s.Node.Id))
             {
                 var id = s.Node.Id;
                 var attached = _detachedNodes.Where(d => d.Node == id).Select(d => d.Tag)
-                    .Concat(_solidTwin.TryGetValue(id, out var twin) ? new[] { twin } : Array.Empty<int>()).ToArray();
+                    .Concat(_linkedNodes.Where(l => l.Node == id).Select(l => l.Tag))
+                    .Concat(_solidTwin.TryGetValue(id, out var twin) ? new[] { twin } : Array.Empty<int>())
+                    .Select(t => (t, (int[]?)null, true))
+                    .Concat(Dependents(id)).ToArray();
                 if (_inclined.ContainsKey(id))
                 {
                     yield return (id, _nodeTag[id], Enumerable.Repeat(true, 6).ToArray(), null, attached, _groundElement[id]);
@@ -434,6 +437,19 @@ public static partial class OpenSeesExporter
 
                 yield return (id, _nodeTag[id], s.Fixes.ToArray(), _ground.TryGetValue(id, out var g) ? g : null, attached, null);
             }
+        }
+
+        /// <summary>
+        /// Nós que dependem do nó do apoio por uma restrição do modelo, com os graus ligados: a força deles também chega ao
+        /// apoio, e a <c>nodeReaction</c> do mestre não a inclui. Igualdade de graus não tem braço.
+        /// </summary>
+        private IEnumerable<(int Tag, int[]? Mask, bool Arm)> Dependents(int master)
+        {
+            IEnumerable<(int, int[]?, bool)> Of(IReadOnlyList<Node> nodes, int[]? mask, bool arm) =>
+                nodes.Count > 0 && nodes[0].Id == master ? nodes.Skip(1).Select(n => (_nodeTag[n.Id], mask, arm)) : [];
+            return _model.RigidBodies.SelectMany(b => Of(b.Nodes, null, true))
+                .Concat(_model.Diaphragms.SelectMany(d => _plane ? Of(d.Nodes, [1, 0, 0, 0, 0, 0], false) : Of(d.Nodes, [1, 1, 0, 0, 0, 1], true)))
+                .Concat(_model.EqualConstraints.SelectMany(c => Of(c.Nodes, c.Dofs.Select((on, i) => on && !(_plane && i is 1 or 3 or 5) ? 1 : 0).ToArray(), false)));
         }
 
         private IEnumerable<(int Id, int Tag, bool Truss, double[][]? Axes, double[]? Start, double[]? End, int Last, int[]? Springs)> MemberTable()

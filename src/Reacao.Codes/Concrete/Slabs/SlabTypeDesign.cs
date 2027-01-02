@@ -30,6 +30,20 @@ public static class SlabTypeDesign
             ? Math.Min(height.RibBottom, height.RibTop) / 1000 : system.RibWidth;
 
     /// <summary>
+    /// Peso do enchimento da treliçada e da vigota por área de laje, kN/m²: o volume entre as nervuras vezes o peso médio, 7,5 kN/m³
+    /// na lajota cerâmica (Gerdau, Gibi de Lajes Treliçadas, p. 7) e 14 no bloco de concreto vazado (NBR 6120:2019, Tabela 1); EPS não
+    /// pesa. Nulo sem o enchimento escolhido: o peso próprio fica só com o concreto.
+    /// </summary>
+    public static double? FillerWeight(SlabSystem system) =>
+        system is { Type: SlabType.Lattice or SlabType.PrecastJoist, Filler: { } name, RibSpacing: > 0 and var s, RibWidth: { } bw, TotalHeight: { } h, Topping: { } hf }
+            && SlabCatalog.Embedded.Find(name) is FillerBlock block
+            ? (block.Material switch { "ceramico" => CeramicFiller, "concreto" => 14, _ => 0 }) * Math.Max(0, s - bw) * Math.Max(0, h - hf) / s * (system.TwoWay ? Math.Max(0, s - bw) / s : 1)
+            : null;
+
+    /// <summary>Peso médio da lajota cerâmica de laje, kN/m³ (Gerdau, Gibi de Lajes Treliçadas, p. 7: 750 kg/m³).</summary>
+    public const double CeramicFiller = 7.5;
+
+    /// <summary>
     /// Armadura de uma nervura como viga T com mesa igual ao entre-eixo. <paramref name="mdPerRib"/> é o momento de uma
     /// nervura (o da casca equivalente por metro vezes o entre-eixo).
     /// </summary>

@@ -227,6 +227,9 @@ public static partial class OpenSeesExporter
         private readonly List<Stmt> _constraints = new();
         private readonly HashSet<int> _trussAsBeam = new();
 
+        /// <summary>Nós ligados por rigidLink a um nó do modelo (fim de trecho rígido): a força deles chega ao apoio do nó.</summary>
+        private readonly List<(int Node, int Tag)> _linkedNodes = new();
+
         /// <summary>Nós no fim do trecho rígido (massa consistente): tag, coordenadas e barra.</summary>
         private readonly List<(int Tag, double X, double Y, double Z, int Member)> _offsetNodes = new();
         private readonly HashSet<int> _solidOnly = new();
@@ -758,8 +761,19 @@ public static partial class OpenSeesExporter
                     return;
                 }
 
+                var large = _analyses.Any(x => x is LargeDisplacementRequest);
+                if (large && !linkable)
+                {
+                    Block(
+                        "grandes deslocamentos em barra com trecho rígido, com rótula, ligação geral ou em nó dependente de restrição",
+                        "A transformação corrotacional do OpenSees não leva o -jntOffset em conta; o trecho vai por nó e elemento rígido, e nesses casos isso encadearia restrições.",
+                        me);
+                    return;
+                }
+
                 if (linkable && (plan.Kind == ElementKind.Timoshenko
-                    || (HasGeometricStiffness && plan.Kind is ElementKind.Elastic or ElementKind.ForceBased && plan.Chain is null && m.Foundation is not { IsActive: true } && !_analyses.Any(x => x is LargeDisplacementRequest))))
+                    || (HasGeometricStiffness && plan.Kind is ElementKind.Elastic or ElementKind.ForceBased && plan.Chain is null && m.Foundation is not { IsActive: true })
+                    || ((large || (MaterialMass && plan.Kind is ElementKind.Elastic)) && m.Behavior == MemberBehavior.Frame)))
                 {
                     plan = plan with { OffsetStart = OffsetNode(m, m.Start, m.OffsetAtStart, plan), OffsetEnd = OffsetNode(m, m.End, m.OffsetAtEnd, plan) };
                 }
@@ -1077,16 +1091,41 @@ public static partial class OpenSeesExporter
                 return _nextNodeTag++;
             }
 
-            Cmd Link(int to, string note, Arg? when = null) => new("rigidLink", new[] { S("beam"), I(_nodeTag[node.Id]), I(to) }, note, when);
+            Cmd Link(int to, string note, Arg? when = null)
+            {
+                _linkedNodes.Add((node.Id, to));
+                return new("rigidLink", new[] { S("beam"), I(_nodeTag[node.Id]), I(to) }, note, when);
+            }
 
             var tag = Add(offset);
             var x = m.LocalAxes();
             var along = offset.X * x[0, 0] + offset.Y * x[0, 1] + offset.Z * x[0, 2];
             var inward = ReferenceEquals(node, m.Start) ? along : -along;
             var note = $"trecho rígido da barra {m.Id}";
+            Cmd Rigid(MemberPlan p, int from, int element, double length, string text, Arg when)
+            {
+                var scale = 1e6 * length / m.Length;
+                var (i, j) = ReferenceEquals(node, m.Start) ? (from, tag) : (tag, from);
+                return new Cmd("element", new[]
+                {
+                    S("elasticBeamColumn"), I(element), I(i), I(j), D(scale * p.A), D(m.Material.ElasticModulus), D(p.G > 0 ? p.G : m.Material.ElasticModulus), D(scale * (p.J > 0 ? p.J : p.Iy)), D(scale * p.Iy), D(scale * p.Iz), I(element),
+                }, text, when);
+            }
+
+            var large = plan is not null && _analyses.Any(a => a is LargeDisplacementRequest);
+            if (large)
+            {
+                // Grandes deslocamentos: o rigidLink é linear e a transformação corrotacional do OpenSees 3.8 não leva em
+                // conta o -jntOffset (medido contra uma barra quase rígida no lugar dele): o trecho inteiro vai por um elemento.
+                var whole = _nextElementTag++;
+                var side = Math.Abs(offset.Z) <= Math.Min(Math.Abs(offset.X), Math.Abs(offset.Y)) ? (0.0, 0.0, 1.0) : Math.Abs(offset.Y) <= Math.Abs(offset.X) ? (0.0, 1.0, 0.0) : (1.0, 0.0, 0.0);
+                _constraints.Add(new Cmd("geomTransf", new[] { S("Corotational"), I(whole), D(side.Item1), D(side.Item2), D(side.Item3) }, When: Corotational));
+                _constraints.Add(Rigid(plan!, _nodeTag[node.Id], whole, Math.Sqrt(offset.X * offset.X + offset.Y * offset.Y + offset.Z * offset.Z), note, Corotational));
+            }
+
             if (plan is not { } p || !HasGeometricStiffness || inward <= 1e-9 * m.Length)
             {
-                _constraints.Add(Link(tag, note));
+                _constraints.Add(Link(tag, note, large ? NotCorotational : null));
                 return tag;
             }
 
@@ -1100,16 +1139,16 @@ public static partial class OpenSeesExporter
             }
 
             var element = _nextElementTag++;
-            var scale = 1e6 * inward / m.Length;
-            var shear = p.G > 0 ? p.G : m.Material.ElasticModulus;
-            var (i, j) = ReferenceEquals(node, m.Start) ? (from, tag) : (tag, from);
             _constraints.Add(new Cmd("geomTransf", new[] { S("PDelta"), I(element), D(Clean(x[2, 0])), D(Clean(x[2, 1])), D(Clean(x[2, 2])) }, When: SecondOrder));
-            _constraints.Add(new Cmd("element", new[]
-            {
-                S("elasticBeamColumn"), I(element), I(i), I(j), D(scale * p.A), D(m.Material.ElasticModulus), D(shear), D(scale * (p.J > 0 ? p.J : p.Iy)), D(scale * p.Iy), D(scale * p.Iz), I(element),
-            }, note + ", parte ao longo dela", SecondOrder));
+            _constraints.Add(Rigid(p, from, element, inward, note + ", parte ao longo dela", SecondOrder));
             return tag;
         }
+
+        /// <summary>
+        /// Alguma análise modal usa a massa do material. Com -jntOffset o OpenSees a põe no nó; no Reação ela fica na ponta da
+        /// parte deformável, com o braço do trecho rígido: por isso o trecho vai por nó também na massa concentrada.
+        /// </summary>
+        private bool MaterialMass => _analyses.OfType<ModalRequest>().Any(x => (x.Options ?? new ModalOptions()).MaterialMass);
 
         /// <summary>Alguma análise modal usa a massa consistente do material.</summary>
         private bool ConsistentMass => _analyses.OfType<ModalRequest>().Any(x => (x.Options ?? new ModalOptions()) is { MaterialMass: true, Mass: MassFormulation.Consistent });
@@ -1138,7 +1177,7 @@ public static partial class OpenSeesExporter
                     return null;
                 }
 
-                return OffsetNode(m, node, offset);
+                return OffsetNode(m, node, offset, _analyses.Any(a => a is LargeDisplacementRequest) ? plan : null);
             }
 
             var profile = m.SectionProfile();
@@ -1189,9 +1228,9 @@ public static partial class OpenSeesExporter
                     Block("casca de placa fina (Kirchhoff)", "Os elementos de placa fina do OpenSees (ShellDKGQ, ShellDKGT) têm outra membrana; a ponte exporta só a casca de Mindlin.", me);
                 }
 
-                if (s.IsTriangle && (HasGeometricStiffness || _analyses.Any(a => a is LargeDisplacementRequest) || s.FoundationModulus > 0))
+                if (s.IsTriangle && (_analyses.Any(a => a is BucklingRequest) || s.FoundationModulus > 0))
                 {
-                    Block("casca triangular em 2ª ordem, flambagem, grandes deslocamentos ou sobre base elástica", "O triângulo (ASDShellT3) passa pela ponte na estática de 1ª ordem e na modal.", me);
+                    Block("casca triangular na flambagem ou sobre base elástica", "A rigidez geométrica e a base que a ponte monta são do quadrilátero; o triângulo (ASDShellT3) passa nas outras análises.", me);
                 }
 
                 if (BlockCount != before)
