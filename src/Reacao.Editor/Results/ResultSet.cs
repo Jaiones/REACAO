@@ -992,7 +992,7 @@ public static class AnalysisRunner
                     $"Laje {plate.Name ?? plate.Id.ToString(br)}: tração no próprio plano de até {worst.Force:0} kN/m na combinação \"{worst.Name}\", acima do que o concreto resiste sem fissurar. ")
                     + (plate.System is null or { Type: SlabType.Solid } or { Type: SlabType.Ribbed, TwoWay: true }
                         ? string.Create(br, $"As barras pedidas na verificação já levam essa tração ({worst.Force / 43.478:0.0} cm²/m nas duas faces juntas, N/fyd com CA-50): ancore e emende para ela junto das paredes e dos pilares que recebem a força.")
-                        : string.Create(br, $"A verificação deste tipo de laje só olha a flexão e a cortante: some à armadura, nas duas faces juntas, {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força.")),
+                        : string.Create(br, $"As barras das nervuras já levam a parte que segue a direção delas, mas a malha da capa é só a mínima: some a ela {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força.")),
                     [new EntityRef(EntityKind.Plate, plate.Id)]);
         }
     }

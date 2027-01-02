@@ -1146,6 +1146,12 @@ public sealed class SlabChecksTests
         Assert.Equal(PunchingCase.Openings, hole.Case);
         var plain = Assert.Single(SlabChecks.PunchingChecks(FlatSlab(), Run(FlatSlab())));
         Assert.True(hole.Result.TauSdC1 / hole.Fsd > plain.Result.TauSdC1 / plain.Fsd); // mesmo esforço, perímetro menor
+
+        // Encostada na face do pilar: antes ficava de fora da conta, sem aviso.
+        var touching = FlatSlab(p => p with { Openings = [Square(2.15, 1.85, 2.45, 2.15)] });
+        var beside = Assert.Single(SlabChecks.PunchingChecks(touching, Run(touching)));
+        Assert.Equal(PunchingCase.Openings, beside.Case);
+        Assert.True(beside.Result.TauSdC1 / beside.Fsd > hole.Result.TauSdC1 / hole.Fsd && beside.Result.TauSdC / beside.Fsd > 1.2 * plain.Result.TauSdC / plain.Fsd);
     }
 
     [Fact]

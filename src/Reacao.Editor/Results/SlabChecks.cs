@@ -263,10 +263,10 @@ public static partial class SlabChecks
             var (rhoTop, rhoBottom) = (Rho(set.Plumb, node, perShell, thinnest.Flexure, dx, dy, false), Rho(set.Plumb, node, perShell, thinnest.Flexure, dx, dy, true));
             var piles = below is null ? document.PileGroups.SelectMany(g => g.Nodes, (g, id) => (g.Diameter, Node: document.Nodes.FirstOrDefault(n => n.Id == id)))
                 .Where(p => p.Node is not null && around.Any(s => OnPlane(s.Plate, p.Node))).ToList() : [];
-            // Capitel ou ábaco em volta do pilar interno; senão, aberturas a menos de 8d do contorno C (só pilar interno).
+            // Capitel ou ábaco em volta do pilar interno; senão, aberturas a menos de 8d do contorno C, em qualquer pilar.
             // shortcut: capitel só quando está inteiro numa placa; repartido entre placas fica de fora, a favor da segurança.
             var capital = position == PunchingPosition.Interior && around.Count == 1 ? Capital(plate, node, corners is null ? plan : Boxed, c1, c2, dx) : null;
-            var openings = position == PunchingPosition.Interior && capital is null
+            var openings = capital is null
                 ? around.SelectMany(s => Openings(s.Plate, corners is null ? plan : Boxed, c1, c2, (dx + dy) / 2)).ToArray() : [];
             if (corners is not null && (capital is not null || openings.Length > 0))
             {
@@ -274,6 +274,13 @@ public static partial class SlabChecks
                 continue;
             }
 
+            if (openings.Any(o => o.MinX <= 0 && o.MaxX >= 0 && o.MinY <= 0 && o.MaxY >= 0))
+            {
+                rows.Add(Fail(column.Id, "O centro do pilar cai dentro de uma abertura da laje: punção não verificada."));
+                continue;
+            }
+
+            SlabOpening[] turned = [.. openings.Select(o => new SlabOpening(o.MinY, o.MinX, o.MaxY, o.MaxX))]; // x ao longo de c2
             var kind = capital is not null ? PunchingCase.Capital : openings.Length > 0 ? PunchingCase.Openings : PunchingCase.Plain;
             // Laje protendida: os cabos inclinados que atravessam C' aliviam a força (19.5.5). Só no pilar interno; na borda
             // e no canto o contorno reduzido e a ancoragem perto pedem outro traçado, e a conta fica a favor da segurança.
@@ -317,11 +324,11 @@ public static partial class SlabChecks
                     })).MaxBy(x => x.Item2),
                     // C1 é o lado perpendicular à borda livre, com o momento desse plano; no canto, cada borda é a adotada na sua vez.
                     PunchingPosition.Corner => edges.Select(e => Plain(e.AlongC1
-                        ? Punching.Corner(p1, p2, dx, dy, rhoX, rhoY, force, concrete, Sense(msd1, e), thickness, settings: settings)
-                        : Punching.Corner(p2, p1, dx, dy, rhoX, rhoY, force, concrete, Sense(msd2, e), thickness, settings: settings))).MaxBy(x => x.Item2),
+                        ? Punching.Corner(p1, p2, dx, dy, rhoX, rhoY, force, concrete, Sense(msd1, e), thickness, settings: settings, openings: openings)
+                        : Punching.Corner(p2, p1, dx, dy, rhoX, rhoY, force, concrete, Sense(msd2, e), thickness, settings: settings, openings: turned))).MaxBy(x => x.Item2),
                     PunchingPosition.Edge => edges.Select(e => Plain(e.AlongC1
-                        ? Punching.Edge(p1, p2, dx, dy, rhoX, rhoY, force, concrete, Sense(msd1, e), msd2, thickness, settings: settings)
-                        : Punching.Edge(p2, p1, dx, dy, rhoX, rhoY, force, concrete, Sense(msd2, e), msd1, thickness, settings: settings))).MaxBy(x => x.Item2),
+                        ? Punching.Edge(p1, p2, dx, dy, rhoX, rhoY, force, concrete, Sense(msd1, e), msd2, thickness, settings: settings, openings: openings)
+                        : Punching.Edge(p2, p1, dx, dy, rhoX, rhoY, force, concrete, Sense(msd2, e), msd1, thickness, settings: settings, openings: turned))).MaxBy(x => x.Item2),
                     _ when capital is { } cap => WithCapital(Punching.InteriorWithCapital(p1, p2, cap.Lc, cap.Dc, cap.Dc, (dx + dy) / 2,
                         rhoX, rhoY, force, concrete, msd1, msd2, cap.Thickness, settings: settings)),
                     _ when openings.Length > 0 => Plain(Punching.InteriorWithOpenings(p1, p2, dx, dy, rhoX, rhoY, force, concrete, openings,
@@ -472,7 +479,7 @@ public static partial class SlabChecks
             {
                 var gx = Math.Max(0, Math.Max(o.MinX - c1 / 2, -c1 / 2 - o.MaxX));
                 var gy = Math.Max(0, Math.Max(o.MinY - c2 / 2, -c2 / 2 - o.MaxY));
-                return (gx > 0 || gy > 0) && Math.Sqrt(gx * gx + gy * gy) < 8 * d;
+                return Math.Sqrt(gx * gx + gy * gy) < 8 * d;
             })
             .ToArray();
 
