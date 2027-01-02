@@ -1,1 +1,1 @@
-- Motor: borda de laje paralela à viga, fora da meia largura e a até 50 cm do eixo, sai numa nota do cálculo em vez de ficar solta sem aviso (#PR).
+- Motor: borda de laje paralela à viga, fora da meia largura e a até 50 cm do eixo, sai numa nota do cálculo em vez de ficar solta sem aviso (#1866).
