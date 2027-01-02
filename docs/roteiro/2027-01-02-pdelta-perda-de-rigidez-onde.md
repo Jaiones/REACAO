@@ -1,0 +1,5 @@
+# P-Delta: a perda de rigidez diz onde fica o nó e aponta a barra
+
+- PR #1944 (Motor, 02/01/2027).
+- PDELTA_PERDA_DE_RIGIDEZ e PDELTA_PERDA_DE_RIGIDEZ_ESTADO davam só o número do nó. Na 2ª ordem as barras são divididas em 2 só no cálculo, e o nó podia ser um desses, que a tela não mostra. Agora a mensagem diz as coordenadas do nó e os perfis das barras que chegam a ele, e aponta essas barras pelo número do documento (o trecho vira a barra inteira em qualquer mensagem do cálculo).
+- Conferido nos casos que a frente do catálogo relatou: a passarela sorteada (Warren de 28 a 30 m com 1,3 a 1,5 m de altura em tubo 100 x 100) tem fator de flambagem de 0,15 a 0,44 nas ELU, instabilidade real; no galpão de 40 m gerado, com os perfis iniciais, a terça Ue 150 x 60 x 20 x 2,00 fica comprimida até 35 kN pelo pórtico que flete e flamba de lado (fator 0,01 a 0,07), porque a telha não a trava no modelo. Com a mola lateral da telha (PR 1821) a 1.000 kN/m por metro, as 6 combinações fecham; com 100, 5 de 6.

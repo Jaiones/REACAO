@@ -417,12 +417,18 @@ public static class PDeltaAnalysis
             // de rigidez vem da compressão (flambagem) ou de uma mudança do estado: barras que só trabalham num
             // sentido saindo, base que descola. Mantém o nó e o grau de liberdade do mecanismo e a exceção original.
             var changedState = limited.Count > 0 || oneSided;
+            // O nó pode ser de uma divisão feita só no cálculo, que a tela não mostra: diz onde fica e de que barras é.
+            var at = model.Nodes.FirstOrDefault(n => n.Id == mechanism.NodeId);
+            var bars = at is null ? [] : model.Members.Where(m => m.Start.Id == at.Id || m.End.Id == at.Id).OrderBy(m => m.Id).ToList();
+            var where = at is null ? "" : string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                $"O nó fica em x = {at.X:0.00}, y = {at.Y:0.00}, z = {at.Z:0.00} m{(bars.Count == 0 ? "" : $", em barra de {string.Join(", ", bars.Select(m => m.Section.Name).Distinct())}")}. ");
             return new InvalidOperationException(
-                $"A estrutura perdeu a rigidez na iteração {iteration} da análise de 2ª ordem ({mechanism.Plain}) "
+                $"A estrutura perdeu a rigidez na iteração {iteration} da análise de 2ª ordem ({mechanism.Plain}) " + where
                 + (changedState
                     ? "Pode ser flambagem (a compressão passa da carga crítica) ou um mecanismo criado por barras de um só sentido que saíram ou por base que descolou; confira a análise de flambagem e o estado dessas partes."
                     : "Na 1ª ordem a estrutura era estável: a compressão passa da carga crítica de flambagem."),
-                mechanism).With(changedState ? "PDELTA_PERDA_DE_RIGIDEZ_ESTADO" : "PDELTA_PERDA_DE_RIGIDEZ", EntityRef.Node(mechanism.NodeId), ("iteracao", iteration), ("grau", mechanism.DegreeOfFreedom));
+                mechanism).With(changedState ? "PDELTA_PERDA_DE_RIGIDEZ_ESTADO" : "PDELTA_PERDA_DE_RIGIDEZ", [(DiagnosticPart)EntityRef.Node(mechanism.NodeId), ("iteracao", iteration), ("grau", mechanism.DegreeOfFreedom),
+                    .. bars.Select(m => (DiagnosticPart)EntityRef.Member(m.Id))]);
         }
 
         bool Hold(int node)
