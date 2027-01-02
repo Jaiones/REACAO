@@ -22,8 +22,9 @@ public class ShellFeatureTests
     /// Placa quadrada em torção pura: apoiada em três cantos e com a carga P no quarto, w = c·x·y e M_xy = P/2, então a
     /// flecha do canto carregado é P·a²/(2·D·(1 − ν)) (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2ª
     /// ed., art. 11). O fator de torção da casca (laje nervurada) multiplica só D_xy = D·(1 − ν)/2: a flecha fica
-    /// dividida por ele no quadrilátero. O triângulo (w linear) só fecha com a torção inteira: com fator 0,1 o cortante
-    /// parasita dele pesa e a flecha sai uns 5 vezes menor (limitação anotada).
+    /// dividida por ele no quadrilátero. O triângulo (w linear) só fecha com a torção inteira, e com o cortante estabilizado
+    /// (<c>TriangleShellMatrices</c>) fica até 6% mais flexível nesta malha; com fator 0,1 o cortante parasita dele pesa
+    /// (limitação anotada).
     /// </summary>
     [Theory]
     [InlineData(false, 1.0)]
@@ -60,8 +61,59 @@ public class ShellFeatureTests
         load.Add(new NodalLoad(model.GetNode(Id(4, 4)), Fz: -p));
         var r = LinearStaticAnalysis.Run(model, load);
         var d = e * t * t * t / (12 * (1 - nu * nu));
-        Near(p * a * a / (2 * d * (1 - nu)) / twist, -r.Displacement(Id(4, 4)).Uz, relative: 0.01);
-        Near(p / 2, Math.Abs(r.ShellAverageAtNode(Id(2, 2)).Mxy), relative: 0.01);
+        var exact = p * a * a / (2 * d * (1 - nu)) / twist;
+        if (triangles)
+            Assert.InRange(-r.Displacement(Id(4, 4)).Uz / exact, 1.0, 1.06); // cortante estabilizado: 5% mais flexível nesta malha de 4 × 4
+        else
+            Near(exact, -r.Displacement(Id(4, 4)).Uz, relative: 0.01);
+        var mxy = Math.Abs(r.ShellAverageAtNode(Id(2, 2)).Mxy);
+        if (triangles)
+            Assert.InRange(mxy / (p / 2), 1.0, 1.05); // 3,8% acima com o cortante estabilizado
+        else
+            Near(p / 2, mxy, relative: 0.01);
+    }
+
+    /// <summary>
+    /// Triângulo em placa fina engastada: placa quadrada de 5 m, t = 0,12 m, q = 10 kN/m², malha de 0,5 m com as diagonais
+    /// todas no mesmo sentido (os cantos ficam com os três nós no engaste). Flecha no centro w = 0,00126·q·a⁴/D
+    /// (Timoshenko e Woinowsky-Krieger, Theory of Plates and Shells, 2ª ed., art. 44, tabela 35). Sem o cortante
+    /// estabilizado o MITC3 travava: 10% abaixo e, com a opção de placa fina (cortante 1.000 vezes mais rígido), 98% abaixo.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Triangulo_nao_trava_na_placa_fina_engastada(bool thin)
+    {
+        const double a = 5, t = 0.12, e = 27e6, nu = 0.2, q = 10;
+        const int n = 10;
+        var material = Iso(e, nu);
+        var model = new StructuralModel();
+        int Id(int i, int j) => 1 + i + (n + 1) * j;
+        for (var j = 0; j <= n; j++)
+            for (var i = 0; i <= n; i++)
+            {
+                var node = model.AddNode(Id(i, j), a * i / n, a * j / n, 0);
+                if (i == 0 || j == 0 || i == n || j == n)
+                    model.AddSupport(new Support(node, [true, true, true, true, true, true]));
+            }
+
+        var lc = model.AddLoadCase(new LoadCase("q"));
+        var id = 1;
+        for (var j = 0; j < n; j++)
+            for (var i = 0; i < n; i++)
+            {
+                Node N(int di, int dj) => model.GetNode(Id(i + di, j + dj));
+                foreach (var s in new[] { new ShellElement(id++, N(0, 0), N(1, 0), N(1, 1), t, material) { ThinPlate = thin }, new ShellElement(id++, N(0, 0), N(1, 1), N(0, 1), t, material) { ThinPlate = thin } })
+                {
+                    model.AddShell(s);
+                    lc.Add(new ShellPressure(s, -q, ShellLoadDirection.GlobalZ));
+                }
+            }
+
+        var r = LinearStaticAnalysis.Run(model, lc);
+        var d = e * t * t * t / (12 * (1 - nu * nu));
+        var ratio = -r.Displacement(Id(n / 2, n / 2)).Uz / (0.00126 * q * Math.Pow(a, 4) / d);
+        Assert.InRange(ratio, 0.95, 1.02); // 2% e 3,4% abaixo nesta malha; converge ao refinar
     }
 
     /// <summary>
@@ -1341,7 +1393,9 @@ public class ShellFeatureTests
         var centre = model.Nodes.Single(n => Math.Abs(n.X - a / 2) < 1e-9 && Math.Abs(n.Y - a / 2) < 1e-9);
         var expected = 0.00406 * q * Math.Pow(a, 4) / (e * t * t * t / (12 * (1 - nu * nu)));
         _out.WriteLine($"{mesh.Shells.Count} triângulos; flecha no centro {-r.Displacement(centre.Id).Uz:E4} (teoria {expected:E4})");
-        Near(expected, -r.Displacement(centre.Id).Uz, relative: 0.01);
+        // O triângulo com o cortante estabilizado fica um pouco mais flexível que a placa de Kirchhoff da tabela (1,04% nesta
+        // malha), nunca abaixo dela.
+        Assert.InRange(-r.Displacement(centre.Id).Uz / expected, 0.99, 1.02);
 
         // Abertura fora do contorno ou sobre outra abertura é recusada antes de criar nós.
         var other = new StructuralModel();
