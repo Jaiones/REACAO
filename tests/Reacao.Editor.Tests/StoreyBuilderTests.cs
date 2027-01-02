@@ -325,4 +325,74 @@ public sealed class StoreyBuilderTests
         Assert.Equal(gz, GlobalStability.GammaZ(input.Storeys).GammaZ, 1e-3 * gz);
         Assert.Equal(u, input.TopDisplacement, 1e-3 * u);
     }
+
+    /// <summary>
+    /// Resultado com P-Delta: pavimentos e andares com o deslocamento de 1ª ordem (soma dos casos) e o de 2ª no andar, e a
+    /// classificação pela razão medida (NBR 8800:2024, 4.10.4.8). Pórtico de um andar (h = 3 m, vão 6 m) com a viga rígida
+    /// e pilares engastados (EI = 4·10⁴ kN·m²): com uma barra cúbica por pilar e a matriz de rigidez de tensões
+    /// consistente, a rigidez lateral de cada pilar é 12EI/h³ − (6/5)·P/h (Cook, Malkus e Plesha, Concepts and
+    /// Applications of Finite Element Analysis, 3. ed., 1989, 14.2), e u₂/u₁ = 1/(1 − P·h²/(10·EI)) = 1/0,9 com P = 4.444 kN.
+    /// Cortante pequeno (0,5 kN, de duas forças opostas), como no prédio de concreto de cliente em que a fórmula do B2 deu
+    /// "instável" com u₂/u₁ real de 1,02 (o andar dele vai no teste da GlobalStability).
+    /// </summary>
+    [Fact]
+    public void Second_order_result_uses_first_order_drifts_and_the_measured_ratio()
+    {
+        const double h = 3, ei = 4e4, p = 4444.4444444;
+        var m = new StructuralModel();
+        var steel = new Material("aço", 200e6, 0, 77e6);
+        var column = new Section("pilar", 0.01, 2e-4, 2e-4, 1e-6);
+        var beam = new Section("viga", 1e4, 10, 10, 10);
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 6, 0, 0);
+        m.AddNode(3, 0, 0, h);
+        m.AddNode(4, 6, 0, h);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), column, steel));
+        m.AddMember(new Member(2, m.GetNode(2), m.GetNode(4), column, steel));
+        m.AddMember(new Member(3, m.GetNode(3), m.GetNode(4), beam, steel));
+        m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, true, true]));
+        m.AddSupport(new Support(m.GetNode(2), [true, true, true, true, true, true]));
+        var g = new LoadCase("G");
+        g.Add(new NodalLoad(m.GetNode(3), Fz: -p));
+        g.Add(new NodalLoad(m.GetNode(4), Fz: -p));
+        g.Add(new NodalLoad(m.GetNode(3), Fx: 12));
+        g.Add(new NodalLoad(m.GetNode(4), Fx: -11.5)); // andar empurrado de lá e de cá: cortante de 0,5 kN
+        m.AddLoadCase(g);
+        var c = m.AddCombination("ELU", (g, 1.0));
+        Assert.Equal(ei, 200e6 * 2e-4, 6);
+
+        var linear = LinearStaticAnalysis.Run(m, g);
+        var second = PDeltaAnalysis.Run(m, LoadCase.FromCombination(c));
+        var set = new ResultSet(1, m, [new ResultState("G", ResultKind.Case, linear), new ResultState("ELU", ResultKind.Combination, second)], []) { SecondOrder = true };
+        var input = StoreyBuilder.For(set, 0)("ELU", second)!;
+        var drift = Assert.Single(input.Drifts);
+        Assert.Equal(0.5, drift.StoreyShear, 6);
+        Assert.Equal(linear.Displacement(3).Ux, drift.Drift, 1e-4 * drift.Drift);
+        Assert.Equal(second.Displacement(3).Ux, drift.SecondOrderDrift!.Value, 1e-4 * drift.Drift);
+        Assert.Equal(linear.Displacement(3).Ux, input.Storeys[0].Displacement, 1e-4 * drift.Drift);
+
+        var r = GlobalStability.Sway(input.Drifts);
+        Assert.Equal(1 / (1 - p * h * h / (10 * ei)), r.Ratio, 1e-3); // 0,05% acima: o resto do pórtico (viga e pilares) não é ideal
+        Assert.Equal(SwayClass.Medium, r.Class);
+
+        // Sem P-Delta, o mesmo caminho devolve os deslocamentos do estado, sem a 2ª ordem.
+        var firstOnly = StoreyBuilder.For(new ResultSet(1, m, [new ResultState("ELU", ResultKind.Combination, linear)], []) { SecondOrder = false }, 0)("ELU", linear)!;
+        Assert.Null(firstOnly.Drifts[0].SecondOrderDrift);
+    }
+
+    /// <summary>
+    /// Força horizontal que é resíduo da soma perto da força na outra direção (10⁻⁵ dela) não é força: o andar fica sem B2
+    /// nessa direção, em vez de recusar "deslocamento contra a força" por micrômetros (galpão com vento por faixas a 0°:
+    /// 3·10⁻⁴ kN em Y contra 51 kN em X).
+    /// </summary>
+    [Fact]
+    public void Horizontal_residue_next_to_the_other_direction_is_not_a_force()
+    {
+        var (model, _) = Frame();
+        var lc = model.LoadCases[0];
+        lc.Add(new NodalLoad(model.GetNode(3), Fy: 1.5e-4));
+        var result = CombinationAnalysis.Run(model, model.Combinations[0]);
+        Assert.Null(StoreyBuilder.Build(model, result, axis: 1));
+        Assert.NotNull(StoreyBuilder.Build(model, result, axis: 0));
+    }
 }
