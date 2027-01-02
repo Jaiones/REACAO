@@ -45,6 +45,17 @@ public sealed record SlabFlexureRow(int Plate, string Name, double Thickness, do
     public string ShearCombination { get; init; } = "";
 
     /// <summary>
+    /// Maior lado das cascas em volta dos pilares com viga (m), quando passa da altura útil e a cortante já usa metade de VRd1: a malha
+    /// grossa lê a cortante abaixo da real ali.
+    /// </summary>
+    public double? CoarseMesh { get; init; }
+
+    /// <summary>O que falta conferir na laje que atende: código (para a tela) e texto.</summary>
+    public IReadOnlyList<(string Code, string Message)> Pending => MeshOk && CoarseMesh is { } side
+        ? [("LAJE_MALHA_GROSSA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"A malha junto aos pilares com viga chega a {side:0.00} m, mais que a altura útil ({D:0.00} m): a cortante ali sai abaixo da real. Calcule de novo com a malha desta laje em até {Math.Floor(D * 20) / 20:0.00} m. A punção do pilar com viga não é verificada."))]
+        : [];
+
+    /// <summary>
     /// Pré-laje: maior τSd/τRd no contato entre a placa e a capa (NBR 9062:2017, 6.3.3 e 6.3.4, superfície áspera e sem armadura de costura),
     /// ao longo das placas; 0 nas outras lajes.
     /// </summary>
@@ -1775,11 +1786,35 @@ public static partial class SlabChecks
 
         var (contact, contactCombination) = plate.PlanksAlongX is { } alongX
             ? PlankContact([.. shells.Where(x => !inside.ContainsKey(x.Id))], states, all, q, axes, alongX, alongX ? d : dy, GammaOf, PrecastInterface.Resistance(0, concrete)) : (0, "");
-        var row = new SlabFlexureRow(plate.Id, name, h, d, bx, by, tx, ty,
-            Math.Max(Steel(bx, d, hx), minBottom), Math.Max(Steel(by, dy, hy), minBottom),
-            Math.Max(Steel(tx, d, hx), minTop), Math.Max(Steel(ty, dy, hy), minTop), minBottom, minTop, null)
+        var area = (BottomX: Math.Max(Steel(bx, d, hx), minBottom), BottomY: Math.Max(Steel(by, dy, hy), minBottom), TopX: Math.Max(Steel(tx, d, hx), minTop), TopY: Math.Max(Steel(ty, dy, hy), minTop));
+        // A conta acima é com φ10. Barra mais grossa fica mais para dentro: a área sobe para a altura útil dela, e a bitola pode subir de novo.
+        for (var turn = 0; turn < SlabDetailing.Standard.Count; turn++)
         {
-            NeedsCompressionSteel = compression, ShearUtilization = shearU, ShearCombination = shearCombination, GammaN = gammaN,
+            var (px, py, nx, ny) = ConcreteMemberDesigner.SlabLayers(document, plate.Id, area);
+            double Phi(SlabLayer? layer) => Math.Max(layer?.Diameter ?? Bar, Bar);
+            var real = ConcreteMemberDesigner.SlabDepths(plate, cover, Phi(px), Phi(py), Phi(nx), Phi(ny));
+            var before = area;
+            try
+            {
+                area = (Math.Max(area.BottomX, Steel(bx, Math.Min(d, real.BottomX), hx)), Math.Max(area.BottomY, Steel(by, Math.Min(dy, real.BottomY), hy)),
+                    Math.Max(area.TopX, Steel(tx, Math.Min(d, real.TopX), hx)), Math.Max(area.TopY, Steel(ty, Math.Min(dy, real.TopY), hy)));
+            }
+            catch (ArgumentException)
+            {
+                compression = true; // com a altura útil da barra grossa, nem a de compressão trabalharia
+                break;
+            }
+
+            if (area == before)
+                break;
+        }
+
+        // Ao lado do pilar com viga a cortante só é lida a d da face com cascas menores que 2d; maiores que d, ainda sai abaixo da real.
+        var side = framed.Count == 0 || shearU <= 0.5 ? 0 : Inside(shells, framed, 6 * d).SelectMany(x => x.Nodes.Select((n, i) => (A: n, B: x.Nodes[(i + 1) % x.Nodes.Count])))
+            .Select(e => new Vector3(e.B.X - e.A.X, e.B.Y - e.A.Y, e.B.Z - e.A.Z).Length).DefaultIfEmpty(0).Max();
+        var row = new SlabFlexureRow(plate.Id, name, h, d, bx, by, tx, ty, area.BottomX, area.BottomY, area.TopX, area.TopY, minBottom, minTop, null)
+        {
+            CoarseMesh = side > d + 1e-6 ? side : null, NeedsCompressionSteel = compression, ShearUtilization = shearU, ShearCombination = shearCombination, GammaN = gammaN,
             InterfaceUtilization = contact, InterfaceCombination = contactCombination, DepthY = plate.PlanksAlongX is null ? null : dy,
             MinimumThickness = Math.Max(overhang ? SlabGeometry.MinimumThickness(SolidSlabUse.Cantilever) : 0, SlabGeometry.MinimumThickness(FlatUse(document, plate, columns))),
         };
