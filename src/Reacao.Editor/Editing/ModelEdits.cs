@@ -191,13 +191,18 @@ public static class ModelEdits
         if (!ReferenceEquals(tunnel, d.WindTunnel))
             tunnel = d.WindTunnel.Select(t => t with { Panels = t.Panels.Where(x => d.LoadPanels.ContainsKey(x.Panel)).ToList() }).ToImmutableList();
 
+        var strips = Keep(d.StripFootings, s => s.Wall is not { } wall || d.Plates.ContainsKey(wall));
+        bool Lost(StripFooting s) => s.Tie is { } t && (t.InnerStrip is { } i && strips.All(x => x.Id != i) || t.InnerNodes?.All(d.Nodes.ContainsKey) == false);
+        if (strips.Any(Lost))
+            strips = strips.Select(s => Lost(s) ? s with { Tie = s.Tie! with { InnerStrip = null, InnerNodes = null } } : s).ToImmutableList();
+
         var next = d with
         {
             Connections = Keep(d.Connections, ConnectionOk),
             Foundations = Keep(d.Foundations, f => f.Nodes.All(d.Nodes.ContainsKey)),
             PileGroups = d.PileGroups.All(g => g.Nodes.All(d.Supports.ContainsKey)) ? d.PileGroups
                 : d.PileGroups.Select(g => g with { Nodes = g.Nodes.Where(d.Supports.ContainsKey).ToList() }).Where(g => g.Nodes.Count >= 2).ToImmutableList(),
-            StripFootings = Keep(d.StripFootings, s => s.Wall is not { } wall || d.Plates.ContainsKey(wall)),
+            StripFootings = strips,
             Reinforcements = Keep(d.Reinforcements, r => M(r.Member)),
             SlabReinforcements = Keep(d.SlabReinforcements, r => d.Plates.ContainsKey(r.Plate)),
             TimberBuiltUps = Keep(d.TimberBuiltUps, t => M(t.Member)),

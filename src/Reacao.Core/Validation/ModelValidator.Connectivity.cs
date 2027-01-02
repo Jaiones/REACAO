@@ -122,6 +122,13 @@ public static partial class ModelValidator
 
     private static void NodesOnMembers(StructuralModel model, HashSet<int> connected, List<ModelIssue> issues)
     {
+        // Com placa no modelo, o modelo de análise divide as barras em todo nó sobre elas (AnalysisModel.SplitMembers, com a
+        // mesma folga): o nó se liga e o aviso diria o contrário.
+        if (model.Plates.Count > 0)
+        {
+            return;
+        }
+
         // Tirante (treliça só de tração) cruza longarinas e terças sem se ligar a elas; dividido no nó, viraria mecanismo.
         var members = model.Members.Where(m => (P(m.End) - P(m.Start)).Length > GeometricTolerance
             && !(m.Behavior == MemberBehavior.Truss && m.AxialLimit == AxialLimit.TensionOnly)).ToList();
@@ -229,6 +236,32 @@ public static partial class ModelValidator
             var inside = model.Nodes.Where(n => Math.Abs(Vector3.Dot(P(n) - origin, normal)) <= t
                 && n.X >= min.X - t && n.X <= max.X + t && n.Y >= min.Y - t && n.Y <= max.Y + t && n.Z >= min.Z - t && n.Z <= max.Z + t).ToList();
             Join(inside);
+        }
+
+        // Com placa no modelo, o cálculo também divide toda barra nos nós sobre ela (AnalysisModel.SplitMembers): eles se ligam.
+        if (model.Plates.Count > 0)
+        {
+            var nodes = model.Nodes.ToList();
+            foreach (var m in model.Members)
+            {
+                var (a, ab) = (P(m.Start), P(m.End) - P(m.Start));
+                var length = ab.Length;
+                if (length <= GeometricTolerance)
+                    continue;
+                var tolerance = 1e-6 * length + GeometricTolerance;
+                var (p0, p1) = (P(m.Start), P(m.End));
+                var lo = new Vector3(Math.Min(p0.X, p1.X) - tolerance, Math.Min(p0.Y, p1.Y) - tolerance, Math.Min(p0.Z, p1.Z) - tolerance);
+                var hi = new Vector3(Math.Max(p0.X, p1.X) + tolerance, Math.Max(p0.Y, p1.Y) + tolerance, Math.Max(p0.Z, p1.Z) + tolerance);
+                foreach (var n in nodes)
+                {
+                    var q = P(n);
+                    if (q.X < lo.X || q.Y < lo.Y || q.Z < lo.Z || q.X > hi.X || q.Y > hi.Y || q.Z > hi.Z || n.Id == m.Start.Id || n.Id == m.End.Id)
+                        continue;
+                    var t = Vector3.Dot(q - a, ab) / (length * length);
+                    if ((a + ab * t - q).Length <= tolerance)
+                        Join([m.Start, n]);
+                }
+            }
         }
 
         var groundedRoots = new HashSet<int>();

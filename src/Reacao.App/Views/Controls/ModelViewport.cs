@@ -128,8 +128,8 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
                         ? selection.Stairs.Contains(face.Id) ? Mix(concrete, hoverColor, 0.8)
                         : IsHover(hover, PickKind.Stair, face.Id) ? Mix(concrete, hoverColor, 0.55) : concrete
                         : face.Kind == FaceKind.Slab
-                        ? selection.Plates.Contains(face.Id) ? Mix(concrete, hoverColor, 0.8)
-                        : IsHover(hover, PickKind.Plate, face.Id) ? Mix(concrete, hoverColor, 0.55) : concrete
+                        ? selection.Plates.Contains(face.Id) ? Mix(SlabColor(face.Id, concrete), hoverColor, 0.8)
+                        : IsHover(hover, PickKind.Plate, face.Id) ? Mix(SlabColor(face.Id, concrete), hoverColor, 0.55) : SlabColor(face.Id, concrete)
                         : face.Kind == FaceKind.Shell
                         ? selection.Shells.Contains(face.Id) ? Mix(shell, hoverColor, 0.8)
                         : IsHover(hover, PickKind.Shell, face.Id) ? Mix(shell, hoverColor, 0.55) : shell
@@ -799,6 +799,10 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
     /// <summary>Setas das cargas do caso ativo, com o valor (kN ou kN/m).</summary>
     /// <summary>Panos de carga: contorno tracejado, preenchimento leve e o valor do caso ativo no centro.</summary>
     /// <summary>Lajes como um objeto só (como no CYPE 3D): a face, o contorno e "L1 · 12 cm"; a malha só com o botão Malha.</summary>
+    // Laje pintada pela verificação das lajes (faixa do concreto), como as barras.
+    private Color SlabColor(int plate, Color concrete) =>
+        _vm!.Display.PlateColorOverride?.TryGetValue(plate, out var c) == true ? Color.FromUInt32(c) : concrete;
+
     private void DrawPlates(DrawingContext ctx, Frame f, bool shapes)
     {
         if (f.Plates.Count == 0)
@@ -821,7 +825,9 @@ public sealed class ModelViewport : Control, Avalonia.Rendering.ICustomHitTest
             // Abertura vazada (par-ímpar) e marcada com o X do desenho de formas.
             var holes = openings.Where(o => o.Length >= 3).Select(o => o.Select(P).ToList()).ToList();
             var shape = new GeometryGroup { FillRule = FillRule.EvenOdd, Children = [Poly(pts), .. holes.Select(Poly)] };
-            ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : fill, selected ? selPen : edge, shape);
+            var plain = _vm.Display.PlateColorOverride?.TryGetValue(id, out var pc) == true
+                ? new SolidColorBrush(Color.FromArgb(150, (byte)(pc >> 16), (byte)(pc >> 8), (byte)pc)) : fill;
+            ctx.DrawGeometry(selected ? selFill : hovered ? hoverFill : plain, selected ? selPen : edge, shape);
             foreach (var h in holes.Where(h => h.Count == 4))
             {
                 ctx.DrawLine(edge, h[0], h[2]);

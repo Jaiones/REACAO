@@ -31,6 +31,30 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
     /// <summary>Paredes deixadas fora da estrutura (vedação): não levam pilar nem viga e ficam como carga.</summary>
     public IReadOnlyList<IfcPlanWall> Skipped { get; init; } = [];
 
+    /// <summary>
+    /// Pilares que ficaram em porta ou janela sem saída (canto, ponta de parede, vãos seguidos sem parede para o pilar), por
+    /// pavimento: a proposta não decide por eles, e quem mostra a proposta os lista para o usuário mover, tirar ou aceitar.
+    /// </summary>
+    public IReadOnlyList<(string Storey, double X, double Y)> InOpenings { get; init; } = [];
+
+    /// <summary>
+    /// <see cref="InOpenings"/> em uma linha, por prumada (o mesmo ponto em pavimentos seguidos conta uma vez); nulo sem nenhum.
+    /// </summary>
+    public string? InOpeningsText()
+    {
+        if (InOpenings.Count == 0)
+            return null;
+        var order = InOpenings.Select(p => p.Storey).Distinct().ToList();
+        var stacks = InOpenings.GroupBy(p => (X: Math.Round(p.X, 2), Y: Math.Round(p.Y, 2))).Select(g =>
+        {
+            var floors = g.Select(p => p.Storey).Distinct().OrderBy(order.IndexOf).ToList();
+            var where = floors.Count == 1 ? $"no {floors[0]}" : $"do {floors[0]} ao {floors[^1]}";
+            return $"({F(g.Key.X)}; {F(g.Key.Y)}) {where}";
+        }).ToList();
+        return $"{InOpenings.Count} pilar(es) em {stacks.Count} prumada(s) ficaram dentro ou rente a porta ou janela, sem lugar fora do vão na proposta "
+            + $"(canto, ponta de parede ou vãos seguidos sem parede entre eles). Decida em cada um se move o pilar, tira ou aceita o vão menor: {string.Join("; ", stacks)}.";
+    }
+
     /// <summary>Espessura (m) a partir da qual uma parede sem outra informação conta como estrutural; abaixo é vedação.</summary>
     public const double MinStructuralThickness = 0.14;
 
@@ -276,6 +300,7 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
         var beams = new List<IfcProposedBeam>();
         var slabs = new List<IfcProposedSlab>();
         var warnings = new List<string>();
+        var inOpenings = new List<(string Storey, double X, double Y)>();
         var levels = plan.Storeys.ToList();
         List<(double X, double Y)> below = [];
         List<IfcProposedBeam> beamsBelow = [];
@@ -614,9 +639,7 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
 
             if (moved > 0)
                 warnings.Add($"{moved} pilar(es) do {group.Key} saíram de porta ou janela: foram para os batentes, e a viga que chegava apoia na que passa.");
-            if (stuck.Count > 0)
-                warnings.Add($"{stuck.Count} pilar(es) do {group.Key} encostam em porta ou janela e ficaram (canto, ponta de parede ou vãos seguidos sem parede entre eles para o pilar): "
-                    + string.Join(", ", stuck.Take(5).Select(p => $"({F(p.X)}; {F(p.Y)})")) + (stuck.Count > 5 ? "…" : "") + ".");
+            inOpenings.AddRange(stuck.Select(p => (group.Key, p.X, p.Y)));
 
             // Trecho de vigas que ficou sem nenhum pilar (parte solta): volta o pilar do ponto que recebe mais vigas.
             foreach (var part in Parts(storeyBeams))
@@ -794,7 +817,13 @@ public sealed record IfcStructureLayout(IReadOnlyList<IfcProposedColumn> Columns
                 merged.Add(c);
         }
 
-        return new IfcStructureLayout(merged, beams, slabs, warnings) { Skipped = skipped };
+        // o ponto vai ao pilar que ficou com ele (a linha quase reta e a junção dos próximos movem alguns centímetros); sem
+        // pilar por perto, um passo seguinte já o tirou do vão
+        inOpenings = [.. inOpenings.Select(p => (p.Storey, At: merged.Where(c => double.Hypot(c.X - p.X, c.Y - p.Y) < ShortSpan)
+                .MinBy(c => double.Hypot(c.X - p.X, c.Y - p.Y))))
+            .Where(x => x.At is not null).Select(x => (x.Storey, x.At!.X, x.At.Y)).Distinct()];
+        var layout = new IfcStructureLayout(merged, beams, slabs, warnings) { Skipped = skipped, InOpenings = inOpenings };
+        return layout.InOpeningsText() is { } text ? layout with { Warnings = [.. warnings, text] } : layout;
     }
 
     /// <summary>Valores a menos de <paramref name="gap"/> do primeiro do grupo (em ordem) ficam com ele.</summary>

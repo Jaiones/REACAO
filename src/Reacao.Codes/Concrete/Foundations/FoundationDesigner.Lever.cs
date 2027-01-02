@@ -36,6 +36,19 @@ public static partial class FoundationDesigner
         return (Math.Max((m + l.N * e) / (span - e), 0), Math.Max((m - l.N * e) / (span - e), 0));
     }
 
+    /// <summary>Peso, kN, de metade do trecho da viga alavanca fora da sapata de divisa: o que pesa na fundação do pilar interno.</summary>
+    public static double LeverHalfWeight(Foundation f, Func<int, (double X, double Y)> nodeXY)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(nodeXY);
+        if (f is not { LeverBeam: { } beam, LeverNode: { } inner })
+            return 0;
+        var (p1, p2) = (nodeXY(f.Columns[0].Node), nodeXY(inner));
+        var (dx, dy, cos, sin) = (p2.X - p1.X, p2.Y - p1.Y, Math.Cos(f.Rotation), Math.Sin(f.Rotation));
+        var length = Math.Abs(dx * cos + dy * sin) >= Math.Abs(-dx * sin + dy * cos) ? f.A : f.B;
+        return ConcreteUnitWeight * beam.Width * beam.Height * Math.Max(Math.Sqrt(dx * dx + dy * dy) - length, 0) / 2;
+    }
+
     /// <summary>
     /// Barras da viga alavanca para os esforços da verificação VIGA_ALAVANCA_SECAO de <paramref name="check"/>: superior, inferior
     /// mínima, de pele acima de 60 cm e estribos na sapata e no vão. Vazia sem seção gravada, sem a verificação ou com a seção pequena demais.

@@ -152,6 +152,9 @@ public sealed partial class MemberChecksViewModel : Document
     [ObservableProperty]
     private IReadOnlyDictionary<int, uint>? _colors;
 
+    /// <summary>Cor de cada laje verificada (id da placa), com as mesmas cores das barras; nula sem lajes.</summary>
+    public IReadOnlyDictionary<int, uint>? PlateColors { get; private set; }
+
     /// <summary>Seleciona a barra nas vistas.</summary>
     public Action<int>? SelectMember { get; set; }
 
@@ -278,6 +281,7 @@ public sealed partial class MemberChecksViewModel : Document
                 FillPrestressDesign(ultimate, cracking);
                 _slabStatus = [.. _slabStatus, .. PrestressDesignStatus(ultimate, cracking)];
             }
+            PlateColors = PlateColorsOf([.. slabs.Select(x => (x.Plate, x.Name)), .. ribbed.Select(x => (x.Plate, x.Name)), .. deck.Select(x => (x.Plate, x.Name))]);
             IReadOnlyList<(string, MemberCheckResult)> foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set).Select(f => ($"F{f.Foundation.Id}", f.Result))
                 .Concat(StripFootingChecks.Run(model, set).Select(f => ($"SC{f.Footing.Id}", f.Result))).ToList()) : [];
             if (run != _run)

@@ -51,6 +51,7 @@ public sealed partial class StripFootingsViewModel(Localizer l, Func<ResultSet> 
     [ObservableProperty] private string _tieSpan = "";
     [ObservableProperty] private string _tieWidth = (0.14).ToString(CultureInfo.CurrentCulture);
     [ObservableProperty] private string _tieHeight = (0.30).ToString(CultureInfo.CurrentCulture);
+    [ObservableProperty] private string _tieInner = "";
     [ObservableProperty] private string _tieText = "";
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private string _summary = "";
@@ -112,6 +113,7 @@ public sealed partial class StripFootingsViewModel(Localizer l, Func<ResultSet> 
         (TieSpacing, TieSpan) = f.Tie is { } t ? (Num(t.Spacing), Num(t.Span)) : ("", "");
         if (f.Tie is { } beam)
             (TieWidth, TieHeight) = (Num(beam.Width), Num(beam.Height));
+        TieInner = f.Tie is { Held: true } held ? held.InnerStrip is { } strip ? $"SC{strip}" : string.Join("; ", held.InnerNodes!) : "";
         _tieBars = f.Tie?.Bars;
         TieText = _tieBars is null ? "" : l.Format("strips.tie.bars", string.Join("; ", _tieBars.Select(b =>
             $"{b.Position.Replace("viga ", "", StringComparison.Ordinal)}: " + (b.Spacing is { } s ? $"φ {Num(b.Diameter * 1000)} c/{Num(s * 100)}" : $"{b.Count} φ {Num(b.Diameter * 1000)}"))));
@@ -188,10 +190,16 @@ public sealed partial class StripFootingsViewModel(Localizer l, Func<ResultSet> 
             return null;
         }
 
+        if (Inner() is not var (nodes, strip) || (!tied && !Blank(TieInner) && IsEdge))
+        {
+            Error = l["strips.error.inner"];
+            return null;
+        }
+
         var f = new StripFooting(Item?.Value.Id ?? StripFootingEdits.NextId(_document), thickness, meters, sizing ? thickness + 0.1 : N(B)!.Value, sizing ? cover + 1 : N(H)!.Value, cover, fck * 1000, soil)
         {
             Wall = wall, Dead = wall is null ? N(Dead) ?? 0 : 0, Live = wall is null ? N(Live) ?? 0 : 0, FillHeight = N(Fill), FillUnitWeight = Item?.Value.FillUnitWeight, SoilFriction = N(Friction),
-            Edge = Edge.Value, Tie = tied ? new(N(TieSpacing)!.Value, N(TieSpan)!.Value, N(TieWidth)!.Value, N(TieHeight)!.Value) { Bars = sizing ? null : _tieBars } : null,
+            Edge = Edge.Value, Tie = tied ? new(N(TieSpacing)!.Value, N(TieSpan)!.Value, N(TieWidth)!.Value, N(TieHeight)!.Value) { Bars = sizing ? null : _tieBars, InnerNodes = nodes, InnerStrip = strip } : null,
             Main = sizing ? null : Bars(MainPhi, MainSpacing), Distribution = sizing ? null : Bars(DistPhi, DistSpacing),
         };
         if (f.Validate() is { Count: > 0 } errors)
@@ -205,6 +213,18 @@ public sealed partial class StripFootingsViewModel(Localizer l, Func<ResultSet> 
         else if (wall is not null && results().Model is null)
             Error = l["foundations.error.noResults"];
         return Error.Length == 0 ? f : null;
+    }
+
+    // "5; 8" são pilares e "SC2", outra sapata corrida; nulo = texto que não se entende.
+    private (IReadOnlyList<int>? Nodes, int? Strip)? Inner()
+    {
+        var parts = TieInner.Split([';', ',', ' '], StringSplitOptions.RemoveEmptyEntries);
+        static int? Id(string s) => int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+        if (parts.Length == 0)
+            return (null, null);
+        if (parts.Length == 1 && parts[0].StartsWith("SC", StringComparison.OrdinalIgnoreCase))
+            return Id(parts[0][2..]) is { } strip ? (null, strip) : null;
+        return parts.Select(Id).ToList() is var ids && ids.All(i => i is not null) ? (ids.ConvertAll(i => i!.Value), null) : null;
     }
 
     /// <summary>A menor sapata que atende, com as barras, nos campos; o projeto só muda com Gravar.</summary>

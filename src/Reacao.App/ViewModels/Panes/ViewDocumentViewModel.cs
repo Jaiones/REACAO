@@ -59,6 +59,10 @@ public sealed partial class ViewDisplaySettings : ObservableObject
     [ObservableProperty]
     private IReadOnlyDictionary<int, uint>? _memberColorOverride;
 
+    /// <summary>Cor de cada laje (id da placa) pela verificação das lajes do concreto; nula usa as cores normais.</summary>
+    [ObservableProperty]
+    private IReadOnlyDictionary<int, uint>? _plateColorOverride;
+
     /// <summary>Texto de cada barra ao passar o mouse (aproveitamento e verificação que governa); nulo sem verificação.</summary>
     [ObservableProperty]
     private IReadOnlyDictionary<int, string>? _memberHoverNotes;
