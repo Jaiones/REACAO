@@ -1,0 +1,1 @@
+- [x] 2ª ordem do aço (NBR 8800:2024, 4.10.7.1.2): nas estruturas de média e grande deslocabilidade, as combinações últimas da P-Delta saem com EI e EA a 80 %, sozinhas. Os limites 1,13 e 1,55 passam a valer só com essa rigidez; antes o desaprumo h/333 bastava para usá-los.

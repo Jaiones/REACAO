@@ -69,7 +69,7 @@ public static partial class ProjectMemorial
                         notes.Add("B2: andar com deslocamento contra a força horizontal, em que o B2 não se aplica; os esforços já são de 2ª ordem (P-Delta).");
                     if (drifts.Count > 0)
                     {
-                        var r = GlobalStability.Sway(drifts, set.Sway is not null);
+                        var r = GlobalStability.Sway(drifts, set.Reduced is not null);
                         if (drifts.Any(d => d.SecondOrderDrift is not null))
                             notes.Add("B2: razão u₂/u₁ medida entre a P-Delta e a 1ª ordem (NBR 8800, 4.10.4.8).");
                         (b2, sway) = (N(r.B2.Max(), "0.000"), r.Class switch
@@ -138,6 +138,7 @@ public static partial class ProjectMemorial
                         : document.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material))
                             ? SwayVersusWind(built.Select(b => (b.c.Name, b.axis, b.Input)), model.Supports.Count)
                             : "Sem as imperfeições iniciais no cálculo: o modelo não tem casos de imperfeição e o desaprumo da análise está desligado.",
+                .. set.Reduced is null ? Array.Empty<string>() : ["Combinações últimas com EI e EA das barras de aço a 80 % (imperfeições iniciais de material, NBR 8800:2024, 4.10.7.1.2), porque a estrutura passa da pequena deslocabilidade; os limites de u₂/u₁ são 1,13 e 1,55."],
                 .. SecondOrderMethod(set),
                 .. Order(document, set, maxGammaZ) is { } order ? [order] : Array.Empty<string>(),
                 .. set.TwistFactor is not { } twist ? Array.Empty<string>() : twist <= 1 ? ["Giro em planta: a carga vertical passa da crítica; o prédio é instável à rotação."]

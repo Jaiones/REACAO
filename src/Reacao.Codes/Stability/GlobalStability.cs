@@ -43,10 +43,10 @@ public enum GammaZClass
 /// <summary>Classificação da estrutura quanto à deslocabilidade (NBR 8800).</summary>
 public enum SwayClass
 {
-    /// <summary>Razão entre deslocamentos de 2ª e 1ª ordem até 1,10 (1,13 com as imperfeições iniciais no modelo).</summary>
+    /// <summary>Razão entre deslocamentos de 2ª e 1ª ordem até 1,10 (1,13 com a rigidez reduzida a 80 %).</summary>
     Small,
 
-    /// <summary>Razão acima de 1,10 e até 1,40 (1,13 e 1,55 com as imperfeições iniciais no modelo).</summary>
+    /// <summary>Razão acima de 1,10 e até 1,40 (1,13 e 1,55 com a rigidez reduzida a 80 %).</summary>
     Medium,
 
     /// <summary>Razão acima de 1,40 (1,55 com as imperfeições iniciais no modelo).</summary>
@@ -206,11 +206,13 @@ public static class GlobalStability
     /// <summary>
     /// B2 de cada andar, B2 = 1 / (1 − (1/R_s)·(Δh/h)·(ΣN_Sd/ΣH_Sd)) com R_s = 1 − 0,15·ΣN_pr/ΣN_Sd (Anexo C, C.2.3), e
     /// a classificação pela maior razão entre os deslocamentos de 2ª e 1ª ordem, aproximada pelo maior B2 (4.10.4.8).
-    /// Os limites são 1,10 e 1,40, ou 1,13 e 1,55 quando os deslocamentos já incluem as imperfeições iniciais (4.10.4.5).
+    /// Os limites são 1,10 e 1,40, ou 1,13 e 1,55 quando os deslocamentos já incluem as imperfeições iniciais
+    /// de material, com EI e EA a 80 % (4.10.3.3 e 4.10.4.5): 1/(1 − (1 − 1/1,1)/0,8) = 1,13 e 1/(1 − (1 − 1/1,4)/0,8) = 1,55. O
+    /// desaprumo (imperfeição geométrica) não muda os limites.
     /// </summary>
     /// <param name="storeys">Andares, com valores de uma combinação última.</param>
-    /// <param name="withInitialImperfections">Verdadeiro quando a análise de 1ª ordem já tinha as imperfeições iniciais (4.10.3.3).</param>
-    public static SwayResult Sway(IReadOnlyList<StoreyDrift> storeys, bool withInitialImperfections = false)
+    /// <param name="withReducedStiffness">Verdadeiro quando os deslocamentos saíram com a rigidez reduzida a 80 % (4.10.3.3).</param>
+    public static SwayResult Sway(IReadOnlyList<StoreyDrift> storeys, bool withReducedStiffness = false)
     {
         ArgumentNullException.ThrowIfNull(storeys);
         if (storeys.Count == 0)
@@ -285,16 +287,16 @@ public static class GlobalStability
         }
 
         var ratio = b2.Max();
-        var (small, medium) = withInitialImperfections ? (1.13, 1.55) : (1.10, 1.40);
+        var (small, medium) = withReducedStiffness ? (1.13, 1.55) : (1.10, 1.40);
         var cls = ratio <= small ? SwayClass.Small : ratio <= medium ? SwayClass.Medium : SwayClass.Large;
         root.Value = ratio;
-        var (a, b) = withInitialImperfections ? ("1,13", "1,55") : ("1,10", "1,40");
+        var (a, b) = withReducedStiffness ? ("1,13", "1,55") : ("1,10", "1,40");
         root.Comment = (cls switch
         {
             SwayClass.Small => $"Até {a}: pequena deslocabilidade.",
             SwayClass.Medium => $"Acima de {a} e até {b}: média deslocabilidade.",
             _ => $"Acima de {b}: grande deslocabilidade.",
-        }) + (withInitialImperfections ? " Limites com as imperfeições iniciais (4.10.4.5)." : string.Empty);
+        }) + (withReducedStiffness ? " Limites com as imperfeições iniciais de material (EI e EA a 80 %, 4.10.4.5)." : string.Empty);
         return new SwayResult(b2, ratio, cls, root);
     }
 

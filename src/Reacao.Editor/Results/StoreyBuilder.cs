@@ -395,16 +395,19 @@ public static class StoreyBuilder
     {
         private readonly Dictionary<string, IResultState> _stored = set.States.Where(s => s.Kind == ResultKind.Case && s.State is not null)
             .GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First().State!);
+        // Com a rigidez reduzida nas últimas, o u₁ da razão também é o do modelo reduzido (limites 1,13 e 1,55).
+        private readonly Dictionary<string, LoadCase>? _reduced = set.Reduced?.Combinations.SelectMany(c => c.Terms).Select(t => t.Case)
+            .GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First());
         private readonly System.Collections.Concurrent.ConcurrentDictionary<LoadCase, Lazy<IResultState?>> _solved = new(ReferenceEqualityComparer.Instance);
         private readonly LinearStaticAnalysis.FactorCache _factors = new();
 
         public IResultState? Of(StructuralModel model, LoadCase loadCase) =>
-            _stored.TryGetValue(loadCase.Name, out var s) ? s
+            _reduced is null && _stored.TryGetValue(loadCase.Name, out var s) ? s
             : _solved.GetOrAdd(loadCase, lc => new(() =>
             {
                 try
                 {
-                    return LinearStaticAnalysis.Run(model, lc, _factors);
+                    return _reduced is null ? LinearStaticAnalysis.Run(model, lc, _factors) : LinearStaticAnalysis.Run(set.Reduced!, _reduced[lc.Name], _factors);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {

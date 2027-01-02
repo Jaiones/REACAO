@@ -80,7 +80,7 @@ public static class CrackedGrid
         // vez de pedir a grelha de novo (que voltaria aqui).
         ResultSet With(IReadOnlyList<ResultState> states)
         {
-            var pass = new ResultSet(set.Version, analysis, states, set.Messages, set.Engine) { Sway = set.Sway, Plumb = set.Plumb, SecondOrder = set.SecondOrder, TwistFactor = set.TwistFactor };
+            var pass = new ResultSet(set.Version, analysis, states, set.Messages, set.Engine) { Sway = set.Sway, Plumb = set.Plumb, SecondOrder = set.SecondOrder, TwistFactor = set.TwistFactor, Reduced = set.Reduced };
             Passes.AddOrUpdate(pass, new Pass(set));
             return pass;
         }

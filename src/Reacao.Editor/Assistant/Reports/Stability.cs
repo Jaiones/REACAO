@@ -31,7 +31,7 @@ public static partial class AssistantReports
             foreach (var axis in new[] { 0, 1 })
             {
                 if (storeys[axis](c.Name, states[c.Name]) is { } input)
-                    rows.Add(Row(c.Name, axis == 0 ? "X" : "Y", input, StoreyBuilder.CharacteristicVerticalLoad(model, input, c.Name, states[c.Name], cases), withImperfection));
+                    rows.Add(Row(c.Name, axis == 0 ? "X" : "Y", input, StoreyBuilder.CharacteristicVerticalLoad(model, input, c.Name, states[c.Name], cases), result.Reduced is not null));
             }
         }
 
@@ -56,7 +56,7 @@ public static partial class AssistantReports
         return new StabilityReport(source, rows, Messages(result), imperfectionText, warning, total);
     }
 
-    private static StabilityInfo Row(string combination, string direction, StoreyInput input, double characteristicLoad, bool withImperfection)
+    private static StabilityInfo Row(string combination, string direction, StoreyInput input, double characteristicLoad, bool reducedStiffness)
     {
         var notes = new List<string>();
         var trails = new List<CalcStep>();
@@ -92,7 +92,7 @@ public static partial class AssistantReports
 
         try
         {
-            var r = GlobalStability.Sway(input.Drifts, withImperfection);
+            var r = GlobalStability.Sway(input.Drifts, reducedStiffness);
             (b2, sway) = (r.B2.Max(), r.Class switch
             {
                 SwayClass.Small => "pequena deslocabilidade",
