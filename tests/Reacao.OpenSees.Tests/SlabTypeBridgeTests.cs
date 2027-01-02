@@ -58,4 +58,38 @@ public class SlabTypeBridgeTests(ITestOutputHelper output) : BridgeTestBase(outp
 
         await AssertAgreesAsync(a, [new StaticAnalysis(a.LoadCases[0])]);
     }
+
+    /// <summary>
+    /// Treliçada de vigotas biapoiadas, comprimida na direção delas: a capa (<see cref="ShellModifiers.Topping"/>) tem a flexão reduzida a
+    /// 0,1% só para prender os nós, e não pode flambar sozinha no OpenSees. No Beachlife a 2ª ordem de todas as combinações não fechava.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1e-3)]
+    [InlineData(true, 1e-2)]
+    public async Task Capa_comprimida_nao_flamba_sozinha(bool buckling, double tolerance)
+    {
+        var model = new StructuralModel();
+        model.SetPlate(new Plate(1, new Vector3[] { new(0, 0, 0), new(4, 0, 0), new(4, 3, 0), new(0, 3, 0) }, 0.16, Concrete, 0.5)
+        {
+            System = new SlabSystem(SlabType.Lattice) { Direction = new Vector3(1, 0, 0), RibSpacing = 0.42, RibWidth = 0.12, TotalHeight = 0.16, Topping = 0.04, Product = "TR 8644", PinnedRibs = true },
+        });
+        var q = model.AddLoadCase(new LoadCase("q"));
+        q.Add(new PlatePressure(1, -5, ShellLoadDirection.GlobalZ));
+        var a = AnalysisModel.Build(model).Model;
+        Assert.Contains(a.Shells, s => s.Modifiers is { Topping: true });
+        foreach (var n in a.Nodes.Where(n => n.X is < 1e-9 or > 4 - 1e-9).ToList())
+        {
+            a.AddSupport(new Support(n, [n.X < 1e-9, n.X < 1e-9 && n.Y < 1e-9, true, true, false, true]));
+            if (n.X > 1)
+            {
+                a.LoadCases[0].Add(new NodalLoad(n, Fx: -40));
+            }
+        }
+
+        // O giro no plano da capa (Mz dos apoios) cada programa estabiliza a seu modo: fica de fora.
+        var (report, _, _) = await CompareAsync(a, [buckling ? new BucklingRequest(a.LoadCases[0], 2) : new StaticAnalysis(a.LoadCases[0], SecondOrder: true)], tolerance);
+        var values = report.Items.Where(i => i.Quantity is ComparedQuantity.Translation or ComparedQuantity.BucklingFactor).ToList();
+        Assert.NotEmpty(values);
+        Assert.All(values, i => Assert.True(i.WithinTolerance, $"{i.Location}: {i.Reference:G9} × {i.Other:G9}"));
+    }
 }
