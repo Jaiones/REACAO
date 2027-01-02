@@ -217,12 +217,15 @@ public sealed class BandBeamSlabTests
         Assert.True(full.SolidAs > 0 && full.SolidAsBottom > 0);
     }
 
-    // Faixa de 0,66 × 14 m em balanço: as vigas das pontas curtas não mudam a direção em que ela trabalha, e o limite segue ℓ = 2 × o balanço (Tabela 13.3).
+    // Faixa de 0,66 × 14 m em balanço: as vigas das pontas curtas não mudam a direção em que ela trabalha (ℓ = 2 × o balanço, Tabela 13.3). A viga de 14 m
+    // desce 30 mm e a ponta do balanço quase nada além dela: o limite é o do vão dos dois, √(1,32² + 14²)/250, e não o de 5,3 mm do balanço. Com carga que
+    // gira a viga, o balanço sozinho passa dos 5,3 mm e segue no limite dele.
     [Theory]
-    [InlineData(0.66, true, 2 * 0.66 / 250)]
-    [InlineData(0.66, false, 2 * 0.66 / 250)]
+    [InlineData(0.66, true, 0.0562484)]
+    [InlineData(0.66, false, 0.0562484)]
+    [InlineData(0.66, true, 2 * 0.66 / 250, 30)]
     [InlineData(4.0, true, null)] // mais que um quarto da distância entre as vigas: apoiada em três lados
-    public void The_cantilever_strip_keeps_its_limit_with_beams_on_the_short_ends(double overhang, bool ends, double? limit)
+    public void The_cantilever_strip_keeps_its_limit_with_beams_on_the_short_ends(double overhang, bool ends, double? limit, double live = 0)
     {
         var (m, id, node) = (new StructuralModel(), 0, 0);
         var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(40).ToCoreMaterial();
@@ -250,13 +253,15 @@ public sealed class BandBeamSlabTests
         m.SetPlate(Slab(1, -overhang, 0));
         m.SetPlate(Slab(2, 0, 6));
         var dead = new LoadCase("PP", true) { Nature = LoadNature.Permanent };
+        dead.Add(new PlatePressure(2, -live));
         m.AddLoadCase(dead);
         foreach (var (name, kind) in new[] { ("ELU", CombinationKind.UltimateNormal), ("QP", CombinationKind.ServiceQuasiPermanent), ("FREQ", CombinationKind.ServiceFrequent) })
             m.AddCombination(new LoadCombination(name, [(dead, kind == CombinationKind.UltimateNormal ? 1.4 : 1)]) { Kind = kind });
         var row = SlabChecks.Serviceability(m, Run(m)).Single(r => r.Plate == 1);
         if (limit is { } expected)
         {
-            Assert.Equal(expected, row.DeflectionLimit, 9);
+            Assert.Equal(expected, row.DeflectionLimit, 1e-6);
+            Assert.Equal(live == 0, row.DeflectionOk);
             Assert.Null(row.SlabLimit);
         }
         else

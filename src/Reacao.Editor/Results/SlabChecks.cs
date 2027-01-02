@@ -1522,15 +1522,9 @@ public static partial class SlabChecks
         var toFace = ToSupportFace(document, set.Plumb, plate, shells, inside);
         var (axes, across, _) = plate.DesignAxes();
         var columns = ColumnsOn(document, plate);
-        var rows = RowsAt(plate, shells, columns);
-        // Pilar com viga: com a malha fina, as cascas de dentro da seção dele e as encostadas nela leem o pico do nó. Vale a média na
-        // faixa do pilar, na face dele, como na laje lisa; com casca maior que 2d, a de fora segue com o valor dela.
         bool Fine(ShellElement x) => Math.Sqrt(x.Area) < 2 * d;
         var framed = ColumnsOn(document, plate, framed: true);
-        var within = Inside(shells, framed).Select(x => x.Id).ToHashSet();
-        foreach (var (id, face) in framed.Count == 0 ? [] : RowsAt(plate, shells, framed))
-            if (within.Contains(id) || shells.First(x => x.Id == id) is var near && Fine(near))
-                rows.TryAdd(id, face);
+        var rows = FaceRows(plate, shells, columns, framed, d);
         var corners = CornerStrips(plate, shells, columns, toFace);
         // Momentos de cálculo de cada casca na faixa dos pilares, por combinação, e o piso da transferência de momento em cada pilar.
         var design = new Dictionary<(string Combination, int Shell), SlabDesignMoments>();
