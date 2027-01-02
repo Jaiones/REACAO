@@ -94,7 +94,23 @@ public static partial class GeneratorEdits
         Section column, Section beam, Material material, SupportType baseSupport, bool loadPanels = false)
     {
         var lines = SpaceFrameLines(origin, spansX, spansY, heights);
-        var build = Build("edit.generateSpaceFrame", lines, PlaneFrameBase(lines), column, beam, material, baseSupport);
+        var frame = Build("edit.generateSpaceFrame", lines, PlaneFrameBase(lines), column, beam, material, baseSupport);
+        // Eixo forte dos pilares contra o vento na fachada maior: no giro 0 ele resiste em X, e o prédio mais longo em X
+        // recebe o vento maior em Y. Na galeria (26 × 10 m, dois pavimentos, V0 30 m/s) o deslocamento entre pavimentos ia a
+        // 315 % com os pilares W 200 x 26,6 de eixo forte em X e fica abaixo de 100 % com eles girados.
+        var build = spansX.Sum() > spansY.Sum() + 1e-9
+            ? frame with
+            {
+                Apply = d =>
+                {
+                    var before = d.Members.Keys.ToHashSet();
+                    d = frame.Apply(d);
+                    foreach (var m in d.Members.Values.Where(m => !before.Contains(m.Id) && m.Design?.Role == MemberRole.Column).ToList())
+                        d = d with { Members = d.Members.SetItem(m.Id, m.With(rollAngle: m.RollAngle + Math.PI / 2)) };
+                    return d;
+                },
+            }
+            : frame;
         if (!loadPanels)
             return build;
         var panels = SpaceFramePanels(origin, spansX, spansY, heights);
