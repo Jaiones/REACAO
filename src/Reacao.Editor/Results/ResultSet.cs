@@ -1376,7 +1376,8 @@ public static class AnalysisRunner
         var odd = new Dictionary<string, bool>();
         bool Odd(Section section)
         {
-            var key = section.Profile?.Designation ?? section.Name;
+            if ((section.Profile?.Designation ?? section.Name) is not { } key)
+                return false;
             if (odd.TryGetValue(key, out var known))
                 return known;
             var p = ProfileCatalogs.FindAll(key).FirstOrDefault()?.Section.Properties;
