@@ -112,6 +112,37 @@ public class SteelMemberDesignerCompositeTests
     }
 
     /// <summary>
+    /// Caixão de dois U 152 × 12,2 e caixão do W 460 × 52,0 com chapas laterais de 10 mm, por filete: meia V·Q/I da peça presa
+    /// (resistência dos materiais; no caixão de 2U, V perpendicular à junta e Q = A·d de um U) mais o fluxo da torção T/(2·A_m)
+    /// (Bredt), A_m pela linha média.
+    /// </summary>
+    [Fact]
+    public void Solda_do_caixao_leva_a_cortante_e_o_fluxo_da_torcao()
+    {
+        static SectionForces[] At(double vy, double vz, double t) => [new(0, 0, vy, vz, t, 0, 0), new(4, 0, vy, vz, t, 0, 0)];
+        static Reacao.Codes.Trail.CalcStep Seam(MemberCheckResult r) => r.Checks.Single(c => c.Id == "nbr8800.composta.soldacontinua").Trail;
+
+        var (_, channel) = Find("U 152 x 12,2");
+        var u = (Reacao.Catalogs.Sections.TaperedChannelSection)channel.Section;
+        var box = Composite("U 152 x 12,2", CompositeArrangement.DoubleBox, CompositeConnection.Welded, new CompositeData(), []);
+        var d = u.Bf - channel.Properties.CentroidX;
+        Assert.Equal(2 * (channel.Properties.Iy + channel.Properties.Area * d * d), box.InertiaZ, 1e-3 * box.InertiaZ);
+        var shear = 50 * channel.Properties.Area * d / box.InertiaZ / 2;
+        var twist = 5 / (2 * (2 * u.Bf - u.Tw) * (u.D - u.Tf));
+        Assert.Equal(shear, Seam(Check(box, At(50, 0, 0))).Value, 1e-3 * shear);
+        Assert.Equal(shear + twist, Seam(Check(box, At(50, 0, 5))).Value, 0.01 * (shear + twist));
+        Assert.Equal(twist, Seam(Check(box, At(0, 80, 5))).Value, 0.01 * twist);
+        Assert.DoesNotContain(Check(box, At(0, 80, 0)).Checks, c => c.Id == "nbr8800.composta.soldacontinua");
+
+        var (_, w) = Find("W 460 x 52,0");
+        var i = (Reacao.Catalogs.Sections.ISection)w.Section;
+        var side = Composite("W 460 x 52,0", CompositeArrangement.SidePlates, CompositeConnection.Welded,
+            new CompositeData { PlateThickness = 10 }, new() { ["PlateThickness"] = 10 });
+        var flow = 80 * i.Bf * i.Tf * (i.D - i.Tf) / 2 / side.InertiaY / 2 + 5 / (2 * (i.Bf + 0.01) * (i.D - i.Tf));
+        Assert.Equal(flow, Seam(Check(side, At(0, 80, 5))).Value, 0.01 * flow);
+    }
+
+    /// <summary>
     /// Solda contínua da platabanda de cima (200 x 12 mm sobre o W 460 x 52,0) e do U de capa: q = V·Q/I da resistência dos
     /// materiais, metade em cada filete, contra 0,6·0,707·w·f_w/1,35 (NBR 8800:2024, Tabela 9). Com V pequeno fica a perna mínima
     /// da Tabela 11 (5 mm para 10,8 mm de mesa); com V = 1500 kN a perna cresce.

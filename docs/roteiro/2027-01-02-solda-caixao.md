@@ -1,0 +1,1 @@
+- [x] Solda contínua dos caixões, dos dois U em I e da dupla cantoneira verificada à cortante, e a dos caixões também à torção (Bredt), com a perna do filete dita na ficha.
