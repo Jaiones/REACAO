@@ -59,6 +59,9 @@ public class MultiBayShedTests
         Assert.Equal(2, made.Count(c => c.SupportingMember == 1));
         model.Connections = [.. made];
         Assert.Empty(ConnectionInterference.Find(model));
+        // Com os joelhos já gravados (proposta aprovada antes), gerar o resto também não põe a junta entre as tesouras.
+        Assert.DoesNotContain(ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(true, false)).Connections,
+            c => c is GenericConnection { Template: nameof(ClassicTemplates.MitredJoint) });
     }
 
     [Fact]

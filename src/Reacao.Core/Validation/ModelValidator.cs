@@ -126,7 +126,7 @@ public static partial class ModelValidator
             }
         }
 
-        if (model.Supports.Count == 0)
+        if (model.Supports.Count == 0 && model.Plates.All(p => p.FoundationModulus is null))
         {
             issues.Add(Issue(IssueSeverity.Error, "SEM_APOIOS", "SEM_APOIOS", "O modelo não tem apoios."));
         }

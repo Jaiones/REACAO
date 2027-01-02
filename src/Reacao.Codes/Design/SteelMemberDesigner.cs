@@ -50,6 +50,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // de perfil, e refazia a divisão dos panos em cada um (minutos num prédio de 6 pavimentos).
         var loaded = Loaded.GetValue(forces.Analysis, _ => new(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null));
         var columns = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
+        var cranes = new Lazy<Dictionary<int, double>>(() => ColumnDrift.CraneLevels(model));
         var net = netSections is null ? null : new ContinuousEnds(model, netSections);
         // A contenção é da NBR 8800: a peça travada em perfil formado a frio fica fora.
         var bracing = new LateralBracing(model, forces, ultimate, section => FlangeOf(section), m => m.Material.Kind == MaterialKind.Steel && Profile(m.Section) is ({ } shape, { } family)
@@ -101,7 +102,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var mixedScale = ief?.Symbols?.FirstOrDefault(s => s.Name == "I_a") is { } ia && ief.Symbols.FirstOrDefault(s => s.Name == "I_ef,ℓ") is { Value: > 0 } il
                 ? (Factor: ia.Value / il.Value, Ia: ia.Value, Ief: il.Value) : ((double Factor, double Ia, double Ief)?)null;
             var deflection = Deflection(model, member, forces, piece, mixedScale).ToList();
-            deflection.AddRange(ColumnDrift.Check(model, member, forces, columns.Value));
+            deflection.AddRange(ColumnDrift.Check(model, member, forces, columns.Value, cranes.Value));
             if (mixedScale is not null && deflection.Count > 0 && result.Checks.Any(c => c.Id == "nbr8800.mista"))
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_FLECHA", "Viga mista: flecha com a inércia efetiva de longa duração, I_ef,ℓ, em toda a combinação de serviço, a favor da segurança na viga escorada. Na não escorada, a flecha do peso próprio e do concreto fresco é a do perfil sozinho, conferida à parte.", Nbr8800.Ref("L.5.2"))).ToList() };
             // Não escorada (L.5.2.3): o peso próprio e o concreto fresco fletem o perfil sozinho, e não a seção mista. Sem a
@@ -481,16 +482,23 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             : (p.J, p.Area, p.Wx, p.Wy);
         if (tmax is not { } tm || !(j > 0) || !(wx > 0) || !(wy > 0))
             return Unchecked("a fachada não tem a espessura das chapas desta seção para a tensão de torção.");
-        // No I duplamente simétrico, o empenamento aparece mesmo com as pontas livres quando o torque varia no vão. Sem o
+        // No I duplamente simétrico e no U, o empenamento aparece mesmo com as pontas livres quando o torque varia no vão. Sem o
         // bimomento, vale o limite superior B ≤ T_máx/λ (barra longa com torque concentrado): σ_w = T_máx·W_n/(λ·C_w), com
-        // λ = √(G·J/(E·C_w)) e W_n = h_o·b_f/4 (Vlasov; conferido contra cascas no OpenSees, ADR 0054).
+        // λ = √(G·J/(E·C_w)) e W_n = h_o·b_f/4 (Vlasov; conferido contra cascas no OpenSees, ADR 0054). No U, W_n é o maior entre
+        // a ponta da mesa, h_o·(b − e)/2, e o canto com a alma, h_o·e/2 (Seaburg e Carter, AISC Design Guide 9, apêndice C).
         var tmaxBy = new Dictionary<string, double>();
         foreach (var (c, f) in all)
             tmaxBy[c] = Math.Max(tmaxBy.GetValueOrDefault(c), Math.Abs(f.T));
         // IPN pela espessura média da mesa, como nas tabelas dos fabricantes.
-        var flanges = profile.Section switch { CatalogI wi => (wi.D, wi.Tf, wi.Bf), TaperedISection ti => (ti.D, ti.Tf, ti.Bf), _ => default((double D, double Tf, double Bf)?) };
-        double warping(string c) => !composite && flanges is var (wd, wtf, wbf) && p.Cw is > 0 and var cw
-            ? tmaxBy[c] * ((wd - wtf) * wbf / 4) / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
+        double? normalized = profile.Section switch
+        {
+            CatalogI wi => (wi.D - wi.Tf) * wi.Bf / 4,
+            TaperedISection ti => (ti.D - ti.Tf) * ti.Bf / 4,
+            TaperedChannelSection u when u.Bf - u.Tw / 2 is var ub && u.D - u.Tf is var uh => uh / 2 * (3 * ub * ub * u.Tf / (6 * ub * u.Tf + uh * u.Tw) is var ue ? Math.Max(ub - ue, ue) : 0),
+            _ => null,
+        };
+        double warping(string c) => !composite && normalized is { } wn && p.Cw is > 0 and var cw
+            ? tmaxBy[c] * wn / (Math.Sqrt(steel.G * p.J / (steel.E * cw)) * cw)
             : 0;
         // A trilha é montada só para a pior seção.
         (double Sigma, double Tau) StressesAt((string C, SectionForces F) t) =>
@@ -534,9 +542,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             + (sw > 0 ? $", com σ_w ≤ T_máx·W_n/(λ·C_w) = {sw / 1000:0.#} MPa do empenamento (limite superior)." : ".");
         return With("nbr8800.torcao", "Torção (tensões)", worst.At, worst.Step, sw > 0
             ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_EMPENAMENTO_LIMITE",
-                "Torção do I: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
+                "Torção do I ou do U: τ de Saint-Venant e σ_w do empenamento por um limite superior (T_máx/λ), que sobra com torque distribuído; se reprovar, calcule o empenamento por Vlasov com o carregamento real.", Nbr8800.Ref("5.5.2.3"))
             // T, cantoneira (simples ou em par) e chapa têm C_w desprezível (as paredes de cada peça se cruzam num ponto): Saint-Venant basta. Nas demais
-            // (U, I monossimétrico, compostas) o empenamento conta e fica por verificar: pendência, não "atende".
+            // (compostas) o empenamento conta e fica por verificar: pendência, não "atende".
             : profile.Section is CatalogTee or AngleSection || !composite && profile.Section is RectangleSection
                 ? new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_SEM_EMPENAMENTO",
                     "Torção por Saint-Venant: neste perfil (T, cantoneira ou chapa) as paredes se cruzam num ponto e o empenamento é desprezível.", Nbr8800.Ref("5.5.2.3"))
@@ -1909,16 +1917,28 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             if (worst.D is not { } d)
                 return null;
             // A análise já usa I_ef na viga mista: volta à flecha do perfil sozinho antes de passar para I_ef,ℓ.
-            if (scaled)
-                d *= forces.CompositeStiffness(m.Id);
-            var steelOnly = d;
-            d *= scaled ? mixed?.Factor ?? 1 : 1;
             var composite = scaled ? mixed : null;
+            var ratio = scaled ? forces.CompositeStiffness(m.Id) : 1;
+            // A laje só enrijece a vertical: a horizontal (vento na viga de fachada) fica com o I_y do perfil.
+            var side = 0.0;
+            if (scaled && !split && Math.Abs(ratio * (composite?.Factor ?? 1) - 1) > 1e-9)
+            {
+                (string Name, double Z, double Y) Parted(string c) => forces.DeflectionLocal(m.Id, c) is { } l ? (c, Math.Abs(l.Z), Math.Abs(l.Y)) : (c, Math.Abs(read(c) ?? 0), 0);
+                var k = ratio * (composite?.Factor ?? 1);
+                var parted = service.Select(Parted).MaxBy(t => double.Hypot(t.Z * k, t.Y));
+                if (parted.Y > 1e-5)
+                    (worst.Name, d, side) = parted;
+            }
+
+            d *= ratio;
+            var steelOnly = d;
+            d = double.Hypot(d * (composite?.Factor ?? 1), side);
             var trail = new CalcStep
             {
                 Id = id,
                 Title = title,
-                Formula = composite is null ? $"{symbol} ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : $"{symbol} = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
+                Formula = composite is null ? $"{symbol} ≤ δ_lim, δ_lim = min(L/n; δ_abs)"
+                    : side > 0 ? $"{symbol} = √((δ_a·I_a/I_ef,ℓ)² + δ_h²) ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : $"{symbol} = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
                 Symbols = new[]
                 {
                     new TrailSymbol(symbol, Math.Abs(d), "m", (composite is null ? meaning : "flecha da viga mista") + where),
@@ -1926,7 +1946,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
                 }.Concat(composite is { } x
                     ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha com o perfil sozinho (a do modelo, vezes o I_ef/I_a usado na análise)"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
-                    : []).ToArray(),
+                    : []).Concat(side > 0 ? [new TrailSymbol("δ_h", side, "m", "flecha horizontal, só com o perfil")] : []).ToArray(),
                 Value = Math.Abs(d),
                 Unit = "m",
                 Norm = reference,
@@ -1948,6 +1968,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// Fadiga do metal-base (Anexo H) com a categoria, os ciclos e os grupos de cargas alternativas do critério. Os casos
     /// de cada grupo (posições da ponte) entram com ψ_1 = 1 (H.6.1), um de cada vez: a faixa num canto da seção é o maior
     /// σ menos o menor entre os casos e o estado sem eles (zero), com σ = N/A ± M_x/W_x ± M_y/W_y (H.7.3), amostrada em L/20.
+    /// A tensão máxima, com os casos permanentes somados ao alternativo, não passa de 0,66·f_y (H.6.2).
     /// Nula sem as chaves ou sem os esforços dos casos.
     /// </summary>
     private static MemberCheck? Fatigue(StructuralModel model, Member m, IDesignForces forces, double length)
@@ -1968,13 +1989,16 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             || profile.Properties is not { Area: > 0, Wx: > 0, Wy: > 0 } p)
             return null;
         var lying = m.Section.AxisOnLocalY == SectionAxis.Y;
+        var permanent = model.LoadCases.Where(l => l.Nature == LoadNature.Permanent && !cases.Contains(l.Name)).Select(l => l.Name).ToList();
         var (worst, at, x0) = (0.0, string.Empty, 0.0);
+        var (peak, peakAt, xp) = (0.0, string.Empty, 0.0);
         for (var i = 0; i <= 20; i++)
         {
             var x = length * i / 20;
             var states = cases.Select(n => (Name: n, F: forces.CaseForcesAt(m.Id, n, x))).Where(t => t.F is not null).ToList();
             if (states.Count == 0)
                 continue;
+            var dead = permanent.Select(n => forces.CaseForcesAt(m.Id, n, x)).OfType<SectionForces>().ToList();
             foreach (var (sx, sy) in new[] { (1, 1), (1, -1), (-1, 1), (-1, -1) })
             {
                 double Sigma(SectionForces f) => f.N / p.Area + sx * (lying ? f.Mz : f.My) / p.Wx + sy * (lying ? f.My : f.Mz) / p.Wy;
@@ -1983,13 +2007,18 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 var range = Math.Max(0, hi.S) - Math.Min(0, sigmas.Min(t => t.S));
                 if (range > worst)
                     (worst, at, x0) = (range, hi.Name, x);
+                var g = dead.Sum(Sigma);
+                var top = sigmas.Append((Name: string.Empty, S: 0.0)).MaxBy(t => Math.Abs(g + t.S));
+                if (Math.Abs(g + top.S) > peak)
+                    (peak, peakAt, xp) = (Math.Abs(g + top.S), top.Name, x);
             }
         }
 
         if (at.Length == 0)
             return null;
-        var step = Nbr8800Fatigue.Check(worst, c, cycles, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus));
-        step.Comment = $"Faixa no canto mais solicitado da seção, entre {cases.Count} casos alternativos ({string.Join(", ", names)}) e o estado sem eles; ψ_1 = 1 (H.6.1).";
+        var step = Nbr8800Fatigue.Check(worst, c, cycles, new CodeSteel(grade.Fy, grade.Fu, grade.ElasticModulus, grade.ShearModulus), peak);
+        step.Comment = $"Faixa no canto mais solicitado da seção, entre {cases.Count} casos alternativos ({string.Join(", ", names)}) e o estado sem eles; ψ_1 = 1 (H.6.1). "
+            + string.Create(CultureInfo.GetCultureInfo("pt-BR"), $"Tensão máxima com as ações permanentes: {peak / 1000:0.0} MPa em x = {xp:0.00} m{(peakAt.Length > 0 ? $" ({peakAt})" : "")}, de {0.66 * grade.Fy / 1000:0.0} MPa (0,66·f_y, H.6.2).");
         return new MemberCheck("nbr8800.fadiga", step.Title, step.Norm!, at, x0, step.Verdict!.Utilization, step);
     }
 

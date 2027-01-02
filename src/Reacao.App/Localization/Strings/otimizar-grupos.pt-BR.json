@@ -33,5 +33,5 @@
   "optgroups.secondOrder": "Com 2ª ordem (P-Delta)",
   "optgroups.secondOrder.tip": "Cada análise da troca é feita pela P-Delta, e o perfil mais leve é escolhido já com os efeitos de 2ª ordem. É mais lento.",
   "optgroups.connectionsLost": "As ligações {0} atendiam e deixam de atender com os perfis novos (a troca olha só as barras): depois de aceitar, calcule e use Ligações > Refazer pendentes, que troca só essas, no mesmo encontro e com o mesmo número.",
-  "optgroups.jointGroups": "Os grupos {0} ficaram mais pesados do que as barras pediam, para os nós soldados de tubo continuarem atendendo."
+  "optgroups.jointGroups": "Os grupos {0} ficaram mais pesados do que as barras pediam, para as ligações continuarem atendendo (nó soldado de tubo ou viga com diagonal presa nela)."
 }

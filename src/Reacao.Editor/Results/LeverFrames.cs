@@ -32,6 +32,7 @@ internal sealed class LeverFrames
 
     private LeverFrames(ResultSet set)
     {
+        _model = set.Model;
         if (set.Model is not { } model || !model.Foundations.Any(f => f is { Kind: FoundationKind.EdgeFooting, LeverBeam: not null }))
             return;
         // Com a rigidez reduzida de 15.7.3 nas vigas do modelo, a alavanca leva a mesma redução.
@@ -85,14 +86,14 @@ internal sealed class LeverFrames
     {
         if (_levers.FindIndex(l => l.Footing.Id == foundation) is not (>= 0 and var k) || _levers[k].Footing.LeverBeam is not { } beam)
             return null;
-        var copy = new LeverFrames([.. _levers], _units);
+        var copy = new LeverFrames([.. _levers], _units, _model);
         copy._levers[k] = _levers[k] with { Stiffness = _levers[k].Stiffness * Math.Pow(height / beam.Height, 3) };
         foreach (var s in set.States.Where(s => _shares.ContainsKey(s.Name) && s.Kind == ResultKind.Combination))
             copy._shares[s.Name] = copy.Solve(s.State!);
         return copy;
     }
 
-    private LeverFrames(List<Lever> levers, List<AnalysisResult?> units) => (_levers, _units) = (levers, units);
+    private LeverFrames(List<Lever> levers, List<AnalysisResult?> units, StructuralModel? model) => (_levers, _units, _model) = (levers, units, model);
 
     // Três equações por alavanca: giro e descida do pé do pilar de divisa e giro do pé do interno. Giros positivos no sentido de A; a viga
     // recebe N para baixo e −M na ponta do balanço e −M2 no pilar interno (vão v = ℓ − e).
@@ -162,16 +163,25 @@ internal sealed class LeverFrames
     {
         if (!_shares.TryGetValue(combination, out var shares))
             return f;
+        var ends = _ends.GetOrAdd(member, static (id, l) => l._model!.GetMember(id).Foundation is null ? [.. l._units.Select(u => u?.InternalForcesAt(id, 0))] : null, this);
+        var (n, vy, vz, t, my, mz) = (f.N, f.Vy, f.Vz, f.T, f.My, f.Mz);
         for (var i = 0; i < shares.Length; i++)
         {
-            if (_units[i]?.InternalForcesAt(member, x) is not { } u)
+            if ((ends is null ? _units[i]?.InternalForcesAt(member, x) : ends[i]) is not { } u)
                 continue;
+            // Com os esforços do começo, o momento da seção é o da cortante até ela.
+            var at = ends is null ? 0 : x;
             var m = shares[i];
-            f = f with { N = f.N + m * u.N, Vy = f.Vy + m * u.Vy, Vz = f.Vz + m * u.Vz, T = f.T + m * u.T, My = f.My + m * u.My, Mz = f.Mz + m * u.Mz };
+            (n, vy, vz, t, my, mz) = (n + m * u.N, vy + m * u.Vy, vz + m * u.Vz, t + m * u.T, my + m * (u.My + at * u.Vz), mz + m * (u.Mz + at * u.Vy));
         }
 
-        return f;
+        return f with { N = n, Vy = vy, Vz = vz, T = t, My = my, Mz = mz };
     }
+
+    // Os casos unitários não têm carga no vão e não mudam com a combinação: bastam os esforços do começo da barra, lidos uma vez.
+    // Nulo na barra sobre base elástica, que tem a reação do solo no vão.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, InternalForces?[]?> _ends = new();
+    private readonly StructuralModel? _model;
 
     /// <summary>O que a combinação descarrega na fundação do nó, com a parcela das vigas alavanca; o empuxo entre as duas bases fica na viga.</summary>
     /// <exception cref="KeyNotFoundException">O nó não tem apoio.</exception>

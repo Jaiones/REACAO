@@ -96,13 +96,16 @@ public static partial class GeneratorEdits
             }
 
             var (g, qk) = (d.NextLoadCaseKey, d.NextLoadCaseKey + 1);
+            // Com um caso de peso próprio já no projeto, o G fica só com o telhado (o peso das barras contava duas vezes).
+            var own = d.LoadCases.FirstOrDefault(c => c.IncludeSelfWeight);
             d = d with
             {
                 LoadCases = d.LoadCases
-                    .Add(new LoadCaseEntry(g, "G treliça espacial", true, 1.0, Roof(roof))
+                    .Add(new LoadCaseEntry(g, "G treliça espacial", own is null, 1.0, Roof(roof))
                     {
                         Nature = LoadNature.Permanent,
-                        Description = $"Peso próprio e telhado de {roof:0.##} kN/m² nos nós de cima.",
+                        Description = own is null ? $"Peso próprio e telhado de {roof:0.##} kN/m² nos nós de cima."
+                            : $"Telhado de {roof:0.##} kN/m² nos nós de cima (o peso próprio está em \"{own.Name}\").",
                     })
                     .Add(new LoadCaseEntry(qk, "Q cobertura", false, 1.0, Roof(live))
                     {

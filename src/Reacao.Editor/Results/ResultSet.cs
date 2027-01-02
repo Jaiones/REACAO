@@ -331,7 +331,9 @@ public static class AnalysisRunner
             return [];
         var loaded = cases.SelectMany(c => c.PanelLoads).Where(l => l.Value != 0).Select(l => l.Panel).ToHashSet();
         var chosen = model.Wind?.Panels?.ToHashSet();
-        return model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false && !loaded.Contains(p.Id)).Select(p => p.Id).ToList();
+        var picked = model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false).ToList();
+        var interior = Reacao.Codes.Wind.WindCaseGenerator.InteriorPanels(picked).Select(p => p.Id).ToHashSet();   // pisos internos: sem vento de propósito
+        return picked.Where(p => !loaded.Contains(p.Id) && !interior.Contains(p.Id)).Select(p => p.Id).ToList();
     }
 
     /// <summary>
@@ -705,7 +707,8 @@ public static class AnalysisRunner
         var nonlinear = new HashSet<LoadCase>(ReferenceEqualityComparer.Instance);
         // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
-        var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
+        var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both })
+            || model.Shells.Any(s => s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both);
         // Rigidez geométrica única: as combinações saem da soma dos casos e não guardam um resultado inteiro cada.
         var summable = pDelta && model.Analysis.PDelta.SingleGeometricStiffness && !oneWay && model.Solids.Count == 0 && !model.Analysis.ConstructionSequence;
         if ((oneWay || pDelta) && !summable && model.Combinations.Count > 0 &&
@@ -924,6 +927,7 @@ public static class AnalysisRunner
         if (twist < TwistLimit)
             messages.Add(TwistWarning(twist.Value));
         messages.AddRange(PulledSlabs(model, combined));
+        messages.AddRange(SlabsAtOnce(model));
         factors.Clear();
         if (!pDelta && SwayWarning(model, combined, sway is not null, cancel) is { } warning)
             messages.Add(warning);
@@ -1001,6 +1005,13 @@ public static class AnalysisRunner
         + " O γz e o B2 só olham as direções X e Y e não mostram isso. Calcule com P-Delta ou afaste do centro os pilares-parede, os núcleos e os contraventamentos"
         + " (critério do programa, com o limite do γz da NBR 6118:2023, 15.5.3).", []);
 
+    /// <summary>Laje contínua com a sobrecarga em todos os vãos ao mesmo tempo, acima do limite da dispensa (NBR 6118:2023, 14.6.6.3).</summary>
+    private static IEnumerable<ResultMessage> SlabsAtOnce(StructuralModel model) =>
+        Reacao.Codes.Concrete.LiveLoadArrangements.SlabsAtOnce(model).GroupBy(x => x.Inside).Select(g => new ResultMessage(MessageSeverity.Warning, "LAJE_SEM_ALTERNANCIA",
+            $"{(g.Count() == 1 ? "Laje contínua" : $"{g.Count()} lajes contínuas")} com sobrecarga acima de 5 kN/m² ou de metade da carga total, aplicada em todos os vãos ao mesmo tempo: o momento positivo do vão pode estar abaixo do real (NBR 6118:2023, 14.6.6.3). "
+            + (g.Key ? "Os vãos são de uma placa só, e os casos alternados não a dividem: lance uma placa por vão e gere as combinações de novo." : "Gere as combinações de novo: os casos da sobrecarga alternada saem com elas."),
+            [.. g.Select(x => new EntityRef(EntityKind.Plate, x.Plate.Id))]));
+
     /// <summary>
     /// Lajes de concreto armado puxadas no próprio plano além de fctd na combinação última: transferência entre paredes de
     /// contraventamento, laje que trabalha como viga deitada. A verificação das lajes só olha momentos e cortantes fora do
@@ -1036,7 +1047,7 @@ public static class AnalysisRunner
                     $"Laje {plate.Name ?? plate.Id.ToString(br)}: tração no próprio plano de até {worst.Force:0} kN/m na combinação \"{worst.Name}\", acima do que o concreto resiste sem fissurar. ")
                     + (plate.System is null or { Type: SlabType.Solid } or { Type: SlabType.Ribbed, TwoWay: true }
                         ? string.Create(br, $"As barras pedidas na verificação já levam essa tração ({worst.Force / 43.478:0.0} cm²/m nas duas faces juntas, N/fyd com CA-50): ancore e emende para ela junto das paredes e dos pilares que recebem a força.")
-                        : string.Create(br, $"A verificação deste tipo de laje só olha a flexão e a cortante: some à armadura, nas duas faces juntas, {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força.")),
+                        : string.Create(br, $"As barras das nervuras já levam a parte que segue a direção delas, mas a malha da capa é só a mínima: some a ela {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força.")),
                     [new EntityRef(EntityKind.Plate, plate.Id)]);
         }
     }

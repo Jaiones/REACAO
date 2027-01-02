@@ -212,11 +212,11 @@ public class ClassicTemplatesTests
     [Fact]
     public void Viga_baixa_demais_para_chapa_ou_cantoneiras_ganha_assento_no_gerador()
     {
-        // W 150 × 13,0 (Gerdau): d = 148 mm, t_f = 4,9 mm; a alma livre não cabe duas linhas de parafusos.
+        // I 101,60 × 11,46: na alma livre não cabem duas linhas de parafusos, nem a 50 mm.
         var model = new StructuralModel();
         var steel = SteelGrades.MR250.ToCoreMaterial();
         var column = new Section("CS 300 x 62", 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, "CS 300 x 62") };
-        var beam = new Section("W 150 x 13,0", 0.002, 1e-5, 1e-6, 1e-8) { Profile = new CatalogReference(ProfileCatalogs.Gerdau.Name, "W 150 x 13,0") };
+        var beam = ProfileCatalogs.FindAll("I 101,60 x 11,46").First().ToCoreSection();
         var n1 = model.AddNode(1, 0, 0, 3);
         model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), n1, column, steel));
         model.AddMember(new Member(7, n1, model.AddNode(11, 0, 0, 6), column, steel));
@@ -281,8 +281,8 @@ public class ClassicTemplatesTests
     public void Biblioteca_classica_na_mesa_do_pilar_continuo_tem_todos_os_tipos()
     {
         var model = ConnectionGeneratorTests.Model();
-        Assert.Equal(Enum.GetValues<ClassicKind>().Order(), ClassicTemplates.Options(model, 1, 1, 1, 2, SupportFace.ColumnFlange).Select(o => o.Kind).Order());
-        Assert.Equal(new[] { ClassicKind.Tee }, ClassicTemplates.Options(model, 1, 1, 1, 3, SupportFace.ColumnWeb).Select(o => o.Kind));
+        Assert.Equal(Enum.GetValues<ClassicKind>().Where(k => k != ClassicKind.WebContinuity).Order(), ClassicTemplates.Options(model, 1, 1, 1, 2, SupportFace.ColumnFlange).Select(o => o.Kind).Order());
+        Assert.Equal(new[] { ClassicKind.Tee, ClassicKind.WebContinuity }, ClassicTemplates.Options(model, 1, 1, 1, 3, SupportFace.ColumnWeb).Select(o => o.Kind));
     }
 
     [Theory]

@@ -230,6 +230,35 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.DoesNotContain(f.Results, r => r.BelowTable && r.Cp == r.Ce);
     }
 
+    /// <summary>
+    /// Tabela como piso, ligada por padrão: o pano 5 (cobertura a 0°, Ce −0,45) com −0,40 do falso fica com o Ce, a
+    /// descrição do caso diz o pano e a mensagem troca o aviso de carga menor. Desligada, os casos voltam ao túnel puro, e
+    /// um projeto com casos assim não religa a opção sozinho.
+    /// </summary>
+    [Fact]
+    public async Task Table_floor_is_on_by_default_and_names_the_panels()
+    {
+        _s.Vm.OpenFoamBridge = new FakeBridge { AllStable = true };
+        _s.Vm.Session.OpenJson(ShedWithWind());
+        _s.Vm.OpenOpenFoam();
+        var f = _s.Vm.OpenFoam!;
+        f.CaseFolder = _dir;
+        Assert.True(f.TableFloor);
+        await f.RunCommand.ExecuteAsync(null);
+        f.ApplyCommand.Execute(null);
+        Assert.Equal("", f.Error);
+        var at0 = _s.Vm.Session.Document.LoadCases.Single(c => c.WindOrigin is { Direction: 0 });
+        Assert.Matches(@"no lugar do túnel nos panos: (\d+, )*5[,.]", at0.Description);
+        Assert.Contains(f.Messages.Split(Environment.NewLine), m => m.StartsWith("CE_DA_TABELA: vento 0°, pano 5:", StringComparison.Ordinal));
+        Assert.True(f.TableFloor);
+
+        f.TableFloor = false;
+        f.ApplyCommand.Execute(null);
+        Assert.DoesNotContain(_s.Vm.Session.Document.LoadCases, c => c.Description.Contains("no lugar do túnel", StringComparison.Ordinal));
+        Assert.Contains(f.Messages.Split(Environment.NewLine), m => m.StartsWith("CARGA_MENOR_QUE_A_TABELA: vento 0°, pano 5:", StringComparison.Ordinal));
+        Assert.False(f.TableFloor);
+    }
+
     /// <summary>Só 0° foi ao túnel: 90° segue com os casos da tabela, em vez de o vento dessa direção sumir.</summary>
     [Fact]
     public async Task Directions_not_run_keep_the_table_cases()

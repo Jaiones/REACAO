@@ -23,16 +23,28 @@ public static class OpenFoamWindCases
     public static bool BelowTable(double cp, double ce) =>
         Math.Abs(cp) < Math.Abs(ce) - TableTolerance || (Math.Abs(ce) > TableTolerance && Math.Sign(cp) != Math.Sign(ce));
 
+    /// <summary>
+    /// Começo da frase que a descrição do caso leva quando algum pano ficou com o Ce da tabela (opção
+    /// <c>tableFloor</c>): "Ce da NBR 6123:2023 no lugar do túnel nos panos: 3, 5." O memorial lê por aqui.
+    /// </summary>
+    public const string TableFloorNote = "Ce da ";
+
+    /// <summary>Fim da frase de <see cref="TableFloorNote"/>, antes da lista de panos.</summary>
+    public const string TableFloorPanels = " no lugar do túnel nos panos: ";
+
     /// <summary>Uma direção rodada: o caso gerado, o resultado lido e onde ficou a pasta do caso.</summary>
     public sealed record Direction(OpenFoamCase Case, OpenFoamRun Run, string CaseDirectory);
 
     /// <summary>
     /// Monta os casos de cada direção e Cpi. Recusa direção com Cp instável (ADR 0230, decisão 10). Quando as tabelas
-    /// da norma cobrem a forma, avisa cada pano em que o OpenFOAM dá carga menor que a tabela (decisão 4).
+    /// da norma cobrem a forma, avisa cada pano em que o OpenFOAM dá carga menor que a tabela (decisão 4). Com
+    /// <paramref name="tableFloor"/>, cada caso usa em cada pano a maior carga entre o túnel e a tabela, |Cp − Cpi|
+    /// contra |Ce − Cpi| (pano solto: o líquido contra |Ce − Cpi|), e a descrição do caso lista os panos da tabela: o
+    /// RANS permanente dá menos sucção que a norma a jusante das quinas (docs/benchmarks.md, 02/01/2027).
     /// </summary>
     public static WindGeneration Generate(
         StructuralModel model, Nbr6123 code, OpenFoamInstallation installation, IReadOnlyList<Direction> directions,
-        IReadOnlyList<double> cpi, Func<Direction, IReadOnlyDictionary<int, double>?>? tableCe = null)
+        IReadOnlyList<double> cpi, Func<Direction, IReadOnlyDictionary<int, double>?>? tableCe = null, bool tableFloor = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(code);
@@ -58,16 +70,22 @@ public static class OpenFoamWindCases
             q = code.DynamicPressure(d.Case.Inlet.ReferenceSpeed);
             var cp = d.Run.Coefficients.ToDictionary(k => k.Panel, k => k.Cp);
             var table = (tableCe ?? (x => TableCe(model, code, x.Case.Direction, x.Case.Panels)))(d);
+            var adopted = new SortedSet<int>();
+            var usedCpi = new Dictionary<int, List<double>>();
             if (table is not null)
                 foreach (var (panel, net) in cp)
                 {
                     var value = AsTable(model, d.Case, panel, net);
-                    if (table.TryGetValue(panel, out var ce) && BelowTable(value, ce))
+                    if (!table.TryGetValue(panel, out var ce) || !BelowTable(value, ce)) continue;
+                    if (tableFloor)
+                        adopted.Add(panel);
+                    else
                         warnings.Add($"CARGA_MENOR_QUE_A_TABELA: vento {d.Case.Direction:0}°, pano {panel}: Cp = {value:0.00} contra Ce = {ce:0.00} da {code.Designation}:{code.Edition}.");
                 }
 
             foreach (var c in cpi)
             {
+                var fromTable = new List<int>();
                 var load = new LoadCase(string.Create(CultureInfo.InvariantCulture, $"Vento {d.Case.Direction:0}° Cpi {c:+0.0#;-0.0#;0} (OpenFOAM)"))
                 {
                     Nature = LoadNature.Wind,
@@ -78,20 +96,31 @@ public static class OpenFoamWindCases
                 foreach (var panel in panels)
                 {
                     var normal = PlaneGeometry.Normal(panel.Outline);
+                    var free = d.Case.FreePanels.Contains(panel.Id);
                     // Pano solto: Cp líquido (frente, do lado da normal do contorno, menos verso), positivo contra a normal; sem Cpi.
-                    if (d.Case.FreePanels.Contains(panel.Id))
+                    // Sinal da tabela para o contorno: o solto pelo AsTable, o fechado pela normal externa.
+                    var toOutline = free ? AsTable(model, d.Case, panel.Id, 1.0) : Math.Sign(Vector3.Dot(normal, Outward(panel, normal, center)));
+                    var tunnel = free ? AsTable(model, d.Case, panel.Id, cp[panel.Id]) : cp[panel.Id] - c;
+                    // Na convenção da tabela (positivo empurra para dentro): fica a maior carga em módulo.
+                    if (adopted.Contains(panel.Id) && table![panel.Id] - c is var norm && Math.Abs(norm) > Math.Abs(tunnel))
                     {
-                        load.Add(new PanelLoad(panel.Id, -q * cp[panel.Id], LoadDirection.LocalZ));
-                        continue;
+                        tunnel = norm;
+                        fromTable.Add(panel.Id);
+                        (usedCpi.TryGetValue(panel.Id, out var l) ? l : usedCpi[panel.Id] = []).Add(c);
                     }
 
-                    var outward = Outward(panel, normal, center);
-                    // Mesma convenção do 5.1c: q·(Cp − Cpi) positivo empurra para dentro, contra a normal externa.
-                    load.Add(new PanelLoad(panel.Id, -q * (cp[panel.Id] - c) * Math.Sign(Vector3.Dot(normal, outward)), LoadDirection.LocalZ));
+                    load.Add(new PanelLoad(panel.Id, -q * tunnel * toOutline, LoadDirection.LocalZ));
                 }
+
+                if (fromTable.Count > 0)
+                    load.Description += $" {TableFloorNote}{code.Designation}:{code.Edition}{TableFloorPanels}{string.Join(", ", fromTable)}.";
 
                 cases.Add(new WindCase(load, d.Case.Direction, c));
             }
+
+            foreach (var (panel, list) in usedCpi.OrderBy(u => u.Key))
+                warnings.Add($"CE_DA_TABELA: vento {d.Case.Direction:0}°, pano {panel}: Cp = {AsTable(model, d.Case, panel, cp[panel]):0.00} do túnel abaixo do Ce = {table![panel]:0.00} da {code.Designation}:{code.Edition}; " +
+                    string.Create(CultureInfo.InvariantCulture, $"o caso usa o Ce (Cpi {string.Join(", ", list.Select(x => x.ToString("+0.0#;-0.0#;0", CultureInfo.InvariantCulture)))})."));
         }
 
         return new WindGeneration(cases, q, warnings);

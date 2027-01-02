@@ -154,6 +154,15 @@ public static class ConnectionGenerator
                         [.. ConnectionSizing.PlateRungs.Select(r => (Func<GenericConnection>)(() => Make(r.Thickness, r.Diameter)))]);
             }
 
+            // Rígida na alma do pilar: chapas de continuidade entre as mesas dele. A viga que não serve (inclinada, mesa larga) segue.
+            if (rigid && face == SupportFace.ColumnWeb && ClassicTemplates.Options(model, id, node, support.Id, beam.Id, face).FirstOrDefault(o => o.Kind == ClassicKind.WebContinuity) is { } web)
+            {
+                return forces is null || ConnectionSizing.GoverningLoads(model, forces, web.Connection) is not { } webLoads
+                    ? web.Connection
+                    : Later(id, Group("continuidade", support, beam, face), web.Connection, webLoads, false,
+                        [.. ClassicTemplates.ContinuityRungs(beam).Select(r => (Func<GenericConnection>)(() => ClassicTemplates.WebContinuity(model, id, node, support.Id, beam.Id, r.Thickness, r.Diameter)))]);
+            }
+
             var fits = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).Select(o => o.Kind).ToHashSet();
             // Na alma do pilar, com viga rígida na mesa do mesmo nó, os enrijecedores dela passariam pela chapa de
             // extremidade rente (que também não engasta na alma): chapa de cisalhamento entre os enrijecedores.
@@ -179,9 +188,8 @@ public static class ConnectionGenerator
                         [.. new[] { 0.0095, 0.0125, 0.016, 0.019 }.Select(t => (Func<GenericConnection>)(() => ClassicTemplates.SeatedAngle(model, id, node, support.Id, beam.Id, t)))]);
             }
 
-            var shear = forces is null ? 0 : ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V;
-            shear *= forces is null ? 1 : MinimumForce.Scale(model, forces, beam, shear);
-            var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, shear);
+            var (shear, axial, _) = forces is null ? (0, 0, 1) : ConnectionChecks.ShearAndAxial(model, forces, candidates[0], beam);
+            var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, shear, axial);
             // Topo do pilar: a chapa de extremidade com a chapa de topo também pelos elementos finitos (a alavanca na mesa
             // da ponta do pilar tracionava os parafusos além da conta da norma, que só lê a cortante). Sobe na escada da
             // norma (chapa, depois diâmetro) e devolve o registro.
@@ -245,6 +253,11 @@ public static class ConnectionGenerator
             && new[] { a.SupportingMember, a.SupportedMember }.Order().SequenceEqual(new[] { b.SupportingMember, b.SupportedMember }.Order());
         braces = braces with { Connections = [.. braces.Connections.Where(c => !made.Connections.Any(m => Same(m, c)))] };
         braces = braces with { Groups = [.. braces.Groups.Select(g => (IReadOnlyList<int>)[.. g.Where(id => braces.Connections.Any(c => c.Id == id))]).Where(g => g.Count > 0)] };
+        if (forces is not null)
+        {
+            made = Carrying(model, forces, made, braces.Connections);
+        }
+
         // Chapa de apoio de terça que cruza a chapa de topo do pilar no beiral: sobe para cima dela.
         IReadOnlyList<SteelConnection> beams = [.. model.Connections, .. made.Connections];
         braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, beams) : c)] };
@@ -263,6 +276,37 @@ public static class ConnectionGenerator
         IReadOnlyList<SteelConnection> before = [.. made.Connections, .. braces.Connections, .. apexes.Connections];
         var stairs = Stairs(model, nodes, before, model.Connections.Concat(before).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
         return new GeneratedConnections([.. before, .. stairs.Connections], [.. made.Groups, .. braces.Groups, .. apexes.Groups, .. stairs.Groups]);
+    }
+
+    /// <summary>
+    /// A viga com a diagonal presa nela junto ao pilar passa a força das duas pela ligação dela: a que não atende com as duas
+    /// juntas é dimensionada de novo, e as iguais ficam com um detalhe só, separadas das vigas sem diagonal.
+    /// </summary>
+    /// <remarks>shortcut: só chapa de cisalhamento, cantoneiras e chapa de extremidade; a rígida ou soldada sai pela verificação se não atender.</remarks>
+    private static GeneratedConnections Carrying(StructuralModel model, IDesignForces forces, GeneratedConnections made, IReadOnlyList<SteelConnection> braces)
+    {
+        var full = model.WithConnections([.. model.Connections, .. made.Connections, .. braces]);
+        var resized = made.Connections.Where(c => c is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection && ConnectionForces.Carried(full, c).Count > 0)
+            .AsParallel().Where(c => ConnectionChecks.Alone(full, c, forces) is not { Problem: null, Trail.Verdict.Ok: true })
+            .Select(c =>
+            {
+                var beam = model.Members.First(m => m.Id == c.SupportedMember);
+                var (v, n, _) = ConnectionChecks.ShearAndAxial(full, forces, c is DoubleAngleConnection ? ConnectionDefaults.ShearPlate(model, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face) : c, beam);
+                // As cantoneiras não leem N: com a diagonal, a chapa de cisalhamento.
+                var kind = c is EndPlateConnection ? ConnectionKind.EndPlate : ConnectionKind.ShearPlate;
+                return ConnectionSizing.Size(full, [ConnectionSizing.Start(model, kind, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face)], v, n);
+            }).ToDictionary(c => c.Id);
+        if (resized.Count == 0)
+        {
+            return made;
+        }
+
+        string Section(int id) => model.Members.First(m => m.Id == id).Section.Name;
+        var list = made.Connections.Select(c => resized.GetValueOrDefault(c.Id, c)).ToList();
+        var groups = made.Groups.Select(g => (IReadOnlyList<int>)[.. g.Where(id => !resized.ContainsKey(id))]).Where(g => g.Count > 0)
+            .Concat(resized.Values.GroupBy(c => (Section(c.SupportingMember), Section(c.SupportedMember), c.Face, ConnectionChoices.Detail(c)))
+                .Select(g => (IReadOnlyList<int>)[.. g.Select(c => c.Id).Order()])).ToList();
+        return ConnectionGroups.Level(full, forces, new GeneratedConnections(list, groups), made.Connections.Select(c => c.Id).Where(id => !resized.ContainsKey(id)).ToHashSet());
     }
 
     /// <summary>
@@ -324,7 +368,7 @@ public static class ConnectionGenerator
                 .OrderBy(m => m.Id).ToList();
             // As duas já ligadas no nó (joelhos no topo do pilar do meio de duas naves): a junta entre elas cruzaria os joelhos.
             if (here.Count != 2 || !here.All(m => Classic(m) && Rigid(m, node.Id, preference.Rigid)) || here[0].Section.Name != here[1].Section.Name
-                || here.All(m => made.Any(c => c.Node == node.Id && c.SupportedMember == m.Id)))
+                || here.All(m => model.Connections.Concat(made).Any(c => c.Node == node.Id && c.SupportedMember == m.Id)))
             {
                 continue;
             }
@@ -401,9 +445,59 @@ public static class ConnectionGenerator
         }
     }
 
+    /// <summary>
+    /// Encontros de viga com o apoio em que a largura importa, também os que não cabem: viga entre as mesas do pilar
+    /// (<see cref="SupportFace.ColumnWeb"/>) e na alma da viga principal (<see cref="SupportFace.GirderWeb"/>).
+    /// </summary>
+    public static IReadOnlyList<(int Beam, int Support, SupportFace Face)> TightJunctions(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var found = new List<(int, int, SupportFace)>();
+        Generate(model.WithConnections([]), false, null, (_, _, support, beam, face, _) =>
+        {
+            if (face != SupportFace.ColumnFlange)
+                found.Add((beam.Id, support.Id, face));
+            return null;
+        }, anyWidth: true);
+        return found;
+    }
+
+    /// <summary>
+    /// As pontas de viga articulada, no nó de um pilar, em que a diagonal fica presa na viga e a ligação dela não atende com a
+    /// força das duas nem no degrau mais pesado: viga baixa demais para os parafusos que a diagonal pede. Nós de todas as
+    /// vigas de <paramref name="beams"/>, ou só os de <paramref name="at"/>.
+    /// </summary>
+    public static IReadOnlyList<(int Node, int Beam)> OverloadedByBraces(StructuralModel model, IDesignForces forces, IReadOnlySet<int> beams, IReadOnlySet<int>? at = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(forces);
+        ArgumentNullException.ThrowIfNull(beams);
+        var bare = model.WithConnections([]);
+        var ends = new List<SteelConnection>();
+        var braced = model.Members.Where(m => m.Design?.Role == MemberRole.Brace).SelectMany(m => new[] { m.Start.Id, m.End.Id })
+            .Where(n => at?.Contains(n) != false).ToHashSet();
+        Generate(bare, false, braced, (id, node, support, beam, face, _) =>
+        {
+            if (beams.Contains(beam.Id) && support.Design?.Role == MemberRole.Column && !Rigid(beam, node, choice: false))
+                ends.Add(ConnectionDefaults.ShearPlate(bare, ends.Count + 1, node, support.Id, beam.Id, face));
+            return null;
+        });
+        if (ends.Count == 0)
+        {
+            return [];
+        }
+
+        var full = model.WithConnections(Model.BracingTemplates.Generate(bare, new ConnectionPreference(), forces, nodes: ends.Select(c => c.Node).ToHashSet(), firstId: ends.Count + 1).Connections);
+        return [.. ends.AsParallel().AsOrdered().Where(c => ConnectionForces.Carried(full, c).Count > 0).Where(c =>
+        {
+            var (v, n, _) = ConnectionChecks.ShearAndAxial(full, forces, c, model.Members.First(m => m.Id == c.SupportedMember));
+            return ConnectionChecks.Alone(full, ConnectionSizing.Size(full, [c], v, n), forces) is not { Problem: null, Trail.Verdict.Ok: true };
+        }).Select(c => (c.Node, c.SupportedMember))];
+    }
+
     private static GeneratedConnections Generate(StructuralModel model, bool splices, IReadOnlySet<int>? nodes,
         Func<int, int, Member, Member, SupportFace, bool, SteelConnection?> choose, Func<List<SteelConnection>, List<SteelConnection>>? finish = null,
-        Action<UnresolvedJunction>? skipped = null)
+        Action<UnresolvedJunction>? skipped = null, bool anyWidth = false)
     {
         var next = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
         var existing = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
@@ -485,7 +579,7 @@ public static class ConnectionGenerator
                     }
                 }
 
-                if (support is null || !Classic(support) || !Fits(beam, support, face))
+                if (support is null || !Classic(support) || !anyWidth && !Fits(beam, support, face))
                 {
                     if (support is not null)
                         skipped?.Invoke(new(node.Id, beam.Id, !Classic(support) ? $"o apoio {support.Id} não é perfil I de catálogo" : $"a viga {beam.Section.Name} não cabe no apoio {support.Section.Name}"));
@@ -581,7 +675,7 @@ public static class ConnectionGenerator
     [
         nameof(ClassicTemplates.ExtendedEndPlate), nameof(ClassicTemplates.WeldedBeam), nameof(ClassicTemplates.MomentFlangePlates),
         nameof(ClassicTemplates.MomentFlangeTees), nameof(ClassicTemplates.HaunchedKnee), nameof(ClassicTemplates.ApexHaunch),
-        nameof(ClassicTemplates.MitredJoint), nameof(ClassicTemplates.MomentBeamToBeam), nameof(ClassicTemplates.EndPlateSplice),
+        nameof(ClassicTemplates.MitredJoint), nameof(ClassicTemplates.MomentBeamToBeam), nameof(ClassicTemplates.EndPlateSplice), nameof(ClassicTemplates.WebContinuity),
     ];
 
     /// <summary>
@@ -684,6 +778,30 @@ public static class ConnectionGenerator
     }
 
     /// <summary>
+    /// O assento de <paramref name="beam"/> no consolo <paramref name="bracket"/>, se for esse o encontro (<see cref="Seat"/>);
+    /// nulo se não for. Os enrijecedores do consolo vão com a primeira viga do nó, ou com nenhuma se um assento do modelo já os tem.
+    /// </summary>
+    internal static GenericConnection? RunwaySeat(StructuralModel model, int id, int node, int bracket, int beam)
+    {
+        var here = model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && Framing(m)).OrderBy(m => m.Id).ToList();
+        // Pilar pela direção, como no gerador: o modelo pode vir sem função nas barras.
+        if (here.Any(m => Math.Abs(Direction(m, node).Z) >= Math.Cos(25 * Math.PI / 180)))
+        {
+            return null;
+        }
+
+        var seated = here.Where(m => Seat(m, here, node)?.Id == bracket).Select(m => m.Id).ToList();
+        if (!seated.Contains(beam))
+        {
+            return null;
+        }
+
+        var made = model.Connections.OfType<GenericConnection>().Where(c => c.Node == node && c.Id != id && c.SupportedMember != beam && c.SupportingMember == bracket && c.Template == nameof(Model.ClassicTemplates.RunwaySeat)).ToList();
+        var first = seated.First(m => m == beam || !made.Any(c => c.SupportedMember == m)) == beam;
+        return Model.ClassicTemplates.RunwaySeat(model, id, node, bracket, beam, stiffener: first && !made.Any(c => c.Operations.OfType<StiffenerOperation>().Any()));
+    }
+
+    /// <summary>
     /// No cruzamento de duas linhas de vigas, a linha <paramref name="mine"/> é a principal (passa e apoia a outra): a de
     /// pontas contínuas no nó, depois a mais alta, depois a de menor número.
     /// </summary>
@@ -708,10 +826,18 @@ public static class ConnectionGenerator
     private static bool Fits(Member beam, Member support, SupportFace face)
     {
         double D(Member m, string n) => ConnectionChecks.Dimension(m, n)!.Value;
+        return Fits(n => D(beam, n), n => D(support, n), face);
+    }
+
+    /// <summary>A viga passa entre as mesas do pilar, ou não é mais alta que a viga que a apoia; medidas do perfil I pelo nome (d, bf, tf).</summary>
+    public static bool Fits(Func<string, double> beam, Func<string, double> support, SupportFace face)
+    {
+        ArgumentNullException.ThrowIfNull(beam);
+        ArgumentNullException.ThrowIfNull(support);
         return face switch
         {
-            SupportFace.ColumnWeb => D(beam, "bf") <= D(support, "d") - 2 * D(support, "tf"),
-            SupportFace.GirderWeb => D(beam, "d") <= D(support, "d"),
+            SupportFace.ColumnWeb => beam("bf") <= support("d") - 2 * support("tf"),
+            SupportFace.GirderWeb => beam("d") <= support("d"),
             _ => true,
         };
     }

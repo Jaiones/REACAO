@@ -1,0 +1,1 @@
+- [x] Radier desenhado na tela: laje maciça sobre solo elástico que só empurra, com tensão no solo contra a admissível e 2/3 da base em contato (NBR 6122:2019, 7.6.2), no cálculo, na tela, no memorial e nos arquivos (formato 71, ADR 0292).

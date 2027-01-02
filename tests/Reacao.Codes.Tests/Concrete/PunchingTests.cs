@@ -240,6 +240,26 @@ public class PunchingTests
         Assert.True(r.AswRequired > Punching.Interior(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 600, C30).AswRequired);
     }
 
+    /// <summary>
+    /// Pilar de borda 40 × 40, d = 15 cm, com a abertura do exemplo de cima à frente da face interna: o lado reto de C' perde os mesmos
+    /// 0,20 m (19.5.2.6). u* = 2·0,20 + 0,40 + π·0,30 = 1,742 m; sem momento, τSd = FSd/((u* − 0,20)·d).
+    /// </summary>
+    [Fact]
+    public void OpeningBesideAnEdgeOrCornerColumnShortensItsContour()
+    {
+        var hole = new SlabOpening(0.50, -0.10, 0.70, 0.10);
+        var (plain, cut) = (Punching.Edge(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 300, C30), Punching.Edge(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 300, C30, openings: [hole]));
+        var u = Punching.EdgeGeometry(0.40, 0.40, 0.15).UReduced;
+        Assert.Equal(300 / 0.15 * (1 / (u - 0.20) - 1 / u), cut.TauSdC1 - plain.TauSdC1, 1);
+        Assert.Equal(plain.TauSdC, cut.TauSdC, 9); // longe da face, o contorno C não muda
+
+        var (corner, beside) = (Punching.Corner(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 200, C30), Punching.Corner(0.40, 0.40, 0.15, 0.15, 0.01, 0.01, 200, C30,
+            openings: [new SlabOpening(0.20, -0.20, 0.60, 0.20)]));
+        // Encostada na face: também o contorno C perde o lado inteiro do pilar (0,40 de 0,80 m).
+        Assert.True(beside.TauSdC1 > corner.TauSdC1);
+        Assert.Equal(200 / 0.15 * (1 / 0.40 - 1 / 0.80), beside.TauSdC - corner.TauSdC, 1);
+    }
+
     [Fact]
     public void InclinedTendonsCrossingTheContourTakeOffTheirVerticalComponent()
     {

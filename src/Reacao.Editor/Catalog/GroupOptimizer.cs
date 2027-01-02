@@ -241,6 +241,19 @@ public static class GroupOptimizer
         var frame = work.Select(w => w.Group.Members.All(id => document.Members[id] is { RollAngle: 0 } m && (m.Design?.Role == MemberRole.Column
             || m.Design?.Role == MemberRole.Beam && m.ConnectionAtStart.My != 0 && m.ConnectionAtEnd.My != 0))).ToArray();
         var minInertia = new double[work.Count];
+        // Viga que não passa entre as mesas do pilar, ou mais alta que a viga que a apoia, fica sem ligação: os encontros dizem
+        // que perfis cabem juntos (num prédio de 6 pavimentos, 120 ligações ficavam sem modelo pronto).
+        var tight = ConnectionGenerator.TightJunctions(ModelBridge.ToModel(document)).Select(j => (Beam: Index(j.Beam), Support: Index(j.Support), j.Face))
+            .Where(j => j.Beam >= 0 && j.Support >= 0 && j.Beam != j.Support).Distinct().ToList();
+        int Index(int member) => work.FindIndex(w => w.Group.Members.Contains(member));
+        static double Size(CatalogProfile p, string name) => p.Dimensions.TryGetValue(name, out var v) ? v : double.NaN;
+        // Medida ausente (perfil que não é I) não recusa nada.
+        static bool Room(CatalogProfile beam, CatalogProfile support, SupportFace face) =>
+            new[] { Size(beam, "d"), Size(beam, "bf"), Size(support, "d"), Size(support, "tf") }.Any(double.IsNaN)
+            || ConnectionGenerator.Fits(n => Size(beam, n), n => Size(support, n), face);
+        // Quem se ajusta é a viga (uma alma mais estreita custa pouco); o pilar só cresce pela viga que não achou perfil que caiba.
+        var stuck = new bool[work.Count];
+        bool Beside(CatalogProfile p, int i, CatalogProfile[] others) => tight.All(j => j.Beam == i ? Room(p, others[j.Support], j.Face) : j.Support != i || !stuck[j.Beam] || Room(others[j.Beam], p, j.Face));
         // Piso de massa por grupo vindo dos nós soldados de tubo: o banzo não afina além da parede que o nó pede.
         var tubes = work.Any(w => w.Before.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube);
         Dictionary<int, TubeJointResult>? passingJoints = null;
@@ -271,7 +284,7 @@ public static class GroupOptimizer
             lastForces = forces;
             // Nós soldados de tubo que atendem com os perfis de antes: a troca não pode fazê-los reprovar.
             passingJoints ??= tubes ? TubeJoints.Check(model, forces, remedies: false).Where(j => j.Calculated <= 1).GroupBy(j => j.Node).ToDictionary(g => g.Key, g => g.First()) : [];
-            var next = new CatalogProfile[work.Count];
+            var next = chosen.ToArray();
             for (var i = 0; i < work.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -285,9 +298,12 @@ public static class GroupOptimizer
                 ok[i] = false;
                 // Do mais leve ao mais pesado, em lotes paralelos; vale o mais leve do primeiro lote com algum que atende.
                 var batch = Math.Max(4, 2 * Environment.ProcessorCount);
-                for (var k = 0; k < profiles.Count && !ok[i]; k += batch)
+                // Primeiro os que cabem nos encontros com os outros grupos; sem nenhum, todos.
+                var fitting = profiles.Where(p => Beside(p, i, next)).ToList();
+                var pool = fitting.Count < profiles.Count ? [.. fitting, .. profiles.Except(fitting)] : profiles;
+                for (var k = 0; k < pool.Count && !ok[i]; k += batch)
                 {
-                    var tried = profiles.Skip(k).Take(batch).Where(p => !rejected[i].Contains(p.Designation) && demand.Fits(p, axis, like) && !(Outer(p) > cap + 1e-6)
+                    var tried = pool.Skip(k).Take(batch).Where(p => !rejected[i].Contains(p.Designation) && demand.Fits(p, axis, like) && !(Outer(p) > cap + 1e-6)
                             && !(Outer(p) < minOuter[i] - 1e-6) && InJointDomain(p, truss) && Web(p) >= web - 1e-9 && Make(p, axis, like) is { } t && t.InertiaY >= minInertia[i] * (1 - 1e-9))
                         .AsParallel().AsOrdered().WithCancellation(cancellationToken)
                         .Select(p => (p, Results: Screened(current, group.Members, p, axis, forces, designer, leads, i, cancellationToken)))
@@ -298,6 +314,8 @@ public static class GroupOptimizer
                     if (found.p is not null)
                         (next[i], ok[i], utilization[i]) = (found.p, true, found.Results.Max(r => r.Utilization));
                 }
+
+                stuck[i] |= analyses > 1 && ok[i] && tight.Any(j => j.Beam == i && !Room(next[i], next[j.Support], j.Face));
 
                 // Diagonal sem perfil por causa da largura do banzo: o banzo passa a ter pelo menos a largura da que atende.
                 if (!ok[i] && cap is not null && truss)
@@ -346,6 +364,38 @@ public static class GroupOptimizer
 
         var jointGroups = passingJoints is { Count: > 0 } && lastForces is not null
             ? KeepJoints(document, work, chosen, ok, utilization, passingJoints, lastForces, designer, leads, cancellationToken) : [];
+        // Viga com a diagonal presa nela junto ao pilar: a ligação dela passa a força das duas, e a viga baixa não tem alma
+        // para os parafusos. Sobe até o mais leve em que a ligação atende; sem nenhum, fica a da troca, e a verificação mostra.
+        // shortcut: esforços da última análise, como nos nós de tubo; a análise abaixo confirma.
+        for (var i = 0; i < work.Count && lastForces is not null; i++)
+        {
+            if (!ok[i] || document.Members[work[i].Group.Members[0]].Design?.Role != MemberRole.Beam)
+                continue;
+            var beams = work[i].Group.Members.ToHashSet();
+            IReadOnlyList<(int Node, int Beam)> Overloaded(CatalogProfile p, IReadOnlySet<int>? at = null)
+            {
+                var trial = chosen.ToArray();
+                trial[i] = p;
+                return ConnectionGenerator.OverloadedByBraces(ModelBridge.ToModel(ApplyAll(document, work, trial)), lastForces!, beams, at);
+            }
+
+            if (Overloaded(chosen[i]) is not { Count: > 0 } over)
+                continue;
+            var at = over.Select(x => x.Node).ToHashSet();
+            foreach (var p in work[i].Profiles.Where(p => p.MassPerMeter > chosen[i].MassPerMeter && Beside(p, i, chosen)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Overloaded(p, at).Count > 0)
+                    continue;
+                var results = Screened(ApplyAll(document, work, chosen), work[i].Group.Members, p, work[i].Axis, lastForces, designer, leads, i, cancellationToken);
+                if (results.Count != work[i].Group.Members.Count || !results.All(Passes))
+                    continue;
+                (chosen[i], utilization[i]) = (p, results.Max(r => r.Utilization));
+                jointGroups.Add(i);
+                break;
+            }
+        }
+
         current = ApplyAll(document, work, chosen);
         // Os grupos que subiram pelos nós mudam a rigidez: a última análise já não vale para os outros (na Warren o banzo ia de
         // 96 % a 109 % na P-Delta refeita). Calcula de novo e sobe o grupo que deixar de atender, até a análise confirmar.
@@ -376,7 +426,7 @@ public static class GroupOptimizer
                     continue;
                 }
 
-                var up = work[i].Profiles.Where(p => p.MassPerMeter > chosen[i].MassPerMeter)
+                var up = work[i].Profiles.Where(p => p.MassPerMeter > chosen[i].MassPerMeter).OrderBy(p => Beside(p, i, chosen) ? 0 : 1)
                     .Select(p => (p, R: Trial(current, work[i].Group.Members, p, work[i].Axis, forces, designer, cancellationToken)))
                     .FirstOrDefault(t => t.R.All(Passes));
                 if (up.p is null)
@@ -500,7 +550,7 @@ public static class GroupOptimizer
 
     /// <summary>
     /// Maior razão entre o deslocamento horizontal do topo de cada pilar (peça ou barra sozinha) em relação à base e o
-    /// limite H/n, nas combinações de serviço (ABNT NBR 8800:2024, Tabela B.1: H/300 no topo dos pilares de galpão).
+    /// limite H/n, nas combinações de serviço (ABNT NBR 8800:2024, Tabela B.1: H/300 no topo dos pilares de galpão, H/500 no nível da viga de rolamento).
     /// </summary>
     private static double? Drift(StructuralModel model, IDesignForces forces, double n, IReadOnlySet<string>? only)
     {
@@ -509,6 +559,7 @@ public static class GroupOptimizer
         var columns = model.Members.Where(m => m.Design?.Role == MemberRole.Column && m.RollAngle == 0).ToList();
         var chains = columns.Select(m => model.PieceOf(m.Id) is { } piece ? piece.Members : (IReadOnlyList<int>)[m.Id]).DistinctBy(c => string.Join(",", c.Order()));
         var byId = columns.ToDictionary(m => m.Id);
+        var cranes = ColumnDrift.CraneLevels(model);
         double? worst = null;
         foreach (var chain in chains)
         {
@@ -521,8 +572,10 @@ public static class GroupOptimizer
             if (h <= 0)
                 continue;
             foreach (var c in result.Combinations.Where(c => !c.Ultimate && (only is null || only.Contains(c.Name))))
-                if (result.NodeDisplacement(top.Id, c.Name) is { } ut && result.NodeDisplacement(bottom.Id, c.Name) is { } ub)
-                    worst = Math.Max(worst ?? 0, Math.Sqrt(Math.Pow(ut.X - ub.X, 2) + Math.Pow(ut.Y - ub.Y, 2)) / (h / n));
+                foreach (var (node, limit) in nodes.DistinctBy(x => x.Id).Where(x => x.Z > bottom.Z && cranes.ContainsKey(x.Id))
+                    .Select(x => (x, Math.Min((x.Z - bottom.Z) / ColumnDrift.CraneRatio, ColumnDrift.CraneCap(cranes[x.Id])))).Prepend((top, h / n)))
+                    if (result.NodeDisplacement(node.Id, c.Name) is { } ut && result.NodeDisplacement(bottom.Id, c.Name) is { } ub)
+                        worst = Math.Max(worst ?? 0, Math.Sqrt(Math.Pow(ut.X - ub.X, 2) + Math.Pow(ut.Y - ub.Y, 2)) / limit);
         }
 
         return worst;

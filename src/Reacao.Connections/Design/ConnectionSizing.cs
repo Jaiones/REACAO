@@ -27,8 +27,8 @@ public static class ConnectionSizing
             _ => ConnectionDefaults.ShearPlate(model, id, node, supportingMember, supportedMember, face),
         };
 
-    /// <summary>A primeira ligação da escada que passa na cortante (kN), na ordem dos tipos dados.</summary>
-    public static SteelConnection Size(StructuralModel model, IReadOnlyList<SteelConnection> kinds, double shear)
+    /// <summary>A primeira ligação da escada que passa na cortante e na normal (kN; a normal só a chapa de cisalhamento lê), na ordem dos tipos dados.</summary>
+    public static SteelConnection Size(StructuralModel model, IReadOnlyList<SteelConnection> kinds, double shear, double axial = 0)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(kinds);
@@ -36,7 +36,7 @@ public static class ConnectionSizing
         var lowest = double.MaxValue;
         foreach (var c in kinds.SelectMany(Ladder))
         {
-            var (trail, _) = ConnectionChecks.Check(model, c, shear);
+            var (trail, _) = ConnectionChecks.Check(model, c, shear, axial);
             if (trail?.Verdict is not { } verdict)
             {
                 continue;
@@ -57,7 +57,7 @@ public static class ConnectionSizing
         // cantoneira couber na alma (até 0,8 da altura livre entre as mesas).
         if (best is not null && kinds.Count > 0 && Taller(model, best) is { } taller)
         {
-            return Size(model, [taller], shear) is var t && ConnectionChecks.Check(model, t, shear).Trail?.Verdict is { } v && v.Utilization < lowest ? t : best;
+            return Size(model, [taller], shear, axial) is var t && ConnectionChecks.Check(model, t, shear, axial).Trail?.Verdict is { } v && v.Utilization < lowest ? t : best;
         }
 
         return best ?? kinds[0];
@@ -72,13 +72,16 @@ public static class ConnectionSizing
             return null;
         }
 
-        bool Fits(BoltGroup g) => g.Rows * g.Pitch + 2 * g.EdgeDistance <= 0.8 * (d - 2 * tf) + 1e-9;
+        // Não cabendo com o passo de partida (70 mm), a 60 mm: 3·d_b até o parafuso de 20 mm e 2,7·d_b até o de 22 mm.
+        BoltGroup? More(BoltGroup g) => new[] { g.Pitch, 0.060 }.Where(p => p <= g.Pitch && g.Rows * p + 2 * g.EdgeDistance <= 0.8 * (d - 2 * tf) + 1e-9)
+            .Select(p => g with { Rows = g.Rows + 1, Pitch = p }).FirstOrDefault();
+        static double Height(BoltGroup g) => (g.Rows - 1) * g.Pitch + 2 * g.EdgeDistance;
         return c switch
         {
-            ShearPlateConnection p when Fits(p.Bolts) => new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
-                p.Plate with { Height = p.Plate.Height + p.Bolts.Pitch }, p.Bolts with { Rows = p.Bolts.Rows + 1 }, p.Weld with { Length = p.Weld.Length + p.Bolts.Pitch }),
-            DoubleAngleConnection a when Fits(a.BeamBolts) => new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
-                a.Angles with { Length = a.Angles.Length + a.BeamBolts.Pitch }, a.BeamBolts with { Rows = a.BeamBolts.Rows + 1 }, a.SupportBolts with { Rows = a.SupportBolts.Rows + 1 }),
+            ShearPlateConnection p when More(p.Bolts) is { } g => new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                p.Plate with { Height = Height(g) }, g, p.Weld with { Length = Height(g) }),
+            DoubleAngleConnection a when More(a.BeamBolts) is { } g => new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
+                a.Angles with { Length = Height(g) }, g, a.SupportBolts with { Rows = g.Rows, Pitch = g.Pitch }),
             _ => null,
         };
     }
@@ -216,13 +219,14 @@ public static class ConnectionSizing
     /// (<see cref="EndPlateMomentDesign.Governing"/>); zero no modelo pronto que não se mede por ele.
     /// </summary>
     public static double NormUtilization(StructuralModel model, Codes.Design.IDesignForces forces, GenericConnection g) =>
-        EndPlateMomentDesign.Governing(model, forces, g) is { } step
+        WebContinuityDesign.Need(model, forces, g) is { } need ? (need.Reserved + need.Own) / need.Thickness
+        : EndPlateMomentDesign.Governing(model, forces, g) is { } step
             ? step.All().Select(s => s.Verdict).OfType<Codes.Trail.TrailVerdict>().Select(v => v.Ok ? Math.Min(v.Utilization, 1) : Math.Max(v.Utilization, 1 + 1e-9)).DefaultIfEmpty(0).Max()
             : 0;
 
     /// <summary>
     /// As cargas da combinação última de maior momento na ponta da barra apoiada (<see cref="ConnectionForces.At"/>,
-    /// <see cref="ConnectionFem.LoadsFrom"/>); nulo sem combinação.
+    /// <see cref="ConnectionFem.LoadsFrom"/>), com a força mínima (<see cref="MinimumForce.Raise"/>); nulo sem combinação.
     /// </summary>
     /// <param name="byShear">Pela maior cortante (articuladas), no lugar do maior momento.</param>
     public static IReadOnlyList<MemberLoad>? GoverningLoads(StructuralModel model, Codes.Design.IDesignForces forces, SteelConnection c, bool byShear = false)
@@ -234,7 +238,7 @@ public static class ConnectionSizing
         var governing = ends.Where(e => e.Member == c.SupportedMember)
             .MaxBy(e => byShear ? Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz)
                 : Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz));
-        return governing is null ? null : ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == governing.Combination));
+        return governing is null ? null : MinimumForce.Raise(model, forces, c, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == governing.Combination)));
     }
 
     /// <summary>
@@ -260,7 +264,7 @@ public static class ConnectionSizing
             mine.MaxBy(e => Math.Abs(e.Forces.N))!,
         };
         return [.. picks.Select(p => p.Combination).Distinct()
-            .Select(name => (name, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == name))))];
+            .Select(name => (name, MinimumForce.Raise(model, forces, c, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == name)))))];
     }
 
     /// <summary>Chave de agrupamento: tipo, espessura e diâmetro (ligações iguais depois do dimensionamento).</summary>

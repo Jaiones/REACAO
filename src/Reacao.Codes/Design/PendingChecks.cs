@@ -73,7 +73,7 @@ public static class PendingChecks
         "MADEIRA_AREA_LIQUIDA_PENDENTE", // ligação de madeira na ponta sem os dados para a área líquida
         WebOpeningsNote, // barra com furo na alma que a norma da barra ainda não verifica
         LocalForcesUnchecked, // forças localizadas (5.7) fora do que a fachada verifica
-        TorsionWarpingUnchecked, // torção de perfil aberto com empenamento (U, I monossimétrico, composta) só por Saint-Venant
+        TorsionWarpingUnchecked, // torção de perfil aberto com empenamento (composta) só por Saint-Venant
         ColdFormedInteriorCrippling, // enrugamento da alma no apoio interno de terça contínua (NBR 14762, Anexo D)
         "COMPOSTA_SOLDA_SEM_DADOS", // solda intermitente sem trecho ou perna: trecho mínimo não conferido
         PreliminaryBaseNote, // base de apoio pré-dimensionada pelo programa, não gravada no modelo
