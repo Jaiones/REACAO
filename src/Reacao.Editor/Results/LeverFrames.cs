@@ -32,6 +32,7 @@ internal sealed class LeverFrames
 
     private LeverFrames(ResultSet set)
     {
+        _ofUnits = id => set.Model!.GetMember(id).Foundation is null ? [.. _units.Select(u => u?.InternalForcesAt(id, 0))] : null;
         if (set.Model is not { } model || !model.Foundations.Any(f => f is { Kind: FoundationKind.EdgeFooting, LeverBeam: not null }))
             return;
         // Com a rigidez reduzida de 15.7.3 nas vigas do modelo, a alavanca leva a mesma redução.
@@ -148,16 +149,25 @@ internal sealed class LeverFrames
     {
         if (!_shares.TryGetValue(combination, out var shares))
             return f;
+        var ends = _ends.GetOrAdd(member, _ofUnits);
+        var (n, vy, vz, t, my, mz) = (f.N, f.Vy, f.Vz, f.T, f.My, f.Mz);
         for (var i = 0; i < shares.Length; i++)
         {
-            if (_units[i]?.InternalForcesAt(member, x) is not { } u)
+            if ((ends is null ? _units[i]?.InternalForcesAt(member, x) : ends[i]) is not { } u)
                 continue;
+            // Com os esforços do começo, o momento da seção é o da cortante até ela.
+            var at = ends is null ? 0 : x;
             var m = shares[i];
-            f = f with { N = f.N + m * u.N, Vy = f.Vy + m * u.Vy, Vz = f.Vz + m * u.Vz, T = f.T + m * u.T, My = f.My + m * u.My, Mz = f.Mz + m * u.Mz };
+            (n, vy, vz, t, my, mz) = (n + m * u.N, vy + m * u.Vy, vz + m * u.Vz, t + m * u.T, my + m * (u.My + at * u.Vz), mz + m * (u.Mz + at * u.Vy));
         }
 
-        return f;
+        return f with { N = n, Vy = vy, Vz = vz, T = t, My = my, Mz = mz };
     }
+
+    // Os casos unitários não têm carga no vão e não mudam com a combinação: bastam os esforços do começo da barra, lidos uma vez.
+    // Nulo na barra sobre base elástica, que tem a reação do solo no vão.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, InternalForces?[]?> _ends = new();
+    private readonly Func<int, InternalForces?[]?> _ofUnits;
 
     /// <summary>O que a combinação descarrega na fundação do nó, com a parcela das vigas alavanca; o empuxo entre as duas bases fica na viga.</summary>
     /// <exception cref="KeyNotFoundException">O nó não tem apoio.</exception>
