@@ -1624,14 +1624,14 @@ public static partial class BracingTemplates
                 var away = Direction(b, node);
                 var (dy, dz) = (away.X * axes[1, 0] + away.Y * axes[1, 1] + away.Z * axes[1, 2], away.X * axes[2, 0] + away.Y * axes[2, 1] + away.Z * axes[2, 2]);
                 var face = Math.Abs(dz) >= Math.Abs(dy)
-                    ? new PartPlacement(chord, 0, 0, Math.Sign(dz) * d0 / 2, PartPlane.XY)
-                    : new PartPlacement(chord, 0, Math.Sign(dy) * d0 / 2, 0, PartPlane.XZ);
+                    ? new PartPlacement(chord, 0, 0, Math.Sign(dz) * ConnectionChecks.TubeFace(c, cs, away), PartPlane.XY)
+                    : new PartPlacement(chord, 0, Math.Sign(dy) * ConnectionChecks.TubeFace(c, cs, away), 0, PartPlane.XZ);
                 var plane = ops.Count + 1;
                 ops.Add(new ReferencePlaneOperation(plane, face) { Name = $"Face do banzo para a barra {brace}" });
                 ops.Add(new CutOperation(ops.Count + 1, brace, 0) { Part = plane, Name = $"Corte da barra {brace} no banzo" });
             }
 
-            ops.Add(new WeldOperation(ops.Count + 1, -brace, chord, true, new FilletWeld(leg, FootWeld(s, angle), BracingDesign.Fw)) { Name = $"Solda da barra {brace} no banzo" });
+            ops.Add(new WeldOperation(ops.Count + 1, -brace, chord, true, new FilletWeld(leg, FootWeld(b, s, c, node, angle), BracingDesign.Fw)) { Name = $"Solda da barra {brace} no banzo" });
         }
 
         if (spliced is { } other)
@@ -1721,8 +1721,23 @@ public static partial class BracingTemplates
     }
 
     /// <summary>Comprimento do filete em volta do pé da diagonal tubular: π·d na circular, 2·h/sen θ + 2·b na retangular.</summary>
-    internal static double FootWeld(BraceSection s, double angle) =>
-        s.Shape == BraceShape.CircularTube ? Math.PI * s.Width : 2 * s.Width / Math.Sin(angle) + 2 * s.Depth;
+    internal static double FootWeld(Member brace, BraceSection s, Member chord, int node, double angle) =>
+        s.Shape == BraceShape.CircularTube ? Math.PI * s.Width : FootSize(brace, s, chord, node) is var (h, b) ? 2 * h / Math.Sin(angle) + 2 * b : 0;
+
+    /// <summary>Medidas do tubo na direção <paramref name="d"/> e na outra; na circular, o diâmetro nas duas.</summary>
+    internal static (double Along, double Other) FaceSize(Member m, BraceSection s, Vector3 d) =>
+        s.Shape == BraceShape.CircularTube ? (s.Width, s.Width) : 2 * ConnectionChecks.TubeFace(m, s, d) is var x ? (x, s.Width + s.Depth - x) : default;
+
+    /// <summary>O pé da barra tubular no banzo: o lado no plano das duas (H) e o que atravessa a face (B).</summary>
+    internal static (double H, double B) FootSize(Member brace, BraceSection s, Member chord, int node) =>
+        FaceSize(brace, s, Vector3.Cross(Direction(chord, node), Direction(brace, node))) is var (b, h) ? (h, b) : default;
+
+    /// <summary>O banzo visto pela barra que chega nele: altura na direção dela (h₀) e largura da face em que ela solda (b₀).</summary>
+    internal static (double H0, double B0) ChordSize(Member chord, BraceSection cs, Member brace, int node)
+    {
+        var (axis, d) = (Direction(chord, node), Direction(brace, node));
+        return FaceSize(chord, cs, d - axis * Vector3.Dot(d, axis));
+    }
 
     /// <summary>Largura da seção tubular fora do plano da treliça: d na circular, b na retangular.</summary>
     internal static double Breadth(BraceSection s) => s.Shape == BraceShape.CircularTube ? s.Width : s.Depth;
@@ -1731,8 +1746,9 @@ public static partial class BracingTemplates
     /// Diagonais que o banzo tubular aceita soldadas direto: no circular, só circulares (EN 1993-1-8, 7.4); no
     /// retangular, retangulares ou circulares (7.5). A diagonal não passa da largura do banzo.
     /// </summary>
-    internal static bool Weldable(BraceSection chord, BraceSection web) =>
-        web.Tube && (chord.Shape == BraceShape.RectangularTube || web.Shape == BraceShape.CircularTube) && Breadth(web) <= Breadth(chord) + 1e-9;
+    internal static bool Weldable(Member chord, Member brace, int node) =>
+        BracingDesign.Section(chord) is { } cs && BracingDesign.Section(brace) is { Tube: true } web && (cs.Shape == BraceShape.RectangularTube || web.Shape == BraceShape.CircularTube)
+        && FootSize(brace, web, chord, node).B <= ChordSize(chord, cs, brace, node).B0 + 1e-9;
 
     /// <summary>
     /// A outra ponta do banzo emendada de topo num nó de <see cref="TubeJoint"/> (barra adicional com a seção do banzo,
@@ -2315,6 +2331,7 @@ public static partial class BracingTemplates
             // um KT; as demais, nós T/Y. As barras redondas ficam com a ligação delas (na terça); antes, uma só delas no nó
             // jogava as diagonais de tubo numa cartela, que reprovava fora do plano (tesoura de tubo do galpão, 26/12).
             var frame = here.Where(m => m.Design?.Role != MemberRole.Purlin && SagRodDesign.Diameter(m) is null).ToList();
+            double Leg(Member chord, Member web, double leg) => forces is null ? leg : TubeBeamDesign.WeldLeg(model, forces, chord, web, node.Id, leg);
             var through = false;
             var continuous = new HashSet<int>(); // banzo de tubo que passa pelo nó: apoio do contravento, não escora
             if (!taken.Contains(node.Id) && frame.All(m => BracingDesign.Section(m) is { Tube: true }) && frame is var round
@@ -2327,7 +2344,7 @@ public static partial class BracingTemplates
                 var axis = Direction(pair.A, node.Id);
                 var chordSection = BracingDesign.Section(pair.A)!;
                 var webs = round.Where(m => m != pair.A && m != pair.B && !existing.Contains((node.Id, m.Id))
-                    && Weldable(chordSection, BracingDesign.Section(m)!) && Foot(model, m, pair.A, node.Id).Angle > 10 * Math.PI / 180).ToList();
+                    && Weldable(pair.A, m, node.Id) && Foot(model, m, pair.A, node.Id).Angle > 10 * Math.PI / 180).ToList();
                 Vector3 Side(Member m)
                 {
                     var d = Direction(m, node.Id);
@@ -2378,7 +2395,7 @@ public static partial class BracingTemplates
                     {
                         var ws = BracingDesign.Section(w)!;
                         var (_, tension, compression) = level(w);
-                        return (w.Id, TubeJointDesign.WeldLeg(FootWeld(ws, Foot(model, w, pair.A, node.Id).Angle), ws.Thickness, Math.Max(tension, compression)));
+                        return (w.Id, Leg(pair.A, w, TubeJointDesign.WeldLeg(FootWeld(w, ws, pair.A, node.Id, Foot(model, w, pair.A, node.Id).Angle), ws.Thickness, Math.Max(tension, compression))));
                     }).ToList();
                     // A emenda do banzo vai com o primeiro grupo de diagonais do nó.
                     int? joined = chordSplices.TryGetValue(node.Id, out var sp) && new[] { sp.A, sp.B }.Contains(pair.A.Id) && new[] { sp.A, sp.B }.Contains(pair.B.Id)
@@ -2402,10 +2419,10 @@ public static partial class BracingTemplates
                 && here.Where(m => m.Design?.Role != MemberRole.Purlin && !existing.Contains((node.Id, m.Id))).ToList() is { Count: >= 2 } corner
                 && corner.All(m => BracingDesign.Section(m) is { Tube: true } && !Continues(m, node.Id, model)))
             {
-                var chordEnd = corner.OrderBy(m => Math.Abs(Direction(m, node.Id).Z)).ThenByDescending(m => BracingDesign.Section(m)!.Width).First();
+                var chordEnd = corner.OrderBy(m => Math.Abs(Direction(m, node.Id).Z)).ThenByDescending(m => BracingDesign.Section(m)!.Width).ThenByDescending(m => BracingDesign.Section(m)!.Thickness).First();
                 var cs = BracingDesign.Section(chordEnd)!;
                 var webs = corner.Where(m => m != chordEnd).ToList();
-                if (webs.All(w => Weldable(cs, BracingDesign.Section(w)!) && Angle(w, chordEnd, node.Id) >= 30 * Math.PI / 180))
+                if (webs.All(w => Weldable(chordEnd, w, node.Id) && Angle(w, chordEnd, node.Id) >= 30 * Math.PI / 180))
                 {
                     var axis = Direction(chordEnd, node.Id);
                     Vector3 Side(Member m)
@@ -2427,7 +2444,7 @@ public static partial class BracingTemplates
                         {
                             var ws = BracingDesign.Section(w)!;
                             var (_, tension, compression) = level(w);
-                            return (w.Id, TubeJointDesign.WeldLeg(FootWeld(ws, Angle(w, chordEnd, node.Id)), ws.Thickness, Math.Max(tension, compression)));
+                            return (w.Id, Leg(chordEnd, w, TubeJointDesign.WeldLeg(FootWeld(w, ws, chordEnd, node.Id, Angle(w, chordEnd, node.Id)), ws.Thickness, Math.Max(tension, compression))));
                         }).ToList();
                         // A diagonal assenta toda na parede: o banzo passa do nó meia largura do pé dela mais o raio dele.
                         var extend = g == cornerGroups[0] ? reach : 0;

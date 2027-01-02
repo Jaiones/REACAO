@@ -140,6 +140,12 @@ public static class RhsJointDesign
             var bmin = k ? Math.Max(0.35, 0.1 + 0.01 * b0 / t0) : 0.25;
             limits.Add(($"b_{b.Member}/b₀", b.B / b0, bmin, 1.0));
             limits.Add(($"b_{b.Member}/t_{b.Member}", b.B / b.Thickness, 0, b.Circular ? 50 : 35));
+            if (!b.Circular)
+            {
+                limits.Add(($"h_{b.Member}/t_{b.Member}", b.H / b.Thickness, 0, 35));
+                limits.Add(($"h_{b.Member}/b_{b.Member}", b.H / b.B, 0.5, 2.0));
+            }
+
             limits.Add(($"θ_{b.Member} (°)", b.Angle * 180 / Math.PI, 30, 90));
         }
 
@@ -165,7 +171,7 @@ public static class RhsJointDesign
             limits.Add(("β", beta, 0, 1));
         }
 
-        var worst = limits.Select(x => x.Value < x.Min ? (x.Value <= 0 ? 99 : x.Min / x.Value) : x.Value > x.Max ? x.Value / x.Max : 0).Max();
+        var worst = limits.Select(x => x.Value < x.Min - 1e-9 ? (x.Value <= 0 ? 99 : x.Min / x.Value) : x.Value > x.Max + 1e-9 ? x.Value / x.Max : 0).Max();
         root.Add(new CalcStep
         {
             Id = Prefix + ".validade",
