@@ -71,6 +71,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           scripts/resultados.sh HEAD^1 | tee resultados.log && exit 0
+          grep -q '^Agora:' resultados.log || { echo '::error title=Resultados::A comparação não chegou a rodar; veja o erro no log desta parte.'; exit 1; }
           { echo '### O que mudou nos resultados'; echo '```'; cat resultados.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           # A lista vai na própria anotação (%0A é a quebra de linha dela); inteira, no resumo da execução.
           lista=$(sed '1,/^Agora:/d' resultados.log | head -n 60 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')
