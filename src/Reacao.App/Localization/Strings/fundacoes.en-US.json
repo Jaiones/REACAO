@@ -115,6 +115,7 @@
   "foundations.combined.noBars": "The top bars or stirrups of the combined footing do not fit: increase the depth or the width and check again.",
   "foundations.combined.drawing": "Combined footing {0} × {1} cm (elevation and section along the columns)",
   "foundations.bars.ties": "stirrups",
+  "foundations.resize.pedestal": "; pedestal {0} → {1} cm",
   "foundations.resize.lever": ", beam {0} × {1} m",
   "foundations.lever.drawing": "Strap beam {0} × {1} cm (elevation and section)",
   "foundations.bars.leverTop": "strap beam, top bars",

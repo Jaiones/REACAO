@@ -21,5 +21,5 @@ A seção do núcleo não tinha produto de inércia. Cantoneira e Z fletiam nos 
 
 ## Consequências
 
-- O formato 72 (Fundações, PR 1869) estava aberto. Quem entrar depois junta a versão corrente em 73.
+- O formato 72 (Fundações, PR 1869) entrou antes no main; a versão corrente fica em 73.
 - Ficam desacoplados: áreas de cisalhamento, curvatura livre de temperatura, P-δ dentro do vão, seção variável, grandes deslocamentos, fibras e pushover (`docs/limitacoes.md`). O centro de torção fora do centroide continua sem acoplar a torção.

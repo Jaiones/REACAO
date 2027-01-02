@@ -211,6 +211,10 @@ namespace Reacao.Core.IO;
 /// <c>product</c> e <c>ribSpacing</c> = distância entre treliças).
 /// </para>
 /// <para>
+/// Versão 72 (ADR 0295): quem segura as travessas da sapata corrida de divisa, em <c>stripFootings[].tie</c>: <c>innerNodes</c> (pilares) ou
+/// <c>innerStrip</c> (outra sapata corrida), omitidos quando não informados.
+/// </para>
+/// <para>
 /// Versão 69 (ADR 0293): sapatas corridas sob parede (<c>stripFootings</c>, com <c>wall</c> = número da parede de concreto do modelo ou
 /// <c>dead</c> e <c>live</c> em kN/m), omitidas quando não há.
 /// </para>
