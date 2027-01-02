@@ -289,6 +289,7 @@ public static class SafetyFixes
         new(1798, 67, m => m.Plates.Where(p => p.System is { Type: SlabType.Lattice or SlabType.PrecastJoist }).Select(p => new EntityRef(EntityKind.Plate, p.Id)), "lajes treliçadas e de vigota: escolha o enchimento nas propriedades e verifique de novo a laje e as vigas que a recebem (o peso da lajota não entrava no peso próprio, de 0,5 a 0,9 kN/m² em casa; quem já o lançou como carga deve tirá-lo); a flecha também saía de 8 a 13 % menor"),
         new(1805, 67, m => m.Foundations.Where(f => f.Kind == FoundationKind.PileCap && f.Columns.Count > 0).Select(f => new EntityRef(EntityKind.Node, f.Columns[0].Node)), "blocos sobre estacas: verifique de novo (a ancoragem dos tirantes na estaca, NBR 6118:2023, 22.7.4.1.1, não era conferida, e o bloco flexível, 22.7.1, e a estaca fora do contorno do bloco passavam sem aviso)"),
         new(1792, 67, m => JoistEdgeShare.Of(m).Select(s => s.Member).Distinct().Select(id => new EntityRef(EntityKind.Member, id)), "vigas em volta de lajes com vigotas biapoiadas: verifique de novo as vigas, os pilares e as fundações, refaça as barras e tire a faixa de laje que tiver somado à mão (o cálculo passa a levar às vigas paralelas às vigotas a parte da carga que a capa dá a elas, e tira o mesmo total das vigas de apoio; antes isso era só uma nota)"),
+        new(1765, 64, WarpedHeatedShells, "cascas empenadas (quatro nós fora de um plano) com temperatura: calcule e verifique de novo (a carga térmica ficava no plano médio sem o momento do desvio e não se equilibrava: numa placa livre de 2 × 2 m com 0,4 m de desnível e 30 °C, a quina subia 12,7 mm no lugar de 0,12 mm; a retração das etapas construtivas tinha o mesmo erro)"),
     }.Select((f, i) => f with { Level = i + 1 }).ToArray();
     // Nó apoiado que é parte de uma restrição (corpo rígido, diafragma ou igualdade de graus).
     private static IEnumerable<EntityRef> ConstrainedSupports(StructuralModel m)
@@ -297,6 +298,22 @@ public static class SafetyFixes
         return m.Supports.Where(s => linked.Contains(s.Node.Id)).Select(s => new EntityRef(EntityKind.Node, s.Node.Id)).Distinct();
     }
 
+
+    // Cascas com temperatura e o quarto nó fora do plano dos outros três (o elemento empenado).
+    private static IEnumerable<EntityRef> WarpedHeatedShells(StructuralModel m) =>
+        m.LoadCases.SelectMany(c => c.ShellTemperatures).Select(t => t.Shell).Distinct()
+            .Where(s => s.Nodes.Count == 4 && Warp(s) > 1e-6 * Math.Max(1e-9, (V(s.Nodes[0]) - V(s.Nodes[2])).Length))
+            .Select(s => new EntityRef(EntityKind.Shell, s.Id));
+
+    private static Vector3 V(Node n) => new(n.X, n.Y, n.Z);
+
+    private static double Warp(ShellElement s)
+    {
+        var (a, b, c, d) = (V(s.Nodes[0]), V(s.Nodes[1]), V(s.Nodes[2]), V(s.Nodes[3]));
+        var normal = Vector3.Cross(c - a, d - b);
+        var length = normal.Length;
+        return length == 0 ? 0 : Math.Abs(Vector3.Dot(b - a, normal)) / length;
+    }
 
     // Modelos prontos que o #1466 mudou (o pilar sobe no topo; a solda conta só onde encosta).
     private static readonly HashSet<string> Library = ["Tee", "SeatedAngle", "StiffenedSeat", "SeatTee", "MomentFlangePlates", "MomentFlangeTees", "HaunchedKnee", "ApexHaunch", "Gusset", "Brace"];

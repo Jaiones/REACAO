@@ -205,6 +205,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 186. #1798: Lajes treliçadas e de vigota: escolha o enchimento e verifique de novo a laje e as vigas que a recebem (o peso da lajota não entrava no peso próprio e a flecha saía de 8 a 13 % menor).
 187. #1805: Blocos sobre estacas: verifique de novo (a ancoragem dos tirantes na estaca, NBR 6118:2023, 22.7.4.1.1, não era conferida, e o bloco flexível, 22.7.1, e a estaca fora do contorno do bloco passavam sem aviso).
 186. #1792: Vigas em volta de lajes com vigotas biapoiadas: verifique de novo as vigas, os pilares e as fundações, refaça as barras e tire a faixa de laje que tiver somado à mão (o cálculo passa a levar às vigas paralelas às vigotas a parte da carga que a capa dá a elas, e tira o mesmo total das vigas de apoio; antes isso era só uma nota).
+179. #1765: Cascas empenadas (quatro nós fora de um plano) com temperatura: calcule e verifique de novo (a carga térmica ficava no plano médio sem o momento do desvio e não se equilibrava: numa placa livre de 2 × 2 m com 0,4 m de desnível e 30 °C, a quina subia 12,7 mm no lugar de 0,12 mm; a retração das etapas construtivas tinha o mesmo erro).
 
 ### Aço e estabilidade (v0.4)
 
