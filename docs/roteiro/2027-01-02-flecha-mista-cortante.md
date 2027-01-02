@@ -1,0 +1,1 @@
+- [x] Flecha da viga mista: só a parcela de flexão volta ao perfil e passa a I_ef,ℓ; a de cortante da alma (Timoshenko), que a laje não muda, fica como está (antes a conta a multiplicava pela razão das inércias e a flecha saía até uns 4 % maior em W 610 de vão curto). Separação pela viga biapoiada com carga distribuída; no balanço fica sem separação.

@@ -118,6 +118,11 @@ public static class IfcStructureProposal
                     .Select(m => Math.Min(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value))).Where(t => t < 19).DefaultIfEmpty(0).Max();
                 if (need > width)
                     sections[k] = $"Ret {need}x{bm.Groups[2].Value}";
+                // e pelo menos TopThinBeam de altura, se couber na folga: no Duplex o 16 × 50 sob vigas de 45 cm ficava em 1,13
+                // na ancoragem do topo, e com vigas de 50 cm passa (conferido pela thread dos pilares, com o modelo recalculado)
+                var height = int.Parse(bm.Groups[2].Value);
+                if (need > 0 && height < TopThinBeam * 100 - 1e-9 && TopThinBeam <= b.Clearance + 1e-9)
+                    sections[k] = $"Ret {Math.Max(need, width)}x{TopThinBeam * 100:0}";
             }
         for (var k = 0; k < split.Count; k++)
         {
@@ -429,6 +434,13 @@ public static class IfcStructureProposal
 
     /// <summary>Lado ao longo da parede do pilar fino no último lance (m).</summary>
     public const double TopThinAlong = 0.5;
+
+    /// <summary>
+    /// Altura mínima (m) da viga no topo do último lance de pilar fino (14 a 18 cm): a ancoragem das barras dele no topo conta
+    /// pela viga mais funda, e com 45 cm o 16 × 50 do Duplex reprovava.
+    /// shortcut: 50 cm conferidos em um pilar do Duplex; trocar pela ancoragem das barras quando a proposta puder detalhar.
+    /// </summary>
+    public const double TopThinBeam = 0.5;
 
     /// <summary>
     /// Prumada de cima para baixo: o lance de baixo cobre o de cima, no mesmo giro e com cada lado pelo menos o dele. Cada lance

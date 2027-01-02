@@ -112,7 +112,15 @@ public static partial class ProjectMemorial
             var ofAxis = Enumerable.Range(0, rows.Count).Where(i => worst[i].Axis == axis && double.IsFinite(worst[i].Value)).ToList();
             if (ofAxis.Count > 0)
                 keep.Add(ofAxis.MaxBy(i => worst[i].Value));
+            // O maior γz também fica no quadro: o texto cita "γz (até …)", e no Beachlife o 8,412 (combinação com força
+            // horizontal quase nula) não aparecia em linha nenhuma, porque a pior da direção é escolhida pelo B2.
+            var gzOfAxis = Enumerable.Range(0, rows.Count).Where(i => worst[i].Axis == axis
+                && double.TryParse(rows[i][2], System.Globalization.NumberStyles.Float, PtBr, out _)).ToList();
+            if (gzOfAxis.Count > 0)
+                keep.Add(gzOfAxis.MaxBy(i => double.Parse(rows[i][2], System.Globalization.NumberStyles.Float, PtBr)));
         }
+
+        repeated.RemoveAll(keep.Contains);
 
         var picked = keep.Order().ToList();
         var computed = rows.Count;
