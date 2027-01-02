@@ -91,7 +91,6 @@ public static class PurlinTemplates
 
             // A segunda terça vem do outro lado: no referencial dela, u cresce para o lado oposto.
             var (pp, pu, _) = WebPlane(model, node, p, a);
-            var u = PurlinLayout.Gap + l.EndDistance;
             ops.Add(new CutOperation(ops.Count + 1, p.Id, PurlinLayout.Gap) { Name = $"Corte da terça {p.Id}" });
             if (l.Welded)
             {
@@ -99,8 +98,8 @@ public static class PurlinTemplates
                 continue;
             }
 
-            ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Bolts, 1, l.Pitch, 0, l.EndDistance, l.EndDistance),
-                Place(p.Id, pp, u, pu * (top + PurlinLayout.BoltHeight(s)), Back(model, node, p, pp, s, a).At(0)), new[] { 1, -p.Id }) { Name = $"Parafusos da terça {p.Id}" });
+            ops.Add(new BoltOperation(ops.Count + 1, new BoltGroup(l.Diameter, PurlinDesign.Grade, l.Bolts, l.Columns, l.Pitch, l.Gauge, l.EndDistance, l.EndDistance),
+                Place(p.Id, pp, l.Lever, pu * (top + PurlinLayout.BoltHeight(s)), Back(model, node, p, pp, s, a).At(0)), new[] { 1, -p.Id }) { Name = $"Parafusos da terça {p.Id}" });
         }
 
         return new GenericConnection(id, node, support, purlins[0], SupportFace.ColumnFlange, ops, otherMembers: purlins.Skip(1).ToList())
@@ -506,7 +505,7 @@ public static class PurlinTemplates
             var p = model.Members.FirstOrDefault(m => m.Id == id);
             var bolts = ops.OfType<BoltOperation>().FirstOrDefault(b => b.Parts.Contains(cleat.Id) && b.Parts.Contains(-id));
             var onPurlin = ops.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == id && w.Part == cleat.Id);
-            if (p is null || p.Design?.Role != MemberRole.Purlin || PurlinDesign.Section(p) is not { } s || (bolts is null && onPurlin is null) || bolts?.Layout.Columns > 1)
+            if (p is null || p.Design?.Role != MemberRole.Purlin || PurlinDesign.Section(p) is not { } s || (bolts is null && onPurlin is null))
             {
                 return [];
             }
@@ -520,7 +519,7 @@ public static class PurlinTemplates
             }
 
             var g = bolts.Layout;
-            reads.Add(new PurlinRead(p, s, new PurlinLayout(g.Rows, g.Diameter, g.Pitch, g.EndDistance, cleat.Thickness, weld?.Weld.Leg ?? 0, seat, leg)));
+            reads.Add(new PurlinRead(p, s, new PurlinLayout(g.Rows, g.Diameter, g.Pitch, g.EndDistance, cleat.Thickness, weld?.Weld.Leg ?? 0, seat, leg) { Columns = g.Columns, Gauge = g.Columns > 1 ? g.Gauge : 0 }));
         }
 
         return reads;

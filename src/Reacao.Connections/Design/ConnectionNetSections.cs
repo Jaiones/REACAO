@@ -275,9 +275,7 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
         // das pontas. Não é o caso dos parafusos numa seção só, que vale na terça que termina na chapa.
         if (c.Template == nameof(PurlinTemplates.Lap) && PurlinTemplates.ReadLap(model, c) is { } lap && lap.Lap - 2 * lap.Cleat.EndDistance > 0)
             return new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])], lap.Lap - 2 * lap.Cleat.EndDistance, s.Eccentricity) { BoltDiameter = worst.Diameter };
-        return worst.Columns > 1
-            ? new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])], (worst.Columns - 1) * worst.Gauge, s.Eccentricity) { BoltDiameter = worst.Diameter }
-            : new NetSectionData(hole, [new NetChain(Enumerable.Repeat(s.Thickness, worst.Rows).ToList(), [])]) { BoltDiameter = worst.Diameter, Gauge = worst.Rows > 1 ? worst.Pitch : null };
+        return PurlinDesign.Net(s, worst.Rows, worst.Columns, worst.Diameter, worst.Pitch, worst.Gauge);
     }
 
     /// <summary>

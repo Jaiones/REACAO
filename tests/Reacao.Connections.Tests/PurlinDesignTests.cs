@@ -42,6 +42,33 @@ public class PurlinDesignTests
     }
 
     /// <summary>
+    /// Terça escora do contraventamento, tração de 20 kN, Ue com A = 5,4 cm² e t = 2 mm em MR250 (f_u = 400 MPa). NBR
+    /// 14762:2010, 9.6.2, dois parafusos de 12 mm na altura: A_n = 0,9·(5,4 − 2·1,28·0,2) cm² (d_f = 12,8 mm, Tabela 15) = 4,399 cm². Uma
+    /// coluna: chapa equivalente, g = 5,4/0,2 − 4 = 23 cm, C_t = 2,5·1,2/23 = 0,1304 e N_Rd = 13,91 kN, não atende. Duas colunas
+    /// a 60 mm, só a alma ligada: C_t = 1 − 1,2·18/60 = 0,64 e N_Rd = 68,25 kN. Com V = 8 kN no centro dos quatro parafusos, a
+    /// 65 mm do eixo do apoio, o método elástico dá I_p = 4·(20² + 30²) = 5200 mm² e, no do canto,
+    /// √[(20/4 + 520·20/5200)² + (8/4 + 520·30/5200)²] = √(7² + 5²) = 8,602 kN.
+    /// </summary>
+    [Fact]
+    public void Terca_tracionada_leva_duas_colunas_de_parafusos()
+    {
+        var ue = Ue with { Area = 5.4e-4 };
+        var one = new PurlinLayout(2, 0.012, 0.040, 0.025, 0.0063, 0.005);
+        var step = PurlinDesign.Check(ue, one, "ASTM A36", 20, 8, 0, tension: 20).All().Single(x => x.Title == "Terça tracionada na linha dos furos");
+        Assert.Equal(13.91, step.Value, 2);
+        Assert.False(step.Verdict!.Ok);
+
+        var two = one with { Columns = 2, Gauge = 0.060 };
+        Assert.Equal(0.24, two.Width, 9);
+        var trail = PurlinDesign.Check(ue, two, "ASTM A36", 20, 8, 0, tension: 20);
+        Assert.Equal(68.25, trail.All().Single(x => x.Title == "Terça tracionada na linha dos furos").Value, 2);
+        Assert.Equal(8.602, trail.All().Single(x => x.Title == "Força no parafuso mais solicitado (método elástico)").Value, 3);
+        Assert.Equal(2, PurlinDesign.Size(ue, "ASTM A36", 20, 8, 0, tension: 20).Columns);
+        // Comprimida, a mesma força fica com uma coluna.
+        Assert.Equal(1, PurlinDesign.Size(ue, "ASTM A36", 20, 8, 0).Columns);
+    }
+
+    /// <summary>
     /// Cantoneira parafusada na mesa ("Single purlin angle" do Revit), conta fechada. Chapa de 6,3 mm, aba deitada de 75 mm,
     /// dois parafusos A307 de 12 mm: g = (0,075 − 0,0063)/2 = 0,03435 m, m = g − 0,8·t = 0,02931 m, n = mín(g; 1,25·m) =
     /// 0,03435 m. V_lat = 1 kN a b_w/2 = 0,075 m e V_alma = 8 kN: F = 0,075/0,03435 + 8 = 10,183 kN. F_t,Rd do parafuso pela
@@ -128,6 +155,10 @@ public class PurlinDesignTests
         Assert.Equal(tee ? 1 : 0, c.Operations.OfType<WeldOperation>().Count());
         Assert.Equal(revit, RevitConnections.Map(model, c).RevitType);
         Assert.Equal(3, RevitConnections.BarsOf(revit));
+        var wide = new PurlinLayout(2, 0.012, 0.040, 0.025, 0.0063, 0.005) { Columns = 2, Gauge = 0.080 };
+        var wideCleat = PurlinTemplates.Cleat(model, 1, 2, 1, new[] { 3, 4 }, wide);
+        Assert.All(PurlinTemplates.Read(model, wideCleat), r => Assert.Equal(wide, r.Layout));
+        Assert.Equal(0.080, new ConnectionNetSections(model.WithConnections([wideCleat])).At(3, atStart: false)!.ConnectionLength!.Value, 9);
 
         // Furos da terça para a tração (NBR 14762, 9.6.2): os parafusos da alma numa seção só, g = passo das linhas.
         var net = new ConnectionNetSections(model.WithConnections([c])).At(3, atStart: false)!;

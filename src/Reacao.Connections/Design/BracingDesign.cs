@@ -2531,7 +2531,8 @@ public static class BracingDesign
                 {
                     var f = PurlinDesign.Governing(forces, p.Purlin, c.Node);
                     var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material, f.N, f.VWeb, f.VLat, c.Id,
-                        PurlinTemplates.SeatWidth(model, c.Node, p.Purlin, model.Members.First(m => m.Id == c.SupportingMember)));
+                        PurlinTemplates.SeatWidth(model, c.Node, p.Purlin, model.Members.First(m => m.Id == c.SupportingMember)),
+                        PurlinDesign.Tension(forces, p.Purlin, c.Node));
                     return (f.Combination, Trail: trail);
                 }).ToList();
                 var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);

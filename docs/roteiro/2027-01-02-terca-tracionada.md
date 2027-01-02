@@ -1,0 +1,1 @@
+- [x] Terça que leva tração do contraventamento: a chapa de apoio passa a ter duas colunas de parafusos quando uma só não basta na linha dos furos (NBR 14762, 9.6.2), e a ligação mostra essa verificação. Com vão de 25 m ou base rotulada, a terça da galeria ia a 138 % e 129 % depois de gerar as ligações. A chapa de apoio também leva os 3 % de folga das bases.

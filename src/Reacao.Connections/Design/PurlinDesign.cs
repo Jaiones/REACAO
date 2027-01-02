@@ -17,6 +17,9 @@ public sealed record PurlinSection(double Depth, double Thickness, double Eccent
 {
     /// <summary>Alma verificada pela NBR 14762 (formado a frio até 4,75 mm); senão pela NBR 8800.</summary>
     public bool ThinWall => !HotRolled && Thickness <= 0.00475 + 1e-12;
+
+    /// <summary>Área bruta do perfil (m²); nula quando não se sabe, e a tração na linha dos furos não é verificada.</summary>
+    public double? Area { get; init; }
 }
 
 /// <summary>
@@ -45,8 +48,17 @@ public sealed record PurlinLayout(int Bolts, double Diameter, double Pitch, doub
     /// <summary>Folga da ponta da terça ao eixo do apoio.</summary>
     public const double Gap = 0.010;
 
+    /// <summary>Colunas de parafusos ao longo da terça (1 ou mais), a <see cref="Gauge"/> uma da outra.</summary>
+    public int Columns { get; init; } = 1;
+
+    /// <summary>Distância entre as colunas de parafusos (m); zero com uma coluna.</summary>
+    public double Gauge { get; init; }
+
+    /// <summary>Do eixo do apoio ao centro dos parafusos de uma terça.</summary>
+    public double Lever => Gap + EndDistance + (Columns - 1) * Gauge / 2;
+
     /// <summary>Largura da chapa ao longo da terça: cobre as duas terças que chegam ao apoio.</summary>
-    public double Width => 2 * (Gap + 2 * EndDistance);
+    public double Width => 2 * (Gap + 2 * EndDistance + (Columns - 1) * Gauge);
 
     /// <summary>Altura do centro dos parafusos acima da mesa: meia altura da alma.</summary>
     public static double BoltHeight(PurlinSection s) => s.Depth / 2;
@@ -129,7 +141,7 @@ public static class PurlinDesign
         double D(string n) => p.Dimensions.TryGetValue(n, out var v) ? v / 1000 : double.NaN;
         var (d, t) = (D("bw"), D("t"));
         var bf = double.IsNaN(D("bf")) ? D("bfs") : D("bf");
-        return p.Shape switch
+        PurlinSection? found = p.Shape switch
         {
             // shortcut: centroide do U sem os enrijecedores de borda; somar D quando o desenho da chapa pedir precisão.
             ProfileShape.ColdFormedChannel or ProfileShape.ColdFormedLippedChannel =>
@@ -140,6 +152,21 @@ public static class PurlinDesign
                 new(h, tw, (h * tw * tw / 2 + 2 * (bf - tw) * tf * (tw + (bf - tw) / 2)) / (h * tw + 2 * (bf - tw) * tf), true),
             _ => null,
         };
+        return found is null ? null : found with { Area = m.Section.Area };
+    }
+
+    /// <summary>
+    /// Furos da terça na chapa de apoio, para a área líquida da tração (NBR 14762:2010, 9.6.2). Uma coluna: todos os parafusos
+    /// numa seção transversal, chapa equivalente; duas ou mais: ℓ_c entre a primeira e a última, com só a alma ligada.
+    /// </summary>
+    public static NetSectionData Net(PurlinSection s, int rows, int columns, double diameter, double pitch, double gauge)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        var hole = Nbr14762Connections.Hole(diameter, HoleKind.Standard).Width;
+        NetChain[] chains = [new(Enumerable.Repeat(s.Thickness, rows).ToList(), [])];
+        return columns > 1
+            ? new NetSectionData(hole, chains, (columns - 1) * gauge, s.Eccentricity) { BoltDiameter = diameter }
+            : new NetSectionData(hole, chains) { BoltDiameter = diameter, Gauge = rows > 1 ? pitch : null };
     }
 
     /// <summary>
@@ -151,11 +178,13 @@ public static class PurlinDesign
     /// </summary>
     /// <param name="seat">Largura do apoio sob a chapa, ao longo da terça (mesa estreita do banzo U ou da cantoneira): a solda e
     /// a seção engastada da chapa ficam só nela.</param>
-    public static CalcStep Check(PurlinSection s, PurlinLayout l, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, int id = 0, double seat = double.PositiveInfinity)
+    /// <param name="tension">Maior tração na ponta da terça (kN), para a ruptura dela na linha dos furos.</param>
+    public static CalcStep Check(PurlinSection s, PurlinLayout l, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, int id = 0, double seat = double.PositiveInfinity,
+        double tension = 0)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(l);
-        if (l.Bolts < 0 || (!l.Welded && !(l.Diameter > 0)) || !(l.EndDistance > 0) || !(l.Cleat > 0) || (!l.BoltedSeat && !(l.WeldLeg > 0)) || (l.BoltedSeat && (l.Welded || !(l.Leg > 2 * l.Cleat))) || (l.Tee && !(l.Leg > l.Cleat)) || (l.Bolts > 1 && !(l.Pitch > 0)))
+        if (l.Bolts < 0 || (!l.Welded && !(l.Diameter > 0)) || !(l.EndDistance > 0) || !(l.Cleat > 0) || (!l.BoltedSeat && !(l.WeldLeg > 0)) || (l.BoltedSeat && (l.Welded || !(l.Leg > 2 * l.Cleat))) || (l.Tee && !(l.Leg > l.Cleat)) || (l.Bolts > 1 && !(l.Pitch > 0)) || l.Columns < 1 || (l.Columns > 1 && !(l.Gauge > 0)))
         {
             throw new ArgumentException("Ligação da terça com medida inválida.");
         }
@@ -176,33 +205,61 @@ public static class PurlinDesign
                 .Titled("Solda da terça na chapa de apoio"));
         }
 
-        var shear = l.Welded ? 0 : Math.Sqrt(n * n + vWeb * vWeb) / l.Bolts;
-        var tension = l.Welded ? 0 : vLat / l.Bolts;
+        var count = l.Bolts * l.Columns;
+        var shear = l.Welded ? 0 : Math.Sqrt(n * n + vWeb * vWeb) / count;
+        var pull = l.Welded ? 0 : vLat / count;
+        // Mais de uma coluna: o grupo resiste ao momento da cortante até o eixo do apoio, pelo método elástico.
+        if (l.Columns > 1)
+        {
+            double Squares(int k, double step) => step * step * k * (k * k - 1) / 12.0;
+            var ip = l.Columns * Squares(l.Bolts, l.Pitch) + l.Bolts * Squares(l.Columns, l.Gauge);
+            var mt = vWeb * l.Lever;
+            var (x, y) = ((l.Columns - 1) * l.Gauge / 2, (l.Bolts - 1) * l.Pitch / 2);
+            shear = Math.Sqrt(Math.Pow(n / count + mt * y / ip, 2) + Math.Pow(vWeb / count + mt * x / ip, 2));
+            root.Add(new CalcStep
+            {
+                Id = $"{Prefix}.grupo",
+                Title = "Força no parafuso mais solicitado (método elástico)",
+                Formula = "F = √[(N/n + V·e·y/I_p)² + (V/n + V·e·x/I_p)²]",
+                Value = shear,
+                Unit = "kN",
+                Symbols = new[]
+                {
+                    new TrailSymbol("e", l.Lever, "m", "eixo do apoio ao centro dos parafusos"), new TrailSymbol("I_p", ip, "m²", "Σ(x² + y²)"), new TrailSymbol("n", count, "", "parafusos da terça"),
+                },
+            });
+        }
 
         // Parafusos e alma da terça.
         if (!l.Welded && s.ThinWall)
         {
             var vRd = Nbr14762Connections.BoltShear(l.Diameter, bolt.Fub, true, 1, shear);
             root.Add(vRd.Trail.Titled("Parafuso ao corte (NBR 14762)"));
-            if (tension > 0)
+            if (pull > 0)
             {
-                var tRd = Nbr14762Connections.BoltTension(l.Diameter, bolt.Fub, tension);
+                var tRd = Nbr14762Connections.BoltTension(l.Diameter, bolt.Fub, pull);
                 root.Add(tRd.Trail.Titled("Parafuso à tração (NBR 14762)"));
-                root.Add(Nbr14762Connections.BoltInteraction(tension, tRd.Resistance, shear, vRd.Resistance, structuralBolt: false));
+                root.Add(Nbr14762Connections.BoltInteraction(pull, tRd.Resistance, shear, vRd.Resistance, structuralBolt: false));
             }
 
             root.Add(Nbr14762Connections.Bearing(l.Diameter, s.Thickness, steel, shear).Trail.Titled("Esmagamento da alma da terça"));
-            root.Add(Nbr14762Connections.TearOut(s.Thickness, l.EndDistance, steel, n / l.Bolts).Trail.Titled("Rasgamento da alma até a ponta da terça"));
+            root.Add(Nbr14762Connections.TearOut(s.Thickness, l.EndDistance, steel, n / count).Trail.Titled("Rasgamento da alma até a ponta da terça"));
+            if (tension > 0 && s.Area is { } area)
+            {
+                var (an, ct) = Net(s, l.Bolts, l.Columns, l.Diameter, l.Pitch, l.Gauge).ColdFormed(area, s.Thickness, false);
+                // C_t nulo (colunas perto demais para a excentricidade da alma): sem resistência pela linha dos furos.
+                root.Add(Nbr14762Members.Tension(area, an, an, Math.Max(ct, 1e-6), steel, tension).Titled("Terça tracionada na linha dos furos"));
+            }
         }
         else if (!l.Welded)
         {
             var vRd = Nbr8800Connections.BoltShear(l.Diameter, bolt, true, 1, force: shear);
             root.Add(vRd.Trail.Titled("Parafuso ao corte"));
-            if (tension > 0)
+            if (pull > 0)
             {
-                var tRd = Nbr8800Connections.BoltTension(l.Diameter, bolt, force: tension);
+                var tRd = Nbr8800Connections.BoltTension(l.Diameter, bolt, force: pull);
                 root.Add(tRd.Trail.Titled("Parafuso à tração"));
-                root.Add(Nbr8800Connections.BoltInteraction(tension, tRd.Resistance, shear, vRd.Resistance));
+                root.Add(Nbr8800Connections.BoltInteraction(pull, tRd.Resistance, shear, vRd.Resistance));
             }
 
             var std = Nbr14762Connections.Hole(l.Diameter, HoleKind.Standard).Width;
@@ -375,9 +432,15 @@ public static class PurlinDesign
         return (name, n, web, lat);
     }
 
+    /// <summary>Maior tração na ponta da terça nas combinações últimas (kN); zero quando ela só é comprimida.</summary>
+    public static double Tension(IDesignForces forces, Member m, int node) =>
+        SpliceForces(forces, m, node).Select(f => f.N).Append(0).Max();
+
     /// <summary>
     /// Escada: parafusos de 12 e 16 mm, dois ou três numa linha que caiba em 80 % da alma, chapa de 6,3 a 16 mm e
-    /// filete de 5 a 8 mm (acima do mínimo da Tabela 11 para a mesa e a chapa).
+    /// filete de 5 a 8 mm (acima do mínimo da Tabela 11 para a mesa e a chapa). Por fim, os mesmos degraus com duas colunas de
+    /// parafusos, para a terça que leva tração (escora do contraventamento): com uma coluna só, o C_t de 9.6.2 da NBR 14762
+    /// deixa menos de um décimo da seção.
     /// </summary>
     public static IEnumerable<PurlinLayout> Ladder(PurlinSection s, bool welded = false, PurlinSeat seat = PurlinSeat.Welded)
     {
@@ -421,7 +484,7 @@ public static class PurlinDesign
             yield break;
         }
 
-        foreach (var d in new[] { 0.012, 0.016 })
+        foreach (var (gauge, d) in new[] { 0, 0.060, 0.080, 0.120 }.SelectMany(g => new[] { 0.012, 0.016 }.Select(x => (g, x))))
         {
             var pitch = Math.Ceiling(3 * d / 0.005) * 0.005;
             var end = Math.Ceiling(2 * d / 0.005) * 0.005;
@@ -436,7 +499,7 @@ public static class PurlinDesign
                 {
                     foreach (var leg in new[] { 0.005, 0.006, 0.008 }.Where(x => x >= Nbr8800Connections.MinFilletLeg(t) - 1e-9 && x <= t + 1e-9))
                     {
-                        yield return new PurlinLayout(bolts, d, pitch, end, t, leg);
+                        yield return new PurlinLayout(bolts, d, pitch, end, t, leg) { Columns = gauge > 0 ? 2 : 1, Gauge = gauge };
                     }
                 }
             }
@@ -660,13 +723,13 @@ public static class PurlinDesign
 
     /// <summary>O primeiro degrau da escada que passa; se nenhum passar, o de menor aproveitamento.</summary>
     public static PurlinLayout Size(PurlinSection s, ConnectionSteel purlinSteel, double n, double vWeb, double vLat, bool welded = false, PurlinSeat seat = PurlinSeat.Welded,
-        double width = double.PositiveInfinity)
+        double width = double.PositiveInfinity, double tension = 0)
     {
         PurlinLayout? best = null;
         var lowest = double.MaxValue;
         foreach (var l in Ladder(s, welded, seat))
         {
-            var v = Check(s, l, purlinSteel, n, vWeb, vLat, seat: width).Verdict!;
+            var v = Check(s, l, purlinSteel, n, vWeb, vLat, seat: width, tension: tension).Verdict!;
             if (v.Ok)
             {
                 return l;
