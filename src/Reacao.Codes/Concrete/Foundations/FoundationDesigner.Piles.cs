@@ -115,7 +115,7 @@ public static partial class FoundationDesigner
             var (hd, t, moment, _, pm) = Front(worst.Load);
             var moved = service.Select(x => Front(x.Load).Displacement).Max();
             if (at.SelectMany((p, i) => at.Skip(i + 1).Select(q => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)))).DefaultIfEmpty(double.MaxValue).Min() < 3 * diameter - 1e-6)
-                notes.Add(new(CriteriaIssueKind.Note, "ESTACAS_PROXIMAS", "Estacas a menos de 3 diâmetros entre eixos: as de trás perdem mais apoio lateral do solo que na conta da força horizontal, que usa os fatores de 3 diâmetros. Afaste-as ou confira o momento com folga.", Geotechnical));
+                notes.Add(new(CriteriaIssueKind.Note, "ESTACAS_PROXIMAS", "Estacas a menos de 3 diâmetros entre eixos: na conta da força horizontal, a perda de apoio do solo passa dos fatores da AASHTO, que começam em 3 diâmetros, pelas curvas de estacas próximas. Afastá-las reduz o momento.", Geotechnical));
             if (shaft is not { } s)
                 return (null, new(CriteriaIssueKind.Note, "ESTACA_HORIZONTAL", string.Format(ptBr,
                     "Força horizontal: Hd = {0:0.#} kN na estaca da frente e Md = {1:0.#} kN·m no topo dela, pela sondagem. Confira na curva do fabricante, com Nd de {2:0} a {3:0} kN.",

@@ -36,7 +36,9 @@ public static class PileLateral
     /// <summary>
     /// Estaca da fila da frente do grupo, a mais solicitada: a parte dela na força e o fator do nh. As de trás perdem apoio do solo:
     /// fatores 0,8, 0,4 e 0,3 (1ª, 2ª e demais filas) com 3 diâmetros entre estacas e 1,0, 0,85 e 0,7 com 5 (AASHTO LRFD, 2020, Tabela 10.7.2.4-1, em Y. Wang e
-    /// outros, Purdue, FHWA/IN/JTRP-2022/24, tabela 1.2), na reta entre os dois e além dela até 1. Com o topo todo andando junto, H é proporcional a nh^0,6.
+    /// outros, Purdue, FHWA/IN/JTRP-2022/24, tabela 1.2), na reta entre os dois e além dela até 1. Abaixo de 3 diâmetros a tabela
+    /// não vai: os valores de 3 caem com s^0,34 na frente e s^0,38 atrás, as potências das curvas de estacas lado a lado e da de trás (G. Kouretzis,
+    /// "Fundamentals of Foundation Engineering and their Applications", 2ª ed., Universidade de Newcastle, 6.28, eq. 6.157 e 6.162). Com o topo todo andando junto, H é proporcional a nh^0,6.
     /// shortcut: filas pela posição na direção da força, mesmo desencontradas, e a menor distância entre estacas em todas (a favor da segurança).
     /// </summary>
     public static (double Share, double Multiplier) Front(IReadOnlyList<(double X, double Y)> piles, double diameter, double ha, double hb)
@@ -47,7 +49,8 @@ public static class PileLateral
             return (1.0 / piles.Count, 1);
         var nearest = piles.SelectMany((p, i) => piles.Skip(i + 1).Select(q => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)))).Min();
         var s = Math.Max(nearest / diameter, 3) - 3;
-        double[] rows = [Math.Min(0.8 + 0.1 * s, 1), Math.Min(0.4 + 0.225 * s, 1), Math.Min(0.3 + 0.2 * s, 1)];
+        var close = Math.Clamp(nearest / diameter, 1, 3) / 3;
+        double[] rows = [Math.Min(0.8 + 0.1 * s, 1) * Math.Pow(close, 0.34), Math.Min(0.4 + 0.225 * s, 1) * Math.Pow(close, 0.38), Math.Min(0.3 + 0.2 * s, 1) * Math.Pow(close, 0.38)];
         var (row, last, sum) = (0, double.NaN, 0.0);
         foreach (var at in piles.Select(p => (p.X * ha + p.Y * hb) / h).OrderDescending())
         {

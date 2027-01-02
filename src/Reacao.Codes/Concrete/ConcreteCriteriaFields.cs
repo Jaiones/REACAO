@@ -192,6 +192,12 @@ public static class ConcreteCriteriaKeys
     /// <summary>Largura do contato entre a viga pré-moldada e a capa, em m, de 0,05 a 3; ausente = a largura da alma.</summary>
     public const string InterfaceWidth = "concrete.beam.interfaceWidth";
 
+    /// <summary>Das pontas da peça pré-moldada às alças de içamento, em m, de 0 a 20; ausente = a distância que menos exige da peça.</summary>
+    public const string LiftDistance = "concrete.precast.liftDistance";
+
+    /// <summary>f_ck da peça pré-moldada no saque, em MPa, de 15 a 90; ausente = 15.</summary>
+    public const string EarlyFck = "concrete.precast.earlyFck";
+
     /// <summary>Altura do consolo do pilar que recebe a ponta rotulada da viga, em m, de 0,15 a 2; ausente = sem consolo.</summary>
     public const string CorbelHeight = "concrete.beam.corbelHeight";
 
@@ -394,6 +400,15 @@ public static class ConcreteCriteriaFields
         CriteriaField Precast(string key, string pt, string en, string unit, string helpPt, string helpEn, string item, string? table = null) => new(
             key, new(pt, en, null), unit.Length > 0 ? CriteriaFieldKind.Number : CriteriaFieldKind.Boolean, unit, unit.Length > 0 ? null : false,
             new(helpPt, helpEn, new("ABNT NBR 9062", "2017", item, table)));
+        CriteriaField[] loose =
+        [
+            Precast(ConcreteCriteriaKeys.LiftDistance, "Peça pré-moldada: da ponta à alça", "Precast part: end to lifting point", "m",
+                "Distância das pontas da peça aos dois pontos de içamento e de apoio no transporte. Verifica a peça solta com o peso próprio e a amplificação dinâmica. Vazio: o programa usa a que menos exige da peça e a informa no resultado.",
+                "Distance from the part ends to the two lifting and transport support points. Checks the loose part under its own weight with the dynamic amplification. Empty: the program uses the one that demands least of the part and reports it.", "5.3.2"),
+            Precast(ConcreteCriteriaKeys.EarlyFck, "Peça pré-moldada: f_ck no saque", "Precast part: f_ck when stripped", "MPa",
+                "Resistência do concreto quando a peça sai da fôrma e é movida. Vazio: 15 MPa, a menor que a norma aceita no concreto armado.",
+                "Concrete strength when the part is stripped and moved. Empty: 15 MPa, the least the code accepts for reinforced concrete.", "8.2.2.2"),
+        ];
         CriteriaField[] precast =
         [
             Precast(ConcreteCriteriaKeys.PrecastHeight, "Viga com capa: altura pré-moldada", "Composite beam: precast height", "m",
@@ -461,8 +476,8 @@ public static class ConcreteCriteriaFields
         var common = new[] { exposure, cover, rigorous, windSoil, pileStrut, fire, floor };
         return role switch
         {
-            MemberRole.Column => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge, checkOnly],
-            MemberRole.Beam => [.. common, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. precast, checkOnly],
+            MemberRole.Column => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge, .. loose, checkOnly],
+            MemberRole.Beam => [.. common, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. precast, .. loose, checkOnly],
             _ => [.. common, Length(CriteriaKeys.BucklingY, "y"), Length(CriteriaKeys.BucklingZ, "z"), humidity, loadingAge,
                   Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), checkOnly],
         };

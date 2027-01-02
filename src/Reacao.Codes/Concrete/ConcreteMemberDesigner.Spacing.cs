@@ -244,6 +244,7 @@ public sealed partial class ConcreteMemberDesigner
             var column = model.EffectiveDesign(m).Role == MemberRole.Column;
             if (r.Checks.Count == 0)
                 return column ? WithLarger(r) : r;
+            r = WithLoosePiece(r, model, m, forces);
             MemberCheckResult WithLarger(MemberCheckResult x) => new[] { LargerColumn(model, m, x, forces), AnchorageWay(model, m, x, forces) }.OfType<CriteriaIssue>().ToList() is { Count: > 0 } ways
                 ? x with { Notes = [.. x.Notes, .. ways] } : x;
             // Pilar: o que o detalhamento não fecha, fora a As, que a flexo-compressão e ARMADURA_ADOTADA já cobram.
