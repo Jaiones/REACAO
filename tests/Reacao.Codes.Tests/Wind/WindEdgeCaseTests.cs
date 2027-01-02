@@ -318,4 +318,42 @@ public class WindEdgeCaseTests
         Assert.Equal(0.425 * qBar, Load(x, 6), 3);
         Assert.Equal(0.425 * qBar, Load(x, 7), 3);
     }
+
+    /// <summary>
+    /// Sobrado de 20 × 10 m com um pano de parede por andar (0 a 3 m e 3 a 6 m), laje plana em 6 m e a laje do piso em 3 m
+    /// também como pano, todos no vento. A laje do piso tem cobertura em cima: não é cobertura e não pega vento, e as paredes
+    /// do 2º andar seguem a Tabela 6 (antes viravam platibanda, com a força de muro nas duas faces, e a laje do piso levava a
+    /// sucção do telhado). As cargas têm de ser as mesmas do sobrado sem o pano do piso.
+    /// </summary>
+    [Fact]
+    public void Laje_de_piso_no_vento_nao_vira_cobertura()
+    {
+        StructuralModel House(bool floor)
+        {
+            var m = new StructuralModel();
+            var id = 1;
+            void S(params Vector3[] v) => m.SetLoadPanel(new LoadPanel(id++, v));
+            foreach (var (z0, z1) in new[] { (0.0, 3.0), (3.0, 6.0) })
+            {
+                S(P(0, 0, z0), P(20, 0, z0), P(20, 0, z1), P(0, 0, z1));
+                S(P(0, 10, z0), P(0, 10, z1), P(20, 10, z1), P(20, 10, z0));
+                S(P(0, 0, z0), P(0, 0, z1), P(0, 10, z1), P(0, 10, z0));
+                S(P(20, 0, z0), P(20, 10, z0), P(20, 10, z1), P(20, 0, z1));
+            }
+            S(P(0, 0, 6), P(20, 0, 6), P(20, 10, 6), P(0, 10, 6));   // 9: cobertura
+            if (floor) S(P(0, 0, 3), P(20, 0, 3), P(20, 10, 3), P(0, 10, 3));   // 10: piso
+            return m;
+        }
+        WindGeneration Run(bool floor) => WindCaseGenerator.Generate(House(floor), Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.A, 3, [0.2, -0.3], directions: [0, 90]);
+        var with = Run(true);
+        var without = Run(false);
+        Assert.Contains(with.Warnings, w => w.StartsWith("Piso interno: 1 pano") && w.Contains("P10"));
+        Assert.DoesNotContain(with.Warnings, w => w.StartsWith("Platibanda"));
+        Assert.Equal(without.Cases.Count, with.Cases.Count);
+        foreach (var (a, b) in with.Cases.Zip(without.Cases))
+        {
+            Assert.DoesNotContain(a.Case.PanelLoads, l => l.Panel == 10);
+            for (var panel = 1; panel <= 9; panel++) Assert.Equal(Load(b, panel), Load(a, panel), 9);
+        }
+    }
 }

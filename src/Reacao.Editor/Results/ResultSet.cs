@@ -331,7 +331,9 @@ public static class AnalysisRunner
             return [];
         var loaded = cases.SelectMany(c => c.PanelLoads).Where(l => l.Value != 0).Select(l => l.Panel).ToHashSet();
         var chosen = model.Wind?.Panels?.ToHashSet();
-        return model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false && !loaded.Contains(p.Id)).Select(p => p.Id).ToList();
+        var picked = model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false).ToList();
+        var interior = Reacao.Codes.Wind.WindCaseGenerator.InteriorPanels(picked).Select(p => p.Id).ToHashSet();   // pisos internos: sem vento de propósito
+        return picked.Where(p => !loaded.Contains(p.Id) && !interior.Contains(p.Id)).Select(p => p.Id).ToList();
     }
 
     /// <summary>
