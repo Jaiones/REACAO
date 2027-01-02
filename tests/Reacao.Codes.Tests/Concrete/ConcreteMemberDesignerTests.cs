@@ -226,12 +226,12 @@ public class ConcreteMemberDesignerTests
         // Viga de 6 m na borda de uma laje: com malha grossa a viga fica com esforço a menos (prédio de 16 pavimentos da
         // UFRJ, frente de memoriais). A laje em esquadro sai em quadriláteros refinados junto aos pilares e não precisa de
         // aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests); a de lado torto sai em triângulos com nós a mais junto aos
-        // pilares, com pendência acima de 0,5 m; as cascas lançadas à mão não refinam: pendência acima de 0,25 m.
+        // pilares, com pendência acima de 0,5 m (em esquadro, acima de 1 m, pelo momento no apoio 7% abaixo com 2 m); as cascas lançadas à mão não refinam: pendência acima de 0,25 m.
         var forces = new Forces([new(0, 0, 0, 100, 0, -60, 0), new(3, 0, 0, 0, 0, 60, 0), new(6, 0, 0, -100, 0, -60, 0)]);
         bool Pending(StructuralModel model) => new ConcreteMemberDesigner().Check(model, forces).Single().Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA" && PendingChecks.IsPending(n));
         var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
         Assert.False(Pending(Model(0.20, 0.50, MemberRole.Beam, 6)));
-        foreach (var (mesh, skewed, expected) in new[] { (1.0, false, false), (1.0, true, true), (0.5, true, false), (0.25, true, false) })
+        foreach (var (mesh, skewed, expected) in new[] { (1.0, false, false), (2.0, false, true), (1.0, true, true), (0.5, true, false), (0.25, true, false) })
         {
             var model = Model(0.20, 0.50, MemberRole.Beam, 6);
             model.SetPlate(new Plate(1, [new(0, 0, 0), new(6, 0, 0), new(skewed ? 7 : 6, 4, 0), new(0, 4, 0)], 0.12, concrete, mesh));

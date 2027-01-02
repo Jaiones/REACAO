@@ -1,0 +1,1 @@
+- Motor: a nota da flambagem diz que com 4 trechos a flambagem lateral sai até 5% alta e como conferir com mais divisões (#1885).
