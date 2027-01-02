@@ -158,9 +158,9 @@ public static class ModelCsv
 
         if (model.Plates.Count > 0)
         {
-            sb.Append(Plates).Append("\nplaca;tipo;espessura;material;malha;fator_rigidez;contorno;fator_torcao;apoiada;alinhamento\n");
+            sb.Append(Plates).Append("\nplaca;tipo;espessura;material;malha;fator_rigidez;contorno;fator_torcao;apoiada;alinhamento;reacao_solo;tensao_solo\n");
             foreach (var p in model.Plates)
-                sb.Append($"{p.Id};{(p.Kind == PlateKind.Wall ? "parede" : "laje")};{N(p.Thickness)};{T(materials[p.Material])};{N(p.MeshSize)};{N(p.StiffnessFactor)};{Outline(p.Outline)};{(p.TwistFactor == 1 ? "" : N(p.TwistFactor))};{(p.Hinged ? "sim" : "")};{p.Alignment switch { PlateAlignment.Top => "topo", PlateAlignment.Bottom => "base", _ => "" }}\n");
+                sb.Append($"{p.Id};{(p.Kind == PlateKind.Wall ? "parede" : "laje")};{N(p.Thickness)};{T(materials[p.Material])};{N(p.MeshSize)};{N(p.StiffnessFactor)};{Outline(p.Outline)};{(p.TwistFactor == 1 ? "" : N(p.TwistFactor))};{(p.Hinged ? "sim" : "")};{p.Alignment switch { PlateAlignment.Top => "topo", PlateAlignment.Bottom => "base", _ => "" }};{(p.FoundationModulus is { } ks ? N(ks) : "")};{(p.SoilPressure is { } sp ? N(sp) : "")}\n");
         }
 
         if (model.LoadPanels.Count > 0)
@@ -336,6 +336,8 @@ public static class ModelCsv
                 },
                 StiffnessFactor = Cell(c, 5).Length == 0 ? 1 : Num(c, 5, "fator_rigidez"),
                 // Colunas do fim (01/01/2027): CSV antigo sem elas lê a laje contínua, torção cheia e no meio.
+                FoundationModulus = Cell(c, 10).Length == 0 ? null : Num(c, 10, "reacao_solo"),
+                SoilPressure = Cell(c, 11).Length == 0 ? null : Num(c, 11, "tensao_solo"),
                 TwistFactor = Cell(c, 7).Length == 0 ? 1 : Num(c, 7, "fator_torcao"),
                 Hinged = LoadTableCsv.Normalize(Cell(c, 8)) switch
                 {

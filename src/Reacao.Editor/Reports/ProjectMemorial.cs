@@ -833,6 +833,19 @@ public static partial class ProjectMemorial
             });
         }
 
+        if (SlabChecks.RaftSoil(model, set) is { Count: > 0 } rafts)
+        {
+            tables.Add(new MemorialTable("Radier: tensão no solo nas combinações de serviço, com base de Winkler que só empurra, e área comprimida de pelo menos 2/3 da base (ABNT NBR 6122:2019, 7.6.2)",
+                ["Laje", "k (kN/m³)", "Combinação", "σmáx (kN/m²)", "σadm (kN/m²)", "Ponto x; y (m)", "Recalque (mm)", "Área comprimida", "Situação"],
+                rafts.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(model.Plates.First(p => p.Id == r.Plate).FoundationModulus!.Value, "0.#"), r.Combination,
+                    N(r.Pressure, "0.0"), r.Limit > 0 ? N(r.Limit, "0.0") : "—", $"{N(r.X)}; {N(r.Y)}", N(r.Settlement * 1000, "0.0"), $"{N(r.Contact * 100, "0")} %",
+                    r.Error ?? (r.Ok ? "atende" : "NÃO ATENDE")]).ToList())
+            {
+                Failing = rafts.Select((r, i) => (r, i)).Where(t => t.r.Error is null && !t.r.Ok).Select(t => t.i).ToHashSet(),
+                Pending = rafts.Select((r, i) => (r, i)).Where(t => t.r.Error is not null).Select(t => t.i).ToHashSet(),
+            });
+        }
+
         if (SlabChecks.Fire(model, flexure, ribbed).WithWalls(walls) is { Count: > 0 } fire)
         {
             tables.Add(new MemorialTable($"{(walls.Any(w => w.Fire is not null) ? "Lajes e paredes" : "Lajes")} em situação de incêndio: método tabular (ABNT NBR 15200:2024, 8.2.3{(walls.Any(w => w.Fire is not null) ? " e 8.2.4" : "")}), TRRF de {fire[0].Minutes} min",

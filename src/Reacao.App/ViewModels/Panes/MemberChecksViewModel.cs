@@ -267,6 +267,11 @@ public sealed partial class MemberChecksViewModel : Document
                     return;
                 FillFloor(floor);
                 _slabStatus = [.. _slabStatus, .. FloorStatus(floor)];
+                var rafts = await Task.Run(() => SlabChecks.RaftSoil(model, set));
+                if (run != _run)
+                    return;
+                FillRafts(rafts);
+                _slabStatus = [.. _slabStatus, .. RaftStatus(rafts)];
                 var (ultimate, cracking) = await Task.Run(() => (SlabChecks.PrestressedUltimate(model, set), SlabChecks.PrestressedCracking(model, set)));
                 if (run != _run)
                     return;

@@ -14,7 +14,7 @@ public sealed class SoilRaftTests
     private static readonly Material C30 = new("C30", 26_838_405, 25, 26_838_405 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
 
     private static Plate Raft(double a, double b, double h, double mesh) =>
-        new(1, [new(0, 0, 0), new(a, 0, 0), new(a, b, 0), new(0, b, 0)], h, C30, mesh) { LocalAxisX = new Vector3(1, 0, 0), SoilModulus = K };
+        new(1, [new(0, 0, 0), new(a, 0, 0), new(a, b, 0), new(0, b, 0)], h, C30, mesh) { LocalAxisX = new Vector3(1, 0, 0), FoundationModulus = K };
 
     private static (StructuralModel Model, ResultSet Set, IResultStateView State) Solve(StructuralModel m, LoadCase load)
     {
@@ -109,5 +109,58 @@ public sealed class SoilRaftTests
         var punching = SlabChecks.PunchingChecks(model, set);
         Assert.Equal([1, 2], punching.Select(r => r.Column).Order());
         Assert.All(punching, r => Assert.Equal(500, Math.Abs(r.Fsd), 1.0));
+    }
+
+    [Theory]
+    [InlineData(0, 75, 1.0)]
+    [InlineData(0.5, 200, 0.75)]
+    public void Soil_pressure_and_contact_come_from_the_service_combination(double eccentricity, double pressure, double contact)
+    {
+        // Mesmo bloco rígido de 2 × 2 m: centrado, N/A; a 0,50 m, triângulo de 1,50 m. A combinação última (2·N) não entra.
+        var m = new StructuralModel();
+        m.SetPlate(Raft(2, 2, 1.5, 0.1) with { SoilPressure = 180 });
+        var q = new LoadCase("Q");
+        q.Add(new NodalLoad(m.AddNode(1, 1 + eccentricity, 1, 0), Fz: -300));
+        m.AddLoadCase(q);
+        m.AddCombination(new LoadCombination("ELU", [new(q, 2.0)]) { Kind = CombinationKind.UltimateNormal });
+        m.AddCombination(new LoadCombination("ELS", [new(q, 1.0)]) { Kind = CombinationKind.ServiceRare });
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+        var row = Assert.Single(SlabChecks.RaftSoil(m, set));
+        Assert.Equal("ELS", row.Combination);
+        Assert.Equal(pressure, row.Pressure, pressure * 0.03);
+        Assert.Equal(contact, row.Contact, 0.03);
+        Assert.Equal(pressure <= 180, row.Ok);
+        m.SetPlate(m.Plates.Single() with { SoilPressure = null });
+        Assert.NotNull(Assert.Single(SlabChecks.RaftSoil(m, set)).Error);
+    }
+
+    [Fact]
+    public void The_deflection_of_the_raft_leaves_out_its_settlement()
+    {
+        // Pressão uniforme: o radier desce 2,5 mm inteiro e não flete.
+        var m = new StructuralModel();
+        m.SetPlate(Raft(5, 4, 0.3, 0.5));
+        var q = new LoadCase("Q");
+        q.Add(new PlatePressure(1, -50));
+        m.AddLoadCase(q);
+        m.AddCombination(new LoadCombination("ELU", [new(q, 1.4)]) { Kind = CombinationKind.UltimateNormal });
+        m.AddCombination(new LoadCombination("QP", [new(q, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("FR", [new(q, 1.0)]) { Kind = CombinationKind.ServiceFrequent });
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken);
+        var row = Assert.Single(SlabChecks.Serviceability(m, set));
+        Assert.Null(row.Error);
+        Assert.Equal(0, row.Deflection, 1e-6);
+    }
+
+    [Fact]
+    public void The_soil_survives_the_editor_the_file_and_csv()
+    {
+        var m = new StructuralModel();
+        m.SetPlate(Raft(5, 4, 0.3, 0.5) with { FoundationModulus = null });
+        var doc = Reacao.Editor.Editing.PlateEdits.SetSoilPressure([1], 150).Apply(Reacao.Editor.Editing.PlateEdits.SetSoilModulus([1], 20_000).Apply(ModelBridge.FromModel(m)));
+        foreach (var back in new[] { ModelBridge.ToModel(doc), Reacao.Core.IO.ModelFile.FromJson(Reacao.Core.IO.ModelFile.ToJson(ModelBridge.ToModel(doc))), Reacao.Core.IO.ModelCsv.Read(Reacao.Core.IO.ModelCsv.Write(ModelBridge.ToModel(doc))).Model! })
+            Assert.Equal((20_000.0, 150.0), (back.Plates.Single().FoundationModulus, back.Plates.Single().SoilPressure));
+        var without = Reacao.Editor.Editing.PlateEdits.SetSoilModulus([1], null).Apply(doc).Plates[1];
+        Assert.Equal((null, null), (without.FoundationModulus, without.SoilPressure));
     }
 }

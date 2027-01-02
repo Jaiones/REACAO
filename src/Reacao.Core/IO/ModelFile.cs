@@ -224,6 +224,10 @@ namespace Reacao.Core.IO;
 /// <c>height</c>, m), omitida quando nula, e as barras dela em <c>foundations[].bars</c>, nas posições que começam com "viga".
 /// </para>
 /// <para>
+/// Versão 69 (ADR 0292): radier, laje sobre o solo: coeficiente de reação (<c>plates[].foundationModulus</c>, kN/m³) e tensão
+/// admissível (<c>plates[].soilPressure</c>, kN/m²), omitidos quando nulos.
+/// </para>
+/// <para>
 /// Versão 58 (ADR 0280): nó viga–pilar com dimensão na análise, trecho rígido (<c>analysis.rigidJoints</c>) e pilar alongado
 /// (<c>analysis.flexibleWideColumns</c>), omitidos quando falsos (barras de eixo a eixo, como antes).
 /// </para>
@@ -256,7 +260,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 67;
+    public const int FormatVersion = 69;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -419,7 +423,8 @@ public static class ModelFile
                 StiffnessFactor = x.StiffnessFactor == 1 ? null : x.StiffnessFactor,
                 TwistFactor = x.TwistFactor == 1 ? null : x.TwistFactor,
                 Hinged = x.Hinged ? true : null,
-                SoilModulus = x.SoilModulus,
+                FoundationModulus = x.FoundationModulus,
+                SoilPressure = x.SoilPressure,
                 Alignment = x.Alignment == PlateAlignment.Middle ? null : x.Alignment,
                 Tendons = x.Tendons is { Count: > 0 } tendons
                     ? tendons.Select(t => new SlabTendonDto
@@ -749,7 +754,8 @@ public static class ModelFile
                     StiffnessFactor = x.StiffnessFactor ?? 1,
                     TwistFactor = x.TwistFactor ?? 1,
                     Hinged = x.Hinged ?? false,
-                    SoilModulus = x.SoilModulus,
+                    FoundationModulus = x.FoundationModulus,
+                    SoilPressure = x.SoilPressure,
                     Alignment = x.Alignment ?? PlateAlignment.Middle,
                     Tendons = x.Tendons?.Select(t => new SlabTendon(t.Name ?? "", (t.Path ?? []).Select(Vector).ToList(), t.Eccentricities ?? [],
                         t.JackingForce, t.LoadCase ?? "")
@@ -1479,7 +1485,10 @@ public static class ModelFile
         public double? TwistFactor { get; set; }
 
         /// <summary>Radier: coeficiente de reação do solo, kN/m³; nulo = sem solo.</summary>
-        public double? SoilModulus { get; set; }
+        public double? FoundationModulus { get; set; }
+
+        /// <summary>Radier: tensão admissível do solo, kN/m²; nulo = não informada.</summary>
+        public double? SoilPressure { get; set; }
 
         /// <summary>Laje apoiada sem continuidade (formato 56); nulo = contínua.</summary>
         public bool? Hinged { get; set; }

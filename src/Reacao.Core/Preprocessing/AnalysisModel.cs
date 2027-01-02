@@ -723,7 +723,7 @@ public sealed class AnalysisModel
             var properties = new PanelProperties(membrane, plate.Material)
             {
                 BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
-                FoundationModulus = plate.SoilModulus ?? 0,
+                FoundationModulus = plate.FoundationModulus ?? 0,
                 FoundationContact = normal.Z > 0 ? FoundationContact.BelowOnly : FoundationContact.AboveOnly,
                 Modifiers = ribs is not null && (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck || plate.System.PinnedRibs) ? new ShellModifiers(Bending: 0.001, Shear: 0.001) { Topping = true }
                     : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist, Ribbed = true, Direction = plate.System!.Direction ?? plate.LocalAxisX ?? polygon[1] - polygon[0] }
@@ -779,7 +779,7 @@ public sealed class AnalysisModel
                 SupportWallBase(model, plate, tolerance, notes);
             }
 
-            if (plate.SoilModulus is { } soil)
+            if (plate.FoundationModulus is { } soil)
             {
                 HoldRaft(model, plate, shells, soil / 2, notes);
             }
