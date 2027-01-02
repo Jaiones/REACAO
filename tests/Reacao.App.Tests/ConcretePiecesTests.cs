@@ -3,6 +3,7 @@ using Reacao.App.Modules.Concreto;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Corbels;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 using Reacao.Codes.Concrete.Walls;
 using Xunit;
 
@@ -99,6 +100,12 @@ public sealed class ConcretePiecesTests
         Assert.Contains($"com γn: {N(r.Front)} kN", vm.SocketText, StringComparison.Ordinal);
         Assert.Contains($"{N(r.VerticalSteel * 1e4)} cm² em cada canto", vm.SocketText, StringComparison.Ordinal);
         Assert.Contains("40 cm para ancorar", vm.SocketText, StringComparison.Ordinal);
+        Assert.Contains("em cada canto", vm.SocketText.Split('\n').Single(l => l.StartsWith("Barras:", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Contains("Punção da sapata", vm.SocketText, StringComparison.Ordinal);
+        vm.SocketCover = "8"; // não cabem dois quadros e duas barras
+        vm.DesignSocketCommand.Execute(null);
+        Assert.Contains("não cabem na parede", vm.SocketText, StringComparison.Ordinal);
+        vm.SocketCover = "3";
         vm.SocketInterfaceIndex = (int)SocketInterface.Keyed;
         vm.DesignSocketCommand.Execute(null);
         Assert.Contains("se emendam nos 80 cm", vm.SocketText, StringComparison.Ordinal);

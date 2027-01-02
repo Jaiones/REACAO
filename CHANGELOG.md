@@ -341,6 +341,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Ligações com chapa estendida, joelho e cumeeira verificadas mais rápido: a análise elastoplástica usa a fatoração esparsa e monta a rigidez da malha uma vez (382 ligações de um prédio de aço, de 54 para 30 s), com os mesmos resultados.
 - Posições das barras das vigas de concreto achadas em cerca de metade do tempo em pavimento com vigas largas (43 para 22 s num prédio de 477 barras), com as mesmas posições.
 - Verificação de vigas, pilares e lajes nervuradas de concreto mais rápida em projetos com sapata de divisa e viga alavanca: numa casa de 1.484 combinações, as barras passam de 23 para 17 s e as nervuradas de 14 para 8 s, com os mesmos resultados.
+- Cálculo mais rápido em estrutura com contraventamento só de tração: prédio de aço de 8 pavimentos de 63 para 44 s, galpão de 899 combinações de 21 para 17 s, com os mesmos resultados.
 - Sessões longas sem sobra na memória: fechar uma vista (planta, elevação, 3D dividido) solta o que ela ocupava e para de redesenhá-la, e o cálculo lido pela revisão do modelo sai da memória com o projeto (num galpão com mezanino ficavam mais de 100 MB).
 - A revisão do modelo aproveita o cálculo que já está na tela, em vez de calcular outra vez, quando o modelo e as opções são os mesmos.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
@@ -525,6 +526,11 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Consolo e dente Gerber: força horizontal mínima pelo tipo de apoio (NBR 9062, 7.3.9), barras do tirante e da costura e as medidas mínimas da peça. (#1826)
 - Viga pré-moldada: aviso quando a peça solta é esbelta demais para o saque, o transporte e a montagem (NBR 9062, 6.1.6). (#1826)
 - Cálice de fundação com colarinho: embutimento, pressões e armaduras pela NBR 9062 (7.7), na janela Concreto e no assistente. (#1826)
+- Cálice gravado na sapata ou no bloco, verificado com as reações do cálculo, com as barras do colarinho e a punção da sapata, na tela, no assistente e no memorial. (#1845)
+- Consolo nas opções de norma da viga pré-moldada, verificado com a reação do cálculo, e o botão Apoiar em consolo em Liberações, que leva o momento da excentricidade ao pilar. (#1845)
+- Lista de ferros e quantitativo com as barras do consolo, as do colarinho do cálice e o trecho do pilar dentro dele. (#1845)
+- Concreto pré-moldado (C30 a C50) na lista de materiais. (#1845)
+- As opções de norma digitadas para barras de concreto ou madeira sem tipo de barra passam a valer: antes o botão ficava desligado. (#1845)
 - Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1716)
 
 ### Assistente de IA

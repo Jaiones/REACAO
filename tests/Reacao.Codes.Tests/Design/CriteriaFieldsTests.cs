@@ -37,9 +37,10 @@ public class CriteriaFieldsTests
             Assert.Equal(fields.Count, fields.Select(f => f.Key).Distinct().Count());
             Assert.All(fields, f =>
             {
+                Assert.Equal(f.Kind == CriteriaFieldKind.Choice, f.Choices.Count > 0);
                 Assert.False(string.IsNullOrWhiteSpace(f.Label.Pt + f.Label.En + f.Help.Pt + f.Help.En));
                 Assert.NotEmpty(f.Help.En);
-                Assert.True(f.Default is null || (f.Kind == CriteriaFieldKind.Boolean ? f.Default is bool : f.Default is double d && d > f.ExclusiveMinimum));
+                Assert.True(f.Default is null || (f.Kind == CriteriaFieldKind.Boolean ? f.Default is bool : f.Kind == CriteriaFieldKind.Choice ? f.Choices.Contains(f.Default) : f.Default is double d && d > f.ExclusiveMinimum));
             });
         }
     }

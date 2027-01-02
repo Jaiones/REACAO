@@ -41,4 +41,15 @@ public class ExposedWithoutWindTests
         Assert.Null(AnalysisRunner.ExposedWithoutWind(Model(6)));
         Assert.DoesNotContain(AnalysisRunner.Verify(ModelBridge.FromModel(Model(6))), m => m.Code == "VOLUME_SEM_VENTO");
     }
+
+    // Fachada esquecida: com um pano só, no plano x = 0, o vento a 90° e a 270° não tem onde agir.
+    [Fact]
+    public void Faces_without_wind_panels_are_flagged()
+    {
+        var m = Model(6);
+        var message = Assert.Single(AnalysisRunner.Verify(ModelBridge.FromModel(m)), x => x.Code == "FACE_SEM_VENTO");
+        Assert.Equal(MessageSeverity.Warning, message.Severity);
+        Assert.StartsWith("Fachada(s) sem vento: +Y sem pano; −Y sem pano.", message.Text);
+        Assert.Equal(["+Y", "−Y"], AnalysisRunner.UncoveredWindFaces(m).Select(f => f.Side));
+    }
 }
