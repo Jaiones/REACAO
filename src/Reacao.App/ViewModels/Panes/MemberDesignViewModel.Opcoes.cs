@@ -11,10 +11,10 @@ using Reacao.Editor.Editing;
 
 namespace Reacao.App.ViewModels.Panes;
 
-// Aba "Norma" da janela Tipo de barra: os campos do critério de concreto (NBR 6118) e de madeira (NBR 7190) que não são
+// Aba "Norma" da janela Tipo de barra: os campos do critério de aço, de concreto (NBR 6118) e de madeira (NBR 7190) que não são
 // do MemberDesign (agressividade, cobrimento, classes de carregamento e umidade...), gravados só na barra
 // (CriterionLink.Options) por cima do critério. Os campos que são do MemberDesign (K, flechas, só verificar) ficam nas
-// outras abas, como no aço.
+// outras abas.
 public sealed partial class MemberDesignViewModel
 {
     // Chaves que já são campos do MemberDesign (outras abas).
@@ -45,6 +45,8 @@ public sealed partial class MemberDesignViewModel
         var (fields, title) = kinds switch
         {
             [MaterialKind.CastInPlaceConcrete or MaterialKind.PrecastConcrete] => (ConcreteCriteriaFields.For(role), "ABNT NBR 6118:2023"),
+            [MaterialKind.Steel] when _members.Select(m => SteelMemberDesigner.CodeOf(m.Section)).Distinct().ToList() is [{ } code] =>
+                (CriteriaFields.For(code, role), code == SteelDesignCode.Nbr8800 ? "ABNT NBR 8800:2024" : "ABNT NBR 14762:2010"),
             [MaterialKind.Timber] => (TimberCriteriaFields.For(role), "ABNT NBR 7190-1:2022"),
             _ => ((IReadOnlyList<CriteriaField>)[], ""),
         };
@@ -54,7 +56,7 @@ public sealed partial class MemberDesignViewModel
         foreach (var f in fields.Where(f => !DesignKeys.Contains(f.Key)))
         {
             var values = effective.Select(o => o.GetValueOrDefault(f.Key)).Distinct().ToList();
-            var label = f.Label.For(c.Name) + (f.Default is { } d ? $" ({L["design.norm.default"]} {Shown(d, c)})" : "");
+            var label = f.Label.For(c.Name) + (f.Choices.Count > 0 ? $" ({string.Join(", ", f.Choices)})" : "") + (f.Default is { } d ? $" ({L["design.norm.default"]} {Shown(d, c)})" : "");
             object row = f.Kind == CriteriaFieldKind.Boolean
                 ? new DesignFlag(label, values.Count == 1 ? bool.TryParse(values[0], out var b) ? b : f.Default as bool? ?? false : null)
                 : new DesignText(label, f.Unit, values.Count == 1 && values[0] is { } v ? Shown(v, c) : "", values.Count > 1 ? L["properties.many.placeholder"] : "");
@@ -96,6 +98,16 @@ public sealed partial class MemberDesignViewModel
         {
             switch (row)
             {
+                case DesignText t when t.Dirty && f.Kind == CriteriaFieldKind.Choice:
+                    var typed = t.Text.Trim().ToUpperInvariant();
+                    if (typed.Length > 0 && !f.Choices.Contains(typed))
+                    {
+                        Error = L.Format("design.error.choice", t.Label);
+                        return;
+                    }
+
+                    set[f.Key] = typed.Length == 0 ? null : typed;
+                    break;
                 case DesignText t when t.Dirty:
                     if (t.Value is double.NaN || t.Value <= f.ExclusiveMinimum)
                     {
