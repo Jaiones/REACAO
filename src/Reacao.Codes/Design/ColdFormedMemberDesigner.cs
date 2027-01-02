@@ -333,6 +333,7 @@ internal static class ColdFormedMemberDesigner
         // Flexão em x. U e Z são simétricos em relação ao eixo x: um só valor. Na cartola, cada sinal do momento comprime
         // um lado (positivo: a mesa no alto; negativo: as abas), com W_c, k_ℓ, M_dist e C_s próprios.
         double? mxRdPos = null, mxRdNeg = null, m0Pos = null, m0Neg = null;
+        Func<string, SectionForces, double?>? mxAtPos = null, mxAtNeg = null;
         // L_b da mesa comprimida: M_y > 0 comprime a mesa de cima (trechos de LateralBuckling.Top), M_y < 0 a de baixo.
         double Lb(FlangeBracing? f) => (f ?? new FlangeBracing()).Segments(length).Max();
         (double Lb, CalcStep Trail, (string C, SectionForces F) At)? single = null;
@@ -352,8 +353,9 @@ internal static class ColdFormedMemberDesigner
             var klf = TableOrStrips(shape.FlexLocal is { } fl ? () => Nbr14762Members.LocalCoefficient(fl, bf / bw, d / bw) : null, StripK, "12");
             var ml = Nbr14762Members.LocalMoment(klf, bw, t, wc, steel.E);
             var cb = design.LateralBuckling?.Cb ?? 1.0;
+            Func<string, SectionForces, double?>? at = null;
             if (hat is null)
-                (lb, cb, mx) = GoverningSegment(flange, sagging, group, lb, cb, ml, wc, mDist);
+                (lb, cb, mx, at) = GoverningSegment(flange, sagging, group, lb, cb, ml, wc, mDist);
             var me = hat is { } h
                 ? Nbr14762Members.MonosymmetricLateralMoment(section, lb, lb, steel, h.J, h.ShearCenterAbove == !down)
                 : Nbr14762Members.ElasticLateralMoment(global, lb, lb, steel, shape.Lateral, cb);
@@ -380,15 +382,16 @@ internal static class ColdFormedMemberDesigner
                         Verdict = new TrailVerdict(Math.Abs(mx.F.My) <= rf * m0, Math.Abs(mx.F.My) / (rf * m0)),
                     };
                     r = new(step.Value, "Anexo F", step);
+                    at = null;
                 }
                 else
                     notes.Add(new(CriteriaIssueKind.Note, "NBR14762_ANEXO_F_FORA", $"Telha na mesa de cima informada, mas o Anexo F não se aplica ({why}): a mesa de baixo comprimida fica com a FLT de 9.8.2.2.", Nbr14762.Ref("Anexo F")));
             }
 
             if (sagging)
-                (mxRdPos, m0Pos) = (r.Resistance, m0);
+                (mxRdPos, m0Pos, mxAtPos) = (r.Resistance, m0, at);
             else
-                (mxRdNeg, m0Neg) = (r.Resistance, m0);
+                (mxRdNeg, m0Neg, mxAtNeg) = (r.Resistance, m0, at);
             if (hat is not null)
                 add(down ? "nbr14762.flexao.x.negativo" : "nbr14762.flexao.x", down ? "Flexão em x (abas comprimidas)" : "Flexão em x (mesa comprimida)",
                     Nbr14762.Ref("9.8.2 e Anexo E"), mx, r.Trail);
@@ -399,10 +402,10 @@ internal static class ColdFormedMemberDesigner
         // C_b por trecho destravado da mesa comprimida (9.8.2.2), pelo diagrama nos quartos do trecho, como no aço laminado:
         // vale o trecho e a combinação de maior M_Sd/M_Rd. Sem as posições dos travamentos ou sem os esforços nos quartos,
         // fica o maior L_b com C_b = 1 (ou o C_b informado), a favor da segurança.
-        (double Lb, double Cb, (string C, SectionForces F) At) GoverningSegment(FlangeBracing? flange, bool sagging,
+        (double Lb, double Cb, (string C, SectionForces F) At, Func<string, SectionForces, double?>? RdAt) GoverningSegment(FlangeBracing? flange, bool sagging,
             List<(string Combination, SectionForces F)> group, double lbMax, double cbGiven, double ml, double wc, double? md)
         {
-            var fallback = (lbMax, cbGiven, (group.MaxBy(a => Math.Abs(a.F.My)).Combination, group.MaxBy(a => Math.Abs(a.F.My)).F));
+            var fallback = (lbMax, cbGiven, (group.MaxBy(a => Math.Abs(a.F.My)).Combination, group.MaxBy(a => Math.Abs(a.F.My)).F), (Func<string, SectionForces, double?>?)null);
             // L_b informado que cobre a barra toda é o trecho inteiro; menor, não se sabe onde ele está.
             if (forcesAt is null || flange?.UnbracedLength is { } given && Math.Abs(given - length) > 1e-9)
                 return fallback;
@@ -415,26 +418,44 @@ internal static class ColdFormedMemberDesigner
                 : resistance[(l, c)] = Nbr14762Members.Flexure(p.Wx, wc, ml, Nbr14762Members.ElasticLateralMoment(global, l, l, steel, shape.Lateral, c), md, steel, null).Resistance;
             (double U, double Lb, double Cb, (string, SectionForces) At)? best = null;
             // Agrupado uma vez: o Where por combinação dentro do laço ficava quadrático no número de combinações.
-            var byCombination = group.GroupBy(g => g.Combination).ToList();
+            var byCombination = group.GroupBy(g => g.Combination).ToDictionary(g => g.Key, g => g.Select(x => x.F).ToList());
+            // Pico do trecho e C_b de uma combinação.
+            (SectionForces Peak, double Cb)? Segment(string c, double a, double b, double l)
+            {
+                SectionForces? peak = null;
+                foreach (var f in byCombination.TryGetValue(c, out var list) ? list : [])
+                    if (Px(f.X) >= a - 1e-9 && Px(f.X) <= b + 1e-9 && (peak is null || Math.Abs(f.My) > Math.Abs(peak.My)))
+                        peak = f;
+                if (peak is null)
+                    return null;
+                var cb = design.LateralBuckling?.Cb
+                    ?? (forcesAt(c, a + 0.25 * l) is { } qa && forcesAt(c, a + 0.5 * l) is { } qb && forcesAt(c, a + 0.75 * l) is { } qc
+                        ? Math.Min(3.0, Nbr8800Flexure.Cb(Math.Max(Math.Max(Math.Abs(qa.My), Math.Abs(qb.My)), Math.Max(Math.Abs(qc.My), Math.Abs(peak.My))), qa.My, qb.My, qc.My))
+                        : 1.0);
+                return (peak, cb);
+            }
             foreach (var (a, b, l) in segments)
-                foreach (var byC in byCombination)
+                foreach (var c in byCombination.Keys)
                 {
-                    var c = byC.Key;
-                    SectionForces? peak = null;
-                    foreach (var (_, f) in byC)
-                        if (Px(f.X) >= a - 1e-9 && Px(f.X) <= b + 1e-9 && (peak is null || Math.Abs(f.My) > Math.Abs(peak.My)))
-                            peak = f;
-                    if (peak is null)
+                    if (Segment(c, a, b, l) is not { } sg)
                         continue;
-                    var cb = design.LateralBuckling?.Cb
-                        ?? (forcesAt(c, a + 0.25 * l) is { } qa && forcesAt(c, a + 0.5 * l) is { } qb && forcesAt(c, a + 0.75 * l) is { } qc
-                            ? Math.Min(3.0, Nbr8800Flexure.Cb(Math.Max(Math.Max(Math.Abs(qa.My), Math.Abs(qb.My)), Math.Max(Math.Abs(qc.My), Math.Abs(peak.My))), qa.My, qb.My, qc.My))
-                            : 1.0);
-                    var u = Math.Abs(peak.My) / Rd(l, cb);
+                    var u = Math.Abs(sg.Peak.My) / Rd(l, sg.Cb);
                     if (best is null || u > best.Value.U)
-                        best = (u, l, cb, (c, peak));
+                        best = (u, l, sg.Cb, (c, sg.Peak));
                 }
-            return best is { } x ? (x.Lb, x.Cb, x.At) : fallback;
+            // Na flexão composta (9.9) cada combinação usa o M_Rd do seu trecho e do seu diagrama: o do trecho que governa a
+            // flexão pura vinha de outra combinação, e com força axial o C_b dela podia ser o maior.
+            var cache = new Dictionary<(string, int), double?>();
+            double? RdAt(string c, SectionForces f)
+            {
+                var i = segments.FindIndex(s => Px(f.X) >= s.A - 1e-9 && Px(f.X) <= s.B + 1e-9);
+                if (i < 0)
+                    return null;
+                if (!cache.TryGetValue((c, i), out var v))
+                    cache[(c, i)] = v = Segment(c, segments[i].A, segments[i].B, segments[i].L) is { } sg ? Rd(segments[i].L, sg.Cb) : null;
+                return v;
+            }
+            return best is { } x ? (x.Lb, x.Cb, x.At, RdAt) : fallback;
         }
 
         // U e Z: um só registro de flexão em x, o sentido que governa.
@@ -547,7 +568,7 @@ internal static class ColdFormedMemberDesigner
         (string C, SectionForces F) atMv = (string.Empty, default!), atNm = (string.Empty, default!);
         CalcStep MomentShear(SectionForces f) => Nbr14762Members.MomentShear(Math.Abs(f.My), (f.My >= 0 ? m0Pos : m0Neg)!.Value, Math.Abs(f.Vz), vRd!.Value);
         double? AxialRd(SectionForces f) => f.N == 0 ? 1.0 : f.N > 0 ? (End(f.X) ? nt : nt0) : nc;
-        double? MajorRd(double my) => my == 0 ? 1.0 : MxRd(my);
+        double? MajorRd(string c, SectionForces f) => f.My == 0 ? 1.0 : (f.My >= 0 ? mxAtPos : mxAtNeg)?.Invoke(c, f) ?? MxRd(f.My);
         foreach (var (c, f) in all)
         {
             if ((f.My >= 0 ? m0Pos : m0Neg) is { } mr && vRd is { } vr && f.My != 0 && f.Vz != 0)
@@ -561,7 +582,7 @@ internal static class ColdFormedMemberDesigner
 
             // 9.9 com M_x e M_y; sem força axial, vale para a flexão oblíqua.
             var nRd = AxialRd(f);
-            var mxr = MajorRd(f.My);
+            var mxr = MajorRd(c, f);
             var mzr = f.Mz == 0 ? (double?)null : mzRd;
             var bending = (f.My != 0 ? 1 : 0) + (f.Mz != 0 ? 1 : 0);
             if (nRd is { } nr && mxr is { } mr2 && (f.Mz == 0 || mzr is not null) && (f.N != 0 ? bending >= 1 : bending == 2))
@@ -576,7 +597,7 @@ internal static class ColdFormedMemberDesigner
             add("nbr14762.momento-cortante", "Momento e cortante", Nbr14762.Ref("9.8.4"), atMv, MomentShear(atMv.F));
         if (worstNm is not null)
             add("nbr14762.interacao", "Força axial e flexão", Nbr14762.Ref("9.9"), atNm,
-                Nbr14762Members.Combined(atNm.F.N, AxialRd(atNm.F)!.Value, atNm.F.My, MajorRd(atNm.F.My)!.Value, atNm.F.Mz, atNm.F.Mz == 0 ? null : mzRd));
+                Nbr14762Members.Combined(atNm.F.N, AxialRd(atNm.F)!.Value, atNm.F.My, MajorRd(atNm.C, atNm.F)!.Value, atNm.F.Mz, atNm.F.Mz == 0 ? null : mzRd));
         // M_z (9.8.2 em torno do eixo vertical): o sinal do M_z local não diz de que lado do perfil é a compressão sem a
         // orientação da seção na barra; os dois sentidos são calculados e vale o menor M_Rd, a favor da segurança. M_ℓ e
         // M_dist das faixas finitas sob essa flexão; M_e do Anexo E no U (eixo vertical perpendicular ao de simetria) e de
