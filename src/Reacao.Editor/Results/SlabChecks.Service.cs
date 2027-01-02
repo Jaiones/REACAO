@@ -129,7 +129,9 @@ public static partial class SlabChecks
         // Fissuras nas duas faces e direções, com o momento frequente também na face dos apoios (o negativo do centro da casca
         // é menor); Acr até 7,5φ do eixo, sem passar da metade da altura (Figura 17.4). Governa a maior abertura.
         var toFace = ToSupportFace(document, set.Plumb, plate, shells);
-        var rows = RowsAt(plate, shells, ColumnsOn(document, plate));
+        var columns = ColumnsOn(document, plate);
+        var rows = RowsAt(plate, shells, columns);
+        var corners = CornerStrips(plate, shells, columns, toFace);
         var byId = shells.ToDictionary(s => s.Id);
         var crack = (Wk: 0.0, Moment: 0.0, bx.Diameter);
         foreach (var x in new[] { true, false })
@@ -141,7 +143,11 @@ public static partial class SlabChecks
                 // Junto ao pilar da laje lisa, a média da faixa dele, como na flexão; o pico no nó cresce com a malha.
                 var moment = frequent.SelectMany(f => shells.SelectMany(s => rows.TryGetValue(s.Id, out var near)
                     ? [RowAverage(x ? near.X : near.Y, id => Value(Along(f.State.Shell(id), byId[id], axisX)), Value(Along(f.State.Shell(s.Id), s, axisX)))]
-                    : AtFaces(f.State.Shell(s.Id), s, toFace.GetValueOrDefault(s.Id), axisX).Select(Value))).DefaultIfEmpty(0).Max();
+                    // No canto reentrante sem apoio, o negativo médio da faixa de projeto, como na flexão.
+                    : sign < 0 && corners.GetValueOrDefault(s.Id) is var c && (x ? c.X : c.Y) is { Count: > 0 } strips
+                        ? strips.Select(p => p.Average((id, step) => Value(AtFace(f.State.Shell(id), byId[id], step, axisX))))
+                            .Concat(AtFaces(f.State.Shell(s.Id), s, toFace.GetValueOrDefault(s.Id), axisX).Skip(1).Select(Value))
+                        : AtFaces(f.State.Shell(s.Id), s, toFace.GetValueOrDefault(s.Id), axisX).Select(Value))).DefaultIfEmpty(0).Max();
                 if (moment <= 0)
                     continue;
                 // Atravessando as juntas da pré-laje, só a capa envolve a barra.
@@ -567,7 +573,7 @@ public static partial class SlabChecks
                         double Value(Reacao.Solver.ShellForces f) => sign * (x ? f.Mx : f.My) + Pull(x ? f.Nx : f.Ny, f.Nxy) * arm;
                         var m = frs.SelectMany(f => byId.Values.SelectMany(sh => near.TryGetValue(sh.Id, out var lines)
                             ? [RowAverage(x ? lines.X : lines.Y, id => Value(Along(f.State.Shell(id), byId[id], ribs)), Value(Along(f.State.Shell(sh.Id), sh, ribs)))]
-                            : (inside.GetValueOrDefault(sh.Id) is { } step ? AtFaces(f.State.Shell(sh.Id), sh, [step], ribs).Skip(1)
+                            : (inside.GetValueOrDefault(sh.Id) is { } step ? [FromInside(f.State.Shell(sh.Id), sh, step, ribs)]
                                 : AtFaces(f.State.Shell(sh.Id), sh, toFace.GetValueOrDefault(sh.Id), ribs)).Select(Value))).DefaultIfEmpty(0).Max();
                         if (m <= 0)
                             continue;

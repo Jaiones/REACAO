@@ -228,6 +228,80 @@ public sealed class FlatSlabServiceTests
         Assert.InRange(Row(0.75).SolidVd / average, 0.85, 1.5); // nenhuma casca do maciço com o centro fora da viga: vale a última
     }
 
+    [Fact]
+    public void Negative_moment_inside_a_band_beam_does_not_turn_positive_at_its_face()
+    {
+        // Duas faixas contínuas de 2 m sobre três pilares cada. Na casca de dentro da viga, ao lado do pilar, a cortante é um pico:
+        // levada com ela até a face, o negativo passava de zero e armava a face de baixo do maciço. O positivo dali não passa do
+        // maior momento positivo das cascas do maciço.
+        var m = new StructuralModel();
+        for (var i = 0; i < 9; i++)
+            Column(m, i + 1, i / 3 * 7.5, i % 3 * 7.5);
+        var band = new Section("200x35", 0.7, 2 * 0.35 * 0.35 * 0.35 / 12, 0.35 * 8 / 12, 0.025) { Bounds = new SectionBounds(-1, 1, -0.175, 0.175) };
+        for (var i = 0; i < 9; i++)
+            if (i % 3 < 2)
+                m.AddMember(new Member(11 + i, m.GetNode(i + 1), m.GetNode(i + 2), band, C40) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        SlabRegion Solid(double x0, double x1) => new(SlabRegionKind.Solid, [new(x0, 0, 0), new(x1, 0, 0), new(x1, 15, 0), new(x0, 15, 0)]) { Thickness = 0.35 };
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(15, 0, 0), new(15, 15, 0), new(0, 15, 0)], 0.35, C40, 0.5)
+        {
+            LocalAxisX = new Vector3(1, 0, 0),
+            System = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.8, RibWidth = 0.125, TotalHeight = 0.35, Topping = 0.05 },
+            Regions = [Solid(0, 1.3), Solid(6.2, 8.8), Solid(13.7, 15)],
+        });
+        var set = Solve(m, 8);
+        var solid = AnalysisRunner.SolidShellsOf(set.Plumb!)![1];
+        var state = set.States.Single(x => x.Name == "ELU").State!;
+        var positive = solid.Select(id => state.Shell(id)).Max(f => Math.Max(f.Mx, f.My) + Math.Abs(f.Mxy));
+        var row = Assert.Single(SlabChecks.Ribbed(m, set));
+        Assert.InRange(row.SolidAsBottom, 1e-5, positive / (0.9 * 0.3 * 500e3 / 1.15)); // antes, 13,1 cm²/m contra 8,1 deste limite
+    }
+
+    [Fact]
+    public void Top_steel_at_a_reentrant_corner_follows_the_design_strip_and_not_the_mesh()
+    {
+        // Laje em L de 6 m sem viga no prolongamento dos lados do canto, 10 kN/m², apoiada no contorno. O momento no canto é singular:
+        // o da casca ia de 8,6 (malha de 1 m) a 35,4 kN·m/m (0,125 m). A média do primeiro metro, levada à linha, dá de 14,5 a 14,9
+        // com malha de 0,0625 m; conferida com uma placa de Kirchhoff à parte (elemento de Bogner, Fox e Schmit).
+        var m = new StructuralModel();
+        foreach (var mesh in new[] { 1.0, 0.5, 0.25 })
+            Assert.InRange(-SlabChecks.Flexure(m = LShape(mesh, null), Solve(m, 0)).Single().MdTopX, 14.5, 20);
+    }
+
+    [Fact]
+    public void Ribs_at_a_reentrant_corner_are_read_at_the_line_of_the_corner()
+    {
+        // A mesma laje, nervurada nas duas direções: com malha de 1 m o negativo da nervura no canto ficava no centro da casca, a 50 cm.
+        double M(double mesh)
+        {
+            var m = LShape(mesh, new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.25, Topping = 0.05 });
+            return Assert.Single(SlabChecks.Ribbed(m, Solve(m, 0))).MdNegative;
+        }
+
+        // No centro da casca: 1,71, 2,59 e 3,77 kN·m por nervura, com malha de 1, 0,5 e 0,25 m. Na linha: 4,41, 7,20 e 7,26.
+        var fine = M(0.25);
+        Assert.InRange(M(0.5) / fine, 0.95, 1.05);
+        Assert.InRange(M(1) / fine, 0.55, 1.05);
+    }
+
+    private static StructuralModel LShape(double mesh, SlabSystem? system)
+    {
+        var m = new StructuralModel();
+        Vector3[] outline = [new(0, 0, 0), new(6, 0, 0), new(6, 3, 0), new(3, 3, 0), new(3, 6, 0), new(0, 6, 0)];
+        // Com Solve (só o peso próprio, 1,4): densidade que dá 10 kN/m² de cálculo.
+        var concrete = new Material("C30", 27e6, system is null ? 10 / 1.4 / 0.12 : 25, 27e6 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
+        m.SetPlate(new Plate(1, outline, system?.TotalHeight ?? 0.12, concrete, mesh) { LocalAxisX = new Vector3(1, 0, 0), System = system });
+        var id = 2;
+        for (var i = 0; i < outline.Length; i++)
+        {
+            var side = outline[(i + 1) % outline.Length] - outline[i];
+            var parts = (int)Math.Round(side.Length / mesh);
+            for (var k = 0; k < parts; k++)
+                m.AddSupport(new Support(outline[i] + side * ((double)k / parts) is var p ? m.AddNode(id++, p.X, p.Y, 0) : null!, [true, true, true, false, false, false]));
+        }
+
+        return m;
+    }
+
     private static void Column(StructuralModel m, int id, double x, double y)
     {
         var (top, foot) = (m.AddNode(id, x, y, 0), m.AddNode(100 + id, x, y, -3));

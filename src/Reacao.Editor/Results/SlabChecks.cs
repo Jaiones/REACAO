@@ -714,6 +714,9 @@ public static partial class SlabChecks
             var massive = plate with { Thickness = h, LocalAxisX = ribs };
             var columns = solid.Count == 0 ? [] : ColumnsOn(document, massive);
             var rows = RowsAt(massive, [.. shells.Where(x => solid.Contains(x.Id))], columns);
+            // No canto reentrante sem apoio, as nervuras também vão até a linha do canto; a média é a do entre-eixo, logo abaixo.
+            var corners = CornerStrips(massive, shells, ColumnsOn(document, massive), toFace).Values.SelectMany(x => x.X.Concat(x.Y)).Distinct()
+                .SelectMany(x => x.Sides.SelectMany(p => p)).Where(p => !solid.Contains(p.Shell)).ToLookup(p => p.Shell, p => p.ToLine);
             var neighbors = columns.Count == 0 ? [] : document.Plates.Where(p => p.Kind == PlateKind.Slab && ConcreteMemberDesigner.IsConcrete(p.Material)).ToList();
             foreach (var column in rows.Values.Select(x => x.Column).Distinct())
                 if (Transfer(document, forces, ultimate, neighbors, massive, column, d) is var floor)
@@ -746,7 +749,7 @@ public static partial class SlabChecks
                     }
 
                     all[(st.Name, sh.Id)] = f;
-                    foreach (var g in solid.Contains(sh.Id) ? FaceForces(f, sh) : AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), ribs))
+                    foreach (var g in solid.Contains(sh.Id) ? FaceForces(f, sh) : AtFaces(f, sh, [.. toFace.GetValueOrDefault(sh.Id) ?? [], .. corners[sh.Id]], ribs))
                     {
                         var m = Pulled(g, h, !solid.Contains(sh.Id));
                         if (solid.Contains(sh.Id))
@@ -811,7 +814,7 @@ public static partial class SlabChecks
             // Na região maciça, a casca com o centro dentro da viga de apoio vale na face dela, pelo equilíbrio com a cortante
             // da própria casca: dentro do apoio o momento sobe até o pico do nó do pilar.
             IEnumerable<Reacao.Solver.ShellForces> FaceForces(Reacao.Solver.ShellForces f, ShellElement sh) =>
-                inside.GetValueOrDefault(sh.Id) is { } step ? AtFaces(f, sh, [step], ribs).Skip(1) : AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), ribs);
+                inside.GetValueOrDefault(sh.Id) is { } step ? [FromInside(f, sh, step, ribs)] : AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), ribs);
 
             // Ancoragem do gancho no pilar de borda: o momento médio na face, na largura do pilar mais 1,5·h de cada lado (a faixa
             // que leva o momento ao pilar no ACI 318-19, 8.4.2.2.3), com as cascas encostadas na borda.
@@ -1257,17 +1260,26 @@ public static partial class SlabChecks
     // continuidade a laje não gira ao longo do apoio e o momento de torção é nulo; o do centro já entra no primeiro.
     private static IEnumerable<Reacao.Solver.ShellForces> AtFaces(Reacao.Solver.ShellForces f, ShellElement shell, List<Vector3>? toFace, Vector3 x)
     {
-        var own = Along(f, shell, x);
-        yield return own;
+        yield return Along(f, shell, x);
         foreach (var step in toFace ?? [])
-        {
-            var n = step.Normalized();
-            var g = Along(f, shell, n);
-            // De volta aos eixos da laje: a direção x vista do referencial (n, z × n).
-            var (c, s) = (Vector3.Dot(n, x), Vector3.Dot(Vector3.Cross(shell.LocalAxes().Z, n), x));
-            var (mn, mt) = (g.Mx - g.Qx * step.Length, g.My);
-            yield return g with { Mx = mn * c * c + mt * s * s, My = mn * s * s + mt * c * c, Mxy = (mt - mn) * c * s, Nx = own.Nx, Ny = own.Ny, Nxy = own.Nxy };
-        }
+            yield return AtFace(f, shell, step, x);
+    }
+
+    // Da casca com o centro dentro do apoio para a face dele. Junto ao pilar a cortante é um pico, e com ela o negativo passava de
+    // zero e saía positivo na face (199 kN·m/m num salão em que nenhuma casca passava de 58). O momento não troca de sinal dentro do
+    // apoio: o do vão vem das cascas de fora.
+    private static Reacao.Solver.ShellForces FromInside(Reacao.Solver.ShellForces f, ShellElement shell, Vector3 step, Vector3 x) => AtFace(f, shell, step, x, keepSign: true);
+
+    private static Reacao.Solver.ShellForces AtFace(Reacao.Solver.ShellForces f, ShellElement shell, Vector3 step, Vector3 x, bool keepSign = false)
+    {
+        var n = step.Normalized();
+        var (own, g) = (Along(f, shell, x), Along(f, shell, n));
+        // De volta aos eixos da laje: a direção x vista do referencial (n, z × n).
+        var (c, s) = (Vector3.Dot(n, x), Vector3.Dot(Vector3.Cross(shell.LocalAxes().Z, n), x));
+        var (mn, mt) = (g.Mx - g.Qx * step.Length, g.My);
+        if (keepSign && mn * g.Mx < 0)
+            mn = 0;
+        return g with { Mx = mn * c * c + mt * s * s, My = mn * s * s + mt * c * c, Mxy = (mt - mn) * c * s, Nx = own.Nx, Ny = own.Ny, Nxy = own.Nxy };
     }
 
     // Armadura adotada (m²/m) de cada casca da laje, envoltória das combinações últimas: base X, base Y, topo X, topo Y.
@@ -1335,6 +1347,7 @@ public static partial class SlabChecks
         var (axes, across, _) = plate.DesignAxes();
         var columns = ColumnsOn(document, plate);
         var rows = RowsAt(plate, shells, columns);
+        var corners = CornerStrips(plate, shells, columns, toFace);
         // Momentos de cálculo de cada casca na faixa dos pilares, por combinação, e o piso da transferência de momento em cada pilar.
         var design = new Dictionary<(string Combination, int Shell), SlabDesignMoments>();
         var byId = shells.ToDictionary(s => s.Id);
@@ -1384,10 +1397,19 @@ public static partial class SlabChecks
                     continue;
                 }
 
-                foreach (var g in AtFaces(f, sh, toFace.GetValueOrDefault(sh.Id), axes))
+                // No canto reentrante, o negativo médio da faixa de projeto no lugar do negativo da casca; o levado à face de um
+                // apoio segue valendo na direção dele.
+                var strips = corners.GetValueOrDefault(sh.Id);
+                double Corner(List<CornerStrip>? list, Func<SlabDesignMoments, double> top) =>
+                    (list ?? []).Min(x => (double?)-x.Average((id, step) => -top(Pulled(AtFace(Forces(st, id), byId[id], step, axes), h)))) ?? 0;
+                (stx, sty) = (Math.Min(stx, Corner(strips.X, m => m.TopX)), Math.Min(sty, Corner(strips.Y, m => m.TopY)));
+                var steps = toFace.GetValueOrDefault(sh.Id) ?? [];
+                bool Counts(List<CornerStrip>? list, int i, Vector3 axis) => list is not { Count: > 0 } || (i > 0 && Math.Abs(Vector3.Dot(steps[i - 1].Normalized(), axis)) > 0.5);
+                foreach (var (i, g) in AtFaces(f, sh, steps, axes).Index())
                 {
                     var m = Pulled(g, h);
-                    (sbx, sby, stx, sty) = (Math.Max(sbx, m.BottomX), Math.Max(sby, m.BottomY), Math.Min(stx, m.TopX), Math.Min(sty, m.TopY));
+                    (sbx, sby) = (Math.Max(sbx, m.BottomX), Math.Max(sby, m.BottomY));
+                    (stx, sty) = (Counts(strips.X, i, axes) ? Math.Min(stx, m.TopX) : stx, Counts(strips.Y, i, across) ? Math.Min(sty, m.TopY) : sty);
                 }
             }
 
