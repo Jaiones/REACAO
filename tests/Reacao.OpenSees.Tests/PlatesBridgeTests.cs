@@ -132,10 +132,9 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
         var cases = warp == 0 ? new[] { uniform, curved } : [uniform];
         var (_, program, opensees) = await CompareAsync(model, cases.Select(c => (EngineAnalysis)new StaticAnalysis(c)).ToArray());
         Assert.True(opensees.Export.Supported, string.Join(" | ", opensees.Export.Blocking.Select(d => d.Message)));
-        // Na malha empenada só o OpenSees: a carga térmica do Reação ainda não leva a força do plano médio ao nó.
         // O elemento plano aproxima a malha empenada: até 5% do maior deslocamento.
         var tolerance = warp == 0 ? 1e-9 : 3e-5;
-        foreach (var engine in warp == 0 ? new[] { program, opensees.Results } : [opensees.Results])
+        foreach (var engine in new[] { program, opensees.Results })
         {
             foreach (var node in model.Nodes)
             {
@@ -408,6 +407,44 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
         await AssertAgreesExceptDrillingAsync(model, new StaticAnalysis(load), 1e-3);
         await AssertAgreesExceptDrillingAsync(model, new StaticAnalysis(load, SecondOrder: true), 3e-3);
         await AssertAgreesExceptDrillingAsync(model, Modal, 1e-3);
+    }
+
+    /// <summary>
+    /// Radier como o desenhado na tela (base que só empurra e mola horizontal de metade do coeficiente), com pilares, vento e uma parte
+    /// da base descolada, em quadriláteros e em triângulos: o Reação e o OpenSees acham as mesmas cascas fora do solo.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Radier_que_descola_do_solo(bool triangles)
+    {
+        var drawn = new StructuralModel();
+        var outline = triangles ? new Vector3[] { new(0, 0, 0), new(6, 0, 0), new(7, 4, 0), new(3, 6, 0), new(0, 4, 0) } : [.. Box(0, 0, 6, 4, 0)];
+        drawn.SetPlate(new Plate(1, outline, 0.4, Concrete, 0.5) { FoundationModulus = 20000 });
+        var q = drawn.AddLoadCase(new LoadCase("q", includeSelfWeight: true));
+        foreach (var (id, x) in new[] { (1, 1.0), (2, 4.0) })
+        {
+            var (foot, top) = (drawn.AddNode(id, x, 2, 0), drawn.AddNode(10 + id, x, 2, 4));
+            drawn.AddMember(new Member(id, foot, top, Column, Concrete));
+            q.Add(new NodalLoad(top, Fx: triangles ? -120 : 60, Fy: 20, Fz: -150));
+        }
+
+        var model = AnalysisModel.Build(drawn).Model;
+        var load = model.LoadCases.Single();
+        var notes = LinearStaticAnalysis.Run(model, load).Diagnostics;
+        Assert.Contains(notes, d => d.Code == "CASCAS_DESCOLADAS");
+        Assert.Equal(triangles, model.Shells.Any(s => s.IsTriangle));
+        await AssertAgreesExceptDrillingAsync(model, new StaticAnalysis(load), 1e-3);
+        await AssertAgreesExceptDrillingAsync(model, new StaticAnalysis(load, SecondOrder: true), 3e-3);
+        await AssertAgreesExceptDrillingAsync(model, Modal, 1e-3);
+        if (!triangles)
+        {
+            await AssertAgreesExceptDrillingAsync(model, new BucklingRequest(load, 2), 1e-2);
+        }
+
+        var tcl = await OpenSeesBridge.RunAsync(model, [new StaticAnalysis(load)], OpenSeesAvailability.RequireTcl(), cancellationToken: Token);
+        var python = await OpenSeesBridge.RunAsync(model, [new StaticAnalysis(load)], OpenSeesAvailability.Require(), cancellationToken: Token);
+        Assert.All(model.Nodes, n => Assert.Equal(python.Results.Statics[0].Displacements[n.Id].Uz, tcl.Results.Statics[0].Displacements[n.Id].Uz, 1e-9));
     }
 
     /// <summary>

@@ -92,6 +92,9 @@ public sealed record PunchingRow(int Column, int Plate, PunchingPosition Positio
     /// <summary>Reações das estacas sob o radier com centro dentro de C', que descem direto; a conta usa FSd menos elas (kN).</summary>
     public double PileRelief { get; init; }
 
+    /// <summary>No radier sobre o solo, quanto a reação do solo perto do pilar alivia a força em C' (<see cref="Punching.SoilRelief"/>, kN).</summary>
+    public double SoilRelief { get; init; }
+
     /// <summary>Disposição dos conectores, em português, para o memorial e o assistente; "—" sem armadura.</summary>
     public string StudText => Result.Steel is { } t
         ? string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"{t.Lines} linhas × {t.Contours} φ {t.Diameter * 1000:0.#}, s0 {t.S0 * 100:0.#} e sr {t.Sr * 100:0.#} cm") : "—";
@@ -299,6 +302,8 @@ public static partial class SlabChecks
             // Laje protendida: os cabos inclinados que atravessam C' aliviam a força (19.5.5). Só no pilar interno; na borda
             // e no canto o contorno reduzido e a ancoragem perto pedem outro traçado, e a conta fica a favor da segurança.
             var lift = band is null && position == PunchingPosition.Interior && corners is null ? around.Sum(s => TendonLift(s.Plate, plan, p1, p2, (dx + dy) / 2)) : 0;
+            // Só no pilar interno simples: na borda e no canto o contorno é cortado, e a conta fica a favor da segurança.
+            var soil = below is null && kind == PunchingCase.Plain && position == PunchingPosition.Interior && corners is null && piles.Count == 0 && around.All(s => s.Plate.FoundationModulus is not null);
             PunchingRow? worst = null;
             PunchingResult? steel = null; // a maior armadura pode ser de outra combinação: a mínima segue FSd, não τSd/τRd1
             string? missing = ultimate.Count == 0 ? "Não há combinações últimas nos resultados: punção não verificada." : null;
@@ -321,9 +326,11 @@ public static partial class SlabChecks
                 var relief = piles.Count == 0 || upward >= 0 || corners is not null ? 0 : PiledRaft.InsideC1(new RaftColumn(0, 0, p1, p2, reaction),
                     piles.Select(p => (At: plan(new(p.Node!.X, p.Node.Y, p.Node.Z)), p.Diameter, p.Node)).Select(p => new RaftPile(p.At.X, p.At.Y, p.Diameter, 0, PileReaction(set, combination, p.Node.Id) ?? 0, 0)),
                     (dx + dy) / 2).Sum(p => Math.Max(p.Design, 0));
-                var fsd = Math.Max(0, reaction - tendons - relief);
                 var msd1 = share.Y * Math.Abs((bottom?.Mz ?? 0) - (top?.Mz ?? 0));
                 var msd2 = share.Z * Math.Abs((bottom?.My ?? 0) - (top?.My ?? 0));
+                var ground = !soil || upward >= 0 ? 0
+                    : Punching.SoilRelief(p1, p2, (dx + dy) / 2, reaction, msd1, msd2, NetSoilPressure(set, combination, [.. around.Select(s => s.Plate)], plan, p1, p2, dx + dy, node));
+                var fsd = Math.Max(0, reaction - tendons - relief - ground);
                 // Sentido do momento no plano perpendicular à borda: positivo quando a carga da laje cai para dentro do pilar, como
                 // sob a gravidade; negativo, quando o vento o inverte e ele se soma à excentricidade do contorno reduzido.
                 var (slabX, slabY) = plan(center + Unbalanced(forces, new[] { below, above }.OfType<Member>(), combination, node) * (upward < 0 ? -1 : 1));
@@ -351,9 +358,9 @@ public static partial class SlabChecks
                     _ => Plain(Punching.Interior(p1, p2, dx, dy, rhoX, rhoY, force, concrete, msd1, msd2, thickness, settings: settings)),
                 };
                 var (result, u) = At(fsd);
-                if (relief > 0)
+                if (relief + ground > 0)
                 {
-                    // A estaca fora do pilar alivia C', não o contorno C na face: ali passa a força inteira.
+                    // A estaca ou o solo fora do pilar alivia C', não o contorno C na face: ali passa a força inteira.
                     var (face, _) = At(Math.Max(0, reaction - tendons));
                     (result, u) = (result with { TauSdC = face.TauSdC }, Math.Max(u, face.TauSdC / face.TauRd2));
                 }
@@ -368,7 +375,7 @@ public static partial class SlabChecks
                 if (result.AswRequired > (steel?.AswRequired ?? 0))
                     steel = result;
                 if (worst is null || u > worst.Utilization)
-                    worst = new PunchingRow(column.Id, plate.Id, position, combination, reaction, msd1, msd2, result, u, kind, tendons) { PileRelief = relief };
+                    worst = new PunchingRow(column.Id, plate.Id, position, combination, reaction, msd1, msd2, result, u, kind, tendons) { PileRelief = relief, SoilRelief = ground };
             }
 
             // Os estribos da faixa que cruzam o contorno entram como armadura de punção quando o concreto só não basta (19.5.3.3), Asw/(sr·u) = ties.
