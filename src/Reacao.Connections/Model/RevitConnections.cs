@@ -54,6 +54,7 @@ public static partial class RevitConnections
         (nameof(BracingTemplates.ChannelEnd), null, "banzo U soldado direto no pilar, sem chapa nem parafuso, e o Revit não tem ligação padrão dele; as barras vão"),
         (nameof(PurlinTemplates.Cleat), "Single purlin plate", null),
         (nameof(PurlinTemplates.Lap), "Lap purlin plate", null),
+        (nameof(PurlinTemplates.FlangePurlin), null, "o Revit não tem ligação padrão de terça em perfil I parafusada pela mesa; as barras vão, os parafusos não"),
         (nameof(PurlinTemplates.Splice), null, TopSplice),
         (nameof(PurlinTemplates.SagRod), null, "o Revit não tem ligação padrão de corrente de terça; a barra vai, a porca e o furo da terça não"),
         (nameof(ClassicTemplates.ExtendedEndPlate), "Single side end plate", null),

@@ -130,6 +130,13 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
             return Purlin(model, pc, m);
         }
 
+        // Terça I parafusada pela mesa: dois furos numa seção só, só uma mesa ligada (C_t = A_c/A_g).
+        if (c is GenericConnection fp && PurlinTemplates.ReadFlange(model, fp).FirstOrDefault(r => r.Purlin.Id == member) is { Layout: { } flange }
+            && (ConnectionChecks.Dimension(m, "d"), ConnectionChecks.Dimension(m, "bf"), ConnectionChecks.Dimension(m, "tf")) is ({ } pd, { } pb, { } pt))
+        {
+            return new NetSectionData(Nbr8800Connections.Hole(flange.Diameter, HoleKind.Standard).Width, [new NetChain([pt, pt], [])], flange.EndDistance, pd / 2, pb * pt);
+        }
+
         // Nó soldado de tubo: a diagonal é soldada em todo o contorno no banzo, todos os elementos ligados (5.2.5, C_t = 1).
         if (c is GenericConnection tj && BracingTemplates.ReadTubeJoint(model, tj) is { } joint && joint.Braces.Any(b => b.Brace.Id == member))
         {
@@ -284,7 +291,7 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
     /// </summary>
     private static bool Attached(SteelConnection c) => c is GenericConnection
     {
-        Template: nameof(PurlinTemplates.SagRod) or nameof(PurlinTemplates.FlyBrace) or nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap)
+        Template: nameof(PurlinTemplates.SagRod) or nameof(PurlinTemplates.FlyBrace) or nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangePurlin)
             or nameof(BracingTemplates.TubePurlin) or nameof(BracingTemplates.RailPost) or nameof(BracingTemplates.RailPostSide),
     };
 

@@ -2564,6 +2564,29 @@ public static class BracingDesign
                 return (top.Combination.Length > 0 ? top.Combination : null, Parts.Close(both), null);
             }
 
+            if (PurlinTemplates.ReadFlange(model, c) is { Count: > 0 } seated)
+            {
+                var each = seated.Select(p =>
+                {
+                    var f = PurlinDesign.Governing(forces, p.Purlin, c.Node);
+                    return (f.Combination, p.Purlin.Id, Trail: FlangePurlinDesign.Check(p.Purlin, p.Support, p.Layout, f.N, f.VWeb, f.VLat, c.Id));
+                }).ToList();
+                var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);
+                if (each.Count == 1)
+                {
+                    return (top.Combination.Length > 0 ? top.Combination : null, top.Trail, null);
+                }
+
+                var both = new CalcStep { Id = "ligacao.terca-i", Title = $"Ligação {c.Id}: {each.Count} terças em perfil I parafusadas pela mesa" };
+                foreach (var x in each)
+                {
+                    (x.Trail.Title, x.Trail.Id) = ($"Terça {x.Id}", $"ligacao.terca-i.{x.Id}");
+                    both.Add(x.Trail);
+                }
+
+                return (top.Combination.Length > 0 ? top.Combination : null, Parts.Close(both), null);
+            }
+
             if (BracingTemplates.ReadDirect(model, c) is { } direct)
             {
                 var (name, tension, compression) = MinimumForce.Axial(model, forces, direct.Brace, c.Node);

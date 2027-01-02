@@ -2092,7 +2092,27 @@ public static partial class BracingTemplates
             // Terças formadas a frio na mesa do apoio: chapa de apoio para uma ou duas terças em linha.
             foreach (var (_, support, purlins) in PurlinTemplates.Find(model, node.Id, existing))
             {
-                var ps = PurlinDesign.Section(purlins[0])!;
+                if (PurlinDesign.Section(purlins[0]) is not { } ps)
+                {
+                    // Terça I: mesa com mesa. Onde não assenta ou nenhum parafuso cabe, a proposta avisa a ponta sem ligação.
+                    var rest = model.Members.First(m => m.Id == support);
+                    if (!PurlinTemplates.SitsOnFlange(model, node.Id, purlins[0], rest))
+                    {
+                        continue;
+                    }
+
+                    // A mesma folga da chapa de apoio (Reserve), nos máximos.
+                    var ends = forces is null ? [] : purlins.Select(p => PurlinDesign.Governing(forces, p, node.Id)).ToList();
+                    double Most(Func<(string Combination, double N, double VWeb, double VLat), double> of) => Reserve.Factor * ends.Select(of).DefaultIfEmpty(0).Max();
+                    if (FlangePurlinDesign.Size(purlins[0], rest, Most(x => x.N), Most(x => x.VWeb), Most(x => x.VLat)) is { } bolted)
+                    {
+                        created.Add(PurlinTemplates.FlangePurlin(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), bolted));
+                        keys[next++] = $"terca-i|{purlins[0].Section.Name}|{rest.Section.Name}|{purlins.Count}|{bolted}";
+                    }
+
+                    continue;
+                }
+
                 // Mão-francesa onde a mesa inferior da tesoura I comprime no nó (momento negativo): trava essa mesa de lado.
                 // Não no joelho, na cumeeira nem na ponta da tesoura (mísula e chapas de extremidade já estão na mesa inferior;
                 // o nó com ligação clássica fica de fora): só onde a tesoura segue pelo nó e não chega pilar.
