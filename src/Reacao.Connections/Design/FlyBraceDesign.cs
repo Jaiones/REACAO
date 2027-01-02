@@ -52,12 +52,13 @@ public static class FlyBraceDesign
     /// direção da força, é o l_f do rasgamento na alma da terça; nula = a mesma borda da cantoneira.</param>
     /// <param name="cd">C_d (4.12.3.3): 2 na contenção mais próxima do ponto de inflexão, 1 nas outras.</param>
     /// <param name="finEdge">Do furo à borda da chapa da tesoura, na direção da força; nula = a mesma borda da cantoneira.</param>
+    /// <param name="purlins">Rigidez E·I (kN·m²) e vão (m) da terça de cada lado com cantoneira; nula = terça rígida, um lado só.</param>
     public static CalcStep Check(FlyBraceLayout l, double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, int id = 0,
-        double? purlinDepth = null, double cd = 1, double? finEdge = null) => Check(l, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, id, purlinDepth, cd, finEdge, floor: false);
+        double? purlinDepth = null, double cd = 1, double? finEdge = null, IReadOnlyList<(double Ei, double Span)>? purlins = null) => Check(l, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, id, purlinDepth, cd, finEdge, purlins, floor: false);
 
     // floor: a ligação vale pelos 45 kN mesmo com momento de ruído (escolha da cantoneira).
     private static CalcStep Check(FlyBraceLayout l, double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, int id,
-        double? purlinDepth, double cd, double? finEdge, bool floor)
+        double? purlinDepth, double cd, double? finEdge, IReadOnlyList<(double Ei, double Span)>? purlins, bool floor)
     {
         ArgumentNullException.ThrowIfNull(l);
         if (!(length > 0) || !(reach > 0) || !(h0 > 0) || !(lbr > 0) || !(purlinWeb > 0))
@@ -91,19 +92,23 @@ public static class FlyBraceDesign
             root.Add(MinimumForce.Step(id, analysis));
         }
 
-        var e = steel.E;
-        var provided = e * q.Area / length * Math.Pow(reach / length, 2);
+        var bar = steel.E * q.Area / length * Math.Pow(reach / length, 2);
+        // A componente vertical da cantoneira flete a terça no ponto a = reach do apoio, com a outra ponta rotulada: a tesoura
+        // gira em volta da terça, que sobe de um lado e desce do outro, e os dois lados somam.
+        double Bending((double Ei, double Span) p) => p.Span > reach ? 3 * p.Ei * p.Span / Math.Pow(reach * (p.Span - reach), 2) : double.PositiveInfinity;
+        var provided = purlins is { Count: > 0 } ? purlins.Sum(p => 1 / (1 / bar + 1 / Bending(p))) : bar;
         root.Add(new CalcStep
         {
             Id = $"{Prefix}.rigidez",
             Title = "Rigidez do travamento nodal",
-            Formula = "S_br = 10·γ_r·M_Sd·C_d/(L_bb·h_o) ≤ E·A/L·(a/L)²",
+            Formula = "S_br = 10·γ_r·M_Sd·C_d/(L_bb·h_o) ≤ Σ 1/(1/k_c + 1/k_t); k_c = E·A/L·(a/L)²; k_t = 3·E·I·L_t/[a²·(L_t − a)²]",
             Symbols = [new("S_br", required, "kN/m", "rigidez exigida, γ_r = 1,35"), new("L_bb", lbr, "m", "trecho destravado ao lado do nó"),
-                new("k", provided, "kN/m", "rigidez axial da cantoneira na direção do travamento")],
+                new("k_c", bar, "kN/m", "rigidez axial da cantoneira na direção do travamento"),
+                .. purlins?.SelectMany((p, i) => new TrailSymbol[] { new($"k_t,{i + 1}", Bending(p), "kN/m", "flexão da terça onde a cantoneira chega"), new($"L_t,{i + 1}", p.Span, "m", "vão da terça desse lado") }) ?? []],
             Value = provided,
             Unit = "kN/m",
             Norm = Nbr8800.Ref("4.12.3.3"),
-            Comment = "Sem a flexibilidade da terça nem da chapa; a rigidez da terça à flexão pode governar em vão grande.",
+            Comment = "Soma dos lados com cantoneira, cada um com a terça rotulada na outra ponta; sem a flexibilidade das chapas.",
             Verdict = new TrailVerdict(provided >= required, required / provided),
         });
 
@@ -138,13 +143,13 @@ public static class FlyBraceDesign
     /// fina não chega à força mínima de 45 kN de 6.1.5.2); a maior, se nenhuma passar. Escolhe sempre para os 45 kN: com momento
     /// quase nulo na análise da escolha, a L 38,10 (44 kN na seção líquida) passava e reprovava assim que o momento crescia.
     /// </summary>
-    public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, double? purlinDepth = null, double cd = 1, double? finEdge = null)
+    public static FlyBraceLayout Size(double length, double reach, double h0, double moment, double lbr, double purlinWeb, ConnectionSteel purlinSteel, double? purlinDepth = null, double cd = 1, double? finEdge = null, IReadOnlyList<(double Ei, double Span)>? purlins = null)
     {
         FlyBraceLayout? last = null;
         foreach (var angle in Angles)
         {
             last = new FlyBraceLayout(angle, 0.016, 2, 0.040);
-            if (Check(last, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, 0, purlinDepth, cd, finEdge, floor: true).Verdict!.Ok)
+            if (Check(last, length, reach, h0, moment, lbr, purlinWeb, purlinSteel, 0, purlinDepth, cd, finEdge, purlins, floor: true).Verdict!.Ok)
             {
                 return last;
             }
@@ -185,6 +190,29 @@ public static class FlyBraceDesign
 
         return worst;
     }
+
+    /// <summary>E·I no eixo forte (kN·m²) e vão (m) de cada terça da mão-francesa: do nó até a próxima viga ou pilar que a apoia.</summary>
+    internal static IReadOnlyList<(double Ei, double Span)> Purlins(StructuralModel model, IEnumerable<Member> purlins, int node) => purlins.Select(p =>
+    {
+        var (span, at, last) = (0.0, node, p);
+        var seen = new HashSet<int>();
+        while (seen.Add(last.Id))
+        {
+            span += last.Length;
+            at = last.Start.Id == at ? last.End.Id : last.Start.Id;
+            var here = model.Members.Where(m => m.Start.Id == at || m.End.Id == at).ToList();
+            var axis = BracingTemplates.Away(last, at);
+            if (here.Any(m => m.Design?.Role is MemberRole.Beam or MemberRole.Column)
+                || here.FirstOrDefault(m => !seen.Contains(m.Id) && m.Section.Name == p.Section.Name && Vector3.Dot(BracingTemplates.Away(m, at), axis) < -0.99) is not { } next)
+            {
+                break;
+            }
+
+            last = next;
+        }
+
+        return (p.Material.ElasticModulus * Math.Max(p.Section.InertiaY, p.Section.InertiaZ), span);
+    }).ToList();
 
     internal static CatalogProfile Profile(string designation) =>
         ProfileCatalogs.FindAll(designation).FirstOrDefault() ?? throw new ArgumentException($"Cantoneira {designation} fora do catálogo.");

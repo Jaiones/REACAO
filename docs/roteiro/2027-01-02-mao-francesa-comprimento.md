@@ -1,0 +1,1 @@
+- [x] Mão-francesa com o comprimento real: a cantoneira vai da mesa inferior da tesoura à meia altura da terça apoiada na mesa de cima (saía com menos da metade), a rigidez do travamento conta a flexão da terça e a ponta não entra mais na alma da tesoura de mesa estreita.
