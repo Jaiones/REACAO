@@ -36,6 +36,9 @@ public sealed partial class ConcreteModuleViewModel
     [ObservableProperty] private string _corbelH = "50";
     [ObservableProperty] private string _corbelD = "45";
     [ObservableProperty] private string _corbelBearing = "15";
+    [ObservableProperty] private string _corbelCover = "3";
+    /// <summary>Tipo de apoio da peça (0: a Hd digitada; depois, a ordem de <see cref="CorbelSupport"/>).</summary>
+    [ObservableProperty] private int _corbelSupportIndex = 1 + (int)CorbelSupport.Elastomer;
     [ObservableProperty] private bool _corbelGerber;
     [ObservableProperty] private bool _corbelIndirect;
     [ObservableProperty] private string _corbelResult = "";
@@ -88,13 +91,20 @@ public sealed partial class ConcreteModuleViewModel
             var (fd, hd) = (Read(CorbelFd), Read(CorbelHd, true));
             var (a, b, h, d, p) = (Read(CorbelA) / 100, Read(CorbelB) / 100, Read(CorbelH) / 100, Read(CorbelD) / 100, Read(CorbelBearing) / 100);
             var gn = Read(CorbelGammaN);
-            var r = CorbelGerber ? Corbel.Gerber(fd, hd, a, Read(CorbelHanger) / 100, b, h, d, p, concrete, gammaN: gn)
-                : Corbel.Design(fd, hd, a, b, h, d, p, concrete, CorbelIndirect, gammaN: gn);
+            CorbelSupport? support = CorbelSupportIndex > 0 ? (CorbelSupport)(CorbelSupportIndex - 1) : null;
+            var r = CorbelGerber ? Corbel.Gerber(fd, hd, a, Read(CorbelHanger) / 100, b, h, d, p, concrete, gammaN: gn, support: support)
+                : Corbel.Design(fd, hd, a, b, h, d, p, concrete, CorbelIndirect, gammaN: gn, support: support);
+            var layout = CorbelLayout.Of(r, a, b, h, d, p, Read(CorbelCover) / 100);
             CorbelResult = _l.Format("concreteModule.corbel.result", N(r.Tie), N(r.Lever * 100, "0.#"), N(r.TanTheta), Verdict(r.AngleOk),
                 N(r.StrutStress / 1000, "0.#"), N(r.StrutLimit / 1000, "0.#"), Verdict(r.StrutOk),
                 N(r.TieSteel * 1e4), N(r.Stitching * 1e4), N(r.Suspension * 1e4))
                 + (r.VeryShort ? " " + _l["concreteModule.corbel.veryShort"] : "")
-                + (hd < Corbel.MinimumHorizontal(fd, CorbelSupport.Elastomer) ? " " + _l["concreteModule.corbel.noHorizontal"] : "");
+                + " " + _l.Format("concreteModule.corbel.horizontal", N(r.Horizontal))
+                + (support is null && hd < Corbel.MinimumHorizontal(fd, CorbelSupport.Elastomer) ? " " + _l["concreteModule.corbel.noHorizontal"] : "")
+                + "\n" + (layout is null ? _l["concreteModule.corbel.noLayout"] : _l.Format("concreteModule.corbel.layout", layout.Count, N(layout.Diameter * 1000, "0.#"),
+                    layout.Layers, N(layout.Spacing * 100, "0.#"), layout.StitchCount, N(layout.StitchDiameter * 1000, "0.#"), N(layout.VerticalSteel * 1e4),
+                    N(layout.EdgeDistance * 100, "0.#"), N(layout.Length * 100, "0"), N(layout.TipHeight * 100, "0")))
+                + (layout is { } own && own.EffectiveDepth < d - 0.0005 ? " " + _l.Format("concreteModule.corbel.depth", N(own.EffectiveDepth * 100, "0.#"), N(d * 100, "0.#")) : "");
         }
         catch (ArgumentException) when (Read(CorbelA) > Read(CorbelD))
         {

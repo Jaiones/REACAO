@@ -50,6 +50,9 @@ public sealed class ConcreteElementToolsTests
         Assert.DoesNotContain(r.NaoVerificado, n => n.Contains("Hd = 0"));
         var noHorizontal = ConcreteTools.Element("consolo", new Dictionary<string, double>(data) { ["hd"] = 0 });
         Assert.Contains(noHorizontal.NaoVerificado, n => n.Contains("Hd = 0") && n.Contains("NBR 9062"));
+        var dry = ConcreteTools.Element("consolo", new Dictionary<string, double>(data) { ["hd"] = 0, ["tipo_apoio"] = 1 }); // a seco, 0,8·Fd
+        Assert.Equal(Math.Round(0.8 * 360, 3), dry.Valores.Single(v => v.Nome.StartsWith("Hd usada", StringComparison.Ordinal)).Valor);
+        Assert.DoesNotContain(dry.NaoVerificado, n => n.Contains("Hd = 0"));
 
         // O dente pede a distância da face ao eixo da suspensão (22.5.2.2 a); γn = 1,2 (22.2) entra nas duas peças.
         Assert.Contains("suspensao", Assert.Throws<McpException>(() => ConcreteTools.Element("dente_gerber", data)).Message);

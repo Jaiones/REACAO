@@ -66,8 +66,8 @@ Abas do módulo:
   de abrir a janela, ou digite os números): as reações dela passam a carregar as vigas, e a lista mostra quanto vai para
   cada uma.
 - **Muros**: muro de arrimo (tombamento, deslizamento, tensão no solo, ponta e talão).
-- **Consolos e furos**: consolo curto e
-  dente Gerber, e furo em viga.
+- **Consolos e furos**: consolo curto e dente Gerber, com a força horizontal mínima do tipo de apoio, as barras e as medidas
+  mínimas que elas pedem; e furo em viga.
 
 ## Túnel virtual (OpenFOAM)
 

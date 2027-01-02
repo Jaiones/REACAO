@@ -117,4 +117,34 @@ public class CorbelTests
         Assert.True(below.TieSteel > 0.8 * 300 / (500_000 / 1.15 * 1.4) + 120 / (500_000 / 1.15));
         Assert.Equal(below.TieSteel, above.TieSteel, 6); // sem salto em a/d = 0,5
     }
+
+    [Fact]
+    public void Layout_gives_bars_and_the_sizes_they_need()
+    {
+        // ABNT NBR 9062:2017, 7.3.3, à mão: consolo 30 × 50, d = 45 cm, a = 25 cm, aparelho de 15 cm, cobrimento de 3 cm, com
+        // As = 7,0 cm². Seis φ12,5 (7,36 cm²) gastam menos que quatro φ16 (8,04) e dez φ10 (7,85), que nem cabem numa camada.
+        var r = Corbel.Design(300, 60, 0.25, 0.30, 0.50, 0.45, 0.15, C30) with { TieSteel = 7.0e-4, Stitching = 2.8e-4 };
+        var l = CorbelLayout.Of(r, 0.25, 0.30, 0.50, 0.45, 0.15, 0.03)!;
+        Assert.Equal((0.0125, 6, 1), (l.Diameter, l.Count, l.Layers));
+        Assert.Equal((0.30 - 2 * 0.0363 - 0.0125) / 5, l.Spacing, 9); // 4,3 cm, até 15 φ = 18,75 cm (7.3.3.6)
+        Assert.Equal(0.50 - 0.0363 - 0.00625, l.EffectiveDepth, 9);
+        Assert.Equal(0.03 + 3.5 * 0.0125, l.EdgeDistance, 9); // alça com φ < 20 mm (7.3.3.4 b)
+        Assert.Equal(0.25 + 0.075 + 0.07375, l.Length, 9);
+        Assert.Equal(0.25 - 0.07375, l.TipHeight, 9); // h/2 − a2 (7.3.3.1)
+        Assert.Equal((0.008, 3), (l.StitchDiameter, l.StitchCount)); // 3 × 2 × 0,50 = 3,0 cm² em 30 cm, a cada 10 cm (7.3.3.12)
+        Assert.Equal(0.0015 * 0.30 * 0.50, l.VerticalSteel, 12); // 7.3.7.2
+
+        // Alça com φ de 20 mm ou mais pede 5 φ (7.3.3.4 c); em 15 cm de largura o φ para em 1/8, 18,75 mm (7.3.3.6).
+        Assert.Equal(0.03 + 5 * 0.020, CorbelLayout.Of(r with { TieSteel = 12.5e-4 }, 0.25, 0.20, 0.50, 0.45, 0.15, 0.03)!.EdgeDistance, 9);
+        Assert.Null(CorbelLayout.Of(r with { TieSteel = 20e-4 }, 0.25, 0.15, 0.50, 0.45, 0.15, 0.03));
+    }
+
+    [Fact]
+    public void Gerber_takes_the_minimum_horizontal_force_of_the_bearing()
+    {
+        // NBR 9062:2017, 7.4.2 e 7.3.9 a: o dente a seco leva 0,8·Fd, também sem Hd informada; γn = 1,2.
+        var dry = Corbel.Gerber(100, 0, 0.10, 0.05, 0.20, 0.35, 0.30, 0.10, C30, support: CorbelSupport.DryJoint);
+        Assert.Equal(0.8 * 1.2 * 100, dry.Horizontal, 9);
+        Assert.Equal(Corbel.Gerber(100, 80, 0.10, 0.05, 0.20, 0.35, 0.30, 0.10, C30), dry);
+    }
 }

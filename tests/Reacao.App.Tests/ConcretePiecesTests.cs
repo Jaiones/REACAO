@@ -49,7 +49,13 @@ public sealed class ConcretePiecesTests
         Assert.StartsWith($"Tirante (com γn) {N(r.Tie)} kN", vm.CorbelResult, StringComparison.Ordinal);
         Assert.Contains("suspensão = 0 cm²", vm.CorbelResult, StringComparison.Ordinal);
         Assert.DoesNotContain("Hd = 0", vm.CorbelResult, StringComparison.Ordinal);
-        vm.CorbelHd = "0"; // sem força horizontal: o resultado diz que nenhuma foi considerada
+        var layout = CorbelLayout.Of(r, 0.25, 0.30, 0.50, 0.45, 0.15, 0.03)!;
+        Assert.Contains($"tirante {layout.Count} φ{N(layout.Diameter * 1000)}", vm.CorbelResult, StringComparison.Ordinal);
+        vm.CorbelHd = "0"; // elastômero, o padrão: 0,16·Fd com γn = 1,2
+        vm.DesignCorbelCommand.Execute(null);
+        Assert.Contains($"Hd usada, com γn: {N(0.16 * 360)} kN", vm.CorbelResult, StringComparison.Ordinal);
+        Assert.DoesNotContain("Hd = 0", vm.CorbelResult, StringComparison.Ordinal);
+        vm.CorbelSupportIndex = 0; // sem o mínimo do apoio: o resultado diz que nenhuma foi considerada
         vm.DesignCorbelCommand.Execute(null);
         Assert.Contains("Hd = 0", vm.CorbelResult, StringComparison.Ordinal);
         vm.CorbelHd = "60";

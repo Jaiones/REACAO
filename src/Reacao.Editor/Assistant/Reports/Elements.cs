@@ -12,8 +12,8 @@ public static partial class AssistantReports
     public static readonly IReadOnlyDictionary<string, string[]> ElementData = new Dictionary<string, string[]>
     {
         ["muro"] = ["altura", "fuste", "ponta", "talao", "base", "peso_solo", "atrito_solo", "atrito_base", "solo_admissivel", "sobrecarga?", "fck"],
-        ["consolo"] = ["fd", "hd", "a", "b", "h", "d", "apoio", "fck", "carga_indireta?", "gama_n?"],
-        ["dente_gerber"] = ["fd", "hd", "a", "suspensao", "b", "h", "d", "apoio", "fck", "gama_n?"],
+        ["consolo"] = ["fd", "hd", "a", "b", "h", "d", "apoio", "fck", "carga_indireta?", "gama_n?", "tipo_apoio?", "cobrimento?"],
+        ["dente_gerber"] = ["fd", "hd", "a", "suspensao", "b", "h", "d", "apoio", "fck", "gama_n?", "tipo_apoio?", "cobrimento?"],
         ["furo_viga"] = ["tamanho", "ate_face", "ate_apoio", "ate_proximo?", "zona_tracionada", "h", "cobrimento"],
         ["escada"] = ["vao", "espelho", "piso", "h", "revestimento", "uso", "fck", "patamar_inicio?", "patamar_fim?"],
     };
@@ -86,8 +86,12 @@ public static partial class AssistantReports
         var (fd, hd, a, b, h, d, bearing) = (v("fd", double.NaN), v("hd", double.NaN), v("a", double.NaN), v("b", double.NaN),
             v("h", double.NaN), v("d", double.NaN), v("apoio", double.NaN));
         var gn = v("gama_n", Corbel.AdditionalFactor);
-        var r = gerber ? Corbel.Gerber(fd, hd, a, v("suspensao", double.NaN), b, h, d, bearing, c, gammaN: gn)
-            : Corbel.Design(fd, hd, a, b, h, d, bearing, c, indirect: v("carga_indireta", 0) != 0, gammaN: gn);
+        var type = v("tipo_apoio", 0);
+        if (type is not (0 or 1 or 2 or 3 or 4 or 5 or 6))
+            throw new ArgumentException("tipo_apoio vai de 1 a 6 (ou 0, com a hd calculada).");
+        CorbelSupport? support = type > 0 ? (CorbelSupport)((int)type - 1) : null;
+        var r = gerber ? Corbel.Gerber(fd, hd, a, v("suspensao", double.NaN), b, h, d, bearing, c, gammaN: gn, support: support)
+            : Corbel.Design(fd, hd, a, b, h, d, bearing, c, indirect: v("carga_indireta", 0) != 0, gammaN: gn, support: support);
         var checks = new List<ElementCheck>
         {
             new("Inclinação da biela, tg θ entre 0,57 e 2 (22.3.1)", R(r.TanTheta), r.AngleOk),
@@ -95,14 +99,20 @@ public static partial class AssistantReports
         };
         if (r.VeryShort)
             checks.Add(new("Consolo muito curto: τwd contra τwu (NBR 9062, 7.3.4.2), aproveitamento", R(r.ShearStress / r.ShearLimit), r.ShearStress <= r.ShearLimit));
+        var layout = CorbelLayout.Of(r, a, b, h, d, bearing, v("cobrimento", 0.03));
+        checks.Add(new("Arranjo do tirante e da costura (NBR 9062, 7.3.3): altura útil com as barras, m", R(layout?.EffectiveDepth ?? 0), layout?.EffectiveDepth >= d - 0.0005));
         var outside = new List<string> { "ancoragem do tirante (22.5.1.4.1 e 22.5.2.4.3)", "aparelho de apoio" };
-        if (hd < Corbel.MinimumHorizontal(fd, CorbelSupport.Elastomer))
-            outside.Insert(0, "Hd = 0 ou abaixo de 0,16·Fd: a força horizontal mínima no topo (NBR 9062, 7.3.9: 0,16·Fd no elastômero a 0,8·Fd na junta a seco) não foi considerada; informe hd");
+        if (support is null && hd < Corbel.MinimumHorizontal(fd, CorbelSupport.Elastomer))
+            outside.Insert(0, "Hd = 0 ou abaixo de 0,16·Fd: a força horizontal mínima no topo (NBR 9062, 7.3.9: 0,16·Fd no elastômero a 0,8·Fd na junta a seco) não foi considerada; informe tipo_apoio ou hd");
         if (gn < Corbel.AdditionalFactor)
             outside.Insert(0, $"γn = {R(gn)}, abaixo do mínimo de 1,2 da NBR 6118 (22.2): só vale se as cargas já o trazem ou no pré-moldado da NBR 9062 (7.3.1.1)");
         return Element(name, checks,
             [new("γn aplicado a fd e hd (NBR 6118, 22.2)", R(gn), ""), new("Força no tirante", R(r.Tie), "kN"), new("Braço z", R(r.Lever), "m"), new("As do tirante", Cm2(r.TieSteel), "cm²"),
-             new("Costura (22.5.1.4.3 e NBR 9062, 7.3.6)", Cm2(r.Stitching), "cm²"), new("Suspensão (22.5.1.4.4)", Cm2(r.Suspension), "cm²")],
+             new("Costura (22.5.1.4.3 e NBR 9062, 7.3.6)", Cm2(r.Stitching), "cm²"), new("Suspensão (22.5.1.4.4)", Cm2(r.Suspension), "cm²"),
+             new("Hd usada, com γn (NBR 9062, 7.3.9)", R(r.Horizontal), "kN"),
+             .. layout is null ? Array.Empty<ElementValue>() : [new($"Barras do tirante, φ {layout.Diameter * 1000:0.#} mm em alças horizontais", layout.Count, ""),
+                new($"Estribos horizontais de costura, φ {layout.StitchDiameter * 1000:0.#} mm", layout.StitchCount, ""), new("Estribos verticais (NBR 9062, 7.3.7.2)", Cm2(layout.VerticalSteel), "cm²"),
+                new("a2 mínimo, do aparelho à ponta (7.3.3.4)", R(layout.EdgeDistance), "m"), new("Comprimento mínimo do consolo", R(layout.Length), "m"), new("Altura mínima na ponta (7.3.3.1)", R(layout.TipHeight), "m")]],
             outside);
     }
 
