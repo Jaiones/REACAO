@@ -769,6 +769,29 @@ public static class ConnectionGenerator
     }
 
     /// <summary>
+    /// O assento de <paramref name="beam"/> no consolo <paramref name="bracket"/>, se for esse o encontro (<see cref="Seat"/>);
+    /// nulo se não for. Os enrijecedores do consolo vão com a primeira viga do nó, ou com nenhuma se um assento do modelo já os tem.
+    /// </summary>
+    internal static GenericConnection? RunwaySeat(StructuralModel model, int id, int node, int bracket, int beam)
+    {
+        var here = model.Members.Where(m => (m.Start.Id == node || m.End.Id == node) && Framing(m)).OrderBy(m => m.Id).ToList();
+        if (here.Any(m => m.Design?.Role == MemberRole.Column))
+        {
+            return null;
+        }
+
+        var seated = here.Where(m => Seat(m, here, node)?.Id == bracket).Select(m => m.Id).ToList();
+        if (!seated.Contains(beam))
+        {
+            return null;
+        }
+
+        var made = model.Connections.OfType<GenericConnection>().Where(c => c.Node == node && c.Id != id && c.SupportedMember != beam && c.SupportingMember == bracket && c.Template == nameof(Model.ClassicTemplates.RunwaySeat)).ToList();
+        var first = seated.First(m => m == beam || !made.Any(c => c.SupportedMember == m)) == beam;
+        return Model.ClassicTemplates.RunwaySeat(model, id, node, bracket, beam, stiffener: first && !made.Any(c => c.Operations.OfType<StiffenerOperation>().Any()));
+    }
+
+    /// <summary>
     /// No cruzamento de duas linhas de vigas, a linha <paramref name="mine"/> é a principal (passa e apoia a outra): a de
     /// pontas contínuas no nó, depois a mais alta, depois a de menor número.
     /// </summary>

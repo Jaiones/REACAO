@@ -497,6 +497,13 @@ public static class ConnectionChoices
 
     private static IEnumerable<(string Name, SteelConnection Connection, bool Rigid, string? Reason)> Candidates(StructuralModel model, int id, Junction j)
     {
+        // Viga de rolamento sobre a ponta do consolo: só o assento, porque os outros tipos a prenderiam pela alma.
+        if (ConnectionGenerator.RunwaySeat(model, id, j.Node, j.Supporting, j.Supported) is { } seat)
+        {
+            yield return (nameof(ClassicTemplates.RunwaySeat), seat, false, null);
+            yield break;
+        }
+
         foreach (var o in ConnectionLibrary.Options(model, id, j.Node, j.Supporting, j.Supported, j.Face).Where(o => o.Connection is not null))
             yield return (o.Kind.ToString(), o.Connection!, false, o.Fits ? null : o.Reason);
         foreach (var o in ClassicTemplates.Options(model, id, j.Node, j.Supporting, j.Supported, j.Face))

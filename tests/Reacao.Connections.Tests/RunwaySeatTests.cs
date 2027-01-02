@@ -66,6 +66,20 @@ public class RunwaySeatTests
     }
 
     [Fact]
+    public void Proposta_poe_o_assento_e_ele_nao_cruza_a_outra_viga()
+    {
+        // No galpão com ponte da galeria, 16 pontas saíam sem ligação (a proposta tentava os tipos de alma, até 1,63), e o
+        // assento gerado reprovava por cruzar a viga vizinha, desenhada no nível do consolo.
+        var model = Model(both: true);
+        var forces = new Forces(100);
+        var seats = ConnectionChoices.Propose(model, forces, cancel: TestContext.Current.CancellationToken).Connections.Where(c => c.Node == 4).ToList();
+        Assert.Equal(new[] { 4, 5 }, seats.Select(c => c.SupportedMember).Order());
+        Assert.All(seats, c => Assert.Equal(nameof(ClassicTemplates.RunwaySeat), Assert.IsType<GenericConnection>(c).Template));
+        Assert.Equal(1, seats.Cast<GenericConnection>().Sum(g => g.Operations.OfType<StiffenerOperation>().Count()));
+        Assert.All(ConnectionChecks.Run(model.WithConnections(seats), forces), r => Assert.True(r is { Problem: null, Trail.Verdict.Ok: true }));
+    }
+
+    [Fact]
     public void Canto_do_galpao_tambem_ganha_assento()
     {
         var model = Model(both: false);
