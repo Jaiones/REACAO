@@ -550,7 +550,7 @@ public static class GroupOptimizer
 
     /// <summary>
     /// Maior razão entre o deslocamento horizontal do topo de cada pilar (peça ou barra sozinha) em relação à base e o
-    /// limite H/n, nas combinações de serviço (ABNT NBR 8800:2024, Tabela B.1: H/300 no topo dos pilares de galpão).
+    /// limite H/n, nas combinações de serviço (ABNT NBR 8800:2024, Tabela B.1: H/300 no topo dos pilares de galpão, H/500 no nível da viga de rolamento).
     /// </summary>
     private static double? Drift(StructuralModel model, IDesignForces forces, double n, IReadOnlySet<string>? only)
     {
@@ -559,6 +559,7 @@ public static class GroupOptimizer
         var columns = model.Members.Where(m => m.Design?.Role == MemberRole.Column && m.RollAngle == 0).ToList();
         var chains = columns.Select(m => model.PieceOf(m.Id) is { } piece ? piece.Members : (IReadOnlyList<int>)[m.Id]).DistinctBy(c => string.Join(",", c.Order()));
         var byId = columns.ToDictionary(m => m.Id);
+        var cranes = ColumnDrift.CraneLevels(model);
         double? worst = null;
         foreach (var chain in chains)
         {
@@ -571,8 +572,10 @@ public static class GroupOptimizer
             if (h <= 0)
                 continue;
             foreach (var c in result.Combinations.Where(c => !c.Ultimate && (only is null || only.Contains(c.Name))))
-                if (result.NodeDisplacement(top.Id, c.Name) is { } ut && result.NodeDisplacement(bottom.Id, c.Name) is { } ub)
-                    worst = Math.Max(worst ?? 0, Math.Sqrt(Math.Pow(ut.X - ub.X, 2) + Math.Pow(ut.Y - ub.Y, 2)) / (h / n));
+                foreach (var (node, limit) in nodes.DistinctBy(x => x.Id).Where(x => x.Z > bottom.Z && cranes.ContainsKey(x.Id))
+                    .Select(x => (x, Math.Min((x.Z - bottom.Z) / ColumnDrift.CraneRatio, ColumnDrift.CraneCap(cranes[x.Id])))).Prepend((top, h / n)))
+                    if (result.NodeDisplacement(node.Id, c.Name) is { } ut && result.NodeDisplacement(bottom.Id, c.Name) is { } ub)
+                        worst = Math.Max(worst ?? 0, Math.Sqrt(Math.Pow(ut.X - ub.X, 2) + Math.Pow(ut.Y - ub.Y, 2)) / limit);
         }
 
         return worst;

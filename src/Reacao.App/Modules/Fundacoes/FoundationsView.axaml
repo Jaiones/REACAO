@@ -314,6 +314,9 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
+      <TabItem Header="{l:Tr foundations.tab.strips}">
+        <m:StripFootingsView DataContext="{Binding Strips}" />
+      </TabItem>
       <TabItem Header="{l:Tr foundations.tab.piles}">
         <m:PileGroupsView DataContext="{Binding PileGroups}" />
       </TabItem>

@@ -4,6 +4,14 @@ using Reacao.Core.Model;
 
 namespace Reacao.Codes.Concrete;
 
+/// <summary>Armadura calculada de uma nervurada ou laje de vigotas, para as barras de <see cref="ConcreteMemberDesigner.PlateRebars"/>. Áreas em m².</summary>
+/// <param name="SolidTop">Em cima da região maciça, m²/m.</param>
+/// <param name="SolidBottom">Embaixo da região maciça, m²/m.</param>
+/// <param name="Cross">Por nervura, nas transversais; nula = a mesma das outras.</param>
+/// <param name="Stirrups">Estribos por nervura (m²/m) e VSd/VRd2, quando as nervuras são vigas no cortante (13.2.4.2).</param>
+public readonly record struct RibSteelNeed(double AsPerRib, double AsTopPerRib, double SolidTop = 0, double SolidBottom = 0,
+    (double Bottom, double Top)? Cross = null, (double PerMeter, double Ratio)? Stirrups = null);
+
 public sealed partial class ConcreteMemberDesigner
 {
     /// <summary>Bitolas da barra adicional da vigota, m (até duas por vigota).</summary>
@@ -25,7 +33,7 @@ public sealed partial class ConcreteMemberDesigner
     /// </summary>
     public static IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)> WithJoists(StructuralModel model,
         IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? solid,
-        IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)>? ribbed)
+        IReadOnlyDictionary<int, RibSteelNeed>? ribbed)
     {
         var all = solid?.ToDictionary(s => s.Key, s => s.Value) ?? [];
         foreach (var p in model.Plates)
@@ -40,9 +48,9 @@ public sealed partial class ConcreteMemberDesigner
     /// </summary>
     /// <param name="steel">A armadura das lajes por <see cref="WithJoists"/>.</param>
     public static MemberRebars? PlateRebars(StructuralModel model, int plateId, IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? steel,
-        IReadOnlyList<SlabMoment>? moments, IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)>? ribbed) =>
+        IReadOnlyList<SlabMoment>? moments, IReadOnlyDictionary<int, RibSteelNeed>? ribbed) =>
         ribbed?.TryGetValue(plateId, out var rib) == true
-            ? RibbedRebars(model, plateId, rib.AsPerRib, rib.AsTopPerRib, rib.SolidTop, moments, steel, rib.SolidBottom, rib.Cross) ?? JoistRebars(model, plateId, rib.AsPerRib, rib.AsTopPerRib, steel, moments)
+            ? RibbedRebars(model, plateId, rib.AsPerRib, rib.AsTopPerRib, rib.SolidTop, moments, steel, rib.SolidBottom, rib.Cross, rib.Stirrups) ?? JoistRebars(model, plateId, rib.AsPerRib, rib.AsTopPerRib, steel, moments)
             : SlabRebars(model, plateId, steel?.TryGetValue(plateId, out var need) == true ? need : null, moments, steel);
 
     /// <summary>

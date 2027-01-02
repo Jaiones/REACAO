@@ -178,11 +178,11 @@ public class ConnectionSizingTests
         Assert.Equal(3, bolted.Connections.Count);
         Assert.All(bolted.Connections, c => Assert.IsType<ShearPlateConnection>(c));
 
-        // Rígida: estendida na mesa do pilar; na alma, com os enrijecedores da estendida no nó, chapa de cisalhamento entre
-        // eles; na viga principal ela não vai e fica a articulada.
+        // Rígida: estendida na mesa do pilar; na alma, as chapas de continuidade; na viga principal ela não vai e fica a
+        // articulada.
         var rigid = ConnectionGenerator.GeneratePreferred(ConnectionGeneratorTests.Model(), new ConnectionPreference(Rigid: true));
         Assert.IsType<GenericConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnFlange));
-        Assert.IsType<ShearPlateConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnWeb));
+        Assert.Equal(nameof(ClassicTemplates.WebContinuity), Assert.IsType<GenericConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.ColumnWeb)).Template);
         Assert.IsType<ShearPlateConnection>(Assert.Single(rigid.Connections, c => c.Face == SupportFace.GirderWeb));
 
         // Articulada soldada: a chapa soldada no apoio e na alma da viga, sem parafuso.

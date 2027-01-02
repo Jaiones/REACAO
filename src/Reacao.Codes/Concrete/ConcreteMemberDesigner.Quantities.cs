@@ -54,12 +54,15 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
     /// <summary>Fundações gravadas (formato 24).</summary>
     public IReadOnlyList<ConcreteElementQuantity> Foundations { get; init; } = [];
 
+    /// <summary>Sapatas corridas sob parede (formato 69).</summary>
+    public IReadOnlyList<ConcreteElementQuantity> StripFootings { get; init; } = [];
+
     /// <summary>Escadas do modelo; quem monta o quantitativo as acrescenta, pois o detalhe delas não depende dos esforços do pórtico.</summary>
     public IReadOnlyList<ConcreteElementQuantity> Stairs { get; init; } = [];
 
     private IEnumerable<(double Volume, double Formwork, bool Detailed, IReadOnlyList<BarMark> Steel)> All =>
         Members.Select(m => (m.Volume, m.Formwork, m.Marks.Count > 0, m.Marks))
-            .Concat(Slabs.Concat(Walls).Concat(Foundations).Concat(Stairs).Select(e => (e.Volume, e.Formwork, e.Marks.Count > 0, e.Steel)));
+            .Concat(Slabs.Concat(Walls).Concat(Foundations).Concat(StripFootings).Concat(Stairs).Select(e => (e.Volume, e.Formwork, e.Marks.Count > 0, e.Steel)));
 
     public double Volume => All.Sum(e => e.Volume);
 
@@ -87,7 +90,7 @@ public sealed record ConcreteQuantities(IReadOnlyList<ConcreteMemberQuantity> Me
         ("Pilares", Members.Where(m => m.Role == MemberRole.Column).Select(m => (m.Volume, m.Marks.Count > 0, m.Marks))),
         ("Lajes", Slabs.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
         ("Paredes", Walls.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
-        ("Fundações", Foundations.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
+        ("Fundações", Foundations.Concat(StripFootings).Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
         ("Escadas", Stairs.Select(e => (e.Volume, e.Marks.Count > 0, e.Steel))),
     ];
 
@@ -641,7 +644,7 @@ public sealed partial class ConcreteMemberDesigner
     public static ConcreteQuantities Quantities(StructuralModel model, IDesignForces forces, CancellationToken cancellationToken = default,
         IReadOnlyDictionary<int, (double BottomX, double BottomY, double TopX, double TopY)>? slabSteel = null,
         IReadOnlyList<SlabMoment>? slabMoments = null,
-        IReadOnlyDictionary<int, (double AsPerRib, double AsTopPerRib, double SolidTop, double SolidBottom, (double Bottom, double Top)? Cross)>? ribbedSteel = null,
+        IReadOnlyDictionary<int, RibSteelNeed>? ribbedSteel = null,
         IReadOnlyDictionary<int, IReadOnlyList<BarMark>>? slabStuds = null,
         IReadOnlyDictionary<int, (IReadOnlyList<SlabLayer?> Layers, double Cover, bool Tied)>? wallLayers = null)
     {
@@ -716,6 +719,8 @@ public sealed partial class ConcreteMemberDesigner
             return new ConcreteElementQuantity(p.Id, area * p.Thickness, 2 * area, wallLayers?.TryGetValue(p.Id, out var w) == true ? WallSchedule(model, p, w.Layers, w.Cover, w.Tied) : []);
         }).ToList();
 
-        return new ConcreteQuantities(list) { Slabs = slabs, Walls = walls, Foundations = foundations };
+        return new ConcreteQuantities(list) { Slabs = slabs, Walls = walls, Foundations = foundations,
+            StripFootings = [.. model.StripFootings.OrderBy(f => f.Id).Select(f => f.On(model)).Select(f => new ConcreteElementQuantity(f.Id, f.Length * f.B * f.H + Foundations.FoundationDesigner.TieRun(f) * (f.Tie?.Width * f.Tie?.Height ?? 0),
+                2 * (f.Length + f.B) * f.H + 2 * Foundations.FoundationDesigner.TieRun(f) * (f.Tie?.Height ?? 0), global::Reacao.Codes.Concrete.Foundations.FoundationDesigner.StripSchedule(f)))] };
     }
 }

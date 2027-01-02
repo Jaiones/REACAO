@@ -228,11 +228,110 @@ public sealed class FlatSlabServiceTests
         Assert.InRange(Row(0.75).SolidVd / average, 0.85, 1.5); // nenhuma casca do maciço com o centro fora da viga: vale a última
     }
 
-    private static void Column(StructuralModel m, int id, double x, double y)
+    [Fact]
+    public void Negative_moment_inside_a_band_beam_does_not_turn_positive_at_its_face()
+    {
+        // Duas faixas contínuas de 2 m sobre três pilares cada. Na casca de dentro da viga, ao lado do pilar, a cortante é um pico:
+        // levada com ela até a face, o negativo passava de zero e armava a face de baixo do maciço. O positivo dali não passa do
+        // maior momento positivo das cascas do maciço.
+        var m = new StructuralModel();
+        for (var i = 0; i < 9; i++)
+            Column(m, i + 1, i / 3 * 7.5, i % 3 * 7.5);
+        var band = new Section("200x35", 0.7, 2 * 0.35 * 0.35 * 0.35 / 12, 0.35 * 8 / 12, 0.025) { Bounds = new SectionBounds(-1, 1, -0.175, 0.175) };
+        for (var i = 0; i < 9; i++)
+            if (i % 3 < 2)
+                m.AddMember(new Member(11 + i, m.GetNode(i + 1), m.GetNode(i + 2), band, C40) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        SlabRegion Solid(double x0, double x1) => new(SlabRegionKind.Solid, [new(x0, 0, 0), new(x1, 0, 0), new(x1, 15, 0), new(x0, 15, 0)]) { Thickness = 0.35 };
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(15, 0, 0), new(15, 15, 0), new(0, 15, 0)], 0.35, C40, 0.5)
+        {
+            LocalAxisX = new Vector3(1, 0, 0),
+            System = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.8, RibWidth = 0.125, TotalHeight = 0.35, Topping = 0.05 },
+            Regions = [Solid(0, 1.3), Solid(6.2, 8.8), Solid(13.7, 15)],
+        });
+        var set = Solve(m, 8);
+        var solid = AnalysisRunner.SolidShellsOf(set.Plumb!)![1];
+        var state = set.States.Single(x => x.Name == "ELU").State!;
+        var positive = solid.Select(id => state.Shell(id)).Max(f => Math.Max(f.Mx, f.My) + Math.Abs(f.Mxy));
+        var row = Assert.Single(SlabChecks.Ribbed(m, set));
+        Assert.InRange(row.SolidAsBottom, 1e-5, positive / (0.9 * 0.3 * 500e3 / 1.15)); // antes, 13,1 cm²/m contra 8,1 deste limite
+    }
+
+    [Fact]
+    public void Top_steel_at_a_reentrant_corner_follows_the_design_strip_and_not_the_mesh()
+    {
+        // Laje em L de 6 m sem viga no prolongamento dos lados do canto, 10 kN/m², apoiada no contorno. O momento no canto é singular:
+        // o da casca ia de 8,6 (malha de 1 m) a 35,4 kN·m/m (0,125 m). A média do primeiro metro, levada à linha, dá de 14,5 a 14,9
+        // com malha de 0,0625 m; o momento sem a torção confere com uma placa de Kirchhoff à parte (elemento de Bogner, Fox e Schmit).
+        foreach (var mesh in new[] { 2, 1, 0.5, 0.25, 0.125 })
+        {
+            var m = LShape(mesh, null);
+            Assert.InRange(-SlabChecks.Flexure(m, Solve(m, 0)).Single().MdTopX, 14.5, 17);
+        }
+    }
+
+    [Fact]
+    public void Ribs_at_a_reentrant_corner_are_read_at_the_line_of_the_corner()
+    {
+        // A mesma laje, nervurada nas duas direções. Sem a faixa e sem o refino da malha no canto, o negativo da nervura ficava no
+        // centro da casca, e com malha de 1 m saía 43 % abaixo do da malha de 0,25 m.
+        double M(double mesh)
+        {
+            var m = LShape(mesh, new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.25, Topping = 0.05 });
+            return Assert.Single(SlabChecks.Ribbed(m, Solve(m, 0))).MdNegative;
+        }
+
+        var fine = M(0.25);
+        foreach (var mesh in new[] { 2, 1, 0.5 })
+            Assert.InRange(M(mesh) / fine, 0.85, 1.05);
+    }
+
+    [Fact]
+    public void A_fine_mesh_inside_a_column_with_beams_does_not_govern_the_slab()
+    {
+        // Laje de 17 cm com um canto cortado (malha de triângulos, com anéis até 12,5 cm em volta do pilar), vigas de 12 × 35 e
+        // pilares de 50 × 50. As cascas de dentro do pilar leem o pico do nó, que cresce com a malha e reprovava a laje.
+        SlabFlexureRow Row(double mesh)
+        {
+            var m = new StructuralModel();
+            Vector3[] outline = [new(0, 0, 0), new(5, 0, 0), new(6, 1, 0), new(6, 6, 0), new(0, 6, 0)];
+            foreach (var (p, i) in outline.Select((p, i) => (p, i)))
+                Column(m, i + 1, p.X, p.Y, 0.5);
+            var beam = new Section("12x35", 0.042, 0.12 * 0.35 * 0.35 * 0.35 / 12, 0.35 * 0.12 * 0.12 * 0.12 / 12, 1.6e-4) { Bounds = new SectionBounds(-0.06, 0.06, -0.175, 0.175) };
+            for (var i = 1; i <= outline.Length; i++)
+                m.AddMember(new Member(10 + i, m.GetNode(i), m.GetNode(i % outline.Length + 1), beam, C40) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            m.SetPlate(new Plate(1, outline, 0.17, C40, mesh) { LocalAxisX = new Vector3(1, 0, 0) });
+            return Assert.Single(SlabChecks.Flexure(m, Solve(m, 5)));
+        }
+
+// Antes: 81 kN·m/m e cortante de 1,02 com malha de 0,5 m, e 1,08 com 0,25 m. Com 0,125 m, o momento converge em 44.
+        foreach (var r in new[] { 1, 0.5, 0.25 }.Select(Row))
+        {
+            Assert.InRange(-r.MdTopX, 40, 53);
+            Assert.InRange(r.ShearUtilization, 0.5, 0.9);
+        }
+    }
+
+    private static StructuralModel LShape(double mesh, SlabSystem? system)
+    {
+        var m = new StructuralModel();
+        Vector3[] outline = [new(0, 0, 0), new(6, 0, 0), new(6, 3, 0), new(3, 3, 0), new(3, 6, 0), new(0, 6, 0)];
+        // Com Solve (só o peso próprio, 1,4): densidade que dá 10 kN/m² de cálculo.
+        var concrete = new Material("C30", 27e6, system is null ? 10 / 1.4 / 0.12 : 25, 27e6 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
+        m.SetPlate(new Plate(1, outline, system?.TotalHeight ?? 0.12, concrete, mesh) { LocalAxisX = new Vector3(1, 0, 0), System = system });
+        // Vigas muito rígidas e sem torção no contorno, apoiadas nos cantos: a linha de apoio não depende da malha.
+        var edge = new Section("apoio", 1, 10, 10, 1e-6) { Bounds = new SectionBounds(-1e-3, 1e-3, -1e-3, 1e-3) };
+        foreach (var (p, i) in outline.Select((p, i) => (p, i)))
+            m.AddSupport(new Support(m.AddNode(i + 1, p.X, p.Y, 0), [true, true, true, false, false, false]));
+        for (var i = 1; i <= outline.Length; i++)
+            m.AddMember(new Member(100 + i, m.GetNode(i), m.GetNode(i % outline.Length + 1), edge, new Material("rígido", 200e6, 0, 80e6)));
+        return m;
+    }
+
+    private static void Column(StructuralModel m, int id, double x, double y, double side = C)
     {
         var (top, foot) = (m.AddNode(id, x, y, 0), m.AddNode(100 + id, x, y, -3));
         m.AddSupport(Support.Fixed(foot));
-        m.AddMember(new Member(100 + id, foot, top, new Section("Ret 40x40", C * C, C * C * C * C / 12, C * C * C * C / 12, 0.14 * C * C * C * C) { Bounds = new SectionBounds(-C / 2, C / 2, -C / 2, C / 2) }, C40)
+        m.AddMember(new Member(100 + id, foot, top, new Section($"Ret {side * 100:0}x{side * 100:0}", side * side, side * side * side * side / 12, side * side * side * side / 12, 0.14 * side * side * side * side) { Bounds = new SectionBounds(-side / 2, side / 2, -side / 2, side / 2) }, C40)
             { Design = new MemberDesign { Role = MemberRole.Column } });
     }
 

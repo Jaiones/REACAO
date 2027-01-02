@@ -18,13 +18,15 @@ public static partial class Punching
     /// <param name="msd1">Momento no plano perpendicular à borda livre: positivo no sentido usual, o da carga da laje para dentro do pilar;
     /// negativo invertido, como o vento pode deixar.</param>
     /// <param name="msd2">Momento no plano paralelo à borda livre.</param>
+    /// <param name="openings">Aberturas a menos de 8d, com a origem no centro do pilar e x ao longo de C1. Sai do perímetro o trecho que elas
+    /// tirariam do pilar interno, também o que cai além da borda livre (a favor da segurança); Wp e e* ficam os do contorno inteiro.</param>
     public static PunchingResult Edge(double c1, double c2, double dx, double dy, double rhoX, double rhoY, double fsd,
         ConcreteDesignParameters concrete, double msd1 = 0, double msd2 = 0, double slabThickness = 0, bool studs = true,
-        double sigmaCp = 0, PunchingSettings? settings = null)
+        double sigmaCp = 0, PunchingSettings? settings = null, SlabOpening[]? openings = null)
     {
         if (!(c1 > 0 && c2 > 0 && dx > 0 && dy > 0)) throw new ArgumentException("Exige c1, c2, dx e dy maiores que zero.");
         return EdgeOutline([(0, -c2 / 2), (c1, -c2 / 2), (c1, c2 / 2), (0, c2 / 2)], (c1 / 2, 0), dx, dy, rhoX, rhoY, fsd, concrete, msd1, msd2,
-            slabThickness, studs, sigmaCp, settings);
+            slabThickness, studs, sigmaCp, settings, openings);
     }
 
     /// <summary>
@@ -36,7 +38,7 @@ public static partial class Punching
     /// <param name="msd2">Momento no plano paralelo à borda, positivo quando a carga da laje cai para +y.</param>
     public static PunchingResult EdgeOutline(IReadOnlyList<(double X, double Y)> corners, (double X, double Y) center, double dx, double dy, double rhoX, double rhoY,
         double fsd, ConcreteDesignParameters concrete, double msd1, double msd2, double slabThickness = 0, bool studs = true, double sigmaCp = 0,
-        PunchingSettings? settings = null)
+        PunchingSettings? settings = null, SlabOpening[]? openings = null)
     {
         var hull = Hull(corners);
         var (c1, c2) = (hull.Max(p => p.X), hull.Max(p => p.Y) - hull.Min(p => p.Y));
@@ -55,17 +57,18 @@ public static partial class Punching
         var m1 = usual ? M1(reduced) : Reversed(faces);
         var (k1, k2) = (K(c1 / c2), K(c2 / (2 * c1)));
 
-        double Tau(List<(double X, double Y)> shear, List<(double X, double Y)> bending, double m1) => fsd / (Length(shear) * d)
+        double U(List<(double X, double Y)> contour, double r) => Left(Length(contour), c1, c2, d, r, openings);
+        double Tau(List<(double X, double Y)> shear, List<(double X, double Y)> bending, double m1, double r) => fsd / (U(shear, r) * d)
             + k1 * m1 / (Wp(bending, center, aboutY: true) * d) + k2 * Math.Abs(msd2 - fsd * (Centroid(shear).Y - center.Y)) / (Wp(bending, center, aboutY: false) * d);
 
         double At(double r)
         {
             var (shear, full) = (EdgeContour(r, a), EdgeContour(r, 0));
-            return usual ? Tau(shear, full, M1(shear)) : Math.Max(Tau(shear, full, 0), Tau(full, full, Reversed(full)));
+            return usual ? Tau(shear, full, M1(shear), r) : Math.Max(Tau(shear, full, 0, r), Tau(full, full, Reversed(full), r));
         }
 
-        return Reinforce(new PunchingResult(Tau(faces, faces, m1), TauRd2(concrete), At(2 * d), TauRd1(d, rhoX, rhoY, concrete, sigmaCp), 0),
-            Length(usual ? reduced : EdgeContour(2 * d, 0)), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Length(EdgeContour(r, 0)));
+        return Reinforce(new PunchingResult(Tau(faces, faces, m1, 0), TauRd2(concrete), At(2 * d), TauRd1(d, rhoX, rhoY, concrete, sigmaCp), 0),
+            U(usual ? reduced : EdgeContour(2 * d, 0), 2 * d), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Length(EdgeContour(r, 0)));
     }
 
     /// <summary>
@@ -74,15 +77,16 @@ public static partial class Punching
     /// </summary>
     public static PunchingResult Corner(double c1, double c2, double dx, double dy, double rhoX, double rhoY, double fsd,
         ConcreteDesignParameters concrete, double msd1 = 0, double slabThickness = 0, bool studs = true, double sigmaCp = 0,
-        PunchingSettings? settings = null)
+        PunchingSettings? settings = null, SlabOpening[]? openings = null)
     {
         if (!(c1 > 0 && c2 > 0 && dx > 0 && dy > 0)) throw new ArgumentException("Exige c1, c2, dx e dy maiores que zero.");
-        return CornerOutline([(0, 0), (c1, 0), (c1, c2), (0, c2)], (c1 / 2, c2 / 2), dx, dy, rhoX, rhoY, fsd, concrete, msd1, slabThickness, studs, sigmaCp, settings);
+        return CornerOutline([(0, 0), (c1, 0), (c1, c2), (0, c2)], (c1 / 2, c2 / 2), dx, dy, rhoX, rhoY, fsd, concrete, msd1, slabThickness, studs, sigmaCp, settings, openings);
     }
 
     /// <summary>Pilar de canto de seção qualquer (L, T): como o de borda, com as bordas livres em x = 0 e y = 0.</summary>
     public static PunchingResult CornerOutline(IReadOnlyList<(double X, double Y)> corners, (double X, double Y) center, double dx, double dy, double rhoX, double rhoY,
-        double fsd, ConcreteDesignParameters concrete, double msd1, double slabThickness = 0, bool studs = true, double sigmaCp = 0, PunchingSettings? settings = null)
+        double fsd, ConcreteDesignParameters concrete, double msd1, double slabThickness = 0, bool studs = true, double sigmaCp = 0, PunchingSettings? settings = null,
+        SlabOpening[]? openings = null)
     {
         var hull = Hull(corners);
         var (c1, c2) = (hull.Max(p => p.X), hull.Max(p => p.Y));
@@ -101,17 +105,18 @@ public static partial class Punching
         var m1 = usual ? M1(reduced) : Reversed(faces);
         var k = K(c1 / c2);
 
-        double Tau(List<(double X, double Y)> shear, List<(double X, double Y)> bending, double m1) =>
-            fsd / (Length(shear) * d) + k * m1 / (Wp(bending, center, aboutY: true) * d);
+        double U(List<(double X, double Y)> contour, double r) => Left(Length(contour), c1, c2, d, r, openings);
+        double Tau(List<(double X, double Y)> shear, List<(double X, double Y)> bending, double m1, double r) =>
+            fsd / (U(shear, r) * d) + k * m1 / (Wp(bending, center, aboutY: true) * d);
 
         double At(double r)
         {
             var (shear, full) = (CornerContour(r, a1, a2), CornerContour(r, 0, 0));
-            return usual ? Tau(shear, full, M1(shear)) : Math.Max(Tau(shear, full, 0), Tau(full, full, Reversed(full)));
+            return usual ? Tau(shear, full, M1(shear), r) : Math.Max(Tau(shear, full, 0, r), Tau(full, full, Reversed(full), r));
         }
 
-        return Reinforce(new PunchingResult(Tau(faces, faces, m1), TauRd2(concrete), At(2 * d), TauRd1(d, rhoX, rhoY, concrete, sigmaCp), 0),
-            Length(usual ? reduced : CornerContour(2 * d, 0, 0)), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Length(CornerContour(r, 0, 0)));
+        return Reinforce(new PunchingResult(Tau(faces, faces, m1, 0), TauRd2(concrete), At(2 * d), TauRd1(d, rhoX, rhoY, concrete, sigmaCp), 0),
+            U(usual ? reduced : CornerContour(2 * d, 0, 0), 2 * d), fsd, d, rhoX, rhoY, concrete, slabThickness, studs, sigmaCp, settings, At, r => Length(CornerContour(r, 0, 0)));
     }
 
     /// <summary>Perímetros u, u* e excentricidade e* de pilar de borda (para conferência e memorial), m.</summary>

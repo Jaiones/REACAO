@@ -216,7 +216,8 @@ public sealed class AssistantRoutesTests
         Assert.DoesNotContain(sizing.Changes[0], c => c.Alvo == "observação");
         // W 530 x 72,0 até o #1796, que passou a dar só à mesa superior o momento da força transversal da ponte.
         Assert.Contains(sizing.Changes[0], c => c.Alvo.Contains("vigas de rolamento", StringComparison.Ordinal) && c.Depois.StartsWith("W 530 x 82,0", StringComparison.Ordinal));
-        Assert.Contains(sizing.Changes[0], c => c.Alvo.StartsWith("grupo Column", StringComparison.Ordinal) && c.Depois.StartsWith("W 360 x 58,0", StringComparison.Ordinal));
+        // W 360 x 58,0 até o deslocamento no nível da viga de rolamento (5 m / 500 = 10 mm, Tabela B.1) entrar na conta: ele dá 1,065.
+        Assert.Contains(sizing.Changes[0], c => c.Alvo.StartsWith("grupo Column", StringComparison.Ordinal) && c.Depois.StartsWith("W 410 x 60,0", StringComparison.Ordinal));
         var runwayIds = s.Document.Members.Values.Where(m => m.Section.Name == "W 530 x 82,0").Select(m => m.Id).ToHashSet();
         var path = Save(s);
         var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
