@@ -946,6 +946,22 @@ public class ConcreteBeamDetailTests
         Assert.Equal(pending, result.Status == Reacao.Codes.Design.CheckStatus.NotChecked);
     }
 
+    [Fact]
+    public void The_cross_beam_is_not_the_support_of_a_line_that_almost_goes_straight()
+    {
+        // Linha de vigas 20 × 45 com 0,72° de desvio num nó sem pilar, onde chega uma transversal. Quem se apoia é a transversal; a saída é alinhar a linha.
+        var m = new Reacao.Core.Model.StructuralModel();
+        var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+        var section = Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.45));
+        foreach (var (id, x, y) in new[] { (1, 0.0, 0.0), (2, 6, 0), (3, 10, 0.05), (4, 6, 4) })
+            m.AddNode(id, x, y, 0);
+        foreach (var (id, a, b) in new[] { (1, 1, 2), (2, 2, 3), (3, 2, 4) })
+            m.AddMember(new(id, m.GetNode(a), m.GetNode(b), section, concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam } });
+        var forces = new SpanForces((id, x) => id == 1 ? (60 - 20 * x, 10 * x * (6 - x)) : (10 - 5 * x, 2.5 * x * (4 - x)), id => m.GetMember(id).Length);
+        var notes = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []).Single(r => r.MemberId == 1).Notes;
+        Assert.Contains("nó 2: a viga 2 segue esta", Assert.Single(notes, n => n.Id == "ANCORAGEM_APOIO_PENDENTE").Message);
+    }
+
     [Theory]
     [InlineData(0, "barras de baixo no nó 1 ")]
     [InlineData(20, "barras de baixo e de cima no nó 1 ")]
