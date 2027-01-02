@@ -169,6 +169,11 @@ public sealed class SteelBuildingTests(ITestOutputHelper output)
         var bars = m.Members.Sum(x => x.Section.Area * x.Material.UnitWeight * x.Length);
         Assert.Equal(bars + slab * 8 * 6, reaction, 0.02 * (bars + slab * 8 * 6));
         Assert.True(slab * 48 > 3 * bars, $"laje {slab * 48:0} kN, barras {bars:0} kN");
+
+        // Aviso ao abrir: o prédio gerado antes, com viga mista e sem a laje lançada, é marcado; o de agora não.
+        var fix = Reacao.Editor.Session.SafetyFixes.All.Single(f => f.Name == "1831");
+        Assert.False(fix.Applies(ModelBridge.ToModel(doc)));
+        Assert.True(fix.Applies(ModelBridge.ToModel(doc with { Plates = doc.Plates.Clear() })));
     }
 
     [Fact]
