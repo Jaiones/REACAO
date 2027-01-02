@@ -1,0 +1,1 @@
+- [x] Menor seção do pilar que não passa: a procura conta o momento que o pilar mais rígido atrai, pela rigidez das barras do nó e da viga alavanca (Cross). No pilar 128 do cruzamento, propunha 15 × 35 cm, que reprovava depois de recalcular; propõe 20 × 30, que passa.
