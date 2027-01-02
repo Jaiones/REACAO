@@ -771,6 +771,55 @@ public class SteelMemberDesignerTests
         Assert.True(Pending(Run(Uniform, box, box with { Position = 1.5 }), "perto demais"));
     }
 
+    /// <summary>
+    /// Furo na alma da viga mista (Veríssimo, 1996; os números estão em WebOpeningBeamTests): a laje ajuda no momento positivo, a
+    /// viga não escorada confere também o perfil sozinho na concretagem, e sobre momento negativo vale só o aço.
+    /// </summary>
+    [Fact]
+    public void Web_opening_in_a_composite_beam_uses_the_slab()
+    {
+        const double Q = 30.0, L = 6.0;
+        MemberCheckResult Run(bool composite, bool shored, double end, MemberWebOpening hole)
+        {
+            SectionForces At(double x) => new(x, 0, 0, Q * (L / 2 - x), 0, Q * x * (L - x) / 2 - end, 0);
+            Dictionary<string, string> options = composite ? new()
+            {
+                [CompositeBeamKeys.SlabThickness] = "0.10", [CompositeBeamKeys.Fck] = "25", [CompositeBeamKeys.BeamSpacing] = "2.5",
+                [CompositeBeamKeys.StudCount] = "15", [CompositeBeamKeys.StudDiameter] = "0.019", [CompositeBeamKeys.Shored] = shored ? "true" : "false",
+            } : [];
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, L, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Beam, LateralBuckling = new LateralBuckling { Top = new FlangeBracing { UnbracedLength = 0 }, Bottom = new FlangeBracing { UnbracedLength = 0 } } },
+                Criterion = new CriterionLink("viga de piso") { Options = options },
+                WebOpenings = [hole],
+            });
+            return new SteelMemberDesigner().Check(model, new Forces(new() { [(1, "ELU")] = Enumerable.Range(0, 13).Select(i => At(i * L / 12)).ToArray() }, new DesignCombination("ELU", true)) { At = (_, x) => At(x) }).Single();
+        }
+
+        static MemberCheck Hole(MemberCheckResult r) => Assert.Single(r.Checks, c => c.Id == "FURO.nbr8800");
+        static double Of(MemberCheck c, string name) => c.Trail!.Symbols.Single(s => s.Name == name).Value;
+        var box = new MemberWebOpening(1.5, 0, 0.5, 0.25, WebOpeningShape.Rectangle, 0.016);
+        var steel = Hole(Run(false, true, 0, box));
+        var shored = Run(true, true, 0, box);
+        var mixed = Hole(shored);
+        Assert.True(mixed.Utilization < steel.Utilization);
+        Assert.True(Of(mixed, "M_Rd") > Of(steel, "M_Rd") && Of(mixed, "V_Rd") > Of(steel, "V_Rd"));
+        // 15 conectores em 3 m: 8 até a borda de maior momento, em x = 1,75 m.
+        Assert.Equal(8, Of(mixed, "n"));
+        Assert.Contains(shored.Notes, n => n.Id == "FURO_VIGA_MISTA_LAJE");
+        Assert.DoesNotContain(shored.Notes, n => n.Id == PendingChecks.WebOpeningsNote);
+        Assert.DoesNotContain(shored.Checks, c => c.Id == "FURO.nbr8800.construcao");
+
+        Assert.Single(Run(true, false, 0, box).Checks, c => c.Id == "FURO.nbr8800.construcao");
+        // a_o/h_o + 6·h_o/d = 2,13 + 3,67 = 5,8: só com a viga escorada.
+        var deep = box with { Width = 0.6, Height = 0.281, Position = 1.5 };
+        Assert.DoesNotContain(Run(true, true, 0, deep).Notes, n => n.Id == PendingChecks.WebOpeningsNote);
+        Assert.Contains(Run(true, false, 0, deep).Notes, n => n.Id == PendingChecks.WebOpeningsNote && n.Message.Contains("5,6"));
+        // Momento negativo sobre a abertura (engaste de 110 kN·m, M = −8,75 em x = 1,5 m): o aço só.
+        Assert.DoesNotContain(Hole(Run(true, true, 110, box)).Trail!.Symbols, s => s.Name == "C_h");
+    }
+
     /// <summary>A abertura grande reduz a torção da viga destravada (Veríssimo, 1996, eq. 5-21) e a flexão com o J menor fica pior que a da seção cheia.</summary>
     [Fact]
     public void Large_opening_reduces_the_torsion_constant()

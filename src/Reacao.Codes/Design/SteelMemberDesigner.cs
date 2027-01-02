@@ -1025,7 +1025,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             }
         }
 
-        double? mixedRd = null;
+        double? mixedRd = null, wetLoad = null;
         if (mixed is not null && Max(f => f.My) is { F.My: > 0 } positive)
         {
             // Os conectores que contam são os entre o momento nulo (ou o apoio) e a seção de momento máximo (L.6.3.1.1.2),
@@ -1072,6 +1072,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 var construction = options.TryGetValue(CompositeBeamKeys.ConstructionLoad, out var cl) && double.TryParse(cl, NumberStyles.Float, CultureInfo.InvariantCulture, out var q) && q >= 0 ? q : 1.0;
                 var own = 78.5 * profile.Properties.Area;
                 var w = 1.25 * own + (1.4 * fresh + 1.5 * construction) * (mixed.LeftWidth + mixed.RightWidth);
+                wetLoad = w;
                 var moment = w * length * length / 8;
                 var braced = slab.Kind == SlabKind.DeckPerpendicular;
                 // Sem a fôrma travando, valem os travamentos da mesa de cima do critério (vigas secundárias na principal).
@@ -1184,7 +1185,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         if (m.WebOpenings.Count > 0 && !lying && composite is null && profile.Shape == ProfileShape.ParallelFlangeI && profile.Section is CatalogI web)
         {
             var whole = new ISection(web.D, web.Bf, web.Tf, web.Tw, web.D - 2 * web.Tf - 2 * web.R, p.Area, p.Ix, p.Iy, p.J, p.Wx, p.Zx, family.Fabrication == Fabrication.Welded);
-            var (holes, holeNotes) = SteelWebOpenings.Check(m, whole, steel, p.Zy, piece, length, combinations, forces, cap.ShearZ.Check(null).Resistance, mixed is not null,
+            var (holes, holeNotes) = SteelWebOpenings.Check(m, whole, steel, p.Zy, piece, length, combinations, forces, cap.ShearZ.Check(null).Resistance, mixed, wetLoad,
                 flex is { } b ? (b.C, b.F, b.Lb, b.Cb) : null);
             checks.AddRange(holes);
             notes.AddRange(holeNotes);

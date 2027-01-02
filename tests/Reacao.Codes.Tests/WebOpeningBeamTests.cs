@@ -91,4 +91,49 @@ public class WebOpeningBeamTests
         Assert.Equal(0.28, WebOpeningBeam.ClearSpacing(First, First, 82 / (0.9 * 389.34)), 1e-9);
         Assert.True(double.IsInfinity(WebOpeningBeam.ClearSpacing(First, First, 1)));
     }
+
+    /// <summary>
+    /// Viga mista do exemplo 1 do Apêndice D (p. 215 a 223): VS 400 com abertura de 500 × 250 mm, laje maciça de 10 cm, f_ck = 18 MPa,
+    /// b_ef = 180 cm, conector de 63,63 kN a cada 30 cm (o autor conta 2 sobre a abertura, arredondando para cima). Nos conectores
+    /// do momento ele usa 0,7/0,9 da resistência. O momento e as forças no concreto são os do texto. A cortante não: ele soma
+    /// C_l·d_l (eq. 4-25) onde o equilíbrio da própria eq. 4-21 subtrai, e usa a altura inteira do tê; os valores abaixo são a
+    /// conta à mão com a eq. 4-21 e a alma sem a mesa.
+    /// </summary>
+    [Fact]
+    public void Viga_mista_exemplo_D1()
+    {
+        ISection vs400 = new(0.400, 0.200, 0.0125, 0.0063, 0.375, 73.63e-4, 21545e-8, 1668e-8, 29e-8, 1077e-6, 1190e-6, true);
+        WebOpeningGeometry hole = new(0.50, 0.25, 0, false);
+        static WebOpeningSlab Slab(int studs, double reduction) => new(1.80, 0.10, 0, 0.66 * 18e3, 0.0919 * Math.Sqrt(1.8) * 1e4, 63.63 * reduction, studs, 0.25);
+
+        Assert.Empty(WebOpeningBeam.OutOfRange(vs400, Mr250, hole, aspectLimit: 6));
+        Assert.Contains(WebOpeningBeam.OutOfRange(vs400, Mr250, hole), w => w.Contains("5,6"));
+
+        // Conectores até o apoio: 5 e 10 na abertura 1, 16 na abertura 2.
+        foreach (var (studs, moment) in new[] { (5, 305.57), (10, 328.31), (16, 352.38) })
+            Assert.Equal(moment, WebOpeningBeam.Capacity(vs400, Mr250, hole, Slab(studs, 0.7 / 0.9)).Moment, 0.01 * moment);
+
+        var five = WebOpeningBeam.Capacity(vs400, Mr250, hole, Slab(5, 1));
+        Assert.Equal((318.15, 190.89), (Math.Round(five.Concrete.High, 2), Math.Round(five.Concrete.Low, 2)));
+        Assert.Equal((0.0926, 0.0045), (Math.Round(five.Concrete.HighArm, 4), Math.Round(five.Concrete.LowArm, 4)));
+        Assert.Equal(59.06, five.TopTee, 0.05);
+        Assert.Equal(17.22, five.BottomTee, 0.05);
+
+        // 10 conectores: a mesa do tê limita C_h, e a alma do tê escoa inteira (eq. 4-32).
+        var ten = WebOpeningBeam.Capacity(vs400, Mr250, hole, Slab(10, 1));
+        Assert.Equal(605.31, ten.Concrete.High, 0.01);
+        Assert.Equal(93.24, ten.TopTee, 0.05);
+        // 2/3 de V_pl da alma mais a laje: 236,25 + 36,99 kN.
+        Assert.Equal(273.24, ten.MaxShear, 0.05);
+
+        // Abertura para cima: menos braço no tê de cima, mais momento; reforço: os dois sobem.
+        var up = WebOpeningBeam.Capacity(vs400, Mr250, hole with { Height = 0.20, Eccentricity = 0.02 }, Slab(5, 1));
+        var down = WebOpeningBeam.Capacity(vs400, Mr250, hole with { Height = 0.20, Eccentricity = -0.02 }, Slab(5, 1));
+        Assert.True(up.Moment > down.Moment);
+        var bars = WebOpeningBeam.Capacity(vs400, Mr250, hole with { BarWidth = 0.02, BarThickness = 0.01, BarExtension = 0.15 }, Slab(5, 1));
+        Assert.True(bars.Moment > five.Moment && bars.Shear > five.Shear);
+
+        // Espaçamento na mista: 2·d também (eq. 5-34).
+        Assert.Equal(0.8, WebOpeningBeam.ClearSpacing(hole, hole, 0.1, 0.4), 9);
+    }
 }
