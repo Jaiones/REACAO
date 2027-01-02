@@ -15,6 +15,13 @@ public static partial class SlabChecks
         public double Average(Func<int, Vector3, double> value) => Sides.Max(s => s.Sum(p => p.Width * value(p.Shell, p.ToLine)));
     }
 
+    /// <summary>A laje tem algum canto de dentro (planta em L, T ou U).</summary>
+    public static bool HasReentrantCorner(Plate plate) => Enumerable.Range(0, plate.Outline.Count).Any(i =>
+    {
+        var (before, corner, after) = (plate.Outline[(i + plate.Outline.Count - 1) % plate.Outline.Count], plate.Outline[i], plate.Outline[(i + 1) % plate.Outline.Count]);
+        return Vector3.Dot(Vector3.Cross((corner - before).Normalized(), (after - corner).Normalized()), PlaneGeometry.Normal(plate.Outline)) < -0.1;
+    });
+
     // Faixas de canto de cada casca: X para o momento na direção X da armadura, Y para a outra. 1 m a partir do canto, até um
     // terço da linha; o momento é o levado do centro da casca à linha pela cortante dela.
     // shortcut: só cantos com os lados na direção da armadura; nos outros vale o momento da casca.
