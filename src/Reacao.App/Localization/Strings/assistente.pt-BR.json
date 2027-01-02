@@ -155,6 +155,8 @@
   "gen.shed.invalid": "Medidas do galpão: digite números (módulos como nos eixos, 5x6).",
   "gen.shed.done": "Galpão gerado: {0} barras. Dá para desfazer (Ctrl+Z).",
   "gen.shed.roofLive": "Sobrecarga de cobertura de {0} kN/m² nos panos do telhado (NBR 6120:2019, 6.4, pela inclinação); ajuste no caso se precisar.",
+  "gen.shed.replaced": "A estrutura que havia saiu ({0} barras, com as ligações, fundações e cargas dela): gere de novo o vento, as ligações e as sapatas. Ctrl+Z desfaz.",
+  "gen.shed.replace": "Substituir a estrutura que já existe",
   "gen.shed.panels": "Panos de carga nas paredes e na cobertura (para o vento e cargas de área)",
   "gen.kind.space": "Prédio (pórtico espacial)",
   "gen.spansY": "Vãos ao longo de Y (m)",

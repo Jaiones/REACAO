@@ -74,6 +74,13 @@ public sealed partial class FoundationsViewModel
             return;
         }
 
+        // Diz qual dado falta: "digite números" confundia quem digitou 0 no solo (passeio de erros de uso, 02/01).
+        if ((Parse(Soil) is not > 0 ? "foundations.error.soil" : Parse(Fck) is not > 0 ? "foundations.error.fck" : Parse(Cover) is not > 0 ? "foundations.error.cover" : null) is { } bad)
+        {
+            Error = _l[bad];
+            return;
+        }
+
         var taken = _document.Foundations.SelectMany(f => f.Columns.Select(c => c.Node)).Concat(StripFootingChecks.FoundedNodes(ModelBridge.ToModel(_document)).Keys).ToHashSet();
         var id = FoundationEdits.NextId(_document);
         if (StartFootings(_document.Supports.Keys.Where(n => !taken.Contains(n)).Order().Select(n => (id++, n, ColumnAt(n) ?? (0.2, 0.2)))) is not { } made)

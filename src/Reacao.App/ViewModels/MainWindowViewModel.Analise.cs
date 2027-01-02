@@ -86,6 +86,7 @@ public sealed partial class MainWindowViewModel
         catch (OperationCanceledException)
         {
             StatusBar.Analysis = _l["status.analysis.cancelled"];
+            Message = _l["analysis.cancelled"];
         }
         finally
         {
@@ -186,6 +187,7 @@ public sealed partial class MainWindowViewModel
             lock (gate)
                 finished = true;
             StatusBar.Analysis = _l["status.analysis.cancelled"];
+            Message = _l["analysis.cancelled"];
         }
         finally
         {

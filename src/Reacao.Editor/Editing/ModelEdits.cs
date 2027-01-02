@@ -141,7 +141,9 @@ public static class ModelEdits
         if (nodes.Count == 0 && members.Count == 0)
             return d;
 
+        var chosen = members.ToHashSet();
         members.UnionWith(d.Members.Values.Where(m => nodes.Contains(m.Start.Id) || nodes.Contains(m.End.Id)).Select(m => m.Id));
+        nodes.UnionWith(Orphaned(d, chosen, members));
         var shells = d.Shells.Values.Where(s => s.Nodes.Any(n => nodes.Contains(n.Id))).Select(s => s.Id).ToHashSet();
         var solids = d.Solids.Values.Where(s => s.Nodes.Any(n => nodes.Contains(n.Id))).Select(s => s.Id).ToHashSet();
 
@@ -166,6 +168,25 @@ public static class ModelEdits
             EqualConstraints = d.EqualConstraints.Select(x => x with { Nodes = Keep(x.Nodes) }).Where(x => x.Nodes.Count >= 2).ToImmutableList(),
             LoadCases = d.LoadCases.Select(c => c with { Loads = c.Loads.RemoveAll(Dead) }).ToImmutableList(),
         };
+    }
+
+    /// <summary>
+    /// Pontas apoiadas das barras escolhidas para apagar que ficam sem barra, casca, sólido, restrição nem canto de laje ou pano:
+    /// vão junto, com o apoio e a fundação. Apagar um pórtico do galpão deixava os três apoios e as sapatas dele sem pilar
+    /// (passeio do galpão, 02/01). Nó sem apoio fica, como antes; e quem apaga um nó leva só o apoio dele.
+    /// </summary>
+    private static IEnumerable<int> Orphaned(ModelDocument d, HashSet<int> chosen, HashSet<int> members)
+    {
+        if (chosen.Count == 0)
+            return [];
+        var ends = chosen.SelectMany(id => new[] { d.Members[id].Start.Id, d.Members[id].End.Id }).Where(d.Supports.ContainsKey).ToHashSet();
+        ends.ExceptWith(d.Members.Values.Where(m => !members.Contains(m.Id)).SelectMany(m => new[] { m.Start.Id, m.End.Id }));
+        ends.ExceptWith(d.Shells.Values.SelectMany(s => s.Nodes.Select(n => n.Id)));
+        ends.ExceptWith(d.Solids.Values.SelectMany(s => s.Nodes.Select(n => n.Id)));
+        ends.ExceptWith(d.Diaphragms.SelectMany(x => x.Nodes).Concat(d.RigidBodies.SelectMany(x => x.Nodes)).Concat(d.EqualConstraints.SelectMany(x => x.Nodes)).Select(n => n.Id));
+        var corners = d.Plates.Values.SelectMany(p => p.Outline).Concat(d.LoadPanels.Values.SelectMany(p => p.Outline)).ToList();
+        ends.RemoveWhere(id => d.Nodes[id] is var n && corners.Any(v => Math.Abs(v.X - n.X) < 1e-3 && Math.Abs(v.Y - n.Y) < 1e-3 && Math.Abs(v.Z - n.Z) < 1e-3));
+        return ends;
     }
 
     /// <summary>

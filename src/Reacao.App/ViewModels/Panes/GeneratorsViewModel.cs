@@ -1072,6 +1072,14 @@ public sealed partial class GeneratorsViewModel : Document
         return Reacao.Editor.Editing.PanelEdits.SetLoad(roof, live.Key, -1.0).Apply(after);
     }
 
+    /// <summary>Galpão: apagar a estrutura que já existe antes de gerar (desmarcado, o galpão novo soma ao modelo).</summary>
+    [ObservableProperty] private bool _replaceExisting = true;
+
+    // Tudo o que o gerador de galpão cria sai: nós (com barras, apoios e o que pende deles), panos, lajes e escadas.
+    // Ligações e fundações saem já aqui: o galpão novo reusa os números de nós e barras, e elas grudariam nele.
+    private static ModelDocument Cleared(ModelDocument d) => ModelEdits.DropDangling(ModelEdits.DeleteSelection(SelectionSet.Of(nodes: d.Nodes.Keys, panels: d.LoadPanels.Keys,
+        plates: d.Plates.Keys, stairs: d.Stairs.Select(x => x.Id))).Apply(d));
+
     /// <summary>Repõe as escolhas nas listas; sem escolha, os padrões: pilar e viga do maior perfil W, o primeiro material.</summary>
     public void Refresh()
     {
@@ -1131,17 +1139,21 @@ public sealed partial class GeneratorsViewModel : Document
         {
             if (IsShed)
             {
-                var n = 0;
+                var (n, gone) = (0, 0);
                 var shed = ShedCommand();
                 IReadOnlyList<double> roofLoad = [];
                 var done = _execute(shed with { Apply = d =>
                 {
-                    var after = shed.Apply(d);
+                    // Gerar de novo com outro vão somava um 2º galpão por cima do primeiro, sem aviso (passeio do galpão, 02/01).
+                    var start = ReplaceExisting && d.Members.Count > 0 ? Cleared(d) : d;
+                    gone = d.Members.Count - start.Members.Count;
+                    var after = shed.Apply(start);
                     // Conta as barras criadas, não as linhas: o pilarete do oitão divide a viga da ponta (Catálogo, 25/12).
-                    n = after.Members.Count - d.Members.Count;
-                    return RoofLiveLoad(d, after, out roofLoad);
+                    n = after.Members.Count - start.Members.Count;
+                    return RoofLiveLoad(start, after, out roofLoad);
                 } });
-                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n) + (roofLoad.Count > 0 ? " " + L.Format("gen.shed.roofLive", string.Join(" e ", roofLoad.Select(q => q.ToString("0.##", L.Culture)))) : ""), false) : ("", false);
+                (Message, MessageIsError) = done ? (L.Format("gen.shed.done", n) + (roofLoad.Count > 0 ? " " + L.Format("gen.shed.roofLive", string.Join(" e ", roofLoad.Select(q => q.ToString("0.##", L.Culture)))) : "")
+                    + (gone > 0 ? " " + L.Format("gen.shed.replaced", gone) : ""), false) : ("", false);
                 return done;
             }
 
