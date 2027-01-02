@@ -139,7 +139,8 @@ public static class WindCaseGenerator
     private static double HighSuctionCpi(Nbr6123 code, double ratio) =>
         ratio >= 6 ? OpenFaceSuctionCpi : code.Coefficients.InternalPressure(Permeability.DominantOpeningHighSuction, ratio)[0];
 
-    private static (List<WindNeighbor> Neighbors, List<string> Skipped) Neighbors(StructuralModel model, IReadOnlyList<int>? panels)
+    /// <summary>Vizinhos do arquivo (formato 41) como <see cref="WindNeighbor"/> da 6.4.4, e os que ficam de fora, com o motivo.</summary>
+    public static (List<WindNeighbor> Neighbors, List<string> Skipped) Neighbors(StructuralModel model, IReadOnlyList<int>? panels)
     {
         var (list, skipped) = (new List<WindNeighbor>(), new List<string>());
         var pts = model.LoadPanels.Where(p => panels is null || panels.Contains(p.Id)).SelectMany(p => p.Outline).ToList();

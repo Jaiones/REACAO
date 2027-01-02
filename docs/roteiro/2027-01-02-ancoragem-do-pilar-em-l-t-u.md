@@ -1,0 +1,1 @@
+- [x] Pilar em L, T ou U: as barras passam a ser conferidas na ancoragem da fundação, da viga em que o pilar nasce e das vigas do topo (NBR 6118:2023, 9.4.2), como no retangular; a altura sugerida da sapata conta com elas, e a emenda com lance de outra seção vira pendência. A nota da menor seção do pilar diz sempre se as barras ancoram com ela.

@@ -190,6 +190,8 @@
   "gen.shed.naves": "Side-by-side bays",
   "gen.shed.mezzanineWidth": "Mezzanine: width (m; 0 = none)",
   "gen.shed.mezzanineHeight": "Mezzanine: floor height (m)",
+  "gen.shed.mezzanineLive": "Mezzanine: live load (kN/m²)",
+  "gen.shed.mezzanineFloor": "Mezzanine: floor weight (kN/m²)",
   "gen.shed.steelSheeting": "Steel sheeting screwed to purlins and girts (NBR 14762, Annex F)",
   "gen.crane.enable": "Overhead crane (brackets, runway beams and crane positions)",
   "gen.crane.intro": "Two wheels per side. Vertical impact, transverse and longitudinal forces from NBR 6120:2019 (Annex C); runway beam deflection by crane duty (NBR 8800:2024, Table B.1).",

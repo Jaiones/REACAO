@@ -35,7 +35,7 @@ public static class DesignCoverage
                 list.Add($"Escada {s.Id}: a carga {(loads.All(l => l.Dead == 0) ? "permanente" : "de uso")} dela não está em nenhum caso; as vigas foram calculadas sem ela.");
         }
 
-        var founded = model.Foundations.SelectMany(f => f.Columns).Select(c => c.Node).ToHashSet();
+        var founded = model.Foundations.SelectMany(f => f.Columns).Select(c => c.Node).Concat(Results.StripFootingChecks.FoundedNodes(model).Keys).ToHashSet();
         var bare = model.Supports.Count(s => !founded.Contains(s.Node.Id));
         if (bare > 0)
             list.Add($"{bare} apoio(s) sem fundação gravada: as fundações não foram verificadas (proposta fundacao e reacao_fundacoes).");
