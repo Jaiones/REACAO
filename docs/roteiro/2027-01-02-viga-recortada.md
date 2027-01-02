@@ -1,0 +1,1 @@
+- [x] Viga secundária recortada na alma da principal: quando as mesas batem (mesma altura, ou topo no mesmo nível), a ligação recorta a viga no desenho e nos elementos finitos e verifica a ponta (rasgamento, flexão com a cortante, estabilidade da alma; SCI P358, Checks 4 a 6).

@@ -98,6 +98,13 @@ public static class ConnectionTemplates
             DoubleAngleConnection a => Angles(a, b, s, face, tw),
             _ => throw new ArgumentException($"Ligação {c.Id}: {c.GetType().Name} não tem modelo pronto."),
         };
+        if (BeamNotch.Of(model, c) is { } notch)
+        {
+            var next = ops.Max(o => o.Id) + 1;
+            ops = [.. ops, .. new[] { (Depth: notch.Top, Top: true), (Depth: notch.Bottom, Top: false) }.Where(x => x.Depth > 0)
+                .Select((x, i) => new CopeOperation(next + i, b, notch.Length, x.Depth, x.Top))];
+        }
+
         return CoverColumnTop(model, new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, ops));
     }
 

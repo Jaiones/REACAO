@@ -90,8 +90,9 @@ public class MultiBayShedTests
         // espessura passa na pressão de contato da alma da viga; o dimensionamento põe mais linhas enquanto couber.
         var model = new StructuralModel();
         var o = model.AddNode(1, 0, 0, 3.5);
-        model.AddMember(Beam(1, model.AddNode(2, -2.5, 0, 3.5), o, "W 310 x 32,7"));
-        model.AddMember(Beam(2, o, model.AddNode(3, 2.5, 0, 3.5), "W 310 x 32,7"));
+        // Principal W 410, mais alta: a secundária não é recortada.
+        model.AddMember(Beam(1, model.AddNode(2, -2.5, 0, 3.5), o, "W 410 x 38,8"));
+        model.AddMember(Beam(2, o, model.AddNode(3, 2.5, 0, 3.5), "W 410 x 38,8"));
         model.AddMember(Beam(3, o, model.AddNode(4, 0, 6, 3.5), "W 310 x 32,7"));
         var start = ConnectionDefaults.DoubleAngle(model, 1, 1, 1, 3, SupportFace.GirderWeb);
         // 200 kN: o melhor degrau com 2 linhas fica em 1,43; com 3 linhas passa (0,92).

@@ -239,6 +239,26 @@ public static class ConnectionGeometry
                 continue;
             }
 
+            // Mesas recortadas na ponta: o contorno que sobra até o fim de cada recorte, e a seção inteira depois.
+            var copes = through ? [] : c.Operations.OfType<CopeOperation>().Where(o => o.Member == id && o.Length < length - start).ToList();
+            if (copes.Count > 0)
+            {
+                var half = outline.Max(q => q.Item2);
+                var pieces = new List<Vector3[]>();
+                var from = 0.0;
+                foreach (var to in copes.Select(o => o.Length).Distinct().Order().Append(length - start))
+                {
+                    var left = copes.Where(o => o.Length > from + 1e-9).Aggregate((IReadOnlyList<(double U, double V)>)outline,
+                        (q, o) => o.Top ? Clip(q, 0, 1, half - o.Depth, -1) : Clip(q, 0, 1, o.Depth - half, 1));
+                    if (left.Count >= 3)
+                        pieces.AddRange(Prism(frame, left, left.Select(q => from > 0 ? from : ends(q.U, q.V) - start).ToArray(), to));
+                    from = to;
+                }
+
+                solids.Add(new PartSolid(-id, pieces));
+                continue;
+            }
+
             solids.Add(new PartSolid(-id, Prism(frame, outline, outline.Select(q => through ? 0 : ends(q.Item1, q.Item2) - start).ToArray(), length - start)));
         }
 
