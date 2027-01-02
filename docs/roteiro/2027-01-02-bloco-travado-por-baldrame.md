@@ -1,0 +1,3 @@
+- [x] Bloco de uma estaca ou de estacas em linha travado por viga baldrame do modelo (02/01/2027): deixa de reprovar quando a viga leva o momento fora da linha, e a pendência `TRAVAMENTO_BALDRAME` diz quanto somar a ela.
+- [x] Bloco de quatro estacas sob pilar retangular (02/01/2027): tirantes com o lado do pilar em cada direção, em vez do menor nas duas.
+- [ ] Somar sozinho ao diagrama da viga baldrame o momento que o bloco passa a ela.

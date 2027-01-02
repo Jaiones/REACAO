@@ -118,4 +118,21 @@ public class PileCapGeneralTests
 
         Assert.Equal(Math.Pow(42 / 34.0, 2), Use(1.24) / Use(1.40), 1e-6);
     }
+
+    [Fact]
+    public void ARectangularColumnOnFourPilesUsesEachOfItsSides()
+    {
+        // Pilar 20 × 80 em quatro estacas a 1,20 m, d = 0,64 m: por fila, T = (Nd/4)·(0,6 − lado/4)/d; duas filas em cada direção.
+        // Em a (80 cm) o braço é 0,40 m, e em b (20 cm), 0,55 m; pelo menor lado eram 0,55 m nas duas.
+        var f = new Foundation(1, FoundationKind.PileCap, [new(1, 0.8, 0.2)], 1.8, 1.8, 0.7, 0.05, 30_000)
+        { Piles = [new(0.6, 0.6), new(-0.6, 0.6), new(-0.6, -0.6), new(0.6, -0.6)], PileDiameter = 0.4, PileCapacity = 600, FillHeight = 0 };
+        var r = FoundationDesigner.Check(f, _ => [new("ELS", false, 1000), new("ELU", true, 1400)], _ => (0, 0));
+        double As(string name) => r.Checks.Single(c => c.Id == "BIELA_PILAR").Trail.Symbols.Single(x => x.Name == name).Value;
+        Assert.Equal(2 * 350 * 0.40 / 0.64 / (50 / 1.15), As("As,x"), 9);
+        Assert.Equal(2 * 350 * 0.55 / 0.64 / (50 / 1.15), As("As,y"), 9);
+        // Com barras gravadas nos lados, segue o anel, que as confere.
+        var sides = FoundationDesigner.Check(f with { Bars = [new(CapBars.Sides, 0.02, 20)] }, _ => [new("ELS", false, 1000), new("ELU", true, 1400)], _ => (0, 0));
+        Assert.Contains(sides.Checks, c => c.Id == "ARMADURA_ADOTADA");
+        Assert.DoesNotContain(sides.Notes, n => n.Id == "MALHA_NAO_VERIFICADA");
+    }
 }

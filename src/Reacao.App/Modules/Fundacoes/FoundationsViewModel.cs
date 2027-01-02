@@ -376,6 +376,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
             required["b"] = 2 * tie;
         }
 
+        // A barra gravada como "tirante" é a da direção a.
+        if (IsPileCap && Bars.Any(b => b.Position == "tirante") && Bars.All(b => b.Position != "a") && required.Remove("a", out var alongA))
+            required["tirante"] = alongA;
+
         // Em polígono: a As é de cada lado, e a quantidade gravada, a do bloco todo.
         if (TiesOutOfGrid && required.Remove("tirante", out var side))
             required[CapBars.Sides] = int.Parse(Piles, CultureInfo.InvariantCulture) * side;

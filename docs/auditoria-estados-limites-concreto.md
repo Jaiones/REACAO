@@ -135,7 +135,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Bielas junto ao pilar e à estaca | 22.7 | verificado (`BIELA_PILAR`, `BIELA_ESTACA`) |
 | Tirantes e malha | 22.7.4 | verificado; triângulo e polígono com os tirantes na posição "lado"; só com malha em a e b, pendência `MALHA_NAO_VERIFICADA` |
 | Estacas tracionadas | 22.7 | erro `ARRANCAMENTO` |
-| Estacas em linha | — | erro `ESTACAS_EM_LINHA` quando o momento transversal não tem viga |
+| Estacas em linha | — | erro `ESTACAS_EM_LINHA` quando o momento transversal não tem viga baldrame que o leve |
 
 ## Escada
 

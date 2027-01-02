@@ -148,10 +148,14 @@ public class FoundationEquilibriumTests
         var result = FoundationDesigner.Check(f, _ => [new("C", true, n)], _ => (0, 0));
         if (result.Checks.All(c => c.Id != "BIELA_PILAR"))
             return [];
-        // Metade da carga em cada lado; o plano do meio corta dois tirantes.
-        var tie = 2 * Value(result, "BIELA_PILAR", "FSd");
-        var need = n / 2 * (half - Math.Min(ap, bp) / 4) / (h - 0.06);
-        return tie < need * (1 - 1e-9) ? [$"pilar {ap:0.00} x {bp:0.00}: {tie:0.0} de {need:0.0} kN"] : [];
+        // Metade da carga em cada lado, com o resultado do pilar a um quarto do lado dele; a estaca com o eixo sob o pilar leva a carga direto.
+        var direct = half < ap / 2 && half < bp / 2;
+        return new[] { (Name: "As,x", Side: ap), (Name: "As,y", Side: bp) }.SelectMany(t =>
+        {
+            var tie = Value(result, "BIELA_PILAR", t.Name) * 50 / 1.15;
+            var need = direct ? 0 : n / 2 * (half - t.Side / 4) / (h - 0.06);
+            return tie < need * (1 - 1e-9) ? new[] { $"pilar {ap:0.00} x {bp:0.00}, {t.Name}: {tie:0.0} de {need:0.0} kN" } : [];
+        }).ToArray();
     });
 
     [Fact]
