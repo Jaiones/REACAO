@@ -9,7 +9,8 @@ public static partial class SlabChecks
     private readonly record struct CornerPart(int Shell, double Width, Vector3 ToLine);
 
     // Faixa de projeto no prolongamento de um lado do canto: as cascas de cada lado da linha, com pesos de soma 1.
-    private sealed record CornerStrip(IReadOnlyList<List<CornerPart>> Sides)
+    // Com Edge, a mesma faixa ao longo do próprio lado do canto, quando ele tem apoio: também ali o pico sobe com o refino.
+    private sealed record CornerStrip(IReadOnlyList<List<CornerPart>> Sides, bool Edge = false)
     {
         public double Average(Func<int, Vector3, double> value) => Sides.Max(s => s.Sum(p => p.Width * value(p.Shell, p.ToLine)));
     }
@@ -56,19 +57,43 @@ public static partial class SlabChecks
                         sides.Add([.. row.Select(p => p with { Width = p.Width / total })]);
                 }
 
-                if (sides.Count < 2)
-                    continue;
-                var strip = new CornerStrip(sides);
-                var within = all.Where(s => Math.Abs(Vector3.Dot(s.At, n)) < 2 * half && Math.Abs(Vector3.Dot(s.At, line)) < 2 * half).Select(s => s.Id);
-                foreach (var id in within.Concat(sides.SelectMany(s => s).Select(p => p.Shell)).Distinct())
+                void Add(int id, CornerStrip strip)
                 {
                     if (!result.TryGetValue(id, out var strips))
                         result[id] = strips = ([], []);
                     (alongX ? strips.X : strips.Y).Add(strip);
                 }
+
+                // O outro lado da mesma linha é o lado do canto: as cascas que encostam no apoio dele, no mesmo comprimento.
+                var edge = all.Select(s => (s.Id, Width: new[] { 5e-4, -5e-4 }.Max(cut => Chord([.. s.Points.Select(p => (p.Along, p.Across + half))], cut, half)),
+                        Step: toFace.GetValueOrDefault(s.Id)?.Where(v => Math.Abs(Vector3.Dot(v.Normalized(), n)) > 0.99 && Vector3.Dot(v, s.At) < 0).Select(v => (Vector3?)v).FirstOrDefault()))
+                    .Where(x => x.Width > 1e-6 && x.Step is not null).ToList();
+                if (edge.Count > 0 && edge.Sum(x => x.Width) is var covered)
+                {
+                    var strip = new CornerStrip([[.. edge.Select(x => new CornerPart(x.Id, x.Width / covered, x.Step!.Value))]], true);
+                    foreach (var x in edge)
+                        Add(x.Id, strip);
+                }
+
+                if (sides.Count < 2)
+                    continue;
+                var middle = new CornerStrip(sides);
+                var within = all.Where(s => Math.Abs(Vector3.Dot(s.At, n)) < 2 * half && Math.Abs(Vector3.Dot(s.At, line)) < 2 * half).Select(s => s.Id);
+                foreach (var id in within.Concat(sides.SelectMany(s => s).Select(p => p.Shell)).Distinct())
+                    Add(id, middle);
             }
         }
 
         return result;
     }
+
+    // Na faixa sem apoio a laje gira ao longo da linha, e o momento de torção do centro também vale nela; no apoio, não.
+    private static Reacao.Solver.ShellForces AtCorner(CornerStrip strip, Reacao.Solver.ShellForces f, ShellElement shell, Vector3 step, Vector3 x) =>
+        AtFace(f, shell, step, x) is var g && strip.Edge ? g : g with { Mxy = Along(f, shell, x).Mxy };
+
+    // Passos até os apoios que ainda valem casca a casca na direção axis, perto de um canto: os dessa direção, menos os que a
+    // faixa do lado do canto já tirou pela média. Sem canto, todos.
+    private static IEnumerable<Vector3> StepsBeside(List<CornerStrip>? strips, int shell, IEnumerable<Vector3> steps, Vector3 axis) =>
+        strips is not { Count: > 0 } ? steps : steps.Where(v => Math.Abs(Vector3.Dot(v.Normalized(), axis)) > 0.5
+            && !strips.Any(x => x.Edge && x.Sides[0].Any(p => p.Shell == shell && Vector3.Dot(p.ToLine, v) > 0)));
 }

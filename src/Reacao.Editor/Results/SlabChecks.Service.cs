@@ -145,8 +145,8 @@ public static partial class SlabChecks
                     ? [RowAverage(x ? near.X : near.Y, id => Value(Along(f.State.Shell(id), byId[id], axisX)), Value(Along(f.State.Shell(s.Id), s, axisX)))]
                     // No canto reentrante sem apoio, o negativo médio da faixa de projeto, como na flexão.
                     : sign < 0 && corners.GetValueOrDefault(s.Id) is var c && (x ? c.X : c.Y) is { Count: > 0 } strips
-                        ? strips.Select(p => p.Average((id, step) => Value(AtFace(f.State.Shell(id), byId[id], step, axisX))))
-                            .Concat(AtFaces(f.State.Shell(s.Id), s, toFace.GetValueOrDefault(s.Id), axisX).Skip(1).Select(Value))
+                        ? strips.Select(p => p.Average((id, step) => Value(AtCorner(p, f.State.Shell(id), byId[id], step, axisX))))
+                            .Concat(AtFaces(f.State.Shell(s.Id), s, [.. StepsBeside(strips, s.Id, toFace.GetValueOrDefault(s.Id) ?? [], x ? axisX : plate.DesignAxes().Y)], axisX).Skip(1).Select(Value))
                         : AtFaces(f.State.Shell(s.Id), s, toFace.GetValueOrDefault(s.Id), axisX).Select(Value))).DefaultIfEmpty(0).Max();
                 if (moment <= 0)
                     continue;

@@ -715,7 +715,7 @@ public static partial class SlabChecks
             var columns = solid.Count == 0 ? [] : ColumnsOn(document, massive);
             var rows = RowsAt(massive, [.. shells.Where(x => solid.Contains(x.Id))], columns);
             // No canto reentrante sem apoio, as nervuras também vão até a linha do canto; a média é a do entre-eixo, logo abaixo.
-            var corners = CornerStrips(massive, shells, ColumnsOn(document, massive), toFace).Values.SelectMany(x => x.X.Concat(x.Y)).Distinct()
+            var corners = CornerStrips(massive, shells, ColumnsOn(document, massive), toFace).Values.SelectMany(x => x.X.Concat(x.Y)).Distinct().Where(x => !x.Edge)
                 .SelectMany(x => x.Sides.SelectMany(p => p)).Where(p => !solid.Contains(p.Shell)).ToLookup(p => p.Shell, p => p.ToLine);
             var neighbors = columns.Count == 0 ? [] : document.Plates.Where(p => p.Kind == PlateKind.Slab && ConcreteMemberDesigner.IsConcrete(p.Material)).ToList();
             foreach (var column in rows.Values.Select(x => x.Column).Distinct())
@@ -1401,16 +1401,14 @@ public static partial class SlabChecks
                 // apoio segue valendo na direção dele.
                 var strips = corners.GetValueOrDefault(sh.Id);
                 double Corner(List<CornerStrip>? list, Func<SlabDesignMoments, double> top) =>
-                    (list ?? []).Min(x => (double?)-x.Average((id, step) => -top(Pulled(AtFace(Forces(st, id), byId[id], step, axes), h)))) ?? 0;
+                    (list ?? []).Min(x => (double?)-x.Average((id, step) => -top(Pulled(AtCorner(x, Forces(st, id), byId[id], step, axes), h)))) ?? 0;
                 (stx, sty) = (Math.Min(stx, Corner(strips.X, m => m.TopX)), Math.Min(sty, Corner(strips.Y, m => m.TopY)));
                 var steps = toFace.GetValueOrDefault(sh.Id) ?? [];
-                bool Counts(List<CornerStrip>? list, int i, Vector3 axis) => list is not { Count: > 0 } || (i > 0 && Math.Abs(Vector3.Dot(steps[i - 1].Normalized(), axis)) > 0.5);
-                foreach (var (i, g) in AtFaces(f, sh, steps, axes).Index())
-                {
-                    var m = Pulled(g, h);
+                foreach (var m in AtFaces(f, sh, steps, axes).Select(g => Pulled(g, h)))
                     (sbx, sby) = (Math.Max(sbx, m.BottomX), Math.Max(sby, m.BottomY));
-                    (stx, sty) = (Counts(strips.X, i, axes) ? Math.Min(stx, m.TopX) : stx, Counts(strips.Y, i, across) ? Math.Min(sty, m.TopY) : sty);
-                }
+                double Top(List<CornerStrip>? list, Vector3 axis, Func<SlabDesignMoments, double> top) =>
+                    AtFaces(f, sh, [.. StepsBeside(list, sh.Id, steps, axis)], axes).Skip(list is { Count: > 0 } ? 1 : 0).Min(g => (double?)top(Pulled(g, h))) ?? 0;
+                (stx, sty) = (Math.Min(stx, Top(strips.X, axes, m => m.TopX)), Math.Min(sty, Top(strips.Y, across, m => m.TopY)));
             }
 
             try

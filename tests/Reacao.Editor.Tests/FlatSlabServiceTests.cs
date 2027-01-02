@@ -261,26 +261,28 @@ public sealed class FlatSlabServiceTests
     {
         // Laje em L de 6 m sem viga no prolongamento dos lados do canto, 10 kN/m², apoiada no contorno. O momento no canto é singular:
         // o da casca ia de 8,6 (malha de 1 m) a 35,4 kN·m/m (0,125 m). A média do primeiro metro, levada à linha, dá de 14,5 a 14,9
-        // com malha de 0,0625 m; conferida com uma placa de Kirchhoff à parte (elemento de Bogner, Fox e Schmit).
-        var m = new StructuralModel();
-        foreach (var mesh in new[] { 1.0, 0.5, 0.25 })
-            Assert.InRange(-SlabChecks.Flexure(m = LShape(mesh, null), Solve(m, 0)).Single().MdTopX, 14.5, 20);
+        // com malha de 0,0625 m; o momento sem a torção confere com uma placa de Kirchhoff à parte (elemento de Bogner, Fox e Schmit).
+        foreach (var mesh in new[] { 2, 1, 0.5, 0.25, 0.125 })
+        {
+            var m = LShape(mesh, null);
+            Assert.InRange(-SlabChecks.Flexure(m, Solve(m, 0)).Single().MdTopX, 14.5, 17);
+        }
     }
 
     [Fact]
     public void Ribs_at_a_reentrant_corner_are_read_at_the_line_of_the_corner()
     {
-        // A mesma laje, nervurada nas duas direções: com malha de 1 m o negativo da nervura no canto ficava no centro da casca, a 50 cm.
+        // A mesma laje, nervurada nas duas direções. Sem a faixa e sem o refino da malha no canto, o negativo da nervura ficava no
+        // centro da casca, e com malha de 1 m saía 43 % abaixo do da malha de 0,25 m.
         double M(double mesh)
         {
             var m = LShape(mesh, new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.25, Topping = 0.05 });
             return Assert.Single(SlabChecks.Ribbed(m, Solve(m, 0))).MdNegative;
         }
 
-        // No centro da casca: 1,71, 2,59 e 3,77 kN·m por nervura, com malha de 1, 0,5 e 0,25 m. Na linha: 4,41, 7,20 e 7,26.
         var fine = M(0.25);
-        Assert.InRange(M(0.5) / fine, 0.95, 1.05);
-        Assert.InRange(M(1) / fine, 0.55, 1.05);
+        foreach (var mesh in new[] { 2, 1, 0.5 })
+            Assert.InRange(M(mesh) / fine, 0.85, 1.05);
     }
 
     private static StructuralModel LShape(double mesh, SlabSystem? system)
@@ -290,15 +292,12 @@ public sealed class FlatSlabServiceTests
         // Com Solve (só o peso próprio, 1,4): densidade que dá 10 kN/m² de cálculo.
         var concrete = new Material("C30", 27e6, system is null ? 10 / 1.4 / 0.12 : 25, 27e6 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
         m.SetPlate(new Plate(1, outline, system?.TotalHeight ?? 0.12, concrete, mesh) { LocalAxisX = new Vector3(1, 0, 0), System = system });
-        var id = 2;
-        for (var i = 0; i < outline.Length; i++)
-        {
-            var side = outline[(i + 1) % outline.Length] - outline[i];
-            var parts = (int)Math.Round(side.Length / mesh);
-            for (var k = 0; k < parts; k++)
-                m.AddSupport(new Support(outline[i] + side * ((double)k / parts) is var p ? m.AddNode(id++, p.X, p.Y, 0) : null!, [true, true, true, false, false, false]));
-        }
-
+        // Vigas muito rígidas e sem torção no contorno, apoiadas nos cantos: a linha de apoio não depende da malha.
+        var edge = new Section("apoio", 1, 10, 10, 1e-6) { Bounds = new SectionBounds(-1e-3, 1e-3, -1e-3, 1e-3) };
+        foreach (var (p, i) in outline.Select((p, i) => (p, i)))
+            m.AddSupport(new Support(m.AddNode(i + 1, p.X, p.Y, 0), [true, true, true, false, false, false]));
+        for (var i = 1; i <= outline.Length; i++)
+            m.AddMember(new Member(100 + i, m.GetNode(i), m.GetNode(i % outline.Length + 1), edge, new Material("rígido", 200e6, 0, 80e6)));
         return m;
     }
 
