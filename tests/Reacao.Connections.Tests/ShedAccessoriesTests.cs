@@ -274,6 +274,26 @@ public class ShedAccessoriesTests
         Assert.Equal(new[] { 43 }, c.OtherMembers);
         Assert.Equal(0.1556, c.Operations.OfType<WeldOperation>().First().Weld.Length, 4);
         m.Connections = [c];
-        Assert.True(ConnectionChecks.Run(m, new Axial(30)).Single().Trail!.Verdict!.Ok);
+        // A diagonal puxa 30 kN e a escora devolve a horizontal dela: a alma do pilar não leva nada fora do plano.
+        Assert.True(ConnectionChecks.Run(m, new Pair(30, -30 * Math.Sqrt(0.5))).Single().Trail!.Verdict!.Ok);
+
+        // Sem a escora comprimida, a horizontal da diagonal dobra a alma: linhas de escoamento da chapa longitudinal (AISC 360-16,
+        // Tabela K1.2), f_y·t_w²/(1 − β)·(2·h_p/h + 4·√(1 − β))/γ_a1, com a alma de 7,2 mm e h = 355 − 2 × 11,6 mm; a força sobe a 45 kN.
+        var web = ConnectionChecks.Run(m, new Pair(30, 0)).Single().Trail!.All().Single(s => s.Title == "Escoamento da alma do apoio pela força normal das barras");
+        var (h, tp) = (0.355 - 2 * 0.0116, c.Operations.OfType<PlateOperation>().First(o => o.Name == "Cartela").Thickness);
+        var x = 1 - tp / h;
+        Assert.Equal(250e3 * 0.0072 * 0.0072 / x * (2 * c.Operations.OfType<WeldOperation>().First().Weld.Length / h + 4 * Math.Sqrt(x)) / 1.10, web.Value, 0.5);
+        Assert.Equal(45 * Math.Sqrt(0.5) / web.Value, web.Verdict!.Utilization, 1e-3);
+    }
+
+    private sealed class Pair(double diagonal, double strut) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU1", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            var n = memberId switch { 43 => diagonal, 27 => strut, _ => 0 };
+            return [new(0, n, 0, 0, 0, 0, 0), new(1, n, 0, 0, 0, 0, 0)];
+        }
     }
 }

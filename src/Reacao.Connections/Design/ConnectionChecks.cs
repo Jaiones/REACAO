@@ -914,7 +914,7 @@ public static class ConnectionChecks
         return new CalcStep
         {
             Id = "ligacao.chapa-cisalhamento.alma-do-apoio",
-            Title = "Escoamento da alma do apoio pela força normal da viga",
+            Title = "Escoamento da alma do apoio pela força normal das barras",
             Formula = "N ≤ f_y·t_w²/(1 − t_p/h)·(2·h_p/h + 4·√(1 − t_p/h))/γ_a1",
             Symbols =
             [
@@ -924,7 +924,7 @@ public static class ConnectionChecks
             Value = rd,
             Unit = "kN",
             Books = [new BookReference("tamboli-2017", "cap. 2, Fig. 2.52, com a Tabela K1.2 do AISC 360-16")],
-            Comment = "Soma das barras do nó na direção normal à alma. Se não atende, ligue a viga a enrijecedores soldados nas mesas ou engrosse a alma.",
+            Comment = "Soma das barras do nó na direção normal à alma. Se não atende, ligue a chapa a enrijecedores soldados nas mesas ou engrosse a alma.",
             Verdict = new TrailVerdict(force <= rd, force / rd),
         };
     }
