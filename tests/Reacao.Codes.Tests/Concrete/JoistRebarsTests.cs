@@ -178,7 +178,7 @@ public class JoistRebarsTests
     public void Quantities_count_the_joist_slab_steel()
     {
         var m = Model();
-        var ribbed = new Dictionary<int, (double, double, double, double, (double, double)?)> { [1] = (0.80e-4, 0, 0, 0, null) };
+        var ribbed = new Dictionary<int, RibSteelNeed> { [1] = new(0.80e-4, 0) };
         var slab = Assert.Single(ConcreteMemberDesigner.Quantities(m, new NoForces(), ribbedSteel: ribbed).Slabs);
         var bars = ConcreteMemberDesigner.PlateRebars(m, 1, ConcreteMemberDesigner.WithJoists(m, null, ribbed), null, ribbed)!.Bars;
         Assert.Contains(bars, b => b.Mark == "N1");
