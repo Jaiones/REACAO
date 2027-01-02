@@ -45,6 +45,7 @@
   "foundations.kind.combined": "Sapata associada de dois pilares",
   "foundations.pair.length": "Comprimento da sapata ao longo da viga (m)",
   "foundations.pair.span": "Distância entre os eixos dos pilares (m)",
+  "foundations.edge.corner": "Pilar de canto: a viga alavanca vai até o pilar {0}. Se a divisa for a outra face, troque o nó do segundo pilar para {1}.",
   "foundations.edge.gap": "Folga entre a face do pilar e a divisa (m)",
   "foundations.combined.node2": "Nó do segundo pilar (o interno, na divisa)",
   "foundations.combined.n2": "N do segundo pilar, serviço (kN)",
