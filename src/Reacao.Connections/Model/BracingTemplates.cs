@@ -2317,7 +2317,7 @@ public static partial class BracingTemplates
             var through = false;
             var continuous = new HashSet<int>(); // banzo de tubo que passa pelo nó: apoio do contravento, não escora
             if (!taken.Contains(node.Id) && frame.All(m => BracingDesign.Section(m) is { Tube: true }) && frame is var round
-                && round.Where(m => m.Design?.Role != MemberRole.Column).ToList() is var chords
+                && round.Where(m => m.Design?.Role != MemberRole.Column && !TubeBeam(m, node.Id, model)).ToList() is var chords
                 && chords.SelectMany(a => chords.Where(b => b.Id > a.Id && a.Section.Name == b.Section.Name
                     && Vector3.Dot(Direction(a, node.Id), Direction(b, node.Id)) < -Math.Cos(Kink)).Select(b => (A: a, B: b))).FirstOrDefault() is { A: not null } pair)
             {
@@ -2477,7 +2477,8 @@ public static partial class BracingTemplates
 
                 var (_, tension, compression) = level(brace);
                 return BracingDesign.Size(s, l => Geometry(plane, s, l), brace.Material, tension, compression, preference.Welded,
-                    support is null ? default : BracingDesign.EndForces(forces, brace, node.Id, GussetNormal(model, node.Id, brace, support)));
+                    support is null ? default : MinimumForce.Ends(model, forces, brace, node.Id, GussetNormal(model, node.Id, brace, support)),
+                    BracingDesign.MaxGusset(model, brace, support, node.Id));
             }
 
             // Cruzamento em X: só quatro diagonais no nó, em duas retas, no mesmo plano.
@@ -2532,6 +2533,7 @@ public static partial class BracingTemplates
                 // parede, viga e escora na cobertura) vem antes; senão a diagonal de parede iria para a viga do beiral.
                 // Tirante (redondo) não apoia cartela: com o banzo de tubo afinado pela troca, a cartela ia para ele (solda NaN).
                 var choice = here.Except(braces.Except(cutChords)).Where(m => m != brace && m.Design?.Role is not (MemberRole.Purlin or MemberRole.Tie))
+                    .Where(m => !TubeBeam(brace, node.Id, model) || Upright(m, node.Id))
                     .Select(m => (Member: m, Plane: PlaneOf(model, node.Id, brace, m)))
                     .Where(x => x.Plane is not null)
                     .OrderByDescending(x => Panel(here, brace, x.Member, node.Id))
@@ -2881,8 +2883,17 @@ public static partial class BracingTemplates
             || (m.Design?.Role != MemberRole.Column && BracingDesign.Section(m) is { Tube: true } && !Continues(m, node, model) && new[] { m.Start.Id, m.End.Id }.Any(k =>
                 model.Members.Any(o => o != m && (o.Start.Id == k || o.End.Id == k) && o.Design?.Role != MemberRole.Column
                     && BracingDesign.Section(o) is { Tube: true } && Math.Abs(Direction(o, k).Z) < Math.Cos(25 * Math.PI / 180)
-                    && Angle(o, m, k) > 25 * Math.PI / 180)));
+                    && Angle(o, m, k) > 25 * Math.PI / 180)))
+            || TubeBeam(m, node, model);
     }
+
+    /// <summary>Viga de tubo articulada que termina num pilar: chapa no rasgo dela, na cartela em pé do pilar, que leva também a cortante.</summary>
+    internal static bool TubeBeam(Member m, int node, StructuralModel model) =>
+        m.Design?.Role == MemberRole.Beam && Math.Abs(Direction(m, node).Z) <= Math.Sin(25 * Math.PI / 180) && BracingDesign.Section(m) is { Tube: true }
+        && ConnectionGenerator.Strong(m, node) is 0.0
+        && model.Members.Any(o => (o.Start.Id == node || o.End.Id == node) && Upright(o, node));
+
+    private static bool Upright(Member m, int node) => m.Design?.Role == MemberRole.Column && Math.Abs(Direction(m, node).Z) >= Math.Cos(25 * Math.PI / 180);
 
     /// <summary>
     /// A barra segue do outro lado do nó (outra barra da mesma seção, em linha ou dobrando até <see cref="Kink"/>): é o
@@ -2891,7 +2902,7 @@ public static partial class BracingTemplates
     /// </summary>
     // Pilar que segue pelo nó (acima e abaixo): o banzo deitado dos dois lados termina na face dele, mesmo em linha.
     private static bool Continues(Member m, int node, StructuralModel model) =>
-        model.Members.Any(o => o != m && (o.Start.Id == node || o.End.Id == node) && o.Section.Name == m.Section.Name
+        !TubeBeam(m, node, model) && model.Members.Any(o => o != m && (o.Start.Id == node || o.End.Id == node) && o.Section.Name == m.Section.Name
             && Vector3.Dot(Direction(o, node), Direction(m, node)) < -Math.Cos(Kink))
         && !(Math.Abs(Direction(m, node).Z) < Math.Cos(25 * Math.PI / 180) && ColumnThrough(model, node));
 
@@ -3044,7 +3055,7 @@ public static partial class BracingTemplates
         var chords = model.Members.Where(m => m.Design?.Role is not (MemberRole.Column or MemberRole.Purlin or MemberRole.Brace or MemberRole.Tie)
             && BracingDesign.Section(m) is { Tube: true } or { Shape: BraceShape.Angle or BraceShape.DoubleAngle }).ToList();
         static int Far(Member m, int node) => m.Start.Id == node ? m.End.Id : m.Start.Id;
-        Member? Next(Member m, int node) => chords
+        Member? Next(Member m, int node) => TubeBeam(m, node, model) ? null : chords
             .Where(o => o != m && (o.Start.Id == node || o.End.Id == node) && o.Section.Name == m.Section.Name)
             .Select(o => (o, Cos: Vector3.Dot(Direction(o, node), Direction(m, node))))
             .Where(x => x.Cos < -Math.Cos(Kink)).OrderBy(x => x.Cos).Select(x => x.o).FirstOrDefault();
