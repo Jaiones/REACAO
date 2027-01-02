@@ -62,7 +62,8 @@ public sealed class ProjectRevisionTests : IDisposable
         Assert.Equal(9, columns.Count);
         Assert.True(ConcreteSections.TryParse("Ret 25x50", out var big));
         vm.Session.History.Execute(PropertyEdits.SetMembers(columns, new MemberChanges { Section = big!.ToCoreSection() }));
-        Assert.All(vm.Session.Document.Foundations, f => Assert.Equal((0.5, 0.25), (f.Columns[0].Ap, f.Columns[0].Bp)));
+        // Planta de 10 × 8 m, mais longa em X: o gerador gira os pilares (lado maior contra o vento da fachada maior, em Y).
+        Assert.All(vm.Session.Document.Foundations, f => Assert.Equal((0.25, 0.5), (f.Columns[0].Ap, f.Columns[0].Bp)));
 
         // Pavimento a mais: copiar o último (nós, barras, laje e panos de fachada) 3 m acima.
         d = vm.Session.Document;
