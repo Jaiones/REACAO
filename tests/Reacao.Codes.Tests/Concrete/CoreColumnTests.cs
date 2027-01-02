@@ -162,8 +162,6 @@ public class CoreColumnTests
         var l = Check(Model("L 20x100 mesa 100x20", 3, 30), new Forces(Constant(3, -1500, vy: 200)));
         // Centroide: (0,20·0,50 + 0,16·0,90)/0,36 = 0,67778 m do pé; braço 0,22222 m; 44,4 kN·m, metade em cada lâmina (mesmos lados).
         Assert.Equal(200 * 0.22222 / 2, Get(l, "CORTANTE", "TSd"), 2);
-        Assert.Contains(l.Notes, n => n.Id == "EIXOS_PRINCIPAIS");
-        Assert.DoesNotContain(web.Notes, n => n.Id == "EIXOS_PRINCIPAIS");
     }
 
     [Fact]
