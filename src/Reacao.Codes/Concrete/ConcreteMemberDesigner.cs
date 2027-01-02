@@ -1412,6 +1412,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         }
     }
 
+    // Área mínima da seção do pilar, com qualquer lado (13.2.3).
+    private const double MinColumnArea = 0.036;
+
     private static MemberCheckResult Column(StructuralModel model, Member m, MemberDesign design, double b, double h, double edge,
         ConcreteDesignParameters concrete, ConcreteCriteria criteria, IReadOnlyList<string> combinations, IDesignForces forces, bool circle = false)
     {
@@ -1491,7 +1494,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         try { gammaN = ColumnSecondOrder.GammaN(circle ? b : Math.Min(b, h)); }
         catch (ArgumentOutOfRangeException) { return Refuse(m, "PILAR_FINO", "Pilar com menor dimensão abaixo de 14 cm, fora do que a norma permite (13.2.3)."); }
         if (gammaN > 1)
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "GAMA_N", $"Menor dimensão abaixo de 19 cm: esforços majorados por γn = {gammaN.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} (13.2.3, Tabela 13.1)."));
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "GAMA_N", $"Pilar com lado de {(Math.Min(b, h) * 100).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"))} cm, entre 14 e 19 cm: todos os esforços de cálculo entram multiplicados por γn = {gammaN.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} (13.2.3, Tabela 13.1)."));
         foreach (var (combination, raw) in ordered)
         {
             var s = gammaN > 1 ? raw.Select(f => f with { N = gammaN * f.N, Vy = gammaN * f.Vy, Vz = gammaN * f.Vz, My = gammaN * f.My, Mz = gammaN * f.Mz }).ToList() : raw;
@@ -1566,7 +1569,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var final = reached && moments(asReq, null) is { } fc ? (Y: fc.Max(c => c.Y), Z: fc.Max(c => c.Z)) : ((double Y, double Z)?)null;
             worst = new MemberCheck("FLEXO_COMPRESSAO", "Flexo-compressão oblíqua", Norm with { Item = "17.2.5, 15.8.3 e 17.3.5.3" }, combination, 0, u,
                 Step("FLEXO_COMPRESSAO", "Armadura longitudinal (8 barras iguais)", "As ≤ 0,04·Ac e (Nd, Md,tot) dentro da resistência com As", u,
-                    Sym("Nd", nd, "kN", "compressão de cálculo"),
+                    Sym("Nd", nd, "kN", gammaN > 1 ? "compressão de cálculo, já com γn" : "compressão de cálculo"),
+                    Sym("γn", gammaN, "", "majora os esforços do pilar com lado entre 14 e 19 cm (13.2.3, Tabela 13.1)"),
                     Sym("λy", lambdaY, "", "esbeltez em torno de y"), Sym("λz", lambdaZ, "", "esbeltez em torno de z"),
                     Sym("Md,tot,y", final?.Y ?? double.NaN, "kN·m", $"momento total em torno de y ({method})"),
                     Sym("Md,tot,z", final?.Z ?? double.NaN, "kN·m", $"momento total em torno de z ({method})"),
@@ -1750,6 +1754,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         ColumnDemands.AddOrUpdate(worst.Trail, demands);
         List<MemberCheck> checks = [worst];
+        if (ac < MinColumnArea - 1e-9)
+            checks.Add(new MemberCheck("AREA_MINIMA_PILAR", "Área mínima da seção do pilar", Norm with { Item = "13.2.3" }, worst.Combination, worst.X, MinColumnArea / ac,
+                Step("AREA_MINIMA_PILAR", "Área da seção transversal", "Ac ≥ 360 cm²", MinColumnArea / ac, Sym("Ac", ac * 1e4, "cm²", "área da seção"), Sym("Ac,mín", MinColumnArea * 1e4, "cm²", "13.2.3"))) { Forces = worst.Forces });
         if (onSmaller is not null)
             checks.Add(onSmaller);
         if (criteria.FireMinutes is { } minutes && worstSteel is { } fireSteel && fireSteel <= 0.04 * ac * (1 + 1e-9))

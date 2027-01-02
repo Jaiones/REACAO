@@ -198,6 +198,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 184. #1730: Vigas de concreto: verifique de novo e refaça as barras (a tração normal não entrava no ponto de corte das barras nem na ancoragem do apoio de extremidade, que pede (aℓ/d)·Vd + Nd, NBR 6118:2023, 18.3.2.4; e a barra que descia para a segunda camada podia deixar a armadura abaixo da pedida sem aviso).
 185. #1730: Vigas-parede com torção: verifique de novo (as bielas não somavam a compressão da torção, NBR 6118:2023, 17.7.2.2, e a viga saía como atendida).
 186. #1785: Apoios em nó ligado a corpo rígido, diafragma ou igualdade de graus: calcule e verifique de novo as fundações (a força que os nós dependentes passam ao nó apoiado ficava fora da reação).
+187. #1778: Pilares de concreto com menos de 360 cm² de seção: aumente a seção e verifique de novo (a área mínima da norma não era cobrada).
 
 ### Aço e estabilidade (v0.4)
 
@@ -391,6 +392,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 
 ### Concreto (NBR 6118:2023)
 
+- Pilar que não passa: a verificação diz a menor seção que atende com os mesmos esforços, de 5 em 5 cm, e a menor que mantém um dos lados, com os limites de bitola, armadura máxima e emenda do detalhamento (num pilar de 15 × 30 cm, 15 × 35; num de 50 × 60 sob um de 30 × 70, 50 × 70). Com barras gravadas que não bastam, diz se a seção atende com as automáticas. Pilar com menos de 360 cm² (13.2.3), como o de 14 × 20 cm, passa a ser reprovado, e o γn dos lados entre 14 e 19 cm aparece na conta. No pilar de divisa, o aviso diz também que a viga alavanca mais alta alivia o momento dele.
 - Nervurada em duas direções: a cortante da nervura passa a ser a média das cascas na largura do entre-eixo, e não o pico de uma casca só. No contorno da região maciça, a malha de 0,25 m dava 38 % a mais que a de 0,50 m; agora dá 13 %. Laje que reprovava só por esse pico pode passar.
 - O concreto que a laje e a viga moldadas no local têm em comum conta uma vez só no peso próprio, em todos os projetos; o cálculo diz quantos kN são. As cargas dos prédios de concreto caem: os projetos já calculados mudam ao recalcular, e as reações, as fundações e as armaduras com eles.
 - Pilares, emenda: as barras dos lances e as esperas da fundação emendam com o comprimento de ancoragem inteiro (φ 10 em C30: 33 cm, antes 20). "Reduzir a emenda pela sobra de aço", na janela Concreto, volta ao comprimento menor de 9.5.2.3. As barras e as folhas de pilar de projetos existentes mudam: refaça-as. Sapata de divisa: o memorial explica por que a altura não é comparada com (a − ap)/3 na direção da viga alavanca. (#1693)
