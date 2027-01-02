@@ -68,6 +68,13 @@ public static class MinimumForce
     internal static double Scale(StructuralModel model, IDesignForces forces, Member m, double force) =>
         force > Noise && Applies(model, m) ? Math.Max(1, Of(model, forces, m).Value / force) : 1;
 
+    /// <summary>
+    /// <see cref="Scale"/> da viga articulada pela alma. A metade da resistência axial (NBR 14762, 10.1-a) é da barra tracionada ou
+    /// comprimida: a viga formada a frio fica com os esforços da análise.
+    /// </summary>
+    internal static double BeamScale(StructuralModel model, IDesignForces forces, Member beam, double force) =>
+        WebShape.Of(beam) is { ColdFormed: true } ? 1 : Scale(model, forces, beam, force);
+
     /// <summary><see cref="BracingDesign.GoverningAxial"/> com a força mínima: tração e compressão crescem juntas até a maior chegar a ela.</summary>
     internal static (string Combination, double Tension, double Compression) Axial(StructuralModel model, IDesignForces forces, Member m, int node)
     {

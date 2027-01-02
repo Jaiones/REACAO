@@ -22,17 +22,19 @@ public sealed record BeamNotch(double Top, double Bottom, double Length)
         if (c.Face != SupportFace.GirderWeb || model.Members.FirstOrDefault(m => m.Id == c.SupportedMember) is not { } beam
             || model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is not { } girder)
             return null;
-        double? D(Member m, string n) => ConnectionChecks.Dimension(m, n);
-        if ((D(beam, "d"), D(beam, "tf"), D(girder, "d"), D(girder, "tf"), D(girder, "bf"), D(girder, "tw")) is not ({ } d, { } tf, { } dg, { } tfg, { } bfg, { } twg))
+        if ((WebShape.Of(beam), WebShape.Of(girder)) is not ({ Depth: var d, FlangeThickness: var tf } b, { } g))
+            return null;
+        // Nas costas do U principal não há mesa: a secundária encosta inteira.
+        if (!g.Facing(model, c.Node, girder, beam).Open)
             return null;
         // Centro da secundária em relação ao da principal, pela disposição da seção de cada uma (topo no nível, por exemplo).
         var rise = Level(beam, c.Node) - Level(girder, c.Node);
-        var clear = dg / 2 - tfg;
-        double Depth(double over) => over > 1e-6 ? Math.Max(over, tf) + Clearance : 0;
+        var clear = g.Depth / 2 - Math.Max(g.FlangeThickness, g.Lip);
+        double Depth(double over) => over > 1e-6 ? Math.Max(over, Math.Max(tf, b.Lip)) + Clearance : 0;
         var (top, bottom) = (Depth(d / 2 + rise - clear), Depth(d / 2 - rise - clear));
         // Na viga esconsa o recorte mede ao longo dela; a parcela da quina da mesa já está no recuo da ponta (BeamSkew).
         var along = BeamSkew.Of(model, c) is { } skew ? Math.Cos(skew.Angle) : 1;
-        return top + bottom > 0 ? new(top, bottom, ((bfg - twg) / 2 + Clearance - ConnectionTemplates.Gap) / along) : null;
+        return top + bottom > 0 ? new(top, bottom, ((g.Flange - g.Web) / (g.Channel ? 1 : 2) + Clearance - ConnectionTemplates.Gap) / along) : null;
     }
 
     /// <summary>Altura do centro da seção em relação ao nó, pela excentricidade e pela disposição da seção (m).</summary>
@@ -56,7 +58,7 @@ public sealed record BeamNotch(double Top, double Bottom, double Length)
     /// </summary>
     /// <param name="bolts">Parafusos da alma da viga, com a <c>EndDistance</c> até a ponta dela e centrados na altura da viga.</param>
     /// <param name="gap">Da face do apoio à ponta da viga (m).</param>
-    internal void Add(CalcStep root, double depth, double flange, double flangeThickness, double web, Codes.Nbr.SteelGrade steel, BoltGroup bolts, double shear, double gap)
+    internal void Add(CalcStep root, double depth, double flange, double flangeThickness, double web, Codes.Nbr.SteelGrade steel, BoltGroup bolts, double shear, double gap, bool thin = false)
     {
         const string Prefix = "ligacao.recorte";
         static BookReference P358(string check) => new("sci-p358", check);
@@ -66,7 +68,9 @@ public sealed record BeamNotch(double Top, double Bottom, double Length)
         var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(bolts.Diameter, HoleKind.Standard).Width);
         var along = edge + (bolts.Rows - 1) * bolts.Pitch;
         var tension = bolts.EndDistance + (bolts.Columns - 1) * bolts.Gauge - (bolts.Columns - 0.5) * hole;
-        var block = Nbr8800Connections.BlockShear(along * web, (along - (bolts.Rows - 0.5) * hole) * web, tension * web, steel, uniformTension: bolts.Columns == 1, force: shear).Trail;
+        var (gross, net, pull) = (along * web, (along - (bolts.Rows - 0.5) * hole) * web, tension * web);
+        var block = thin ? Nbr14762Connections.BlockShear(gross, net, pull, steel, shear).Trail
+            : Nbr8800Connections.BlockShear(gross, net, pull, steel, uniformTension: bolts.Columns == 1, force: shear).Trail;
         root.Add(block.Titled("Viga recortada: colapso por rasgamento da alma"));
         root.Add(Parts.Geometry(Prefix, "borda", "Viga recortada: do parafuso à borda do recorte", "e ≥ e_mín (Tabela 16)", edge, Nbr8800Connections.MinEdgeDistance(bolts.Diameter), true, "6.3.11"));
 

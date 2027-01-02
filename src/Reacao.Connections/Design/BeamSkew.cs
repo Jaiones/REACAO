@@ -36,8 +36,7 @@ public sealed record BeamSkew(double Angle, double Gap)
     /// <inheritdoc cref="Of(StructuralModel, SteelConnection)"/>
     internal static BeamSkew? Of(StructuralModel model, int node, Member support, Member beam, SupportFace face)
     {
-        double? D(Member m, string n) => ConnectionChecks.Dimension(m, n);
-        if (D(beam, "bf") is not { } bf || (D(support, "d"), D(support, "bf"), D(support, "tf"), D(support, "tw")) is not ({ } d, { } bs, { } tf, { } tw))
+        if ((WebShape.Of(beam), WebShape.Of(support)) is not ({ HalfWidth: var half }, { Depth: var d, Flange: var bs, FlangeThickness: var tf, Web: var tw }))
             return null;
         var s = ConnectionGeometry.Frame(model, node, new PartPlacement(support.Id, 0, 0, 0, PartPlane.XY));
         var along = ConnectionGeometry.Frame(model, node, new PartPlacement(beam.Id, 0, 0, 0, PartPlane.XY)).U;
@@ -51,9 +50,9 @@ public sealed record BeamSkew(double Angle, double Gap)
         var (sin, cos) = Math.SinCos(angle);
         var clear = ConnectionTemplates.Gap;
         // Entre as mesas do pilar a viga torta bate na mesa do lado: a ponta para antes delas.
-        if (face == SupportFace.ColumnWeb && (bs - tw) / 2 * Math.Tan(angle) + bf / 2 / cos > d / 2 - tf)
+        if (face == SupportFace.ColumnWeb && (bs - tw) / 2 * Math.Tan(angle) + half / cos > d / 2 - tf)
             clear += (bs - tw) / 2;
-        return new(angle, (clear + bf / 2 * sin) / cos);
+        return new(angle, (clear + half * sin) / cos);
     }
 
     /// <summary>Por que a ligação não serve para a viga esconsa; nulo se serve (chapa de cisalhamento, ou chapa de extremidade na mesa, até 30°).</summary>

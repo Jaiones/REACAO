@@ -19,6 +19,14 @@ public static class ConnectionDefaults
     public static ShearPlateConnection ShearPlate(StructuralModel model, int id, int node, int supportingMember, int supportedMember, SupportFace face = SupportFace.ColumnFlange)
     {
         var bolts = Bolts(model, supportedMember, 1, 0);
+        // U baixo: nas costas da alma não há raio de concordância, e a chapa vai quase até as mesas, se não houver recorte.
+        if (model.Members.FirstOrDefault(m => m.Id == supportedMember) is { } beam && WebShape.Of(beam) is { Channel: true } && bolts.EdgeDistance < Edge
+            && new ShearPlateConnection(id, node, supportingMember, supportedMember, face, new ConnectionPlate(Plate, 0.090, 0.130, Steel), bolts, Weld) is var tall
+            && ConnectionChecks.WebHeight(model, beam, tall) >= tall.Plate.Height)
+        {
+            bolts = bolts with { Pitch = 0.060, EdgeDistance = Edge };
+        }
+
         var height = Height(bolts);
         ShearPlateConnection Make(double width, double throat)
         {
@@ -93,9 +101,7 @@ public static class ConnectionDefaults
     {
         ArgumentNullException.ThrowIfNull(model);
         var beam = model.Members.FirstOrDefault(m => m.Id == supportedMember);
-        var depth = beam is null ? null : ConnectionChecks.Dimension(beam, "d");
-        var flange = beam is null ? null : ConnectionChecks.Dimension(beam, "tf");
-        var web = (depth ?? 0.300) - 2 * (flange ?? 0.010);
+        var web = beam is not null && WebShape.Of(beam) is { } shape ? shape.Depth - 2 * shape.FlangeThickness : 0.280;
         // Viga baixa (W 150): duas linhas a 70 mm não cabem na alma; a 50 mm (3·d_b), com 28 mm de borda (Tabela 16), cabem.
         if (columns == 1 && web < 0.150)
         {
