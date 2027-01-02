@@ -24,7 +24,7 @@ public static class ConcreteQuantitiesCsv
         Row("tipo", "id", "volume_m3", "forma_m2", "aco_kg", "taxa_kg_m3");
         foreach (var m in q.Members)
             Row(m.Role == MemberRole.Column ? "pilar" : "viga", m.MemberId, m.Volume, m.Formwork, Steel(m.Marks.Count, m.SteelMass), Rate(m.Marks.Count, m.SteelMass, m.Volume));
-        foreach (var (kind, list) in new[] { ("laje", q.Slabs), ("parede", q.Walls), ("fundacao", q.Foundations), ("escada", q.Stairs) })
+        foreach (var (kind, list) in new[] { ("laje", q.Slabs), ("parede", q.Walls), ("fundacao", q.Foundations), ("sapata_corrida", q.StripFootings), ("escada", q.Stairs) })
             foreach (var e in list)
                 Row(kind, e.Id, e.Volume, e.Formwork, Steel(e.Steel.Count, e.SteelMass), Rate(e.Marks.Count, e.SteelMass, e.Volume));
         Row("total", "", q.Volume, q.Formwork, q.SteelMass, q.Rate);

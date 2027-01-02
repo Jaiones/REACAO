@@ -236,4 +236,26 @@ public sealed class IfcStructurePreSizeTests
         Assert.Equal(2, ops.Count);
         Assert.Equal(ops[0].Secao, ops[1].Secao);
     }
+
+    /// <summary>
+    /// Último pavimento com pilar no batente a 0,9 m do canto (Esplanades): a ancoragem das barras dos pilares que terminam ali
+    /// conta pela viga mais funda do nó (ConcreteMemberDesigner, ANCORAGEM_TOPO_PILAR), então só as vigas longas sobem aos
+    /// 35 cm; a de 0,9 m fica com a mínima de 25 cm e ℓ/h = 3,6, fora da viga-parede (NBR 6118:2023, 22.4.1, ℓ/h &lt; 3 na
+    /// contínua). Geometria conferida à mão.
+    /// </summary>
+    [Fact]
+    public void Short_beam_beside_a_longer_one_does_not_rise_for_the_column_anchorage()
+    {
+        IfcProposedColumn[] columns = [new("T", 0, 0, 0, 3), new("T", 0.9, 0, 0, 3), new("T", 5, 0, 0, 3), new("T", 0, 4, 0, 3), new("T", 5, 4, 0, 3)];
+        IfcProposedBeam[] beams = [new("T", 0, 0, 0.9, 0, 3, 0.2), new("T", 0.9, 0, 5, 0, 3, 0.2), new("T", 0, 0, 0, 4, 3, 0.2), new("T", 5, 0, 5, 4, 3, 0.2), new("T", 0, 4, 5, 4, 3, 0.2)];
+        var layout = new IfcStructureLayout(columns, beams, [], []);
+        var ops = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete, preSize: true).Operations.OfType<AddMemberOp>()
+            .Where(o => o.Funcao == "viga").ToList();
+        double H(AddMemberOp o) => double.Parse(o.Secao!.Split('x')[1], System.Globalization.CultureInfo.InvariantCulture) / 100;
+        var shortBeam = ops.Single(o => Math.Abs(Math.Abs(o.Xf - o.Xi) - 0.9) < 1e-9);
+        Assert.True(0.9 / H(shortBeam) >= 3, shortBeam.Secao);
+        var anchor = IfcStructureProposal.AnchorHeight(layout, beams[1], 25);
+        Assert.True(anchor >= 0.35, $"{anchor}");
+        Assert.Equal(0, IfcStructureProposal.AnchorHeight(layout, beams[0], 25));
+    }
 }

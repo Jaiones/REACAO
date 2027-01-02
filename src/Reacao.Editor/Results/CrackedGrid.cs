@@ -11,7 +11,8 @@ namespace Reacao.Editor.Results;
 /// Flecha das vigas de concreto pela grelha fissurada (opção <see cref="ConcreteCriteriaKeys.CrackedGrid"/>): na combinação
 /// quase permanente, cada viga recebe a rigidez de Branson da própria verificação de flecha (NBR 6118:2023, 17.3.2.1.1),
 /// (EI)eq/(Ecs·Ic), no lugar do fator de 15.7.3, e a combinação é calculada de novo até a rigidez de todas mudar menos de
-/// <see cref="Tolerance"/>, no máximo <see cref="MaximumIterations"/> vezes. Os momentos se redistribuem pela grelha: a viga mais
+/// <see cref="Tolerance"/>, no máximo <see cref="MaximumIterations"/> vezes, sem deixar a rigidez de uma viga subir de uma volta
+/// para a outra (a fissura não fecha). Os momentos se redistribuem pela grelha: a viga mais
 /// fissurada passa carga às vizinhas. A armadura é a da primeira volta (a adotada, ou a do ELU do cálculo), que não muda entre
 /// as voltas, porque as combinações últimas ficam as do cálculo. shortcut: lajes, nervuras geradas e pilares ficam com a rigidez
 /// do projeto (os fatores de 15.7.3, se ligados) e a combinação é linear, sem efeito construtivo; iterar também as lajes se a
@@ -85,16 +86,25 @@ public static class CrackedGrid
         }
 
         var current = With(set.States);
+        var original = new ResultDesignForces(set);
         Dictionary<int, double> stiffness = [];
         var (change, iterations) = (double.PositiveInfinity, 0);
         while (iterations < MaximumIterations)
         {
-            // Fator da verificação de cada viga com os momentos desta volta: Ecs·Ic/(EI)eq = (δ/δel)/(1 + αf).
-            var next = Ratios(document, current, beams).ToDictionary(p => p.Key, p => Math.Min(1, 1 / p.Value));
+            // Rigidez de Branson de cada viga com os momentos desta volta e a armadura da primeira.
+            var service = iterations == 0 ? original : new ResultDesignForces(current);
+            var next = new System.Collections.Concurrent.ConcurrentDictionary<int, double>();
+            Parallel.ForEach(beams, id =>
+            {
+                if (ConcreteMemberDesigner.CrackedFactor(document, id, original, combination, service) is > 0 and var r)
+                    // A fissura não fecha: a rigidez só desce entre as voltas. Sem isso a viga perto do momento de fissuração
+                    // oscilava (perde rigidez, perde momento, volta a ficar íntegra, ganha momento...).
+                    next[id] = Math.Min(Math.Min(1, 1 / r), stiffness.GetValueOrDefault(id, 1));
+            });
             change = next.Keys.Union(stiffness.Keys).Select(id => Math.Abs(next.GetValueOrDefault(id, 1) - stiffness.GetValueOrDefault(id, 1))).DefaultIfEmpty(0).Max();
             if (iterations > 0 && change < Tolerance)
                 break;
-            stiffness = next;
+            stiffness = new(next);
             iterations++;
             foreach (var (id, factor) in stiffness)
                 foreach (var piece in pieces?.GetValueOrDefault(id)?.Select(p => p.Member) ?? [id])
@@ -118,27 +128,5 @@ public static class CrackedGrid
         var forces = new ResultDesignForces(current);
         var deflections = beams.Select(id => (id, d: forces.Deflection(id, combination))).Where(p => p.d is not null).ToDictionary(p => p.id, p => p.d!.Value);
         return new Solution(deflections, iterations, change < Tolerance, change);
-    }
-
-    // Só as vigas (os pilares são a conta mais demorada e não têm flecha): Ecs·Ic/(EI)eq = δ/δel/(1 + αf) da verificação de cada uma.
-    private static Dictionary<int, double> Ratios(StructuralModel document, ResultSet set, IReadOnlyList<int> beams)
-    {
-        var forces = new ResultDesignForces(set);
-        static bool Refused(Exception e) => e is ArgumentException or KeyNotFoundException or InvalidOperationException
-            || e is AggregateException all && all.InnerExceptions.All(Refused);
-        IReadOnlyList<MemberCheckResult> rows;
-        try { rows = new ConcreteMemberDesigner().Check(document, forces, beams); }
-        // Uma viga que a verificação não aceita (ela já reprova lá) não tira a rigidez das outras.
-        catch (Exception e) when (Refused(e))
-        {
-            rows = [.. beams.SelectMany(id => { try { return new ConcreteMemberDesigner().Check(document, forces, [id]); } catch (Exception x) when (Refused(x)) { return []; } })];
-        }
-
-        return rows.Select(r => (r.MemberId, Symbols: r.Checks.FirstOrDefault(c => c.Id == "FLECHA")?.Trail.Symbols))
-            .Where(p => p.Symbols is not null)
-            .Select(p => (p.MemberId, El: p.Symbols!.FirstOrDefault(x => x.Name == "δel")?.Value, Total: p.Symbols!.FirstOrDefault(x => x.Name == "δ")?.Value,
-                Creep: p.Symbols!.FirstOrDefault(x => x.Name == "αf")?.Value ?? 0))
-            .Where(p => p.El is > 0 && p.Total is > 0)
-            .ToDictionary(p => p.MemberId, p => p.Total!.Value / p.El!.Value / (1 + p.Creep));
     }
 }

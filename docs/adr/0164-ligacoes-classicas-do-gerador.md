@@ -39,7 +39,7 @@ Nenhum desses textos entra no repositório. As verificações seguem a NBR 8800:
 
 ## Consequências
 
-- A ligação rígida com parafuso na mesa do pilar é a chapa de extremidade estendida, montada como genérica (`ClassicTemplates`) e dimensionada pelos elementos finitos lineares na combinação de maior momento, como no fluxo de referência (ADR 0163). O método dos componentes do P398 fica como conferência futura. Na alma do pilar continua a chapa rente, dimensionada pela cortante.
+- A ligação rígida com parafuso na mesa do pilar é a chapa de extremidade estendida, montada como genérica (`ClassicTemplates`) e dimensionada pelos elementos finitos lineares na combinação de maior momento, como no fluxo de referência (ADR 0163). O método dos componentes do P398 fica como conferência futura. Na alma do pilar, a viga contínua vai nas chapas de continuidade (`ClassicTemplates.WebContinuity`, 02/01/2027) e a articulada, na ligação de cortante.
 - Rígida com solda na mesa do pilar contínuo é a viga soldada direto (P398, apêndice F), com a barra como peça soldada e o enrijecedor de cima na continuação do pilar (formato 30, ADR 0254), filete dimensionado pelos elementos finitos. No topo do pilar segue a chapa estendida.
 - Cantoneira de assento (com cantoneira de topo) e tê parafusado são modelos prontos genéricos verificados pelos elementos finitos. O assento entra no gerador quando a viga é baixa demais para a chapa de cisalhamento e as cantoneiras de alma.
 - Com os esforços, emendas e bases sobem pela escada (parafusos, talas, chumbadores, placa) até passar na verificação com momento que já existe (Pfeil 9.4.2; NBR 8800 6.7).

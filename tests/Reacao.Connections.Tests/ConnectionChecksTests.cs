@@ -252,6 +252,27 @@ public class ConnectionChecksTests
         Assert.Contains(trail.All(), x => x.Id == "ligacao.forca-minima.3.aviso" && x.Verdict is null && x.Comment!.Contains("6.1.5.2", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// NBR 8800:2024, 6.1.5.2, na ligação que só se verifica pelos elementos finitos: o assento com V = 20 kN dá o mesmo
+    /// aproveitamento que com V = 45 kN, com o aviso. Na rígida, a força das mesas (M/d) conta: com M = 60 kN·m ela passa de
+    /// 45 kN e nada sobe.
+    /// </summary>
+    [Fact]
+    public void Ligacao_so_da_malha_tambem_leva_a_forca_minima()
+    {
+        var (model, _) = Model();
+        model.Connections = [ClassicTemplates.SeatedAngle(model, 1, 1, 1, 2)];
+        CalcStep Trail(double v, double m = 0) => Assert.Single(ConnectionChecks.Run(model, new End(2, 0, v, m))).Trail!;
+        var (small, limit, large) = (Trail(20), Trail(45), Trail(60));
+        Assert.Equal(Use(limit), Use(small), 6);
+        Assert.True(Use(large) > 1.2 * Use(limit));
+        Assert.True(Noted(small) && !Noted(limit));
+
+        model.Connections = [ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 2, SupportFace.ColumnFlange)];
+        Assert.False(Noted(Trail(20, 60)));
+        Assert.True(Noted(Trail(20, 2)));
+    }
+
     private sealed class Small(double n, double flat) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };

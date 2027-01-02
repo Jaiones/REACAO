@@ -521,6 +521,12 @@ public static class ConnectionChecks
             var root = new CalcStep { Id = "ligacao.mef", Title = $"Ligação {g.Id}: elementos finitos{(g.Template is { } name ? $" ({name})" : "")}" };
             var i = 0;
             var withCaps = SharedStiffeners(model, g);
+            if (WebContinuityDesign.Need(model, forces, g) is { } need)
+            {
+                withCaps = WebContinuityDesign.Reserve(withCaps, need.Reserved);
+                root.Add(WebContinuityDesign.Step(need));
+            }
+
             foreach (var (combination, linear) in sets.Select(s => s.Combination).Zip(ConnectionFem.AnalyzeEach(model, withCaps, sets.Select(s => s.Loads), 0.05)))
             {
                 var checks = ConnectionFem.Check(model, withCaps, linear);
@@ -535,6 +541,16 @@ public static class ConnectionChecks
                 {
                     var title = sets.Count > 1 ? $"{x.Title} ({combination})" : x.Title;
                     root.Add(new CalcStep { Id = $"ligacao.mef.{i++}", Title = title, Value = x.Utilization, Verdict = new TrailVerdict(x.Ok, x.Utilization) });
+                }
+            }
+
+            // As cargas acima já vêm com a força mínima (MinimumForce.Raise); aqui só o aviso.
+            foreach (var m in g.SupportingMember == 0 ? [] : model.Members.Where(m => m.Id == g.SupportedMember || g.OtherMembers?.Contains(m.Id) == true))
+            {
+                var force = SpliceDesign.LargestForce(model, forces, g, m);
+                if (MinimumForce.Scale(model, forces, m, force) > 1)
+                {
+                    root.Add(MinimumForce.Step(m.Id, force, MinimumForce.Of(model, forces, m)));
                 }
             }
 
@@ -608,7 +624,7 @@ public static class ConnectionChecks
     /// <summary>Registra na trilha a barra cuja força subiu a 45 kN (<see cref="MinimumForce"/>).</summary>
     private static void NoteMinimumForce(StructuralModel model, IDesignForces forces, ConnectionCheckResult r)
     {
-        // Base, terça, corrente e malha seguem com a força da análise.
+        // Base, terça e corrente seguem com a força da análise; a malha avisa em ByFem.
         if (r.Trail is not { Id: var kind } trail || !MinimumKinds.Contains(kind))
         {
             return;

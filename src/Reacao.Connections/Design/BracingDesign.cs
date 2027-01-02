@@ -2202,7 +2202,8 @@ public static class BracingDesign
                 var f = flat.Purlins.Select(p => PurlinDesign.Governing(forces, p, c.Node)).ToList();
                 return (f.OrderByDescending(x => x.VWeb).First().Combination is { Length: > 0 } name ? name : null,
                     TubePurlinDesign.CheckOnFlange(flat.Layout, f.Sum(x => x.VWeb), f.Max(x => x.N), f.Sum(x => x.VLat), c.Id, Shape(flat.Chord), ConnectionMaterials.Steel(flat.Chord.Material),
-                        Continues(model, flat.Chord, c.Node) ? double.PositiveInfinity : 0), null);
+                        Continues(model, flat.Chord, c.Node) ? double.PositiveInfinity : 0,
+                        (Section(flat.Purlins[0])!.Thickness, ConnectionMaterials.Steel(flat.Purlins[0].Material).Fy)), null);
             }
 
             if (BracingTemplates.ReadTubePurlin(model, c) is { } tp)

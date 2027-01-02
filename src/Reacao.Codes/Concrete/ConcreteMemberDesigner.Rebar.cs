@@ -50,6 +50,9 @@ public sealed record MemberRebars(int MemberId, double Cover, IReadOnlyList<Reba
 {
     /// <summary>Viga com emenda em que os estribos, ao passo de 3 cm, ainda não somam a força de uma barra (9.5.2.4).</summary>
     public bool ThinLaps { get; init; }
+
+    /// <summary>Barras que entram só na lista de ferros, sem lugar no desenho: as do consolo e as do colarinho do cálice.</summary>
+    public IReadOnlyList<BarMark> Listed { get; init; } = [];
 }
 
 public sealed partial class ConcreteMemberDesigner
@@ -215,6 +218,9 @@ public sealed partial class ConcreteMemberDesigner
         if (model.Members.Where(o => o.Id != m.Id && IsConcrete(o.Material) && model.EffectiveDesign(o).Role == MemberRole.Column
                 && (o.Start.Id == foot.Id || o.End.Id == foot.Id)).FirstOrDefault(o => Above(model, o)?.Id == m.Id) is { } below)
             return ColumnFrame(model, below.Id, forces)?.Detail.Lap ?? 0;
+        // No cálice o pilar desce inteiro, sem emenda com esperas.
+        if (model.Foundations.Any(f => f.Socket is not null && f.Columns.Any(c => c.Node == foot.Id)))
+            return 0;
         return model.Foundations.Any(f => f.Columns.Any(c => c.Node == foot.Id)) || model.Supports.Any(s => s.Node.Id == foot.Id) || CarryingBeams(model, m).Count > 0
             ? UpperLap(model, frame, forces, frame.Detail.Bars.Diameter, 1, frame.Detail.Bars.Area) : 0;
     }
@@ -289,6 +295,28 @@ public sealed partial class ConcreteMemberDesigner
             && ((o.Start.Id == top.Id && o.End.Z > top.Z + 1e-6) || (o.End.Id == top.Id && o.Start.Z > top.Z + 1e-6))).MinBy(o => o.Id);
     }
 
+    // Barra do último lance sob vigas, de start ao topo (foot) e à perna que dobra para inward.
+    private static IReadOnlyList<Vector3> LastStoreyBar(ColumnTop ta, Vector3 start, Vector3 foot, Vector3 inward, Vector3 ex, double cover, double phi)
+    {
+        // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
+        var legLength = ta.Bend / 2 + phi / 2 + ta.Leg;
+        // Barra fora da largura das vigas: desvia a 1:6 até entrar nela antes da face de baixo; longe demais
+        // (mais que a dobra de mudança de seção), sobe reta no pilar ao lado da viga ou, se ele acaba embaixo dela, para ali.
+        var shift = ta.Shift(foot);
+        if (shift.Length > MaxColumnBarOffset)
+        {
+            var low = foot + ex * (ta.FarRise is { } rise ? rise - (inward.X + 1e-3 * inward.Y < 0 ? phi : 0) : ta.Lower - cover - phi / 2 - ta.Bend / 2);
+            return [start, low, low + inward * legLength];
+        }
+
+        // A perna fica dentro da largura da viga: se para dentro ela sairia, vai ao longo da viga.
+        var along = ta.LegAlong(foot + shift, inward, legLength);
+        var bendAt = foot + shift + ex * (ta.Rise - (along.X + 1e-3 * along.Y < 0 ? phi : 0));
+        return shift.Length < 1e-6
+            ? [start, bendAt, bendAt + along * legLength]
+            : [start, foot + ex * (ta.Lower - 6 * shift.Length), foot + shift + ex * ta.Lower, bendAt, bendAt + along * legLength];
+    }
+
     // Componente horizontal (a planta).
     private static Vector3 Flat(Vector3 v) => new(v.X, v.Y, 0);
 
@@ -298,7 +326,7 @@ public sealed partial class ConcreteMemberDesigner
     /// estribos como conjunto. Null quando o pilar não se detalha (<see cref="DetailColumn"/>).
     /// </summary>
     public static MemberRebars? ColumnRebars(StructuralModel model, int memberId, IDesignForces forces) =>
-        ColumnCage(model, memberId, forces) is { } cage ? cage with { Bars = [.. cage.Bars, .. BeamStarterBars(model, memberId, forces, cage.Bars), .. OpeningCornerBars(model, memberId, forces, cage.Bars).Bars.SelectMany(x => x.Bars)] } : null;
+        ColumnCage(model, memberId, forces) is { } cage ? cage with { Bars = [.. cage.Bars, .. BeamStarterBars(model, memberId, forces, cage.Bars), .. OpeningCornerBars(model, memberId, forces, cage.Bars).Bars.SelectMany(x => x.Bars)], Listed = CorbelMarks(model, memberId, forces) } : null;
 
     // Pilar que nasce em viga: uma espera por barra, das barras de baixo da viga ao traspasse acima da face de cima dela. As vigas se
     // resolvem sem elas, e cada espera procura o lugar mais livre entre as barras das vigas, dentro da gaiola do pilar.
@@ -445,28 +473,8 @@ public sealed partial class ConcreteMemberDesigner
             if (detail.Lap <= 0 && topAnchor is { } ta)
             {
                 // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
-                var inward = Flat(Inward(foot)).Normalized();
                 pinTop = ta.Bend;
-                var legLength = ta.Bend / 2 + phi / 2 + ta.Leg;
-                var leg = inward * legLength;
-                // Barra fora da largura das vigas: desvia a 1:6 até entrar nela antes da face de baixo; longe demais
-                // (mais que a dobra de mudança de seção), sobe reta no pilar ao lado da viga ou, se ele acaba embaixo dela, para ali.
-                var shift = ta.Shift(foot);
-                if (shift.Length > MaxColumnBarOffset)
-                {
-                    var low = foot + ex * (ta.FarRise is { } rise ? rise - (inward.X + 1e-3 * inward.Y < 0 ? phi : 0) : ta.Lower - c - phi / 2 - ta.Bend / 2);
-                    points = [At(bottom, p.Y, p.Z), low, low + leg];
-                }
-                else
-                {
-                    // A perna fica dentro da largura da viga: se para dentro ela sairia, vai ao longo da viga.
-                    var along = ta.LegAlong(foot + shift, inward, legLength);
-                    leg = along * legLength;
-                    var bendAt = foot + shift + ex * (ta.Rise - (along.X + 1e-3 * along.Y < 0 ? phi : 0));
-                    points = shift.Length < 1e-6
-                        ? [At(bottom, p.Y, p.Z), bendAt, bendAt + leg]
-                        : [At(bottom, p.Y, p.Z), foot + ex * (ta.Lower - 6 * shift.Length), foot + shift + ex * ta.Lower, bendAt, bendAt + leg];
-                }
+                points = LastStoreyBar(ta, At(bottom, p.Y, p.Z), foot, Flat(Inward(foot)).Normalized(), ex, c, phi);
             }
             else if (detail.Lap <= 0)
                 points = [At(bottom, p.Y, p.Z), foot];
@@ -538,6 +546,15 @@ public sealed partial class ConcreteMemberDesigner
                 var (from, to) = alongZ ? (At(first, pa.Y, e), At(first, pa.Y, h - e)) : (At(first, e, pa.Z), At(first, b - e, pa.Z));
                 list.Add(new RebarPlacement("N3", RebarKind.Tie, t, [from, to], 135, hook, pin, count, stirrups.Spacing, ex));
             }
+        }
+
+        // No cálice, as barras e os estribos descem até o fundo, abaixo do nó, que fica no topo do colarinho.
+        if (model.Foundations.FirstOrDefault(f => f.Columns.Any(x => x.Node == (m.StartPoint.Z <= m.EndPoint.Z ? m.Start : m.End).Id))?.Socket is { } socket)
+        {
+            var below = (int)Math.Floor((socket.Embedment - c + Vector3.Dot(first - bottom, ex)) / stirrups.Spacing + 1e-9);
+            var transverse = below < 1 ? [] : list.Where(r => r.Mark == "N3" || ReferenceEquals(r, regular))
+                .Select(r => r with { Points = [.. r.Points.Select(v => v - ex * (below * stirrups.Spacing))], Count = below }).ToList();
+            list = [.. list.Select(r => r.Mark == "N1" ? r with { Points = [r.Points[0] - ex * (socket.Embedment - c), .. r.Points.Skip(1)] } : r), .. transverse];
         }
 
         return new MemberRebars(memberId, c, list);
@@ -1345,7 +1362,7 @@ public sealed partial class ConcreteMemberDesigner
     public static IReadOnlyList<BarMark> ScheduleOf(MemberRebars rebars) =>
         rebars.Bars.Select(b => (b.Mark, b.Diameter, Count: Math.Max(1, b.Count), Length: Math.Round(BarLength(b), 3)))
             .GroupBy(x => (x.Mark, x.Diameter, x.Length))
-            .Select(g => new BarMark(g.Key.Mark, g.Key.Diameter, g.Sum(x => x.Count), g.Key.Length)).ToList();
+            .Select(g => new BarMark(g.Key.Mark, g.Key.Diameter, g.Sum(x => x.Count), g.Key.Length)).Concat(rebars.Listed).ToList();
 
     /// <summary>Comprimento desenvolvido de uma barra do conjunto, m (ver <see cref="ScheduleOf"/>).</summary>
     public static double BarLength(RebarPlacement b)
@@ -1585,14 +1602,14 @@ public sealed partial class ConcreteMemberDesigner
         {
             // "superior a" e "superior b" (estaca tracionada) são as de baixo espelhadas no topo do bloco.
             // Na sapata, as do pilar tracionado ou da base que descola.
-            var top = (piles.Count > 0 || f.Kind is FoundationKind.Footing or FoundationKind.EdgeFooting) && (Is(bar, CapBars.TopA) || Is(bar, CapBars.TopB));
+            var top = (piles.Count > 0 || f.Kind != FoundationKind.PileCap) && (Is(bar, CapBars.TopA) || Is(bar, CapBars.TopB));
             var alongA = Is(bar, "a") || Is(bar, "tirante") || (top && Is(bar, CapBars.TopA));
             if (!alongA && !top && !Is(bar, "b"))
                 continue;
             var (dir, across, length) = alongA ? (ua, ub, f.A) : (ub, ua, f.B);
             var phi = bar.Diameter;
             var inset = rings is not null ? wrap : top && inLine != ' ' ? wrap + sideLoop : 0;
-            var z = top ? f.H - c - wrap - (inLine != ' ' ? sideLoop : 0) - (alongA ? 0 : phiTopA) - phi / 2
+            var z = top ? f.H - c - wrap - (inLine != ' ' ? sideLoop : 0) - (alongA ? 0 : phiTopA) - (f.Kind == FoundationKind.CombinedFooting ? phiTop : 0) - phi / 2
                 : c + wrap + sideRise + (alongA ? 0 : phiA + liftA) + phi / 2;
             // Na piramidal o gancho fica na borda, onde a altura é h0: sem lugar para os 8φ do ângulo reto, sai semicircular.
             var room = top ? z - c - wrap : (f.IsSloped ? f.EdgeHeight!.Value : f.H) - c - wrap - (ties is null ? 0 : phiTop) - z;
@@ -1787,7 +1804,8 @@ public sealed partial class ConcreteMemberDesigner
         list.AddRange(CombinedRebars(model, f, center, wrap, c + phiA + phiB, aggregate));
         list.AddRange(LeverRebars(model, f, center.Z, c + phiA + phiB, aggregate));
 
-        if (hp > 0)
+        // shortcut: as barras do colarinho do cálice vão só para a lista (Listed); desenhá-las quando a prancha dele for pedida.
+        if (hp > 0 && f.Socket is null)
         {
             // Pilarete: barras verticais do topo da malha até o topo menos o cobrimento, pé com gancho de 90° para fora
             // (como as esperas), e estribos do topo da fundação até o topo do pilarete.
@@ -1824,7 +1842,7 @@ public sealed partial class ConcreteMemberDesigner
                 135, Math.Max(5 * p.StirrupDiameter, 0.05), BeamDetailing.StirrupMandrel(p.StirrupDiameter), count, pitch, up));
         }
 
-        if (forces is not null && starters)
+        if (forces is not null && starters && f.Socket is null)
         {
             var mesh = c + wrap + sideRise + (sideTies is not null ? 2 * Math.Max(meshA, Math.Max(phiA, phiB)) : phiA + phiB) + liftA + liftB;
             foreach (var column in f.Columns)
@@ -1889,7 +1907,7 @@ public sealed partial class ConcreteMemberDesigner
             }
         }
 
-        return new MemberRebars(f.Id, c, list);
+        return new MemberRebars(f.Id, c, list) { Listed = forces?.FoundationLoads(model, f) is { } loads ? Foundations.FoundationDesigner.SocketMarks(f, loads) : [] };
 
         static bool Is(FoundationBars b, string name) => b.Position.Trim().Equals(name, StringComparison.OrdinalIgnoreCase);
     }

@@ -1,0 +1,97 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:Reacao.App.Modules.Fundacoes"
+             xmlns:l="using:Reacao.App.Localization"
+             x:Class="Reacao.App.Modules.Fundacoes.StripFootingsView"
+             x:DataType="m:StripFootingsViewModel">
+  <ScrollViewer>
+    <StackPanel Spacing="8" Margin="4,12,12,8">
+      <TextBlock Text="{l:Tr strips.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+      <WrapPanel ItemSpacing="8" LineSpacing="6">
+        <ComboBox ItemsSource="{Binding Items}" SelectedItem="{Binding Item}" MinWidth="200" PlaceholderText="{l:Tr strips.none}" />
+        <Button Content="{l:Tr strips.new}" Command="{Binding NewCommand}" />
+        <Button Content="{l:Tr strips.fromSelection}" Command="{Binding FromSelectionCommand}" ToolTip.Tip="{l:Tr strips.wall.hint}" />
+      </WrapPanel>
+      <m:StripSectionView Footing="{Binding Drawn}" Height="210" IsVisible="{Binding Drawn, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <WrapPanel ItemSpacing="8" LineSpacing="6">
+        <TextBlock Text="{l:Tr strips.edge}" VerticalAlignment="Center" />
+        <ComboBox ItemsSource="{Binding Edges}" SelectedItem="{Binding Edge}" MinWidth="200" ToolTip.Tip="{l:Tr strips.edge.hint}" />
+      </WrapPanel>
+      <Grid ColumnDefinitions="Auto,90,20,Auto,90" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6" HorizontalAlignment="Left">
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="{l:Tr strips.wall}" VerticalAlignment="Center" ToolTip.Tip="{l:Tr strips.wall.hint}" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Wall}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="0" Grid.Column="3" Text="{l:Tr strips.dead}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="4" Text="{Binding Dead}" IsEnabled="{Binding IsMasonry}" />
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="{l:Tr strips.live}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Live}" IsEnabled="{Binding IsMasonry}" />
+          <TextBlock Grid.Row="1" Grid.Column="3" Text="{l:Tr strips.thickness}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding Thickness}" IsEnabled="{Binding IsMasonry}" />
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="{l:Tr strips.length}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Length}" IsEnabled="{Binding IsMasonry}" />
+          <TextBlock Grid.Row="2" Grid.Column="3" Text="{l:Tr strips.soil}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="4" Text="{Binding Soil}" />
+          <TextBlock Grid.Row="3" Grid.Column="0" Text="{l:Tr strips.fck}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Fck}" />
+          <TextBlock Grid.Row="3" Grid.Column="3" Text="{l:Tr strips.cover}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="3" Grid.Column="4" Text="{Binding Cover}" />
+          <TextBlock Grid.Row="4" Grid.Column="0" Text="{l:Tr strips.fill}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Fill}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="4" Grid.Column="3" Text="{l:Tr strips.friction}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="4" Grid.Column="4" Text="{Binding Friction}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="5" Grid.Column="0" Text="{l:Tr strips.b}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding B}" />
+          <TextBlock Grid.Row="5" Grid.Column="3" Text="{l:Tr strips.h}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="5" Grid.Column="4" Text="{Binding H}" />
+          <TextBlock Grid.Row="6" Grid.Column="0" Text="{l:Tr strips.mainPhi}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding MainPhi}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="6" Grid.Column="3" Text="{l:Tr strips.mainSpacing}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="6" Grid.Column="4" Text="{Binding MainSpacing}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="7" Grid.Column="0" Text="{l:Tr strips.distPhi}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding DistPhi}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="7" Grid.Column="3" Text="{l:Tr strips.distSpacing}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="7" Grid.Column="4" Text="{Binding DistSpacing}" Watermark="{l:Tr foundations.optional}" />
+      </Grid>
+      <StackPanel Spacing="6" IsVisible="{Binding IsEdge}">
+        <TextBlock Text="{l:Tr strips.tie.hint}" Classes="text2" FontSize="12" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="Auto,90,20,Auto,90" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6" HorizontalAlignment="Left">
+          <TextBlock Text="{l:Tr strips.tie.spacing}" VerticalAlignment="Center" />
+          <TextBox Grid.Column="1" Text="{Binding TieSpacing}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Column="3" Text="{l:Tr strips.tie.span}" VerticalAlignment="Center" ToolTip.Tip="{l:Tr strips.tie.span.hint}" />
+          <TextBox Grid.Column="4" Text="{Binding TieSpan}" Watermark="{l:Tr foundations.optional}" />
+          <TextBlock Grid.Row="1" Text="{l:Tr strips.tie.width}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding TieWidth}" />
+          <TextBlock Grid.Row="1" Grid.Column="3" Text="{l:Tr strips.tie.height}" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding TieHeight}" />
+        </Grid>
+        <TextBlock Text="{Binding TieText}" FontSize="12.5" TextWrapping="Wrap" IsVisible="{Binding TieText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+      <WrapPanel ItemSpacing="8" LineSpacing="6">
+        <Button Content="{l:Tr strips.size}" Command="{Binding SizeCommand}" Classes="accent" ToolTip.Tip="{l:Tr strips.size.hint}" />
+        <Button Content="{l:Tr strips.check}" Command="{Binding CheckCommand}" />
+        <Button Content="{l:Tr strips.save}" Command="{Binding SaveCommand}" />
+        <Button Content="{l:Tr strips.delete}" Command="{Binding DeleteCommand}" />
+      </WrapPanel>
+      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource R.Danger}" FontSize="12.5" TextWrapping="Wrap" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Text="{Binding Summary}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" IsVisible="{Binding Summary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <ItemsControl ItemsSource="{Binding Notes}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <TextBlock Text="{Binding}" FontSize="12" Classes="text2" TextWrapping="Wrap" Margin="0,2" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <ListBox ItemsSource="{Binding Checks}" SelectedItem="{Binding SelectedCheck}" IsVisible="{Binding Checks.Count}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="m:FootingCheckRow">
+            <Grid ColumnDefinitions="*,180,70">
+              <TextBlock Text="{Binding Item}" FontSize="12.5" />
+              <TextBlock Grid.Column="1" Text="{Binding Combination}" FontSize="12.5" Classes="text2" />
+              <TextBlock Grid.Column="2" Text="{Binding Utilization}" FontSize="12.5" HorizontalAlignment="Right" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <SelectableTextBlock Text="{Binding SelectedCheck.Trail}" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
