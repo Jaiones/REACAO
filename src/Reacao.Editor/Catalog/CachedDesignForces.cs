@@ -14,6 +14,20 @@ public sealed class CachedDesignForces(IDesignForces source) : IDesignForces
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), (double Z, double Y)?> _local = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string, double), SectionForces?> _case = new();
 
+    /// <summary>
+    /// Solta os esforços e as seções lidas: com 12 mil combinações são alguns GB, e a variável de quem os leu segue viva até o fim
+    /// do método. Depois disto não serve mais para leitura.
+    /// </summary>
+    public void Release()
+    {
+        source = null!;
+        _stations.Clear();
+        _deflections.Clear();
+        _at.Clear();
+        _local.Clear();
+        _case.Clear();
+    }
+
     public object Analysis => source.Analysis;
 
     public IReadOnlyList<DesignCombination> Combinations => source.Combinations;

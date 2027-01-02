@@ -1,0 +1,2 @@
+- [x] Troca pelo mais leve: cálculo recusado por falta de memória (galpão com ponte rolante, milhares de combinações) solta o anterior e tenta de novo; se não der, a tela diz que parou e por quê, em vez de "perfis estáveis".
+- [x] Proposta de ligações: a viga baixa contínua no pilar (W 150) recebe a ligação rígida, mesmo sem caber chapa na alma.

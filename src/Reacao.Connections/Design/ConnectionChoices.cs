@@ -111,9 +111,7 @@ public static class ConnectionChoices
         ArgumentNullException.ThrowIfNull(forces);
         var taken = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
         var unresolved = new List<UnresolvedJunction>();
-        var junctions = ConnectionGenerator.Generate(model, ConnectionKind.ShearPlate, false, null, unresolved.Add).Connections
-            .Where(c => c.SupportingMember != 0 && c is not ColumnBaseConnection and not SpliceConnection && !taken.Contains((c.Node, c.SupportedMember)))
-            .Select(c => new Junction(c.Node, c.SupportingMember, c.SupportedMember, c.Face)).ToList();
+        var junctions = ConnectionGenerator.Junctions(model, unresolved.Add).Where(j => !taken.Contains((j.Node, j.Supported))).ToList();
         var chosen = new List<SteelConnection>();
         // A escolha rápida aprova chapa estendida, joelho e cumeeira só pela conta fechada; os elementos finitos podem dar
         // mais (galpão com cargas ×4: joelho 0,77 na conta e 0,82 na malha), então o tipo escolhido passa pela verificação

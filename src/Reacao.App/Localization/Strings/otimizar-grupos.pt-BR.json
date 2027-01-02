@@ -16,6 +16,7 @@
   "optgroups.status.lighter": "Mais leve",
   "optgroups.progress": "Calculando e verificando… cálculo {0}",
   "optgroups.totals": "Total: {0} kg → {1} kg (economia de {2})",
+  "optgroups.blocked": "A troca parou no cálculo {0}: {1}",
   "optgroups.done": "Perfis estáveis depois de {0} cálculo(s).",
   "optgroups.notConverged": "Os perfis ainda mudavam depois de {0} cálculo(s): ficou o mais pesado de cada grupo. Confira depois de aplicar.",
   "optgroups.skipped": "Fora da troca (composta ou famílias misturadas): {0}.",

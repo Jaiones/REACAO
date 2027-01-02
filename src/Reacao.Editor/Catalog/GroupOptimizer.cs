@@ -39,6 +39,9 @@ public sealed record OptimizeResult(IReadOnlyList<GroupChoice> Groups, int Analy
     /// </summary>
     public double? Drift { get; init; }
 
+    /// <summary>Por que o cálculo parou no meio da troca (memória insuficiente, por exemplo); nulo se todos fecharam.</summary>
+    public string? Blocked { get; init; }
+
     /// <summary>A última análise da troca foi a P-Delta (com secondOrder e as combinações todas convergindo).</summary>
     public bool SecondOrder { get; init; }
 
@@ -265,6 +268,27 @@ public static class GroupOptimizer
         double? drift = null;
         var (pDeltaClosed, firstOrderStep, lastClosed) = (false, false, false);
         IDesignForces? firstForces = null;
+        // Cálculo recusado por falta de memória volta sem combinação nenhuma: antes isso passava por resultado, nenhum grupo
+        // atendia e a tela dizia "perfis estáveis" (galpão com ponte rolante, 6.000 combinações). Solta o cálculo anterior, que
+        // ocupa o mesmo tanto, e tenta de novo; se ainda não der, para e diz o motivo.
+        string? blocked = null;
+        Func<ModelDocument, IDesignForces?> Whole(Func<ModelDocument, IDesignForces?> run) => d =>
+        {
+            bool Empty(IDesignForces? f) => f is { Combinations.Count: 0 } && d.Combinations.Count > 0;
+            var found = run(d);
+            if (!Empty(found))
+                return found;
+            if (!ReferenceEquals(lastForces, firstForces))
+                (lastForces as CachedDesignForces)?.Release();
+            lastForces = null;
+            found = run(d);
+            if (!Empty(found))
+                return found;
+            blocked = (found as ResultDesignForces)?.Set.Messages.FirstOrDefault(m => m.Severity == MessageSeverity.Error)?.Text ?? "O cálculo não devolveu combinações.";
+            return null;
+        };
+        analyze = Whole(analyze);
+        firstOrder = firstOrder is null ? null : Whole(firstOrder);
         while (analyses < maxAnalyses)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -279,9 +303,12 @@ public static class GroupOptimizer
             if (raw is null)
                 break;
             var forces = new CachedDesignForces(raw);
-            firstForces ??= forces;
+            // Só a conferência das ligações usa o primeiro cálculo; sem ligações, guardá-lo dobrava a memória.
+            if (document.Connections.Count > 0)
+                firstForces ??= forces;
             var model = ModelBridge.ToModel(current);
             drift = driftRatio is { } n ? Drift(model, raw, n, DriftCombinations(model)) : null;
+            raw = null; // só o forces segura o cálculo daqui em diante, e ele se solta (Whole)
             for (var i = 0; i < work.Count; i++)
                 // shortcut: deslocamento ∝ 1/I com pilares e vigas mudando juntos; a análise seguinte confere.
                 minInertia[i] = frame[i] && drift is { } r ? Make(chosen[i], work[i].Axis, document.Members[work[i].Group.Members[0]].Section)!.InertiaY * r : 0;
@@ -486,13 +513,13 @@ public static class GroupOptimizer
                 Mass(document, w.Group.Members), Mass(document, w.Group.Members), 0, false)
             {
                 Section = document.Members[w.Group.Members[0]].Section,
-                Reason = Why(current, w.Group.Members, w.Profiles[^1], w.Axis, lastForces, designer, cancellationToken),
+                Reason = blocked ?? Why(current, w.Group.Members, w.Profiles[^1], w.Axis, lastForces, designer, cancellationToken),
             }).ToList();
         var changed = choices.Where(g => g.Ok && g.Before != g.After).ToList();
         var edit = Accept(changed);
         return new OptimizeResult(choices, analyses, converged, edit, skipped)
         {
-            Drift = drift, SecondOrder = secondOrder && lastClosed, ConnectionsLost = changed.Count > 0 ? ConnectionsLost(document, edit, firstForces, analyze) : [],
+            Blocked = blocked, Drift = drift, SecondOrder = secondOrder && lastClosed, ConnectionsLost = changed.Count > 0 ? ConnectionsLost(document, edit, firstForces, analyze) : [],
             JointGroups = jointGroups.Where(i => ok[i]).Select(i => work[i].Group.Name).ToList(),
         };
     }

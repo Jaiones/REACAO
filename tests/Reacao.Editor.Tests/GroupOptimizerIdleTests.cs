@@ -40,4 +40,33 @@ public sealed class GroupOptimizerIdleTests
         Assert.True(choice.Ok);
         Assert.Contains(idle, choice.Members);
     }
+
+    /// <summary>
+    /// Cálculo que volta sem combinações (recusado por falta de memória, galpão com ponte rolante): a troca tenta de novo
+    /// depois de soltar o anterior e, se não der, diz que parou, em vez de "perfis estáveis" com todos os grupos reprovando.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(int.MaxValue)]
+    public void Calculo_recusado_tenta_de_novo_e_diz_que_parou(int refused)
+    {
+        var doc = ModelBridge.FromModel(ModelFile.Load(Example("galpao-20x18.reacao")));
+        var group = GroupOptimizer.ByRole(doc).First(g => g.Members.Count > 1);
+        var calls = 0;
+
+        var r = GroupOptimizer.Run(doc, [group], d => calls++ < refused ? new Empty() : GroupOptimizer.Analyze(d), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(refused == 1, r.Blocked is null);
+        Assert.Equal(refused == 1, Assert.Single(r.Groups).Ok);
+        Assert.Equal(refused == 1, r.Converged);
+        if (refused > 1)
+            Assert.Equal(r.Blocked, r.Groups[0].Reason);
+    }
+
+    private sealed class Empty : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations => [];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => [];
+    }
 }

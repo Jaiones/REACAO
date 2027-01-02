@@ -16,6 +16,7 @@
   "optgroups.status.lighter": "Lighter",
   "optgroups.progress": "Analyzing and checking… analysis {0}",
   "optgroups.totals": "Total: {0} kg → {1} kg ({2} saved)",
+  "optgroups.blocked": "The swap stopped at analysis {0}: {1}",
   "optgroups.done": "Profiles stable after {0} analysis(es).",
   "optgroups.notConverged": "Profiles were still changing after {0} analysis(es): the heaviest of each group was kept. Check after applying.",
   "optgroups.skipped": "Left out (built-up or mixed families): {0}.",

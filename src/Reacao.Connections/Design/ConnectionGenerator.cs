@@ -91,6 +91,14 @@ public static class ConnectionGenerator
     }
 
     /// <summary>
+    /// Os encontros viga–apoio sem ligação, mesmo os em que a chapa de cisalhamento não cabe: quem chama escolhe o tipo. Antes a viga
+    /// baixa (W 150) contínua no pilar ficava sem proposta porque a cantoneira e a chapa da alma, que nem serviriam, não cabem nela.
+    /// </summary>
+    internal static IReadOnlyList<Junction> Junctions(StructuralModel model, Action<UnresolvedJunction> skipped) =>
+        [.. Generate(model, false, null, (id, node, support, beam, face, _) => ConnectionDefaults.ShearPlate(model, id, node, support.Id, beam.Id, face), skipped: skipped).Connections
+            .OfType<ShearPlateConnection>().Select(c => new Junction(c.Node, c.SupportingMember, c.SupportedMember, c.Face))];
+
+    /// <summary>
     /// Gera as ligações que faltam seguindo as pontas das barras no cálculo (ADR 0166): ponta contínua no eixo forte sai
     /// rígida, liberada sai articulada e só na semirrígida vale a escolha do usuário; parafuso ou solda é do usuário. Com os esforços,
     /// dimensiona cada uma (<see cref="ConnectionSizing"/>): parte dos valores iniciais e sobe espessura e diâmetro dos
