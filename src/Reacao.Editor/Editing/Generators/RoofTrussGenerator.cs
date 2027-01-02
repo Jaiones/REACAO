@@ -16,7 +16,7 @@ public static partial class GeneratorEdits
     /// <paramref name="pattern"/>, uma tesoura por nave. O oitão com pilaretes fica com a viga, sem tesoura: o topo do pilarete corre na
     /// vertical (só leva o vento), e a viga vence a nave inteira. O banzo inferior, que comprime na sucção do vento, fica travado fora do plano por escoras ao
     /// longo de Y em nós alternados (em todos, se o banzo passaria da esbeltez 200 entre elas), presas nos módulos das pontas por diagonais verticais (do nó de baixo da tesoura da ponta ao
-    /// de cima do pórtico vizinho), na seção do banzo, ou na da alma, ou num tubo do catálogo, a primeira que não passa da esbeltez 200 (<see cref="Strut"/>).
+    /// de cima do pórtico vizinho; com o módulo longo, dos dois nós de cima ao meio da escora), na seção do banzo, ou na da alma, ou num tubo do catálogo, a primeira que não passa da esbeltez 200 (<see cref="Strut"/>).
     /// Medidas em m.
     /// </summary>
     public static EditCommand TrussRafters(EditCommand shed, Vec3 origin, double span, IReadOnlyList<double> bays, double eave, double depth,
@@ -117,20 +117,40 @@ public static partial class GeneratorEdits
                         && Math.Sqrt(Math.Pow(p.Second - p.First, 2) + Math.Pow(zb - za, 2)) > 200 * R(chord)))
                     stations = interior.Where(x => lines.Any(l => x > l) && lines.Any(l => x < l)).ToList();
                 var braces = new List<(Vec3 From, Vec3 To)>();
+                var split = new List<(Vec3 From, Vec3 To)>(); // escoras com as duas diagonais no meio do vão
                 foreach (var x in stations)
                 {
                     var zb = bottomZ[Key(x)];
-                    for (var k = 0; k + 1 < trussed.Count; k++)
-                        braces.Add((new Vec3(x, trussed[k], zb), new Vec3(x, trussed[k + 1], zb)));
+                    Node? Top(double y) => d.Nodes.Values.FirstOrDefault(p => Math.Abs(p.X - x) < tol && Math.Abs(p.Y - y) < tol && p.Z > zb + tol
+                        && d.Members.Values.Any(m => m.Design?.Role == MemberRole.Beam && (m.Start.Id == p.Id || m.End.Id == p.Id) && m.Start.Z >= eave - tol && m.End.Z >= eave - tol));
+                    var struts = Enumerable.Range(0, trussed.Count - 1)
+                        .Select(k => (From: new Vec3(x, trussed[k], zb), To: new Vec3(x, trussed[k + 1], zb))).ToList();
                     foreach (var (from, to) in new[] { End(0, -1), End(trussed.Count - 1, +1) }.Distinct())
                     {
-                        var topNode = d.Nodes.Values.FirstOrDefault(p => Math.Abs(p.X - x) < tol && Math.Abs(p.Y - to) < tol && p.Z > zb + tol
-                            && d.Members.Values.Any(m => m.Design?.Role == MemberRole.Beam && (m.Start.Id == p.Id || m.End.Id == p.Id) && m.Start.Z >= eave - tol && m.End.Z >= eave - tol));
-                        if (topNode is not null)
-                            braces.Add((new Vec3(x, from, zb), new Vec3(topNode.X, topNode.Y, topNode.Z)));
+                        if (Top(to) is not { } far)
+                            continue;
+                        // Diagonal muito deitada (módulo longo): ela e a escora ficam quase paralelas no banzo de baixo, e as duas
+                        // cartelas não montam. As diagonais descem então dos dois nós de cima ao meio da escora.
+                        var flat = Math.Abs(to - from) > FlatBrace * (far.Z - zb);
+                        var bay = struts.FindIndex(b => Math.Min(from, to) > b.From.Y - tol && Math.Max(from, to) < b.To.Y + tol);
+                        if (flat && bay >= 0 && Top(from) is { } near)
+                        {
+                            split.Add(struts[bay]);
+                            struts.RemoveAt(bay);
+                            var middle = new Vec3(x, (from + to) / 2, zb);
+                            braces.Add((At(near), middle));
+                            braces.Add((At(far), middle));
+                        }
+                        else
+                            braces.Add((new Vec3(x, from, zb), At(far)));
                     }
+                    braces.AddRange(struts);
                 }
-                var strut = braces.Count == 0 ? chord : Strut(braces.Max(b => (b.To - b.From).Length), chord, web);
+                var all = braces.Concat(split).ToList();
+                var strut = all.Count == 0 ? chord : Strut(all.Max(b => (b.To - b.From).Length), chord, web);
+                // A escora com as diagonais no meio passa contínua por esse nó (rotulada só nas pontas) e, de lado, flamba no módulo inteiro.
+                foreach (var (from, to) in split)
+                    d = SplitStrut(d, from, to, strut, material);
                 foreach (var (from, to) in braces)
                     d = DrawEdits.AddMember(from, to, strut, material, MemberKind.Truss, MemberRole.Brace).Apply(d);
                 return OutOfPlaneLength(d, chord, trussed, lines, stations, bottomZ, tol);
@@ -175,6 +195,33 @@ public static partial class GeneratorEdits
             changes[m.Id] = (design, m.Placement ?? new SectionPlacement());
         }
         return changes.Count == 0 ? d : MemberDesignEdits.Set(changes).Apply(d);
+    }
+
+    /// <summary>Módulo sobre a altura da diagonal vertical a partir do qual ela não cabe junto da escora no banzo de baixo (18°).</summary>
+    private const double FlatBrace = 3;
+
+    private static Vec3 At(Node p) => new(p.X, p.Y, p.Z);
+
+    private static ModelDocument SplitStrut(ModelDocument d, Vec3 from, Vec3 to, Section strut, Material material)
+    {
+        var middle = new Vec3((from.X + to.X) / 2, (from.Y + to.Y) / 2, (from.Z + to.Z) / 2);
+        var before = d.Members.Keys.ToHashSet();
+        d = DrawEdits.AddMember(from, middle, strut, material, MemberKind.Frame, MemberRole.Brace).Apply(d);
+        d = DrawEdits.AddMember(middle, to, strut, material, MemberKind.Frame, MemberRole.Brace).Apply(d);
+        var halves = d.Members.Values.Where(m => !before.Contains(m.Id)).ToList();
+        bool Outer(Node p) => (At(p) - middle).Length > DrawEdits.MergeTolerance;
+        foreach (var m in halves)
+            d = d with { Members = d.Members.SetItem(m.Id, m.WithConnections(Outer(m.Start) ? EndConnection.Pinned : m.ConnectionAtStart,
+                Outer(m.End) ? EndConnection.Pinned : m.ConnectionAtEnd)) };
+        // O eixo local que fica na vertical é o da flambagem de lado.
+        return MemberDesignEdits.Set(halves.ToDictionary(m => m.Id, m =>
+        {
+            var member = d.Members[m.Id];
+            var design = CriterionEdits.Effective(d, member);
+            var side = BucklingAxis.WithLength((to - from).Length);
+            return (Math.Abs(member.LocalAxes()[1, 2]) >= Math.Abs(member.LocalAxes()[2, 2]) ? design with { BucklingY = side } : design with { BucklingZ = side },
+                member.Placement ?? new SectionPlacement());
+        })).Apply(d);
     }
 
     private static double R(Section s) => Math.Sqrt(Math.Min(s.InertiaY, s.InertiaZ) / s.Area);

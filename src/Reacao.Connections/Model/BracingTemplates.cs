@@ -2340,6 +2340,11 @@ public static partial class BracingTemplates
                     }
                 }
 
+                // Diagonais do contravento no meio da escora a menos de 30° dela (módulo longo): fora do domínio do nó soldado (EN 1993-1-8,
+                // tabela 7.1); vão em cartelas soldadas ao longo do tubo.
+                if (pair.A.Design?.Role == MemberRole.Brace && pair.B.Design?.Role == MemberRole.Brace)
+                    sides.RemoveAll(x => x.Any(w => Foot(model, w, pair.A, node.Id).Angle < 30 * Math.PI / 180));
+
                 foreach (var g in sides.SelectMany(x => x.Count is 2 or 3 ? [x] : x.Select(w => new List<Member> { w })))
                 {
                     var legs = g.Select(w =>
