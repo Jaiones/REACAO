@@ -207,6 +207,10 @@ namespace Reacao.Core.IO;
 /// <c>product</c> e <c>ribSpacing</c> = distância entre treliças).
 /// </para>
 /// <para>
+/// Versão 69 (ADR 0293): sapatas corridas sob parede (<c>stripFootings</c>, com <c>wall</c> = número da parede de concreto do modelo ou
+/// <c>dead</c> e <c>live</c> em kN/m), omitidas quando não há.
+/// </para>
+/// <para>
 /// Versão 63 (ADR 0287): barras de cima curtas da viga alavanca, na posição "viga superior curta" de <c>foundations[].bars</c>, com
 /// <c>length</c> (m, da divisa à ponta), omitido nas demais.
 /// </para>
@@ -390,6 +394,7 @@ public static class ModelFile
             NeighborBuildings = model.NeighborBuildings.Count == 0 ? null : model.NeighborBuildings.Select(NeighborDto.From).ToList(),
             Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.FindNode(id) is not null)).ToList() is { Count: > 0 } foundations ? foundations : null,
             PileGroups = model.PileGroups.Where(g => g.Nodes.All(id => model.FindNode(id) is not null)).ToList() is { Count: > 0 } piles ? piles : null,
+            StripFootings = model.StripFootings.Where(s => s.Wall is null || model.Plates.Any(p => p.Id == s.Wall && p.Kind == PlateKind.Wall)).ToList() is { Count: > 0 } strips ? strips : null,
             Reinforcements = model.Reinforcements.Where(r => model.FindMember(r.Member) is not null).ToList() is { Count: > 0 } bars ? bars : null,
             SlabReinforcements = model.SlabReinforcements.Where(r => model.FindPlate(r.Plate) is not null).ToList() is { Count: > 0 } meshes ? meshes : null,
             TimberBuiltUps = model.TimberBuiltUps.Where(t => model.FindMember(t.Member) is not null).ToList() is { Count: > 0 } builtUps ? builtUps : null,
@@ -1040,6 +1045,21 @@ public static class ModelFile
                 model.PileGroups = pileGroups;
             }
 
+            if (file.StripFootings is { } strips)
+            {
+                if (strips.GroupBy(s => s.Id).FirstOrDefault(g => g.Count() > 1) is { } twiceStrip)
+                    throw new InvalidDataException($"A sapata corrida {twiceStrip.Key} está repetida.");
+                foreach (var s in strips)
+                {
+                    if (s.Validate() is { Count: > 0 } stripErrors)
+                        throw new InvalidDataException(stripErrors[0]);
+                    if (s.Wall is { } wall && !model.Plates.Any(p => p.Id == wall && p.Kind == PlateKind.Wall))
+                        throw new InvalidDataException($"Sapata corrida {s.Id}: a parede {wall} não existe.");
+                }
+
+                model.StripFootings = strips;
+            }
+
             if (file.Reinforcements is { } reinforcements)
             {
                 if (reinforcements.GroupBy(r => r.Member).FirstOrDefault(g => g.Count() > 1) is { } twiceBars)
@@ -1267,7 +1287,7 @@ public static class ModelFile
     {
         ["nodes"] = "nós", ["members"] = "barras", ["sections"] = "seções", ["materials"] = "materiais", ["supports"] = "apoios",
         ["loadCases"] = "casos de carga", ["combinations"] = "combinações", ["plates"] = "placas", ["shells"] = "cascas",
-        ["solids"] = "sólidos", ["loadPanels"] = "panos de carga", ["connections"] = "ligações", ["foundations"] = "fundações",
+        ["solids"] = "sólidos", ["loadPanels"] = "panos de carga", ["connections"] = "ligações", ["foundations"] = "fundações", ["stripFootings"] = "sapatas corridas",
         ["seismicCases"] = "casos sísmicos", ["designCriteria"] = "critérios de projeto", ["levels"] = "níveis", ["gridAxes"] = "eixos",
     };
 
@@ -1396,6 +1416,9 @@ public static class ModelFile
         /// <summary>Fundações (formato 24).</summary>
         public List<Foundation>? Foundations { get; set; }
         public List<PileGroup>? PileGroups { get; set; }
+
+        /// <summary>Sapatas corridas sob parede (formato 69).</summary>
+        public List<StripFooting>? StripFootings { get; set; }
 
         /// <summary>Armaduras editadas (formato 26).</summary>
         public List<MemberReinforcement>? Reinforcements { get; set; }

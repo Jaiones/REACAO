@@ -68,7 +68,7 @@ public sealed class SlabPlanView : Control
     public static IReadOnlyList<(RebarPlacement Bar, int Together)> BarsOf(FloorSlab slab, SlabPlanLayer layer)
     {
         var list = new List<(RebarPlacement Bar, int Together)>();
-        foreach (var bar in slab.Bars.Where(b => (slab.IsCrossRib(b) ? SlabPlanLayer.Joists : slab.IsTopping(b) ? SlabPlanLayer.Topping : slab.IsTop(b) ? SlabPlanLayer.Top : SlabPlanLayer.Bottom) == layer))
+        foreach (var bar in slab.Bars.Where(b => b.Kind == RebarKind.Longitudinal && (slab.IsCrossRib(b) ? SlabPlanLayer.Joists : slab.IsTopping(b) ? SlabPlanLayer.Topping : slab.IsTop(b) ? SlabPlanLayer.Top : SlabPlanLayer.Bottom) == layer))
         {
             var twin = list.FindIndex(x => x.Bar.Mark == bar.Mark && x.Bar.Count == bar.Count && (bar.Count > 1 || slab.IsCrossRib(bar)) && x.Bar.Points.Count == bar.Points.Count
                 && (bar.Points[0] - x.Bar.Points[0]).Length < 0.75 * bar.Spacing && Math.Abs(bar.Spacing - x.Bar.Spacing) < 1e-6);

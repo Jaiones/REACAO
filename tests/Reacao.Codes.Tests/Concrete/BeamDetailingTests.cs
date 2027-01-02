@@ -365,7 +365,7 @@ public class ConcreteBeamDetailTests
             System = new Reacao.Core.Model.SlabSystem(Reacao.Core.Model.SlabType.Ribbed) { Direction = new(1, 0, 0), RibSpacing = 0.5, RibWidth = 0.1, TotalHeight = 0.3, Topping = 0.05 },
         });
         Assert.Empty(Assert.Single(ConcreteMemberDesigner.Quantities(model, forces).Slabs).Marks);
-        var q = ConcreteMemberDesigner.Quantities(model, forces, ribbedSteel: new Dictionary<int, (double, double, double, double, (double, double)?)> { [1] = (1.2e-4, 0, 0, 0, null) });
+        var q = ConcreteMemberDesigner.Quantities(model, forces, ribbedSteel: new Dictionary<int, RibSteelNeed> { [1] = new(1.2e-4, 0) });
         var expected = ConcreteMemberDesigner.ScheduleOf(ConcreteMemberDesigner.RibbedRebars(model, 1, 1.2e-4, 0)!);
         Assert.NotEmpty(expected);
         Assert.Equal(expected, Assert.Single(q.Slabs).Marks);

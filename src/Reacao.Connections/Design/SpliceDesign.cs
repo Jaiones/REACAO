@@ -180,10 +180,10 @@ public static class SpliceDesign
     }
 
     /// <summary>
-    /// Maior força da barra na emenda (kN), para a força mínima de 6.1.5.2: a resultante de N e das cortantes mais a força das
-    /// mesas, M/d, porque o momento passa pela emenda como par de forças.
+    /// Maior força da barra na emenda ou na ligação rígida (kN), para a força mínima de 6.1.5.2: a resultante de N e das
+    /// cortantes mais a força das mesas, M/d, porque o momento passa pela ligação como par de forças.
     /// </summary>
-    internal static double LargestForce(StructuralModel model, IDesignForces forces, SpliceConnection c, Member member)
+    internal static double LargestForce(StructuralModel model, IDesignForces forces, SteelConnection c, Member member)
     {
         var depth = ConnectionChecks.Dimension(member, "d") ?? double.PositiveInfinity;
         return ConnectionForces.At(model, forces, c, ForceFilter.All).Where(x => x.Member == member.Id).Select(x => x.Forces)

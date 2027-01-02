@@ -475,15 +475,27 @@ public sealed partial class OpenFoamViewModel : Document
             var model = ModelBridge.ToModel(_document);
             var installation = Saved(_document.WindTunnel[0].Version);
             runs = _document.WindTunnel.Select(t => Saved(model, installation.Line, t)).ToList();
-            g = OpenFoamWindCases.Generate(model, code, installation, runs, wind.Cpi, tableFloor: TableFloor);
-            // As direções dos dados de vento que não foram ao túnel seguem com os casos das tabelas.
+            // Tabela em todas as direções: dá os Cpi de cada uma (abertura dominante muda o Cpi por direção), os casos de
+            // atrito (6.1.5 e 7.2.2), que o Cp do túnel não tem, e os casos das direções que não foram ao túnel.
             var rest = wind.Directions.Where(a => runs.All(r => Math.Abs(r.Case.Direction - a) > 1e-6)).ToList();
-            if (rest.Count > 0 && model.Wind is { } settings)
+            Reacao.Codes.Wind.WindGeneration? table = null;
+            if (model.Wind is { } settings)
             {
-                model.Wind = settings with { Directions = rest };
-                var table = Reacao.Codes.Wind.WindCaseGenerator.Generate(model);
-                g = g with { Cases = [.. g.Cases, .. table.Cases], Warnings = [.. g.Warnings, .. table.Warnings] };
+                model.Wind = settings with { Directions = [.. wind.Directions.Union(runs.Select(r => r.Case.Direction))] };
+                try
+                {
+                    table = Reacao.Codes.Wind.WindCaseGenerator.Generate(model);
+                }
+                catch (Exception e) when (rest.Count == 0 && e is ArgumentException or InvalidOperationException)
+                {
+                    // Forma que as tabelas não cobrem, só com direções do túnel: segue só com o túnel e os Cpi informados.
+                }
             }
+
+            g = OpenFoamWindCases.Merge(runs.Select(r => OpenFoamWindCases.Generate(model, code, installation, [r],
+                OpenFoamWindCases.CpiAt(table, r.Case.Direction) ?? wind.Cpi, tableFloor: TableFloor)).ToList());
+            if (table is not null)
+                g = OpenFoamWindCases.KeepFromTable(g, table, runs.Select(r => r.Case.Direction).ToList());
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {

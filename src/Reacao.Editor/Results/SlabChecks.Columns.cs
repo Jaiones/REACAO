@@ -21,14 +21,16 @@ public static partial class SlabChecks
     /// <summary>Filas que dão o momento médio de uma casca perto do pilar: nas barras x e nas y (duas quando ela está dentro do pilar).</summary>
     private sealed record ColumnRows(SlabColumn Column, IReadOnlyList<List<RowPart>> X, IReadOnlyList<List<RowPart>> Y);
 
-    private static IReadOnlyList<SlabColumn> ColumnsOn(StructuralModel document, Plate plate)
+    // Com framed, os pilares em que também chega viga, e não os que apoiam a laje direto.
+    private static IReadOnlyList<SlabColumn> ColumnsOn(StructuralModel document, Plate plate, bool framed = false)
     {
         var (ax, ay, _) = plate.DesignAxes();
         return [.. document.Members.SelectMany(m => new[] { (Node: m.Start, Member: m), (Node: m.End, Member: m) }).GroupBy(x => x.Node, x => x.Member)
-            .Where(g => g.All(m => IsColumn(document, m) && m.Section.Bounds is not null) && OnPlane(plate, g.Key))
+            .Where(g => g.All(m => IsColumn(document, m) && m.Section.Bounds is not null) != framed && OnPlane(plate, g.Key))
+            .Select(g => (Node: g.Key, Members: g.Where(m => IsColumn(document, m) && m.Section.Bounds is not null).ToList())).Where(g => g.Members.Count > 0)
             .Select(g =>
             {
-                double Half(Vector3 u) => g.Max(m =>
+                double Half(Vector3 u) => g.Members.Max(m =>
                 {
                     var (a, b) = (m.LocalAxes(), m.Section.Bounds!);
                     if (ConcreteMemberDesigner.CircleOf(m) is { } diameter)
@@ -36,11 +38,11 @@ public static partial class SlabChecks
                     double Along(int i) => Math.Abs(a[i, 0] * u.X + a[i, 1] * u.Y + a[i, 2] * u.Z);
                     return (Along(1) * (b.YMax - b.YMin) + Along(2) * (b.ZMax - b.ZMin)) / 2;
                 });
-                var first = g.OrderBy(m => Other(m, g.Key).Z).First();
+                var first = g.Members.OrderBy(m => Other(m, g.Node).Z).First();
                 var (axes, box) = (first.LocalAxes(), first.Section.Bounds!);
-                var center = new Vector3(g.Key.X, g.Key.Y, g.Key.Z) + new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]) * ((box.YMin + box.YMax) / 2)
+                var center = new Vector3(g.Node.X, g.Node.Y, g.Node.Z) + new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]) * ((box.YMin + box.YMax) / 2)
                     + new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]) * ((box.ZMin + box.ZMax) / 2);
-                return new SlabColumn(g.Key, [.. g], center, Half(ax), Half(ay));
+                return new SlabColumn(g.Node, g.Members, center, Half(ax), Half(ay));
             })];
     }
 
@@ -153,6 +155,16 @@ public static partial class SlabChecks
     // Maior média entre as filas; own quando a laje não passa da face em nenhum lado.
     private static double RowAverage(IReadOnlyList<List<RowPart>> rows, Func<int, double> value, double own) =>
         rows.Count == 0 ? own : rows.Max(r => r.Sum(p => p.Width * value(p.Shell)));
+
+    // Cascas com o centro dentro da seção de um pilar, ou a menos de reach da face dela.
+    private static IEnumerable<ShellElement> Inside(IEnumerable<ShellElement> shells, IReadOnlyList<SlabColumn> columns, double reach = 0) =>
+        shells.Where(s => columns.Any(c => c.Members.Any(m =>
+        {
+            var (a, b, r) = (m.LocalAxes(), m.Section.Bounds!, s.LocalAxes().Center - new Vector3(c.Node.X, c.Node.Y, c.Node.Z));
+            double Out(int i, double low, double high) => r.X * a[i, 0] + r.Y * a[i, 1] + r.Z * a[i, 2] is var t ? Math.Max(Math.Max(low - t, t - high), 0) : 0;
+            var (y, z) = (Out(1, b.YMin, b.YMax), Out(2, b.ZMin, b.ZMax));
+            return y * y + z * z <= reach * reach;
+        })));
 
     // Cascas com o centro dentro do contorno C' (a 2d da face) de um pilar: ali o cortante é a punção (19.5), e não o de faixa de 19.4.1.
     private static HashSet<int> Punched(IEnumerable<ShellElement> shells, IReadOnlyList<SlabColumn> columns, Vector3 ax, Vector3 ay, double d) =>

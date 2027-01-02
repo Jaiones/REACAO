@@ -566,6 +566,7 @@
   "refs.intro.levels": "Write the storey heights as 3x3 4.5 (three of 3 m and one of 4.5 m), from the origin, or tick the levels of an IFC. Generate replaces the model levels; axes stay as they are. Undo is available.",
   "refs.applied.axes": "{0} axes in the model.",
   "refs.applied.levels": "{0} levels in the model.",
+  "refs.applied.levels.moved": "{0} levels in the model. {1} node(s) on a level whose elevation changed moved with it, along with the slabs, panels and stairs they carry. Ctrl+Z undoes.",
   "refs.cleared.axes": "Axes deleted.",
   "refs.cleared.levels": "Levels deleted.",
   "tool.option.role": "MEMBER TYPE",

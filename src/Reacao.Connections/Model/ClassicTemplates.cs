@@ -111,6 +111,70 @@ public static class ClassicTemplates
         return new GenericConnection(id, node, supportingMember, supportedMember, SupportFace.ColumnFlange, ops) { Template = nameof(WeldedBeam) };
     }
 
+    /// <summary>
+    /// Viga rígida na alma do pilar (Tamboli, 2. ed., ligações de momento no eixo fraco do pilar): chapas de continuidade entre
+    /// as mesas do pilar, no nível das mesas da viga, e a viga cortada na ponta das mesas dele, com as mesas soldadas de topo
+    /// (penetração total) na borda das chapas e a alma parafusada numa chapa de cisalhamento comprida, soldada na alma do
+    /// pilar, com os parafusos fora das mesas. As chapas vão dos dois lados da alma e são as mesmas dos enrijecedores das
+    /// vigas rígidas nas mesas do pilar de igual altura (<see cref="WebContinuityDesign"/> soma as duas).
+    /// </summary>
+    /// <param name="thickness">Espessura das chapas de continuidade (m); nula = a primeira da série não mais fina que a mesa da viga.</param>
+    public static GenericConnection WebContinuity(StructuralModel model, int id, int node, int supportingMember, int supportedMember,
+        double? thickness = null, double bolt = 0.020, string steel = "ASTM A36", string grade = "ASTM F3125 A325")
+    {
+        var (beam, support, h, bf, tf, tw, at) = Dimensions(model, id, supportingMember, supportedMember, SupportFace.ColumnWeb);
+        if (Skew(beam, support) > MaxSkew)
+        {
+            throw new ArgumentException($"Ligação {id}: a viga {beam.Id} chega inclinada, e as mesas dela não encontram as chapas de continuidade.");
+        }
+
+        if (bf > Dim(support, "d") - 2 * Dim(support, "tf"))
+        {
+            throw new ArgumentException($"Ligação {id}: a mesa da viga {beam.Id} é mais larga que o vão entre as mesas do pilar {support.Id}.");
+        }
+
+        var t = thickness ?? ContinuityPlates.First(x => x >= tf - 1e-9 || x == ContinuityPlates[^1]);
+        var (b, s) = (beam.Id, support.Id);
+        // 3 mm de abertura na raiz da solda de topo (na malha, a mesa e a chapa se ligam por ela).
+        var cut = Dim(support, "bf") / 2 + 0.003;
+        var shear = ConnectionDefaults.ShearPlate(model, id, node, supportingMember, supportedMember, SupportFace.ColumnWeb);
+        var bolts = shear.Bolts with { Diameter = bolt, Grade = grade };
+        var length = cut - at + 0.080;
+        var ops = new List<ConnectionOperation>
+        {
+            new CutOperation(1, b, cut),
+            PlateOperation.Rectangle(2, length, shear.Plate.Height, shear.Plate.Thickness, steel, new PartPlacement(b, at + length / 2, -tw / 2, 0, PartPlane.XZ)),
+            new BoltOperation(3, bolts, new PartPlacement(b, at + length - bolts.EndDistance, 0, 0, PartPlane.XZ), new[] { 2, -b }),
+            new WeldOperation(4, 2, s, true, shear.Weld),
+        };
+        // No topo do pilar, ele sobe até a face de cima da chapa, que fecha a ponta.
+        var extend = ConnectionTemplates.ColumnTop(model, node, support) ? h / 2 - tf / 2 + t / 2 : 0;
+        if (extend > 0)
+        {
+            ops.Add(new ExtendOperation(5, s, extend));
+        }
+
+        var first = ops.Count + 1;
+        ColumnStiffeners(model, node, support, ops, first, extend, h, tf, 0, steel);
+        ops = [.. ops.Select(o => o is StiffenerOperation x ? x with { Thickness = t } : o)];
+        foreach (var plate in ops.OfType<StiffenerOperation>().Select(x => x.Id).ToList())
+        {
+            ops.Add(new ContactOperation(ops.Count + 1, -b, plate, ContactKind.Welded) { Name = "Mesa da viga na chapa de continuidade: solda de topo de penetração total" });
+        }
+
+        return new GenericConnection(id, node, supportingMember, supportedMember, SupportFace.ColumnWeb, ops) { Template = nameof(WebContinuity) };
+    }
+
+    /// <summary>Série de espessuras das chapas de continuidade (m).</summary>
+    internal static readonly double[] ContinuityPlates = [0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025, 0.0315, 0.0375];
+
+    /// <summary>Degraus da rígida na alma do pilar: o parafuso por fora e a espessura das chapas, não mais finas que a mesa da viga, por dentro.</summary>
+    internal static IEnumerable<(double Thickness, double Diameter)> ContinuityRungs(Member beam)
+    {
+        var tf = ConnectionChecks.Dimension(beam, "tf") ?? 0;
+        return new[] { 0.020, 0.024 }.SelectMany(d => ContinuityPlates.Where(t => t >= tf - 1e-9).DefaultIfEmpty(ContinuityPlates[^1]).Select(t => (t, d)));
+    }
+
     /// <summary>Folga entre a ponta da viga e a peça do apoio nas ligações de assento e de tê (m).</summary>
     public const double Gap = 0.010;
 
@@ -421,7 +485,7 @@ public static class ClassicTemplates
 
     /// <summary>
     /// Os modelos prontos clássicos que servem na face, para a janela de Ligações oferecer (nomes de tela pela chave
-    /// <see cref="ClassicKind"/>). Só na mesa do pilar, menos o tê, que também vai na alma; a viga soldada só no pilar
+    /// <see cref="ClassicKind"/>). Só na mesa do pilar, menos o tê, que também vai na alma, e a rígida da alma; a viga soldada só no pilar
     /// contínuo.
     /// </summary>
     public static IReadOnlyList<ClassicOption> Options(StructuralModel model, int id, int node, int supportingMember, int supportedMember, SupportFace face)
@@ -443,6 +507,11 @@ public static class ClassicTemplates
         if (face is SupportFace.ColumnFlange or SupportFace.ColumnWeb)
         {
             Add(ClassicKind.Tee, false, false, () => Tee(model, id, node, supportingMember, supportedMember, face));
+        }
+
+        if (face == SupportFace.ColumnWeb)
+        {
+            Add(ClassicKind.WebContinuity, true, true, () => WebContinuity(model, id, node, supportingMember, supportedMember));
         }
 
         if (face != SupportFace.ColumnFlange)
@@ -1322,6 +1391,9 @@ public enum ClassicKind
 
     /// <summary>Joelho de pórtico com mísula e chapa de extremidade.</summary>
     HaunchedKnee,
+
+    /// <summary>Viga rígida na alma do pilar, pelas chapas de continuidade.</summary>
+    WebContinuity,
 }
 
 /// <summary>Um modelo pronto clássico para a ligação.</summary>
