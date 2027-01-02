@@ -1,1 +1,1 @@
-- Motor: laje em quadriláteros com malha acima de 1 m deixa a viga com a pendência MALHA_LAJE_GROSSA (momento no apoio 7% abaixo com 2 m) (#PR).
+- Motor: laje em quadriláteros com malha acima de 1 m deixa a viga com a pendência MALHA_LAJE_GROSSA (momento no apoio 7% abaixo com 2 m) (#1862).
