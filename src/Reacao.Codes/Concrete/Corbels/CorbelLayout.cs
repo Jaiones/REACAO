@@ -43,21 +43,25 @@ public sealed record CorbelLayout(double Diameter, int Count, int Layers, double
     /// shortcut: só o tirante em alças horizontais; a barra transversal soldada (7.3.3.7) aceita φ maior e a2 menor.
     /// </summary>
     /// <param name="a">Distância da carga à face do apoio, m.</param>
-    public static CorbelLayout? Of(CorbelResult result, double a, double b, double h, double d, double bearing, double cover)
+    /// <param name="anchor">Concreto e comprimento que o pilar tem para ancorar o tirante com gancho: vale o arranjo de menor aço que cabe nele, com até três alças a mais; se nenhum cabe, o de menor aço.</param>
+    public static CorbelLayout? Of(CorbelResult result, double a, double b, double h, double d, double bearing, double cover,
+        (ConcreteDesignParameters Concrete, double Room)? anchor = null)
     {
         const double stirrup = 0.0063;
         var side = Math.Min(b, h);
         var tie = (from phi in TieDiameters
                    where phi <= Math.Min(side / 8, 0.025) + 1e-9
                    from layers in new[] { 1, 2 }
-                   let loops = Math.Max(1, (int)Math.Ceiling(result.TieSteel / (2 * layers * Area(phi)) - 1e-9))
+                   from more in Enumerable.Range(0, anchor is null ? 1 : 4)
+                   let loops = Math.Max(1, (int)Math.Ceiling(result.TieSteel / (2 * layers * Area(phi)) - 1e-9)) + more
                    let gap = Math.Max(0.02, phi)
                    let perLayer = 2 * loops
                    let pitch = (b - 2 * (cover + stirrup) - phi) / (perLayer - 1)
                    where pitch >= phi + gap - 1e-9 && pitch <= Math.Min(15 * phi, d) + 1e-9
                    let depth = cover + stirrup + layers * phi + (layers - 1) * gap
                    where depth <= h / 5 + 1e-9
-                   orderby perLayer * layers * phi * phi, layers, phi
+                   let held = anchor is not { } at || Anchorage.Necessary(phi, at.Concrete, result.TieSteel, perLayer * layers * Area(phi), AnchorageEnd.Hook, goodBond: false) <= at.Room + 1e-9
+                   orderby held ? 0 : 1, held ? 0 : more, perLayer * layers * phi * phi, layers, phi
                    select new { phi, layers, count = perLayer * layers, pitch, own = h - (cover + stirrup + depth) / 2 }).FirstOrDefault();
         var zone = 2 * d / 3;
         var stitch = (from phi in StitchDiameters

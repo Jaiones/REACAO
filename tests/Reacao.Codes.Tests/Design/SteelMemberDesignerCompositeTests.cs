@@ -112,6 +112,49 @@ public class SteelMemberDesignerCompositeTests
     }
 
     /// <summary>
+    /// Solda contínua da platabanda de cima (200 x 12 mm sobre o W 460 x 52,0) e do U de capa: q = V·Q/I da resistência dos
+    /// materiais, metade em cada filete, contra 0,6·0,707·w·f_w/1,35 (NBR 8800:2024, Tabela 9). Com V pequeno fica a perna mínima
+    /// da Tabela 11 (5 mm para 10,8 mm de mesa); com V = 1500 kN a perna cresce.
+    /// </summary>
+    [Fact]
+    public void Solda_continua_leva_o_fluxo_de_cisalhamento_da_peca_presa()
+    {
+        var (catalog, w) = Find("W 460 x 52,0");
+        var i = (Reacao.Catalogs.Sections.ISection)w.Section;
+        var plated = Composite("W 460 x 52,0", CompositeArrangement.FlangePlates, CompositeConnection.Welded,
+            new CompositeData { PlateWidth = 200, PlateThickness = 12 }, new() { ["PlateWidth"] = 200, ["PlateThickness"] = 12 });
+        static SectionForces[] At(double v) => [new(0, 0, 0, v, 0, 0, 0), new(2, 0, 0, 0, 0, 2 * v, 0), new(4, 0, 0, -v, 0, 0, 0)];
+        static MemberCheck Seam(MemberCheckResult r) => r.Checks.Single(c => c.Id == "nbr8800.composta.soldacontinua");
+        var arm = (i.D + 0.012) / 2;
+        var q = 0.0024 * arm * w.Properties.Area / (w.Properties.Area + 0.0024);
+        double Half(double v) => v * q / plated.InertiaY / 2;
+        static double Fillet(double leg) => 0.6 * Math.Sqrt(0.5) * leg * 485e3 / 1.35;
+
+        var light = Check(plated, At(10));
+        Assert.Equal(Half(10) / Fillet(0.005), Seam(light).Utilization, 9);
+        Assert.Contains(light.Notes, n => n.Id == "COMPOSTA_SOLDA_CONTINUA" && n.Message.Contains("filete de 5 mm") && !PendingChecks.IsPending(n));
+
+        var leg = Math.Ceiling(Half(1500) / Fillet(0.001)) / 1000;
+        Assert.InRange(leg, 0.006, i.Tf - 0.0015);
+        var heavy = Seam(Check(plated, At(1500)));
+        Assert.Equal(leg, heavy.Trail.Symbols.Single(x => x.Name == "w").Value, 9);
+        Assert.Equal(Half(1500) / Fillet(leg), heavy.Utilization, 9);
+
+        var (_, u) = Find("U 254 x 22,8");
+        var capped = new CompositeSection(w, CompositeArrangement.CapChannel, CompositeConnection.Welded, new CompositeData(), u).ToCoreSection() with
+        {
+            Profile = new CatalogReference(catalog.Name, w.Designation) { Arrangement = "CapChannel", Connection = "Welded", Data = new Dictionary<string, double>(), Second = u.Designation },
+        };
+        double ai = w.Properties.Area, au = u.Properties.Area, y = i.D / 2 + u["tw"] * 1e-3 - u.Properties.CentroidX;
+        // Conferência do centro do U: a inércia da composta pelos eixos paralelos com o mesmo y é a da seção.
+        Assert.Equal(w.Properties.Ix + u.Properties.Iy + y * y * ai * au / (ai + au), capped.InertiaY, 1e-3 * capped.InertiaY);
+        Assert.Equal(100 * au * y * ai / (ai + au) / capped.InertiaY / 2, Seam(Check(capped, At(100))).Trail.Value, 6);
+
+        var boxed = Composite("W 460 x 52,0", CompositeArrangement.SidePlates, CompositeConnection.Welded, new CompositeData { PlateThickness = 10 }, new() { ["PlateThickness"] = 10 });
+        Assert.Equal(100 * i.Bf * i.Tf * (i.D - i.Tf) / 2 / boxed.InertiaY / 2, Seam(Check(boxed, At(100))).Trail.Value, 6);
+    }
+
+    /// <summary>
     /// I com U de capa (viga de rolamento; Fisher, AISC Design Guide 7, 2ª ed., 2004, viga com U sobre a mesa
     /// superior como I monossimétrico): em M_y, a mesa superior equivalente de espessura t_f + t_w,U conserva a área da
     /// mesa mais o U, como nas platabandas, e vale a Tabela D.1 (D.2.8). Em M_z resistem o I e o U no eixo forte dele,
@@ -196,7 +239,18 @@ public class SteelMemberDesignerCompositeTests
         var lambda0 = Math.Sqrt(apart.Area * 345e3 / battened);
         var chi = lambda0 <= 1.5 ? Math.Pow(0.658, lambda0 * lambda0) : 0.877 / (lambda0 * lambda0);
         Assert.Equal(100 / (chi * apart.Area * 345e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 6);
+
+        // Presilhas (EN 1993-1-1:2005, 6.4.1 e 6.4.3): V = V_Sd + π/L·N·(L/500)/(1 − N/N_e), T = V·a/(2·h_0) e T·h_0/2 em cada uma.
+        double Moment(double v) => (v + Math.PI * 100 / 500 / (1 - 100 / battened)) * a / 4;
+        Assert.Equal(Moment(0) / (345e3 * tb * hb * hb / 6 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.composta.presilhas").Utilization, 6);
+        // O filete só nos 50 mm de altura não serve: 6·M_p/h² passa da perna máxima (3 mm). A pendência diz.
         Assert.Contains(r.Notes, n => n.Id == "COMPOSTA_PRESILHAS_DIMENSIONAMENTO" && PendingChecks.IsPending(n));
+
+        // Com a cortante da análise somada, a presilha reprova.
+        var sheared = Check(apart, [new(0, -100, 5, 0, 0, 0, 0), new(4, -100, -5, 0, 0, 0, 0)]);
+        var batten = sheared.Checks.Single(c => c.Id == "nbr8800.composta.presilhas");
+        Assert.Equal(Moment(5) / (345e3 * tb * hb * hb / 6 / 1.10), batten.Utilization, 6);
+        Assert.False(batten.Ok);
 
         mm.Remove("BattenHeight");
         var noData = Composite("W 200 x 46,1", CompositeArrangement.DoubleBox, CompositeConnection.BattenPlates, new CompositeData { Separation = gap * 1e3, BattenSpacing = a * 1e3 }, mm);
@@ -238,6 +292,12 @@ public class SteelMemberDesignerCompositeTests
         var r = Check(apart, [new(0, -100, 0, 0, 0, 0, 0), new(4, -100, 0, 0, 0, 0, 0)]);
         Assert.Equal(100 / (chi * apart.Area * 345e3 / 1.10), r.Checks.Single(c => c.Id == "nbr8800.compressao").Utilization, 6);
         Assert.Contains(r.Checks, c => c.Id == "nbr8800.composta.espacamento");
+
+        // Presilha de 120 mm: o filete mínimo de 5 mm (Tabela 11, chapa de 8 mm) na altura dela leva T e M_p; sem pendência.
+        var (t, m) = (Math.PI * 100 / 500 / (1 - 100 / battened) * a / (2 * b), Math.PI * 100 / 500 / (1 - 100 / battened) * a / 4);
+        Assert.True(Math.Sqrt(Math.Pow(t / hb, 2) + Math.Pow(6 * m / (hb * hb), 2)) < 0.6 * Math.Sqrt(0.5) * 0.005 * 485e3 / 1.35);
+        Assert.Contains(r.Notes, n => n.Id == "COMPOSTA_PRESILHAS" && n.Message.Contains("filete de 5 mm"));
+        Assert.DoesNotContain(r.Notes, n => n.Id == "COMPOSTA_PRESILHAS_DIMENSIONAMENTO");
 
         // Flexão: dois U, cada um com metade do momento e a sua FLT.
         var one = new Reacao.Codes.Nbr.ISection(u.D, u.Bf, u.Tf, u.Tw, u.D - 2 * u.Tf - 2 * u.RootRadius, q.Area, q.Ix, q.Iy, q.J, q.Wx, q.Zx, Channel: true);
