@@ -156,4 +156,18 @@ public class CorbelTests
         Assert.Equal(0.8 * 1.2 * 100, dry.Horizontal, 9);
         Assert.Equal(Corbel.Gerber(100, 80, 0.10, 0.05, 0.20, 0.35, 0.30, 0.10, C30), dry);
     }
+
+    [Fact]
+    public void Torsion_loads_one_plane_of_struts_more()
+    {
+        // 100 kN com 3 kN·m: e = 3 cm. Consolo de 30 cm, planos a 24 cm: 1 + 2·3/24 = 1,25, e no contato 30/24 = 1,25.
+        var t = Corbel.Twisted(100, 20, 4, 3, 0.16, 0.30, 0.24, 9);
+        Assert.Equal((125, 0.03), (t.Fd, t.Eccentricity));
+        // Hd = 20 + 2·4·0,16/0,24. a' = √(0,16² + 0,03²), com a torção acidental ℓ/300 (El Debs, 2000, 3.3 e 4.6.3).
+        Assert.Equal(20 + 2 * 4 * 0.16 / 0.24, t.Hd, 9);
+        Assert.Equal(0.16279, t.A, 5);
+        // e = 12 cm: governa o plano, 1 + 2·12/24 = 2; o equilíbrio dos dois planos dá Fd no de um lado e zero no outro.
+        Assert.Equal(200, Corbel.Twisted(100, 20, 0, 12, 0.16, 0.30, 0.24, 9).Fd, 9);
+        Assert.Equal(100, Corbel.Twisted(100, 20, 0, 0, 0.16, 0.30, 0.24, 9).Fd, 9);
+    }
 }

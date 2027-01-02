@@ -3,6 +3,7 @@ using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Columns;
 using Reacao.Codes.Concrete.Detailing;
+using Reacao.Codes.Concrete.Slabs;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 using ColumnDetailing = Reacao.Codes.Concrete.Detailing.ColumnDetailing;
@@ -90,10 +91,10 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Retângulo que dá na fundação o mesmo tirante do pilar em L, T ou U, com a carga uniforme na seção: M(x) = N·[(a/2 − x)²/(2a) − S(x)/A],
-    /// S o momento estático da parte além de x, e ap = a − 8·Mmáx/N; no retângulo dá o próprio lado. ReachA e ReachB: o quanto a seção se afasta do centroide. Nulo nas outras seções.
+    /// S o momento estático da parte além de x, e ap = a − 8·Mmáx/N; no retângulo dá o próprio lado, e nos outros não passa do lado da caixa nem, na soma, do perímetro do polígono circunscrito (19.5.2.6). EndsA e EndsB: as pontas da seção a partir do centroide. Nulo nas outras seções.
     /// shortcut: a é a menor base que cobre o pilar, a favor da segurança nas maiores (até 4·x²/a no lado).
     /// </summary>
-    public static (double Ap, double Bp, double Area, double ReachA, double ReachB)? EqualColumn(Member m, double rotation)
+    public static (double Ap, double Bp, double Area, (double From, double To) EndsA, (double From, double To) EndsB)? EqualColumn(Member m, double rotation)
     {
         ArgumentNullException.ThrowIfNull(m);
         if (CoreOf(m) is not { } shape)
@@ -104,18 +105,22 @@ public sealed partial class ConcreteMemberDesigner
         var cells = shape.Parts.SelectMany(p => from i in Enumerable.Range(0, n) from j in Enumerable.Range(0, n)
             select (Y: p.Y0 + (i + 0.5) * (p.Y1 - p.Y0) / n, Z: p.Z0 + (j + 0.5) * (p.Z1 - p.Z0) / n, Area: (p.Y1 - p.Y0) * (p.Z1 - p.Z0) / n / n)).ToList();
         var corners = CompositeCorners(m)!;
-        (double Side, double Reach) Of(double ux, double uy)
+        (double Side, (double From, double To) Ends) Of(double ux, double uy)
         {
             double U(double y, double z) => (axes[1, 0] * ux + axes[1, 1] * uy) * y + (axes[2, 0] * ux + axes[2, 1] * uy) * z;
-            var reach = corners.Max(c => Math.Abs(U(c.Y, c.Z)));
+            (double From, double To) ends = (corners.Min(c => U(c.Y, c.Z)), corners.Max(c => U(c.Y, c.Z)));
+            var reach = Math.Max(-ends.From, ends.To);
             var at = cells.Select(c => (U: U(c.Y, c.Z), c.Area)).ToList();
             var a = 2 * reach;
-            return (a - 8 * Enumerable.Range(-50, 101).Select(k => k * reach / 50)
-                .Max(x => (a / 2 - x) * (a / 2 - x) / (2 * a) - at.Sum(c => Math.Max(c.U - x, 0) * c.Area) / shape.Area), reach);
+            return (Math.Min(ends.To - ends.From, a - 8 * Enumerable.Range(-50, 101).Select(k => k * reach / 50)
+                .Max(x => (a / 2 - x) * (a / 2 - x) / (2 * a) - at.Sum(c => Math.Max(c.U - x, 0) * c.Area) / shape.Area)), ends);
         }
 
-        var ((ap, ra), (bp, rb)) = (Of(cos, sin), Of(-sin, cos));
-        return (ap, bp, shape.Area, ra, rb);
+        var ((ap, ea), (bp, eb)) = (Of(cos, sin), Of(-sin, cos));
+        var hull = Punching.Hull([.. corners.Select(c => (c.Y, c.Z))]);
+        var around = hull.Select((p, i) => hull[(i + 1) % hull.Count] is var q ? Math.Sqrt((q.X - p.X) * (q.X - p.X) + (q.Y - p.Y) * (q.Y - p.Y)) : 0).Sum();
+        var k = Math.Min(1, around / (2 * (ap + bp)));
+        return (k * ap, k * bp, shape.Area, ea, eb);
     }
 
     /// <summary>Vão livre entre as mesas do pilar em U, m; zero nas outras seções.</summary>

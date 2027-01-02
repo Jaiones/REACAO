@@ -21,7 +21,7 @@ public sealed class PrecastCorbelAndSocketTests
 {
     private const double Span = 8, Load = 20;
 
-    private static ModelDocument Portal(bool socket = false, string lift = "1.5")
+    private static ModelDocument Portal(bool socket = false, string lift = "1.5", double lateral = 0)
     {
         var m = new StructuralModel();
         var c40 = Reacao.Catalogs.Materials.Concrete.FromFck(40).ToCoreMaterial(precast: true);
@@ -38,6 +38,8 @@ public sealed class PrecastCorbelAndSocketTests
         m.AddMember(new Member(3, n1, n2, beam, c40) { Criterion = new CriterionLink("Viga") });
         var g = new LoadCase("G");
         g.Add(new MemberUniformLoad(m.GetMember(3), LoadDirection.GlobalZ, -Load));
+        if (lateral != 0)
+            g.Add(new MemberUniformLoad(m.GetMember(3), LoadDirection.GlobalY, lateral));
         m.AddLoadCase(g);
         m.AddCombination(new LoadCombination("ELU", [(g, 1.4)]) { Kind = CombinationKind.UltimateNormal });
         m.AddCombination(new LoadCombination("QP", [(g, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
@@ -83,6 +85,27 @@ public sealed class PrecastCorbelAndSocketTests
         // O pilar recebe Fd a 32 cm do eixo.
         Assert.Equal(fd * 0.32, Math.Abs(forces.ForcesAt(1, "ELU", 4)! is var top ? Math.Max(Math.Abs(top.My), Math.Abs(top.Mz)) : 0), 0.5);
         Assert.Contains(check.Notes, x => x.Id == "CONSOLO_BARRAS");
+    }
+
+    [Fact]
+    public void Lateral_load_on_the_beam_twists_the_corbel()
+    {
+        var token = TestContext.Current.CancellationToken;
+        MemberCheckResult Beam(double lateral)
+        {
+            var (model, set) = Solve(ReleaseEdits.OnCorbels([3]).Apply(Portal(lateral: lateral)));
+            return new ConcreteMemberDesigner().Check(model, new ResultDesignForces(set), cancellationToken: token).Single(r => r.MemberId == 3);
+        }
+
+        double Of(MemberCheckResult r, string symbol) => r.Checks.Single(c => c.Id == "CONSOLO").Trail.Symbols.Single(s => s.Name == symbol).Value;
+        var (straight, pushed) = (Beam(0), Beam(Load / 2));
+        // Empurrão de metade da carga no eixo da viga de 60 cm: T = Hy·0,30 no apoio, e = 0,5·0,30 = 15 cm, no limite da largura de 30 cm.
+        Assert.Equal(0, Of(straight, "e"), 1e-9);
+        Assert.Equal(0.15, Of(pushed, "e"), 0.002);
+        // Planos a 30 − 2·(3 + 0,63 + 1) = 20,74 cm.
+        Assert.Equal(1 + 2 * Of(pushed, "e") / 0.2074, Of(pushed, "kT"), 1e-6);
+        Assert.Contains(pushed.Notes, n => n.Id == "CONSOLO_TORCAO");
+        Assert.DoesNotContain(straight.Notes, n => n.Id == "CONSOLO_TORCAO");
     }
 
     [Fact]
@@ -172,6 +195,18 @@ public sealed class PrecastCorbelAndSocketTests
         Assert.Equal(Math.Max(q * a * a / 2, foot * foot / (2 * q)), Math.Abs(Of(checks[1], "Md")), 0.02);
         var (steel, d) = (2 * Math.PI * 0.016 * 0.016 / 4, 0.40 - 0.03 - 0.0063 - 0.008);
         Assert.Equal(steel * 250_000 * (d - 0.4 * steel * 250_000 / (0.68 * 0.40 * 15_000 / 1.4)), Of(checks[1], "MR"), 0.05);
+
+        // O resto da peça solta: cortante, fissuração e alça aparecem na peça, com a pendência do concreto junto à alça.
+        {
+            var (model, set) = Solve(document);
+            var f = new ResultDesignForces(set);
+            foreach (var r in ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, f, cancellationToken: token), model, f, []))
+            {
+                foreach (var id in new[] { "PECA_SOLTA_CORTANTE", "PECA_SOLTA_FISSURACAO", "ALCA" })
+                    Assert.True(r.Checks.Single(c => c.Id == id).Ok);
+                Assert.Contains(r.Notes, x => x.Id == "PECA_SOLTA_PENDENTE");
+            }
+        }
 
         // Alça da viga perto do meio: o balanço de 3 m passa das 2 φ 8 de cima.
         var far = Loose(ReleaseEdits.OnCorbels([3]).Apply(Portal(socket: true, lift: "3")))[3];

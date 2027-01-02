@@ -26,6 +26,9 @@ public sealed class ResultDesignForces : IDesignForces
     // Por barra, na ordem das combinações: um dicionário só para todas parava as threads a cada vez que crescia.
     private System.Collections.Concurrent.ConcurrentDictionary<int, SectionForces[]?[]> _stations = new();
 
+    // Ordem em que as barras entraram na lembrança: no teto, saem as mais antigas (ver Stations).
+    private System.Collections.Concurrent.ConcurrentQueue<int> _order = new();
+
     // Redução da NBR 6120 (6.12): por trecho de pilar do cálculo, quanto sai da força normal de cada caso variável de uso.
     private readonly Dictionary<int, (string Case, double Cut)[]> _reduction;
 
@@ -57,7 +60,7 @@ public sealed class ResultDesignForces : IDesignForces
         if (LeverFrames.Of(Set).WithHeight(Set, foundation, height) is not { } levers)
             return null;
         var copy = (ResultDesignForces)MemberwiseClone();
-        (copy._levers, copy._stations, copy._stored) = (levers, new(), 0);
+        (copy._levers, copy._stations, copy._order, copy._stored) = (levers, new(), new(), 0);
         return copy;
     }
 
@@ -227,24 +230,48 @@ public sealed class ResultDesignForces : IDesignForces
     {
         if (!_states.TryGetValue(combination, out var state))
             return [];
-        var known = _stations.GetOrAdd(memberId, static (_, n) => new SectionForces[]?[n], _states.Count);
-        if (known[state.Index] is { } stations)
-            return stations;
-        // shortcut: passando do teto, esquece tudo e recomeça (as seções são refeitas se pedidas de novo). Com milhares de
-        // combinações (galpão com ponte rolante: ~0,9 MB por combinação) a lembrança crescia sem fim; trocar por LRU se a
-        // releitura pesar.
-        if (Interlocked.Increment(ref _stored) > MaxStored)
+        if (!_stations.TryGetValue(memberId, out var known))
         {
-            _stations = new();
-            Interlocked.Exchange(ref _stored, 1);
+            var fresh = new SectionForces[]?[_states.Count];
+            known = _stations.GetOrAdd(memberId, fresh);
+            if (ReferenceEquals(known, fresh))
+                _order.Enqueue(memberId);
         }
 
+        if (known[state.Index] is { } stations)
+            return stations;
+        // Com milhares de combinações (galpão com ponte rolante: ~0,9 MB por combinação) a lembrança crescia sem fim: no teto,
+        // saem as barras que entraram primeiro até sobrar 3/4. Esquecer tudo, como antes, refazia as seções da própria barra e
+        // das vizinhas no meio da verificação: a casa de 178 barras e 1.484 combinações levava 80 s (passeio, 02/01).
+        // shortcut: fila por ordem de entrada, não de uso; trocar por LRU se uma barra antiga voltar a ser muito pedida.
+        if (Interlocked.Increment(ref _stored) > Capacity)
+            Evict(memberId);
+
         return known[state.Index] = Sample(memberId, combination, state.Result);
+    }
+
+    private void Evict(int keep)
+    {
+        lock (_order)
+        {
+            for (var tries = _order.Count; tries > 0 && Volatile.Read(ref _stored) > Capacity * 3 / 4 && _order.TryDequeue(out var old); tries--)
+            {
+                if (old == keep)
+                    _order.Enqueue(old);
+                else if (_stations.TryRemove(old, out var gone))
+                    Interlocked.Add(ref _stored, -gone.Count(x => x is not null));
+            }
+        }
     }
 
     // Barra × combinação guardadas (~1,6 kB cada no galpão com ponte; ~400 MB no teto).
     internal const int MaxStored = 250_000;
     private int _stored;
+
+    /// <summary>Teto da lembrança (testes usam um pequeno).</summary>
+    internal int Capacity { get; init; } = MaxStored;
+
+    internal int Stored => Volatile.Read(ref _stored);
 
     private SectionForces[] Sample(int memberId, string combination, ResultState result)
     {

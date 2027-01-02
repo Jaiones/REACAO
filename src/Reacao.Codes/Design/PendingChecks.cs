@@ -55,7 +55,6 @@ public static class PendingChecks
         "INSTABILIDADE_LATERAL", // viga sem laje no modelo e larga de menos para o critério aproximado da 15.10
         "MALHA_LAJE_GROSSA", // viga sob laje de triângulos acima de 0,5 m ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, sem as posições de cima gravadas
-        "PILAR_COMPOSTO_CAIXA", // divisa ou associada sob pilar em L, T ou U: verificada com o retângulo em volta dele
         "TIRANTE_DE_CIMA", // sapata com pilar tracionado, sem as barras de cima gravadas
         "VIGA_ALAVANCA_TRACAO", // viga alavanca com tração embaixo e sem a seção gravada: não verificada
         "FUNDACOES_COTAS", // sapatas vizinhas em cotas diferentes a menos de 60° (NBR 6122, 7.7.4): depende do solo
