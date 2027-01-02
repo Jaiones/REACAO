@@ -22,7 +22,7 @@ public static partial class AssistantReports
         var notice = "Nenhuma fundação no modelo.";
         ResultSet? set = null;
         ResultDesignForces? forces = null;
-        if (!document.Foundations.IsEmpty)
+        if (!document.Foundations.IsEmpty || document.StripFootings.Any(f => f.Wall is not null))
         {
             set = Analyze(document);
             messages = Messages(set);
@@ -56,7 +56,19 @@ public static partial class AssistantReports
             ? document.Reinforcements.OrderBy(r => r.Member).Select(r => new ReinforcementInfo(r.Member, Bars(r.Bottom), Bars(r.Top), Bars(r.Longitudinal),
                 r.Stirrups is { } st ? $"ϕ {Mm(st.Diameter):0.#} c/ {Mm(st.Spacing):0} mm, {st.Legs} ramos" : null)).ToList()
             : [];
-        return new FoundationReport(source, rows, bars, messages, notice);
+        var strips = fundacao is not null ? [] : StripFootingChecks.Run(ModelBridge.ToModel(document), set).Select(c => new StripFootingInfo(c.Footing.Id, c.Footing.Wall, Mm(c.Footing.B), Mm(c.Footing.H),
+            Math.Round(c.Footing.Length, 3), c.Footing.SoilPressure, c.Footing.Wall is null ? [c.Footing.Dead, c.Footing.Live] : null, Spaced(c.Footing.Main), Spaced(c.Footing.Distribution),
+            [.. c.Result.Checks.Select(k => new FoundationCheckInfo(k.Title, k.Combination, double.IsFinite(k.Utilization) ? Math.Round(k.Utilization, 3) : null, k.Ok, null))],
+            [.. c.Result.Notes.Select(n => n.Message)], Situation(c.Result))
+        {
+            ParedeNaBorda = c.Footing.Edge == StripEdge.None ? null : true,
+            Travessas = c.Footing.Tie is { } tie ? $"{Mm(tie.Width)} x {Mm(tie.Height)} mm a cada {tie.Spacing:0.##} m, {tie.Span:0.##} m até a fundação interna" : null,
+        }).ToList();
+        if (document.Foundations.IsEmpty && strips.Count > 0)
+            notice = "Só sapatas corridas sob parede, verificadas pela NBR 6118 (o solo em serviço).";
+        return new FoundationReport(source, rows, bars, messages, notice) { SapatasCorridas = strips.Count > 0 ? strips : null };
+
+        static string? Spaced(StripBars? b) => b is null ? null : $"ϕ {Mm(b.Diameter):0.#} c/ {Mm(b.Spacing):0} mm";
 
         static double Mm(double m) => Math.Round(m * 1000, 3);
         static string? Bars(BarSet? b) => b is null ? null : $"{b.Count} ϕ {Mm(b.Diameter):0.#}";
@@ -95,4 +107,20 @@ public sealed record ReinforcementInfo(int Barra, string? Inferior, string? Supe
 
 /// <summary>As fundações e as armaduras editadas do modelo.</summary>
 public sealed record FoundationReport(string Arquivo, IReadOnlyList<FoundationInfo> Fundacoes, IReadOnlyList<ReinforcementInfo> Armaduras,
-    IReadOnlyList<MessageInfo> Mensagens, string Aviso);
+    IReadOnlyList<MessageInfo> Mensagens, string Aviso)
+{
+    public IReadOnlyList<StripFootingInfo>? SapatasCorridas { get; init; }
+}
+
+/// <summary>
+/// Sapata corrida sob parede (formato 69): largura e altura em mm, comprimento em m, solo admissível em kPa, carga digitada [G, Q] em kN/m
+/// (nula sob parede do modelo, onde valem as reações) e a verificação.
+/// </summary>
+public sealed record StripFootingInfo(int Sapata, int? Parede, double Largura, double Altura, double Comprimento, double SoloAdmissivel, IReadOnlyList<double>? Carga,
+    string? Principal, string? Distribuicao, IReadOnlyList<FoundationCheckInfo> Verificacoes, IReadOnlyList<string> Notas, string? Situacao)
+{
+    /// <summary>Parede de divisa, rente à borda da sapata.</summary>
+    public bool? ParedeNaBorda { get; init; }
+
+    public string? Travessas { get; init; }
+}

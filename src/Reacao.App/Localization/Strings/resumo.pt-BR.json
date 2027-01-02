@@ -17,5 +17,7 @@
   "summary.col.status": "Situação",
   "summary.col.element": "Elemento",
   "summary.col.governing": "Verificação que governa",
-  "summary.message": "{0} elementos: {1} não atendem e {2} com pendência ou sem verificação; {3} pendências fora dos elementos."
+  "summary.message": "{0} elementos: {1} não atendem e {2} com pendência ou sem verificação; {3} pendências fora dos elementos.",
+  "summary.message.rows": "{0} linha(s) de lajes, fundações ou estabilidade em vermelho ou laranja no memorial também estão na lista.",
+  "summary.col.why": "Motivo e o que fazer"
 }

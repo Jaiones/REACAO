@@ -289,6 +289,28 @@ public sealed partial class ConcreteMemberDesigner
             && ((o.Start.Id == top.Id && o.End.Z > top.Z + 1e-6) || (o.End.Id == top.Id && o.Start.Z > top.Z + 1e-6))).MinBy(o => o.Id);
     }
 
+    // Barra do último lance sob vigas, de start ao topo (foot) e à perna que dobra para inward.
+    private static IReadOnlyList<Vector3> LastStoreyBar(ColumnTop ta, Vector3 start, Vector3 foot, Vector3 inward, Vector3 ex, double cover, double phi)
+    {
+        // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
+        var legLength = ta.Bend / 2 + phi / 2 + ta.Leg;
+        // Barra fora da largura das vigas: desvia a 1:6 até entrar nela antes da face de baixo; longe demais
+        // (mais que a dobra de mudança de seção), sobe reta no pilar ao lado da viga ou, se ele acaba embaixo dela, para ali.
+        var shift = ta.Shift(foot);
+        if (shift.Length > MaxColumnBarOffset)
+        {
+            var low = foot + ex * (ta.FarRise is { } rise ? rise - (inward.X + 1e-3 * inward.Y < 0 ? phi : 0) : ta.Lower - cover - phi / 2 - ta.Bend / 2);
+            return [start, low, low + inward * legLength];
+        }
+
+        // A perna fica dentro da largura da viga: se para dentro ela sairia, vai ao longo da viga.
+        var along = ta.LegAlong(foot + shift, inward, legLength);
+        var bendAt = foot + shift + ex * (ta.Rise - (along.X + 1e-3 * along.Y < 0 ? phi : 0));
+        return shift.Length < 1e-6
+            ? [start, bendAt, bendAt + along * legLength]
+            : [start, foot + ex * (ta.Lower - 6 * shift.Length), foot + shift + ex * ta.Lower, bendAt, bendAt + along * legLength];
+    }
+
     // Componente horizontal (a planta).
     private static Vector3 Flat(Vector3 v) => new(v.X, v.Y, 0);
 
@@ -445,28 +467,8 @@ public sealed partial class ConcreteMemberDesigner
             if (detail.Lap <= 0 && topAnchor is { } ta)
             {
                 // Pernas de faces opostas vêm uma contra a outra na mesma linha: as que apontam para −X ficam um φ abaixo.
-                var inward = Flat(Inward(foot)).Normalized();
                 pinTop = ta.Bend;
-                var legLength = ta.Bend / 2 + phi / 2 + ta.Leg;
-                var leg = inward * legLength;
-                // Barra fora da largura das vigas: desvia a 1:6 até entrar nela antes da face de baixo; longe demais
-                // (mais que a dobra de mudança de seção), sobe reta no pilar ao lado da viga ou, se ele acaba embaixo dela, para ali.
-                var shift = ta.Shift(foot);
-                if (shift.Length > MaxColumnBarOffset)
-                {
-                    var low = foot + ex * (ta.FarRise is { } rise ? rise - (inward.X + 1e-3 * inward.Y < 0 ? phi : 0) : ta.Lower - c - phi / 2 - ta.Bend / 2);
-                    points = [At(bottom, p.Y, p.Z), low, low + leg];
-                }
-                else
-                {
-                    // A perna fica dentro da largura da viga: se para dentro ela sairia, vai ao longo da viga.
-                    var along = ta.LegAlong(foot + shift, inward, legLength);
-                    leg = along * legLength;
-                    var bendAt = foot + shift + ex * (ta.Rise - (along.X + 1e-3 * along.Y < 0 ? phi : 0));
-                    points = shift.Length < 1e-6
-                        ? [At(bottom, p.Y, p.Z), bendAt, bendAt + leg]
-                        : [At(bottom, p.Y, p.Z), foot + ex * (ta.Lower - 6 * shift.Length), foot + shift + ex * ta.Lower, bendAt, bendAt + leg];
-                }
+                points = LastStoreyBar(ta, At(bottom, p.Y, p.Z), foot, Flat(Inward(foot)).Normalized(), ex, c, phi);
             }
             else if (detail.Lap <= 0)
                 points = [At(bottom, p.Y, p.Z), foot];
@@ -1585,14 +1587,14 @@ public sealed partial class ConcreteMemberDesigner
         {
             // "superior a" e "superior b" (estaca tracionada) são as de baixo espelhadas no topo do bloco.
             // Na sapata, as do pilar tracionado ou da base que descola.
-            var top = (piles.Count > 0 || f.Kind is FoundationKind.Footing or FoundationKind.EdgeFooting) && (Is(bar, CapBars.TopA) || Is(bar, CapBars.TopB));
+            var top = (piles.Count > 0 || f.Kind != FoundationKind.PileCap) && (Is(bar, CapBars.TopA) || Is(bar, CapBars.TopB));
             var alongA = Is(bar, "a") || Is(bar, "tirante") || (top && Is(bar, CapBars.TopA));
             if (!alongA && !top && !Is(bar, "b"))
                 continue;
             var (dir, across, length) = alongA ? (ua, ub, f.A) : (ub, ua, f.B);
             var phi = bar.Diameter;
             var inset = rings is not null ? wrap : top && inLine != ' ' ? wrap + sideLoop : 0;
-            var z = top ? f.H - c - wrap - (inLine != ' ' ? sideLoop : 0) - (alongA ? 0 : phiTopA) - phi / 2
+            var z = top ? f.H - c - wrap - (inLine != ' ' ? sideLoop : 0) - (alongA ? 0 : phiTopA) - (f.Kind == FoundationKind.CombinedFooting ? phiTop : 0) - phi / 2
                 : c + wrap + sideRise + (alongA ? 0 : phiA + liftA) + phi / 2;
             // Na piramidal o gancho fica na borda, onde a altura é h0: sem lugar para os 8φ do ângulo reto, sai semicircular.
             var room = top ? z - c - wrap : (f.IsSloped ? f.EdgeHeight!.Value : f.H) - c - wrap - (ties is null ? 0 : phiTop) - z;

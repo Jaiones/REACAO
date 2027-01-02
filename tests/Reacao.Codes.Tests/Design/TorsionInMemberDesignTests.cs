@@ -80,6 +80,28 @@ public class TorsionInMemberDesignTests
         Assert.Contains(r.Notes, n => n.Id == "TORCAO_EMPENAMENTO_LIMITE");
     }
 
+    /// <summary>
+    /// U laminado com torção: o empenamento entra pelo mesmo limite do bimomento, com W_n da ponta da mesa pela linha média
+    /// (Seaburg e Carter, AISC Design Guide 9, apêndice C). À mão, com b = b_f − t_w/2 e h = d − t_f: e = 3·b²·t_f/(6·b·t_f + h·t_w)
+    /// e W_n = h·(b − e)/2.
+    /// </summary>
+    [Fact]
+    public void Perfil_U_com_torcao_soma_o_empenamento()
+    {
+        var upn = ProfileCatalogs.All.SelectMany(c => c.Profiles).First(x => x.Shape == ProfileShape.TaperedFlangeChannel && x.Properties.Cw is > 0);
+        var r = Steel(upn, SteelGrades.MR250.ToCoreMaterial(), new SteelMemberDesigner(), new(0, 0, 0, 0, 0.05, 0.5, 0), new(3, 0, 0, 0, 0.05, 0, 0));
+
+        var u = (Reacao.Catalogs.Sections.TaperedChannelSection)upn.Section;
+        var q = upn.Properties;
+        var (b, h, cw) = (u.Bf - u.Tw / 2, u.D - u.Tf, q.Cw!.Value);
+        var e = 3 * b * b * u.Tf / (6 * b * u.Tf + h * u.Tw);
+        var sw = 0.05 * (h * (b - e) / 2) / (Math.Sqrt(Mr250.G * q.J / (Mr250.E * cw)) * cw);
+        Assert.True(b > 2 * e);
+        Assert.Equal(Nbr8800Torsion.Stresses(0.5 / q.Wx + sw, 0.05 * Math.Max(u.Tf, u.Tw) / q.J, Mr250).Value, r.Checks.Single(c => c.Id == "nbr8800.torcao").Utilization, 9);
+        Assert.Contains(r.Notes, n => n.Id == "TORCAO_EMPENAMENTO_LIMITE");
+        Assert.DoesNotContain(r.Notes, n => n.Id == PendingChecks.TorsionWarpingUnchecked);
+    }
+
     [Fact]
     public void Ruido_de_torcao_nao_cria_verificacao()
     {

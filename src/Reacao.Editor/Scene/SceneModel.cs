@@ -647,6 +647,20 @@ public sealed class SceneModel
     internal static IReadOnlyList<SceneSolidFace> FoundationFacesOf(ModelDocument document)
     {
         var list = new List<SceneSolidFace>();
+        // Sapata corrida sob parede do modelo: caixa ao longo da base dela, com número negativo para o clique não a tomar por fundação de pilar.
+        foreach (var s in document.StripFootings)
+        {
+            if (s.Wall is not { } id || !document.Plates.TryGetValue(id, out var wall))
+                continue;
+            var (from, to) = StripFooting.BaseOf(wall);
+            if (!((to - from).Length > 1e-3))
+                continue;
+            var side = new Vec3(-(to.Y - from.Y), to.X - from.X, 0) * (s.B / 2 / (to - from).Length);
+            var shift = side * (-2 * s.Offset / s.B); // com a parede na borda, a sapata vai para dentro
+            var (p, q) = (new Vec3(from.X, from.Y, from.Z) + shift, new Vec3(to.X, to.Y, to.Z) + shift);
+            Prism(list, -s.Id, [p - side, q - side, q + side, p + side], s.H);
+        }
+
         foreach (var f in document.Foundations)
         {
             if (f.Columns.Count == 0 || !document.Nodes.TryGetValue(f.Columns[0].Node, out var n) || !(f.A > 0 && f.B > 0 && f.H > 0))

@@ -109,6 +109,9 @@ public sealed record ModelDocument
     /// <summary>Estacas em grupo (formato 44, ADR 0268).</summary>
     public ImmutableList<PileGroup> PileGroups { get; init; } = ImmutableList<PileGroup>.Empty;
 
+    /// <summary>Sapatas corridas sob parede (formato 69, ADR 0293).</summary>
+    public ImmutableList<StripFooting> StripFootings { get; init; } = ImmutableList<StripFooting>.Empty;
+
     /// <summary>Armaduras editadas das barras de concreto (formato 26, ADR 0250).</summary>
     public ImmutableList<MemberReinforcement> Reinforcements { get; init; } = ImmutableList<MemberReinforcement>.Empty;
 
