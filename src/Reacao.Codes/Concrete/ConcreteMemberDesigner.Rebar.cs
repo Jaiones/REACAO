@@ -728,7 +728,7 @@ public sealed partial class ConcreteMemberDesigner
                 Vector3[] Shape(double up, double back) => pin.AtStart
                     ? [At(leg, y0, z + up), At(loop + back, y0, z + up), At(loop + back, y1, z + up), At(leg, y1, z + up)]
                     : [At(leg, y0, z + up), At(loop - back, y0, z + up), At(loop - back, y1, z + up), At(leg, y1, z + up)];
-                var (up, back) = (from u in Enumerable.Range(0, 21) from k in Enumerable.Range(0, 3) select (Up: u * 0.0025, Back: k * 0.005))
+                var (up, back) = (from u in Enumerable.Range(0, (int)Math.Round(pin.Climb / 0.0025) + 1) from k in Enumerable.Range(0, 3) select (Up: u * 0.0025, Back: k * 0.005))
                     .MinBy(x => Math.Round(taken.Overlap(phi, Shape(x.Up, x.Back)), 4) + 1e-4 * (x.Up + x.Back) + (x.Up > 0.02 + 1e-9 ? 0.01 : 0));
                 z += up;
                 list.Add(new RebarPlacement($"N{detail.Result.Bars.Count + 3}", RebarKind.Longitudinal, phi, Shape(0, back), 0, 0, BeamDetailing.MandrelDiameter(phi)));

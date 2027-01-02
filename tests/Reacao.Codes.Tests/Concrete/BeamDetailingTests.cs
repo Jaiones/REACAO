@@ -50,15 +50,16 @@ public class BeamDetailingTests
         // Pilar de 20 cm com inserção na face (nó na face de fora): só 16 cm de trecho reto, abaixo do mínimo
         // 0,3·ℓb = 20 cm das φ20 (9.4.2.5): elas não contam, e a força vai toda para grampos. Ela é a maior entre (a_ℓ/d)·Vd = 60 kN
         // (18.3.2.4-b) e a da flexão na face de dentro (18.3.2.4-a), com o diagrama decalado: em x = 0,20 + 0,455 m, a corda da
-        // parábola dá M = 34,9 kN·m, ou 34,9/(0,9·0,455·43,48) = 1,96 cm². Três φ8 (3,02 cm², 0,7·ℓb = 18,7 cm) mobilizam
-        // 3,02·0,146/0,187 = 2,36 cm²; dois φ10, 1,95 cm², não chegam.
+        // parábola dá M = 34,9 kN·m, ou 34,9/(0,9·0,455·43,48) = 1,96 cm². Três φ12,5 (7,36 cm², 0,7·ℓb = 29,2 cm) mobilizam
+        // 7,36·0,1438/0,292 = 3,63 cm². Ficam acima das barras de baixo, a 0,4 + 3,25·i cm do centro delas, e o desenho ainda pode subir
+        // cada um 5 cm: 8,6, 16,9 e 25,1 cm a menos nos 41,0 cm de z, ou 0,588 da força (equilíbrio de momentos), 2,13 cm².
         var thin = BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope(), new AdoptedBars(2, 0.020), null, new(0.005, 0.15),
             new ConcreteDesignParameters(30), new EndSupport(0, 0.20), new EndSupport(0, 0.20));
         var tight = thin.Checks.Single(c => c.Id == "ANCORAGEM_APOIO");
         Assert.Equal(0.16, tight.Provided, 9);
         Assert.True(tight.Ok);
-        Assert.Equal(1.96 / 2.36, tight.Required / tight.Provided, 2);
-        Assert.Equal([(true, 3, 0.008), (false, 3, 0.008)], thin.Hairpins.Select(p => (p.AtStart, p.Count, p.Diameter)));
+        Assert.Equal(1.96 / 2.13, tight.Required / tight.Provided, 2);
+        Assert.Equal([(true, 3, 0.0125), (false, 3, 0.0125)], thin.Hairpins.Select(p => (p.AtStart, p.Count, p.Diameter)));
         Assert.Empty(r.Hairpins);
         Assert.Equal(0.04, thin.Bars.First(b => b.Bottom).Start, 9);
     }
@@ -122,8 +123,8 @@ public class BeamDetailingTests
         // Pilar de 20 cm e 4 φ 8, duas no apoio: ancoram 1,01·0,166/0,187 = 0,89 cm² (0,7·ℓb = 0,187 m). Com V = 30 kN a biela
         // pede 30/43,48 = 0,69 cm² (18.3.2.4-b) e nada falta; com 60 kN, 1,38 cm², as quatro barras vão ao apoio (1,78 cm²), sem
         // grampo, como no detalhamento usual (Carvalho e Figueiredo Filho, Cálculo e detalhamento de estruturas usuais de concreto
-        // armado, p. 237); com 110 kN, 2,53 cm², nem as quatro bastam: dois grampos por apoio; com 330 kN (a_ℓ = 0,66·d), 5,01 cm²,
-        // três não chegam (0,89 + 3,93 com φ 12,5), e as outras duas vão ao apoio com eles (só uma deixaria outra
+        // armado, p. 237); com 110 kN, 2,53 cm², nem as quatro bastam: dois grampos por apoio; com 290 kN, 4,6 cm²,
+        // três não chegam, porque têm menos braço que as barras de baixo, e as outras duas vão ao apoio com eles (só uma deixaria outra
         // sozinha para cortar, fora do canto do estribo); com 600 kN, nada resolve.
         BeamDetailingResult Run(double v) => BeamDetailing.Detail(L, 0.20, 0.50, 0.03, Envelope().Select(p => p with { MPositive = p.MPositive * 0.4, V = v }).ToList(),
             new AdoptedBars(4, 0.008), null, new(0.005, 0.10), new ConcreteDesignParameters(30), new EndSupport(0.10, 0.10), new EndSupport(0.10, 0.10));
@@ -132,7 +133,7 @@ public class BeamDetailingTests
         Assert.Equal((2, 0, true), At(30));
         Assert.Equal((4, 0, true), At(60));
         Assert.Equal((2, 2, true), At(110));
-        Assert.Equal((4, 3, true), At(330));
+        Assert.Equal((4, 3, true), At(290));
         Assert.False(At(600).Ok);
     }
 
@@ -1053,6 +1054,13 @@ public class ConcreteBeamDetailTests
             Assert.All(p.Points, q => Assert.True(Math.Abs(q.Y) + p.Diameter / 2 <= 0.10 - 0.03 + 1e-9));
         });
         Assert.Contains(pins, p => p.Points[1].X < 0 && p.Points[0].X > 0.10);
+
+        // Na elevação da tela o grampo sai como barra em U, e não como uma lateral reta; o furo da alma, no lugar dele.
+        m.ReplaceMember(m.GetMember(1).WithWebOpenings([new(2, 0.05, 0.30, 0.10, Reacao.Core.Model.WebOpeningShape.Rectangle)]));
+        var run = ConcreteMemberDesigner.RunOf(m, 1, forces)!;
+        Assert.Equal(pins.Count, run.Bars.Where(b => b.Loop).Sum(b => b.Bar.Quantity));
+        Assert.All(run.Bars.Where(b => b.Loop), b => Assert.True(b.Side));
+        Assert.Equal([(1.85, 2.15, 0.25, 0.35, false)], run.Spans[0].Openings.Select(o => (Math.Round(o.From, 9), Math.Round(o.To, 9), Math.Round(o.Low, 9), Math.Round(o.High, 9), o.Round)));
     }
 
     [Theory]
@@ -1910,7 +1918,7 @@ public class ConcreteBeamDetailTests
     }
 
     [Theory]
-    [InlineData(4, 0.40, 2, 0.0063)] // Grampos de ancoragem e estribos de dentro na mesma viga.
+    [InlineData(4, 0.40, 2, 0.008)] // Grampos de ancoragem e estribos de dentro na mesma viga.
     public void One_mark_stands_for_one_kind_of_bar_and_one_diameter(int legs, double width, int beam, double renamed)
     {
         // A lista de ferros não pode ter a mesma marca com duas bitolas.

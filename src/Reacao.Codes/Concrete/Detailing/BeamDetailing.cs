@@ -81,9 +81,10 @@ public sealed record BeamDetailingResult(double Shift, IReadOnlyList<DetailedBar
 
 /// <summary>
 /// Grampos em U deitados num pilar de extremidade, para a força que as barras de baixo não ancoram nele (18.3.2.4): os ramos
-/// entram no vão até <paramref name="Reach"/> (m, desde o nó).
+/// entram no vão até <paramref name="Reach"/> (m, desde o nó). <paramref name="Climb"/>: quanto cada um ainda pode subir no desenho para
+/// desviar de outras barras (m), já descontado do braço dele.
 /// </summary>
-public sealed record Hairpin(bool AtStart, int Count, double Diameter, double Reach);
+public sealed record Hairpin(bool AtStart, int Count, double Diameter, double Reach, double Climb);
 
 /// <summary>Ancoragem reta com gancho das barras de baixo num apoio extremo, m: a pedida e a que cabe.</summary>
 public sealed record EndAnchorage(bool AtStart, double Needed, double Room);
@@ -92,8 +93,9 @@ public sealed record EndAnchorage(bool AtStart, double Needed, double Room);
 /// <paramref name="PastTop"/> e <paramref name="PastBottom"/>: quanto as barras de cima e de baixo podem seguir retas depois do nó, dentro
 /// da viga alinhada de outra seção (0 = não há, ou elas não cabem na gaiola dela). <paramref name="Beside"/>: concreto do apoio além da
 /// lateral da viga, do lado menor, que se soma ao cobrimento do gancho (9.4.2.5). <paramref name="Unknown"/>: a viga descarrega neste nó
-/// em outra peça de concreto, mas as barras de baixo não têm onde ancorar nela (largura zero): a ancoragem fica pendente.</summary>
-public readonly record struct EndSupport(double Outer, double Inner, bool Beam = false, double PastTop = 0, double PastBottom = 0, double Beside = double.PositiveInfinity, bool Unknown = false)
+/// em outra peça de concreto, mas as barras de baixo não têm onde ancorar nela (largura zero): a ancoragem fica pendente.
+/// <paramref name="Ahead"/> e <paramref name="Others"/>: vigas que também acabam no nó, as que põem os grampos antes desta e todas.</summary>
+public readonly record struct EndSupport(double Outer, double Inner, bool Beam = false, double PastTop = 0, double PastBottom = 0, double Beside = double.PositiveInfinity, bool Unknown = false, int Ahead = 0, int Others = 0)
 {
     /// <summary>Largura do apoio na direção da viga.</summary>
     public double Width => Outer + Inner;
@@ -185,19 +187,27 @@ public static class BeamDetailing
         double Past((BeamEnvelopePoint At, EndSupport Support) e, int n) => Anchorage.Necessary(bottom.Diameter, concrete, Tie(e), n * bottom.Area / bottom.Count, AnchorageEnd.Straight);
         bool Passes((BeamEnvelopePoint At, EndSupport Support) e, int n) => e.Support is { Width: > 0, PastBottom: > 0 } && Pins(e, n, 0) is null
             && n * bottom.Area / bottom.Count >= Tie(e) - 1e-12 && e.Support.Inner + e.Support.PastBottom >= Past(e, n) - 1e-9;
-        (int Count, double Phi, double Held)? Pins((BeamEnvelopePoint At, EndSupport Support) e, int n, double spare)
+        // O grampo fica acima das barras de baixo e tem menos braço que elas: conta a força dele vezes (z − subida)/z, com a subida até o
+        // centro de cada um (os das vigas do mesmo nó entram alternados) e a que o desenho ainda pode dar para desviar das outras barras.
+        var lastLayer = LayerPitch(bottom.Diameter, aggregate) * ((bottom.Count - 1) / PerLayer(bottom.Diameter, b, cover, stirrups.Diameter, aggregate))
+            - (h - crossBottom - d - cover - stirrups.Diameter - bottom.Diameter / 2);
+        double Lever(EndSupport support, int k, double phi, double climb) => Enumerable.Range(0, k).Average(i => Math.Max(0, 1 - (lastLayer + (bottom.Diameter - phi) / 2
+            + (Math.Max(Math.Max(0.02, 0.5 * aggregate), Math.Max(phi, bottom.Diameter)) + phi) * (1 + support.Ahead + i * (1 + support.Others)) + (i + 1) * climb) / z));
+        (int Count, double Phi, double Held, double Climb)? Pins((BeamEnvelopePoint At, EndSupport Support) e, int n, double spare)
         {
-            double Sum(int k, double phi, double room) => Held(n * bottom.Area / bottom.Count, bottom.Diameter, room, Alpha(e.Support, n))
-                + (k == 0 ? 0 : Held(2 * k * Math.PI * phi * phi / 4, phi, room - Math.Max(bottom.Diameter, top?.Diameter ?? 0.008) + (bottom.Diameter - phi) / 2));
+            double Sum(int k, double phi, double room, double climb = 0) => Held(n * bottom.Area / bottom.Count, bottom.Diameter, room, Alpha(e.Support, n))
+                + (k == 0 ? 0 : Lever(e.Support, k, phi, climb) * Held(2 * k * Math.PI * phi * phi / 4, phi, room - Math.Max(bottom.Diameter, top?.Diameter ?? 0.008) + (bottom.Diameter - phi) / 2));
             var room = Room(e.Support);
             if (e.Support.Width <= 0 || Sum(0, 0, room - spare) >= Tie(e) - 1e-12)
-                return (0, 0, Sum(0, 0, room));
+                return (0, 0, Sum(0, 0, room), 0);
+            // Com o mesmo número de grampos, antes o que aguenta os 5 cm que o desenho pode subir do que o que só aguenta 2 cm.
             return (from k in Enumerable.Range(1, 3)
+                from climb in new[] { 0.05, 0.02 }
                 from phi in new[] { 0.0063, 0.008, 0.010, 0.0125 }
                 where b - 2 * (cover + stirrups.Diameter) >= MandrelDiameter(phi) + 2 * phi - 1e-9
                     && k * (phi + Math.Max(0.02, Math.Max(phi, bottom.Diameter))) <= h / 3
-                where Sum(k, phi, room - spare) >= Tie(e) - 1e-12
-                select ((int, double, double)?)(k, phi, Sum(k, phi, room))).FirstOrDefault();
+                where Sum(k, phi, room - spare, climb) >= Tie(e) - 1e-12
+                select ((int, double, double, double)?)(k, phi, Sum(k, phi, room, climb), climb)).FirstOrDefault();
         }
 
         // Primeiro mais barras do vão até o apoio, com gancho, se assim nenhum grampo é preciso; senão, os grampos com as que já
@@ -313,7 +323,7 @@ public static class BeamDetailing
                 return (Need: need, Room: room);
             }
 
-            hairpins.Add(new Hairpin(i == 0, pin.Count, pin.Phi, Math.Min(e.Support.Inner + 2 * Anchorage.Basic(pin.Phi, concrete), length)));
+            hairpins.Add(new Hairpin(i == 0, pin.Count, pin.Phi, Math.Min(e.Support.Inner + 2 * Anchorage.Basic(pin.Phi, concrete), length), pin.Climb));
             return (Need: room * Tie(e) / pin.Held, Room: room);
         }).ToList();
         var (anchorage, straight) = anchored.Where(a => !double.IsNaN(a.Room)).OrderByDescending(a => a.Need - a.Room).DefaultIfEmpty(anchored.MaxBy(a => a.Need)).First();
