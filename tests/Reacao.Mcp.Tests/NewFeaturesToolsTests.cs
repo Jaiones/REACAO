@@ -246,9 +246,11 @@ public sealed class FixesTests
              {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"}]
             """);
         var beams = s.Document.Members.Values.Where(m => m.Section.Name == "W 150 x 13,0").Select(m => m.Id).Order().ToList();
+        var foot = s.Document.Members.Values.Where(m => m.Section.Name == "W 310 x 32,7").Select(m => m.Start.Z < m.End.Z ? m.Start : m.End).MinBy(n => n.X)!.Id;
         Approve(s, $$"""
             [{"tipo":"acrescentar_carga_barra","caso":"Q","barras":[{{string.Join(",", beams)}}],"valor":-30},
-             {"tipo":"gerar_combinacoes"}]
+             {"tipo":"gerar_combinacoes"},
+             {"tipo":"fundacao","elemento":"sapata","pilares":[{"no":{{foot}},"ap":0.3,"bp":0.2}],"a":0.5,"b":0.5,"altura":0.3,"fck":25,"solo":50}]
             """);
         var path = Save(s);
         try
@@ -262,6 +264,11 @@ public sealed class FixesTests
             Assert.Contains("reacao_analisar_proposta", r.Aviso);
             // A proposta entra pelo mesmo caminho do cartão, uma operação por grupo.
             Assert.Equal(r.Grupos.Count(g => g.Proposta is not null), ProposalTools.Read(r.Proposta!).Length);
+            // A sapata pequena demais vem como fundação, com a busca da janela de Fundações para os nós dela.
+            var footing = Assert.Single(r.Grupos, g => g.Elemento == "fundação");
+            Assert.Equal("sapata isolada", footing.Secao);
+            Assert.Contains($"\"tipo\":\"dimensionar_sapatas\",\"solo\":50,\"fck\":25,\"nos\":[{foot}]", footing.Proposta);
+            Assert.Equal(0, r.GruposFora);
         }
         finally
         {

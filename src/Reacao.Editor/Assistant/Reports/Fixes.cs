@@ -29,7 +29,8 @@ public static partial class AssistantReports
         if (checks.Resumo is not { } summary)
             return new FixesReport(source, [], null, checks.Aviso ?? "Nada foi verificado: veja as mensagens.");
         var failing = checks.Barras.Where(r => r.Situacao == "não atende" && r.Governa is not null).ToList();
-        if (failing.Count == 0)
+        var (footings, footingGroups) = FoundationFixes(document, Math.Max(1, grupos));
+        if (failing.Count == 0 && footingGroups == 0)
             return new FixesReport(source, [], null, $"Nenhuma barra reprova ({summary.Atendem} atendem, {summary.ComPendencia} com pendência, {summary.NaoVerificadas} não verificadas)."
                 + (summary.ComPendencia + summary.NaoVerificadas > 0 ? " As pendências e as não verificadas não se resolvem trocando a seção: leia as notas em reacao_verificacoes." : ""));
 
@@ -38,13 +39,16 @@ public static partial class AssistantReports
             .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(r => r.Aproveitamento ?? 0)).ToList();
         var fixes = groups.Take(Math.Max(1, grupos)).AsParallel().AsOrdered().WithCancellation(Cancel.Value)
             .Select(g => FixGroup(document, forces, g.Key.Titulo, g.Key.Item, g.Key.Secao, [.. g])).ToList();
+        fixes.AddRange(footings);
         var operations = fixes.Where(f => f.Proposta is not null).Select(f => f.Proposta!).ToList();
-        var note = $"{failing.Count} barra(s) reprovam em {groups.Count} grupo(s) por causa e seção."
-            + (groups.Count > fixes.Count ? $" Só os {fixes.Count} maiores grupos vieram; peça mais pelo parâmetro grupos." : "")
+        var outside = groups.Count - Math.Min(groups.Count, Math.Max(1, grupos)) + footingGroups - footings.Count;
+        var note = $"{failing.Count} barra(s) reprovam em {groups.Count} grupo(s) por causa e seção"
+            + (footingGroups > 0 ? $"; fundações em {footingGroups} grupo(s)." : ".")
+            + (outside > 0 ? $" {outside} grupo(s) ficaram fora da lista (GruposFora); peça mais pelo parâmetro grupos." : "")
             + " As trocas foram conferidas com os esforços de agora: antes de aprovar, rode reacao_analisar_proposta com a proposta, porque a seção nova muda a rigidez e os esforços."
             + (summary.ComPendencia + summary.NaoVerificadas > 0 ? $" Fora daqui: {summary.ComPendencia} com pendência e {summary.NaoVerificadas} não verificada(s), que trocar a seção não resolve." : "")
-            + " Fundações e ligações não entram: reacao_fundacoes e reacao_ligacoes.";
-        return new FixesReport(source, fixes, operations.Count == 0 ? null : $"[{string.Join(",", operations)}]", note);
+            + " Ligações não entram: reacao_ligacoes.";
+        return new FixesReport(source, fixes, operations.Count == 0 ? null : $"[{string.Join(",", operations)}]", note) { GruposFora = outside };
     }
 
     private static FixInfo FixGroup(ModelDocument document, ResultDesignForces forces, string cause, string item, string section, List<MemberCheckInfo> rows)
@@ -56,12 +60,17 @@ public static partial class AssistantReports
             new(cause, item, section, ids, Math.Round(worst.Aproveitamento ?? 0, 3), to, proposal, note);
 
         var concrete = ConcreteMemberDesigner.IsConcrete(member.Material);
+        // A conta rápida do concreto (só as barras do grupo) não tem o que vem do detalhamento do modelo, como a ancoragem no
+        // apoio de viga: quando ela não reproduz a reprovação de agora, cada seção vai à verificação inteira (DesignNow).
+        var quick = !concrete || new ConcreteMemberDesigner().Check(ModelOf(document), forces, ids).Any(r => r.Status == CheckStatus.Fails && r.Governing?.Title == cause);
+        List<MemberCheckResult> Verify(Core.Model.StructuralModel model, ResultDesignForces f) =>
+            concrete && quick ? [.. new ConcreteMemberDesigner().Check(model, f, ids)] : DesignNow(model, f, ids).Results;
         // Ancoragem no apoio: o que falta é apoio, não viga. Primeiro as vigas que recebem o grupo nessa ponta, 2 cm mais largas
         // de cada vez (no Beachlife as frentes alargaram de 14 para 16 cm as seis vigas de apoio); a altura da própria viga
         // fica como alternativa.
         string? alternative = null;
         if (concrete && item.Contains("18.3.2.4.1", StringComparison.Ordinal) && cause.Contains("apoio", StringComparison.OrdinalIgnoreCase)
-            && WiderSupports(document, forces, rows) is { } wider)
+            && WiderSupports(document, forces, rows, Verify) is { } wider)
         {
             alternative = wider;
         }
@@ -97,7 +106,7 @@ public static partial class AssistantReports
             var doc = PropertyEdits.SetMembers(ids, new MemberChanges { Section = c.Section }).Apply(document);
             var again = new ResultDesignForces(AnalysisRunner.Run(doc, version: 0, Cancel.Value));
             var model = ModelBridge.ToModel(doc);
-            var results = concrete ? new ConcreteMemberDesigner().Check(model, again, ids) : DesignNow(model, again, ids).Results;
+            var results = Verify(model, again);
             return results.Any(r => r.Status == CheckStatus.Fails) ? null
                 : Info(c.Name, $$"""{"tipo":"trocar_secao","barras":[{{string.Join(",", ids)}}],"secao":"{{c.Name}}"}""",
                     "Passa só com o cálculo refeito (a seção nova puxa outros esforços); com os esforços de agora ainda reprovava.");
@@ -106,6 +115,7 @@ public static partial class AssistantReports
         if (alternative is not null && candidates.Count == 0)
             return Info(SupportLabel, alternative, "Alargar as vigas de apoio resolve.");
         var same = 0;
+        var previous = double.PositiveInfinity;
         for (var i = 0; i < Math.Min(candidates.Count, concrete ? MaxFixTries : 4 * MaxFixTries); i++)
         {
             Cancel.Value.ThrowIfCancellationRequested();
@@ -119,7 +129,7 @@ public static partial class AssistantReports
             var (name, candidate) = candidates[i];
             var model = ModelBridge.ToModel(PropertyEdits.SetMembers(ids, new MemberChanges { Section = candidate }).Apply(document));
             // Só as barras do grupo (o espaçamento do concreto redetalha o modelo inteiro a cada seção).
-            var results = concrete ? new ConcreteMemberDesigner().Check(model, forces, ids) : DesignNow(model, forces, ids).Results;
+            var results = Verify(model, forces);
             var failed = results.Where(r => r.Status == CheckStatus.Fails).ToList();
             if (failed.Count == 0 && alternative is not null)
                 return Info(SupportLabel, alternative, $"Alargar as vigas de apoio resolve; a alternativa é subir as do grupo para {name} ({{\"tipo\":\"trocar_secao\",\"barras\":[{string.Join(",", ids)}],\"secao\":\"{name}\"}}). Pergunte ao usuário qual a arquitetura deixa.");
@@ -134,7 +144,11 @@ public static partial class AssistantReports
                 return Info(name, $$"""{"tipo":"trocar_secao","barras":[{{string.Join(",", ids)}}],"secao":"{{name}}"}""",
                     concrete && !section.StartsWith("Ret ", StringComparison.Ordinal) ? $"A seção {section} é lida pelas medidas; a nova vem com o nome Ret." : null);
             // No aço a família sobe devagar (W 150 x 18, W 200 x 15...): a mesma verificação reprovando ainda cai a cada perfil.
-            same = concrete && failed.Any(r => r.Governing?.Title == cause) ? same + 1 : 0;
+            // Parada só quando a mesma verificação reprova sem melhorar (a ancoragem no apoio não muda com a altura); aproveitamento
+            // infinito (a seção não fecha a conta) não diz se a próxima fecha: o pilar 128 do Superleste passa com seção maior.
+            var now = failed.Where(r => r.Governing?.Title == cause).Select(r => r.Utilization).DefaultIfEmpty(double.NaN).Max();
+            same = concrete && double.IsFinite(now) && now >= 0.97 * previous ? same + 1 : 0;
+            previous = double.IsNaN(now) ? double.PositiveInfinity : now;
             if (same >= 3 && i >= widths)
                 return alternative is not null ? Info(SupportLabel, alternative, "Alargar as vigas de apoio resolve; a própria viga maior não resolve.")
                     : Recalculated(candidates[widths]) ?? Info(null, null, $"Com seções maiores (altura e largura) a mesma verificação continua reprovando ({cause}, {item}): trocar a seção não resolve. A saída é do detalhamento ou da estrutura; mostre a verificação ao usuário.");
@@ -145,6 +159,41 @@ public static partial class AssistantReports
         return Info(null, null, $"Nenhuma das {Math.Min(candidates.Count, concrete ? MaxFixTries : 4 * MaxFixTries)} seções seguintes faz o grupo atender: pergunte ao usuário por outra seção, família, armadura ou mudança na estrutura.");
     }
 
+    /// <summary>
+    /// Fundações que não atendem, juntas por causa, tipo, solo e fck. A sapata isolada leva a proposta dimensionar_sapatas
+    /// dos nós dela com o solo e o fck gravados nela (a busca da janela de Fundações, refeita com as reações de agora); as
+    /// outras só o aviso do que mudar.
+    /// </summary>
+    private static (List<FixInfo> Groups, int Total) FoundationFixes(ModelDocument document, int max)
+    {
+        if (document.Foundations.IsEmpty || Analyze(document) is not { HasResults: true } set)
+            return ([], 0);
+        var kinds = new Dictionary<Core.Model.FoundationKind, string>
+        {
+            [Core.Model.FoundationKind.Footing] = "sapata isolada", [Core.Model.FoundationKind.EdgeFooting] = "sapata de divisa",
+            [Core.Model.FoundationKind.CombinedFooting] = "sapata associada",
+        };
+        var failing = FoundationChecks.Run(ModelBridge.ToModel(document), set).Where(c => c.Result.Status == CheckStatus.Fails)
+            .Select(c => (Check: c, Kind: kinds.GetValueOrDefault(c.Foundation.Kind, "bloco sobre estacas"), Row: Row(c.Result, "", detailed: false, null)))
+            .Where(x => x.Row.Governa is not null).ToList();
+        var groups = failing.GroupBy(x => (x.Row.Governa!.Titulo, x.Row.Governa.Item, x.Kind, x.Check.Foundation.SoilPressure, x.Check.Foundation.Fck, x.Check.Foundation.FillHeight))
+            .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(x => x.Row.Aproveitamento ?? 0)).ToList();
+        var list = groups.Take(max).Select(g =>
+        {
+            var ids = g.Select(x => x.Check.Foundation.Id).Distinct().Order().ToList();
+            var worst = Math.Round(g.Max(x => x.Row.Aproveitamento ?? 0), 3);
+            if (g.Key.Kind != "sapata isolada" || g.Key.SoilPressure is not { } soil)
+                return new FixInfo(g.Key.Titulo, g.Key.Item, g.Key.Kind, ids, worst, null, null,
+                    "Mude pela janela de Fundações ou pela proposta fundacao, com as medidas que o usuário escolher; só a sapata isolada tem busca automática.") { Elemento = "fundação" };
+            var nodes = g.Select(x => x.Check.Node).Distinct().Order();
+            var fill = g.Key.FillHeight is { } h ? FormattableString.Invariant($",\"aterro\":{h}") : "";
+            return new FixInfo(g.Key.Titulo, g.Key.Item, g.Key.Kind, ids, worst, "sapata redimensionada",
+                FormattableString.Invariant($$"""{"tipo":"dimensionar_sapatas","solo":{{soil}},"fck":{{g.Key.Fck / 1000}}{{fill}},"nos":[{{string.Join(",", nodes)}}]}"""),
+                "A sapata mais econômica que atende com as reações de agora (Otimizar as sapatas), com o solo e o fck gravados nela; a diferença do cartão mostra as medidas novas.") { Elemento = "fundação" };
+        }).ToList();
+        return (list, groups.Count);
+    }
+
     private const string SupportLabel = "vigas de apoio mais largas";
 
     /// <summary>
@@ -152,7 +201,8 @@ public static partial class AssistantReports
     /// subindo 2 cm por vez até 6 cm, até o grupo inteiro atender com os esforços de agora. Devolve as operações (uma por
     /// seção de apoio), ou nulo quando alargar não resolve.
     /// </summary>
-    private static string? WiderSupports(ModelDocument document, ResultDesignForces forces, List<MemberCheckInfo> rows)
+    private static string? WiderSupports(ModelDocument document, ResultDesignForces forces, List<MemberCheckInfo> rows,
+        Func<Core.Model.StructuralModel, ResultDesignForces, List<MemberCheckResult>> verify)
     {
         var ids = rows.Select(r => r.No).ToHashSet();
         var supports = new HashSet<int>();
@@ -160,8 +210,10 @@ public static partial class AssistantReports
         {
             var m = document.Members[r.No];
             var length = Math.Sqrt(Math.Pow(m.End.X - m.Start.X, 2) + Math.Pow(m.End.Y - m.Start.Y, 2) + Math.Pow(m.End.Z - m.Start.Z, 2));
-            var node = r.Governa!.X < length / 2 ? m.Start : m.End;
             var (ux, uy) = ((m.End.X - m.Start.X) / length, (m.End.Y - m.Start.Y) / length);
+            // As duas pontas (a viga pode reprovar nas duas, como a 171 do Beachlife), menos as que têm pilar: ali a barra ancora no pilar.
+            foreach (var node in new[] { m.Start, m.End }.Where(n => !document.Members.Values.Any(o => (o.Start.Id == n.Id || o.End.Id == n.Id)
+                && ConcreteMemberDesigner.IsConcrete(o.Material) && Math.Abs(o.End.Z - o.Start.Z) > 0.9 * Math.Sqrt(Math.Pow(o.End.X - o.Start.X, 2) + Math.Pow(o.End.Y - o.Start.Y, 2) + Math.Pow(o.End.Z - o.Start.Z, 2)))))
             foreach (var o in document.Members.Values)
             {
                 if (ids.Contains(o.Id) || (o.Start.Id != node.Id && o.End.Id != node.Id) || !ConcreteMemberDesigner.IsConcrete(o.Material))
@@ -192,7 +244,7 @@ public static partial class AssistantReports
                 ops.Add($$"""{"tipo":"trocar_secao","barras":[{{string.Join(",", g.Order())}}],"secao":"{{name}}"}""");
             }
 
-            if (new ConcreteMemberDesigner().Check(ModelBridge.ToModel(doc), forces, [.. ids]).All(r => r.Status != CheckStatus.Fails))
+            if (verify(ModelBridge.ToModel(doc), forces).All(r => r.Status != CheckStatus.Fails))
                 return string.Join(",", ops);
         }
 
@@ -201,8 +253,16 @@ public static partial class AssistantReports
 }
 
 /// <summary>O que corrigir: os grupos de barras reprovadas e a proposta com a troca de cada grupo.</summary>
-public sealed record FixesReport(string Arquivo, IReadOnlyList<FixInfo> Grupos, string? Proposta, string Aviso);
+public sealed record FixesReport(string Arquivo, IReadOnlyList<FixInfo> Grupos, string? Proposta, string Aviso)
+{
+    /// <summary>Grupos que não vieram na lista (pelo parâmetro grupos): barras e fundações.</summary>
+    public int GruposFora { get; init; }
+}
 
 /// <summary>Um grupo: a causa (verificação e item), a seção de agora, as barras, o pior aproveitamento e a troca que resolve.</summary>
 public sealed record FixInfo(string Causa, string Item, string Secao, IReadOnlyList<int> Barras, double PiorAproveitamento,
-    string? TrocarPara, string? Proposta, string? Aviso);
+    string? TrocarPara, string? Proposta, string? Aviso)
+{
+    /// <summary>barra ou fundação; na fundação, Barras são os números das fundações e Secao o tipo.</summary>
+    public string Elemento { get; init; } = "barra";
+}
