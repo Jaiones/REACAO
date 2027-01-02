@@ -1221,7 +1221,8 @@ public static partial class SlabChecks
     // continuidade a laje não gira ao longo do apoio e o momento de torção é nulo; o do centro já entra no primeiro.
     private static IEnumerable<Reacao.Solver.ShellForces> AtFaces(Reacao.Solver.ShellForces f, ShellElement shell, List<Vector3>? toFace, Vector3 x)
     {
-        yield return Along(f, shell, x);
+        var own = Along(f, shell, x);
+        yield return own;
         foreach (var step in toFace ?? [])
         {
             var n = step.Normalized();
@@ -1229,7 +1230,7 @@ public static partial class SlabChecks
             // De volta aos eixos da laje: a direção x vista do referencial (n, z × n).
             var (c, s) = (Vector3.Dot(n, x), Vector3.Dot(Vector3.Cross(shell.LocalAxes().Z, n), x));
             var (mn, mt) = (g.Mx - g.Qx * step.Length, g.My);
-            yield return g with { Mx = mn * c * c + mt * s * s, My = mn * s * s + mt * c * c, Mxy = (mt - mn) * c * s };
+            yield return g with { Mx = mn * c * c + mt * s * s, My = mn * s * s + mt * c * c, Mxy = (mt - mn) * c * s, Nx = own.Nx, Ny = own.Ny, Nxy = own.Nxy };
         }
     }
 

@@ -1,6 +1,7 @@
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Slabs;
 using Reacao.Core.Diagnostics;
 using Reacao.Core.Model;
@@ -38,7 +39,7 @@ public sealed class PulledSlabTests
     }
 
     // A mesma laje, com a carga q (kN/m²) para baixo: o que a tração no plano pede nas barras e tira da cortante resistente.
-    private static (StructuralModel Model, ResultSet Set) Pulled(double force, double q, SlabSystem? system = null)
+    private static (StructuralModel Model, ResultSet Set) Pulled(double force, double q, SlabSystem? system = null, bool beams = false)
     {
         var m = new StructuralModel();
         var h = system?.TotalHeight ?? 0.10;
@@ -54,7 +55,16 @@ public sealed class PulledSlabTests
         }
 
         m.AddLoadCase(lc);
+        if (beams)
+        {
+            var section = CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(0.20, 0.50));
+            m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), section, Concrete.FromFck(25).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+            m.AddMember(new Member(2, m.GetNode(2), m.GetNode(4), section, Concrete.FromFck(25).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        }
+
         m.AddCombination("ELU", (lc, 1.0));
+        m.AddCombination(new LoadCombination("CQP", [(lc, 1.0)]) { Kind = CombinationKind.ServiceQuasiPermanent });
+        m.AddCombination(new LoadCombination("CF", [(lc, 1.0)]) { Kind = CombinationKind.ServiceFrequent });
         return (m, AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken));
     }
 
@@ -88,5 +98,46 @@ public sealed class PulledSlabTests
         var ac = 0.5 * 0.05 + 0.10 * 0.20;
         var vrd = SlabShear.VRd1(0.10, pulled.D, pulled.AsPositive, new ConcreteDesignParameters(25));
         Assert.True(pulled.ShearUtilization >= (pulled.Vd + 0.5 * 0.15 * 100 * 0.5 / ac * 0.10 * pulled.D) / vrd, $"{pulled.ShearUtilization:0.000}");
+    }
+
+    /// <summary>
+    /// Em serviço a barra também leva a tração: σs = [M + N·(z − e)]/(z·As), com e = d − h/2, e a borda fissura com N/h a menos
+    /// de folga. Antes a laje puxada ganhava as barras da tração e a fissura e a flecha saíam como se N não existisse.
+    /// </summary>
+    [Fact]
+    public void Tension_in_the_plane_enters_crack_width_and_deflection()
+    {
+        SlabServiceRow Row(double force) => Pulled(force, 3) is var (m, set) ? Assert.Single(SlabChecks.Serviceability(m, set)) : default!;
+        var (free, pulled) = (Row(0), Row(50));
+        Assert.Null(pulled.Error);
+        // N = 100 kN/m; z − e de ao menos 0,9·d − (d − h/2), com d = 7 cm.
+        Assert.True(pulled.MaFrequent > free.MaFrequent + 100 * 0.04, $"{free.MaFrequent:0.00} e {pulled.MaFrequent:0.00} kN·m");
+        // Laje de 1 m: M = 6,0 kN·m/m contra Mr = 1,5·2,56 MPa·h²/6 = 6,4; com N·h/6 = 1,7 passa a fissurar.
+        Assert.Equal(1, free.StiffnessFactor, 6);
+        Assert.True(pulled.StiffnessFactor > 1.1, $"{pulled.StiffnessFactor:0.000}");
+    }
+
+    /// <summary>Na nervura, a barra de baixo com M + N·h/2 do entre-eixo, como no dimensionamento dela.</summary>
+    [Fact]
+    public void Tension_in_the_plane_enters_the_crack_width_of_the_ribs()
+    {
+        var system = new SlabSystem(SlabType.Ribbed) { TwoWay = true, RibSpacing = 0.5, RibWidth = 0.10, TotalHeight = 0.25, Topping = 0.05 };
+        (StructuralModel Model, RibbedSlabRow Row) Run(double force) => Pulled(force, 12, system) is var (m, set) ? (m, Assert.Single(SlabChecks.Ribbed(m, set))) : default!;
+        var (free, pulled) = (Run(0).Row, Run(50));
+        var phi = ConcreteMemberDesigner.RibBars(pulled.Model, pulled.Model.Plates.First(), pulled.Row.AsPositive).Phi;
+        var (d, area) = (pulled.Row.D, pulled.Row.AsPositive);
+        var wk = BeamCracking.Width(phi, BeamCracking.SteelStress(0.5, d, area, free.Service!.MaFrequent + 0.9 * 100 * 0.5 * 0.125),
+            area / (0.10 * Math.Min(0.25 - d + 7.5 * phi, 0.125)), new ConcreteDesignParameters(25)).Wk;
+        Assert.True(pulled.Row.Service!.Wk >= wk, $"{pulled.Row.Service.Wk * 1000:0.000} e {wk * 1000:0.000} mm");
+    }
+
+    /// <summary>Na face de uma viga paralela à tração, a tração segue na direção dela: as barras de través não mudam.</summary>
+    [Fact]
+    public void Tension_keeps_its_direction_at_the_support_face()
+    {
+        SlabFlexureRow Row(double force) => Pulled(force, 3, beams: true) is var (m, set) ? Assert.Single(SlabChecks.Flexure(m, set)) : default!;
+        var (free, pulled) = (Row(0), Row(400));
+        Assert.Null(pulled.Error); // antes a tração inteira caía nas barras de través e a laje reprovava
+        Assert.True(pulled.AsTopX > free.AsTopX && pulled.AsTopY < pulled.AsTopX, $"{pulled.AsTopX * 1e4:0.00} e {pulled.AsTopY * 1e4:0.00} cm²/m");
     }
 }

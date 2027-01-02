@@ -109,14 +109,18 @@ public static partial class SlabChecks
             var st = BeamDeflection.Stiffness(1, h, d, layer.AreaPerMeter, moment, concrete, ecs, cracking: fraction);
             return st.EI / (ecs * st.Ic);
         };
+        // A tração no plano soma N/h à tensão da borda, como um momento N·h/6 a mais: a laje puxada fissura antes.
+        Func<double, bool, double> Cracked(double fraction, Reacao.Solver.ShellForces f) => (moment, x) =>
+            Stiffness(fraction)(moment + Math.Sign(moment) * Pull(x ? f.Nx : f.Ny, f.Nxy) * h / 6, x);
 
         var (critical, governing) = CriticalSection(document, plate, criteria);
         var worst = DeflectionOf(document, set, plate, quasi, nodes, MinimumSpan(plate), beams, (_, state) =>
         {
             var forces = shells.Select(s => (s.Area, F: Along(state.Shell(s.Id), s, axisX))).ToList();
-            var patches = forces.Select(f => new SlabPatch(f.Area, f.F.Mx, f.F.My, f.F.Mxy / Math.Sqrt(plate.TwistFactor))).ToList();
-            return (SlabCracking.Factor(patches, Stiffness(criteria.SlabCrackingMoment), shells[0].PoissonRatio, critical),
-                SlabCracking.Factor(patches, Stiffness(EarlyFraction(criteria)), shells[0].PoissonRatio, governing),
+            IEnumerable<SlabPatch> Patches(double fraction) => forces.Select(f =>
+                new SlabPatch(f.Area, f.F.Mx, f.F.My, f.F.Mxy / Math.Sqrt(plate.TwistFactor)) { Stiffness = Cracked(fraction, f.F) });
+            return (SlabCracking.Factor(Patches(criteria.SlabCrackingMoment), Stiffness(criteria.SlabCrackingMoment), shells[0].PoissonRatio, critical),
+                SlabCracking.Factor(Patches(EarlyFraction(criteria)), Stiffness(EarlyFraction(criteria)), shells[0].PoissonRatio, governing),
                 forces.Max(f => Math.Max(Math.Abs(f.F.Mx), Math.Abs(f.F.My)) + (skew ? Math.Abs(f.F.Mxy) : 0)));
         });
 
@@ -131,14 +135,15 @@ public static partial class SlabChecks
         foreach (var x in new[] { true, false })
             foreach (var sign in new[] { 1, -1 })
             {
-                double Value(Reacao.Solver.ShellForces f) => sign * (x ? f.Mx : f.My) + (skew ? Math.Abs(f.Mxy) : 0);
+                var (layer, d) = Face(sign, x);
+                var arm = PullArm(d, h, layer.AreaPerMeter);
+                double Value(Reacao.Solver.ShellForces f) => sign * (x ? f.Mx : f.My) + (skew ? Math.Abs(f.Mxy) : 0) + Pull(x ? f.Nx : f.Ny, f.Nxy) * arm;
                 // Junto ao pilar da laje lisa, a média da faixa dele, como na flexão; o pico no nó cresce com a malha.
                 var moment = frequent.SelectMany(f => shells.SelectMany(s => rows.TryGetValue(s.Id, out var near)
                     ? [RowAverage(x ? near.X : near.Y, id => Value(Along(f.State.Shell(id), byId[id], axisX)), Value(Along(f.State.Shell(s.Id), s, axisX)))]
                     : AtFaces(f.State.Shell(s.Id), s, toFace.GetValueOrDefault(s.Id), axisX).Select(Value))).DefaultIfEmpty(0).Max();
                 if (moment <= 0)
                     continue;
-                var (layer, d) = Face(sign, x);
                 // Atravessando as juntas da pré-laje, só a capa envolve a barra.
                 var depth = plate.PlanksAlongX is { } planks && planks != x ? h - plate.PlankThickness : h;
                 var acr = Math.Min(depth - d + 7.5 * layer.Diameter, depth / 2);
@@ -149,6 +154,10 @@ public static partial class SlabChecks
 
         return worst with { MaFrequent = crack.Moment, Diameter = crack.Diameter, Wk = crack.Wk, WkLimit = criteria.CrackWidthLimit };
     }
+
+    // Braço da tração no plano para a barra de uma face, em serviço: σs = [M + N·(z − e)]/(z·As), com z do estádio II e
+    // e = d − h/2. A As do ELU já tem a parte da tração (Pulled); sem ela aqui, a fissura saía menor.
+    private static double PullArm(double d, double h, double steel) => Math.Max(1 / (BeamCracking.SteelStress(1, d, steel, 1) * steel) - (d - h / 2), 0);
 
     private const string MissingService = "Faltam as combinações quase permanente e frequente calculadas: gere as combinações de serviço e calcule de novo.";
 
@@ -453,15 +462,16 @@ public static partial class SlabChecks
             return s * strips.Values.Select(r => (alongX ? r.X : r.Y).Sum(p => p.Width * own[p.Shell])).DefaultIfEmpty(0).Max();
         }
         // Maior momento positivo de uma nervura: grelha pelas estações das nervuras; casca equivalente por metro × entre-eixo.
+        // Numa direção dada (fissura), com a tração no plano como no dimensionamento (Pulled).
         double MaxPositive(string combination, Reacao.Solver.IResultState state, bool? alongX = null) => gridNodes.Count > 0
             ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => topping * f.My).DefaultIfEmpty(0).Max()
-            : new[] { true, false }.Where(x => alongX is null || alongX == x).Max(way => Math.Max(0, Strongest(way, x => { var f = Along(state.Shell(x.Id), x, ribs); return way ? f.Mx : f.My; })));
+            : new[] { true, false }.Where(x => alongX is null || alongX == x).Max(way => Math.Max(0, Strongest(way, x => { var f = Along(state.Shell(x.Id), x, ribs); return (way ? f.Mx : f.My) + (alongX is null ? 0 : Pull(way ? f.Nx : f.Ny, f.Nxy) * h / 2); })));
         // Maior negativo de uma nervura, em valor absoluto: na casca equivalente, na face dos apoios e fora das regiões maciças.
         var inside = new Dictionary<int, Vector3?>();
         var toFace = gridNodes.Count > 0 ? [] : ToSupportFace(document, set.Plumb, plate, shells, inside, solid);
         double MaxNegative(string combination, Reacao.Solver.IResultState state, bool alongX) => gridNodes.Count > 0
             ? alongX ? ribIds!.SelectMany(id => forces.Stations(id, combination)).Select(f => -topping * f.My).DefaultIfEmpty(0).Max() : 0
-            : Math.Max(0, Strongest(alongX, x => AtFaces(state.Shell(x.Id), x, toFace.GetValueOrDefault(x.Id), ribs).Max(f => -(alongX ? f.Mx : f.My))));
+            : Math.Max(0, Strongest(alongX, x => AtFaces(state.Shell(x.Id), x, toFace.GetValueOrDefault(x.Id), ribs).Max(f => -(alongX ? f.Mx : f.My) + 1.5 * Pull(alongX ? f.Nx : f.Ny, f.Nxy) * h / 2)));
         try
         {
             var concrete = new ConcreteDesignParameters(fck);
@@ -482,18 +492,22 @@ public static partial class SlabChecks
             IEnumerable<SlabPatch> Patches(string combination, Reacao.Solver.IResultState state, double fraction) => gridNodes.Count > 0
                 ? ribIds!.Select(id => forces.Stations(id, combination)).SelectMany(st => st.Zip(st.Skip(1), (a, b) => new SlabPatch(b.X - a.X, topping * (a.My + b.My) / 2)))
                 : shells.Select(x => (Shell: x, F: Along(state.Shell(x.Id), x, ribs))).Select(x => solid.Contains(x.Shell.Id)
-                    ? new SlabPatch(x.Shell.Area * lighter, x.F.Mx * s, x.F.My * s) { Stiffness = SolidStiffness(fraction) } : new SlabPatch(x.Shell.Area, x.F.Mx * s, x.F.My * s));
+                    ? new SlabPatch(x.Shell.Area * lighter, x.F.Mx * s, x.F.My * s) { Stiffness = SolidStiffness(fraction, x.F) } : new SlabPatch(x.Shell.Area, x.F.Mx * s, x.F.My * s) { Stiffness = Stiffness(fraction, x.F) });
             // Região maciça: seção de 1 m com a altura total, as barras dela em cima e, embaixo, as dela ou as das nervuras, que passam por ela.
             double SolidSteel(bool below, RibSteel way) => below ? Math.Max(row.SolidAsBottom, way.AsPositive / s) : row.SolidAs;
-            Func<double, bool, double> SolidStiffness(double fraction) => (moment, alongX) =>
+            Func<double, bool, double> SolidStiffness(double fraction, Reacao.Solver.ShellForces f) => (moment, alongX) =>
             {
-                var st = BeamDeflection.Stiffness(1, h, row.D, Math.Max(SolidSteel(moment > 0, alongX ? wayX : wayY), 1e-6), moment / s, concrete, ecs, cracking: fraction);
+                var st = BeamDeflection.Stiffness(1, h, row.D, Math.Max(SolidSteel(moment > 0, alongX ? wayX : wayY), 1e-6), Math.Abs(moment) / s + Pull(alongX ? f.Nx : f.Ny, f.Nxy) * h / 6, concrete, ecs, cracking: fraction);
                 return st.EI / (ecs * st.Ic);
             };
-            Func<double, bool, double> Stiffness(double fraction) => (moment, alongX) =>
+            // Com a tração no plano, o momento que dá a mesma tensão na borda: M + N·W/A, com W = Mr/(1,2·fct).
+            Func<double, bool, double> Stiffness(double fraction, Reacao.Solver.ShellForces? f = null) => (moment, alongX) =>
             {
                 var way = alongX ? wayX : wayY;
-                var st = BeamDeflection.TeeStiffness(s, hf, bw, h, way.D, Math.Max(moment > 0 ? way.AsPositive : way.AsNegative, 1e-6), moment, concrete, ecs, flangeCompressed: moment > 0, fraction);
+                EquivalentStiffness At(double m) => BeamDeflection.TeeStiffness(s, hf, bw, h, way.D, Math.Max(moment > 0 ? way.AsPositive : way.AsNegative, 1e-6), m, concrete, ecs, flangeCompressed: moment > 0, fraction);
+                var st = At(moment);
+                if (f is { } g && Pull(alongX ? g.Nx : g.Ny, g.Nxy) is > 0 and var n)
+                    st = At(Math.Abs(moment) + n * s * st.Mr / (fraction * 1.2 * concrete.Fctm) / (s * hf + bw * (h - hf)));
                 return st.EI / (ecs * st.Ic);
             };
 
@@ -544,16 +558,17 @@ public static partial class SlabChecks
                 foreach (var (x, way) in new[] { (true, wayX), (false, wayY) })
                     foreach (var sign in new[] { 1, -1 })
                     {
-                        double Value(Reacao.Solver.ShellForces f) => sign * (x ? f.Mx : f.My);
+                        var ownBars = sign < 0 || row.SolidAsBottom * s >= way.AsPositive;
+                        var layer = ConcreteMemberDesigner.SolidLayer(sign < 0 ? row.SolidAs : row.SolidAsBottom, h);
+                        var (phi, area) = ownBars ? (layer.Diameter, layer.AreaPerMeter) : (ConcreteMemberDesigner.RibBars(document, plate, way.AsPositive).Phi, way.AsPositive / s);
+                        var arm = area > 0 ? PullArm(row.D, h, area) : 0;
+                        double Value(Reacao.Solver.ShellForces f) => sign * (x ? f.Mx : f.My) + Pull(x ? f.Nx : f.Ny, f.Nxy) * arm;
                         var m = frs.SelectMany(f => byId.Values.SelectMany(sh => near.TryGetValue(sh.Id, out var lines)
                             ? [RowAverage(x ? lines.X : lines.Y, id => Value(Along(f.State.Shell(id), byId[id], ribs)), Value(Along(f.State.Shell(sh.Id), sh, ribs)))]
                             : (inside.GetValueOrDefault(sh.Id) is { } step ? AtFaces(f.State.Shell(sh.Id), sh, [step], ribs).Skip(1)
                                 : AtFaces(f.State.Shell(sh.Id), sh, toFace.GetValueOrDefault(sh.Id), ribs)).Select(Value))).DefaultIfEmpty(0).Max();
                         if (m <= 0)
                             continue;
-                        var ownBars = sign < 0 || row.SolidAsBottom * s >= way.AsPositive;
-                        var layer = ConcreteMemberDesigner.SolidLayer(sign < 0 ? row.SolidAs : row.SolidAsBottom, h);
-                        var (phi, area) = ownBars ? (layer.Diameter, layer.AreaPerMeter) : (ConcreteMemberDesigner.RibBars(document, plate, way.AsPositive).Phi, way.AsPositive / s);
                         var w = BeamCracking.Width(phi, BeamCracking.SteelStress(1, row.D, area, m), area / Math.Min(h - row.D + 7.5 * phi, h / 2), concrete).Wk;
                         if (w > wk)
                             (mf, wk, bar) = (sign * m, w, phi);
