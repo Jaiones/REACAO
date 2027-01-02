@@ -1,1 +1,1 @@
-- Efeito de membrana da laje no P-Delta medido contra o OpenSees (PR #PR): com flecha até 0,6 da espessura, momentos das vigas até 3% menores com a membrana e compressão de anel nas vigas, sem tração nova; sem ela o Reação fica do lado da segurança. Só registro na limitação.
+- Efeito de membrana da laje no P-Delta medido contra o OpenSees (PR #1907): com flecha até 0,6 da espessura, momentos das vigas até 3% menores com a membrana e compressão de anel nas vigas, sem tração nova; sem ela o Reação fica do lado da segurança. Só registro na limitação.
