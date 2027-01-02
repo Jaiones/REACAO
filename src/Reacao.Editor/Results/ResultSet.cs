@@ -295,7 +295,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -414,6 +414,30 @@ public static class AnalysisRunner
             $"Laje(s) sem carga em nenhum caso variável: {string.Join(", ", bare.Take(12).Select(id => $"L{id}"))}{(bare.Count > 12 ? "…" : "")}. Contra a segurança: a NBR 6120 pede a carga de uso do piso (Tabela 10) e, na cobertura, a de manutenção (6.4). Ponha a carga num caso de natureza variável, ou confira se ela veio por outro caminho (cargas nos nós).", [])];
     }
 
+    /// <summary>
+    /// Barras acima do topo dos panos de vento (VOLUME_SEM_VENTO): caixa d'água, casa de máquinas ou andar recuado lançados
+    /// sem pano nas faces ficam sem força de vento nenhuma. Devolve a cota mais alta das barras e o topo dos panos, ou nulo
+    /// quando não há casos de vento gerados ou nada passa de 0,5 m acima dos panos.
+    /// </summary>
+    // shortcut: olha só a altura; volume ao lado, fora do contorno dos panos e mais baixo, não é achado.
+    public static (double Top, double PanelTop, IReadOnlyList<int> Members)? ExposedWithoutWind(StructuralModel model)
+    {
+        if (!model.LoadCases.Any(c => c.WindOrigin is not null)) return null;
+        var chosen = model.Wind?.Panels?.ToHashSet();
+        var panels = model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false).ToList();
+        if (panels.Count == 0) return null;
+        var panelTop = panels.Max(p => p.Outline.Max(v => v.Z));
+        var above = model.Members.Where(m => Math.Max(m.Start.Z, m.End.Z) > panelTop + 0.5).ToList();
+        return above.Count == 0 ? null : (above.Max(m => Math.Max(m.Start.Z, m.End.Z)), panelTop, above.Select(m => m.Id).ToList());
+    }
+
+    private static IEnumerable<ResultMessage> ExposedWithoutWindMessages(StructuralModel model) =>
+        ExposedWithoutWind(model) is { } x
+            ? [new ResultMessage(MessageSeverity.Warning, "VOLUME_SEM_VENTO",
+                string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Há barras até {x.Top:0.##} m, acima do topo dos panos de vento ({x.PanelTop:0.##} m): o volume de cima (caixa d'água, casa de máquinas, andar recuado) não recebe vento. Contra a segurança: lance panos nas faces expostas desse volume, inclua-os nos panos do vento e gere o vento de novo."),
+                [.. x.Members.Take(50).Select(EntityRef.Member)])]
+            : [];
+
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
     {
         var bare = UnloadedWindPanels(model);
@@ -509,7 +533,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)

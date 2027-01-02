@@ -280,7 +280,7 @@ public class WindEdgeCaseTests
 
     /// <summary>
     /// Caixa d'água de 4 × 2 × 3 m (x de 8 a 12, y de 4 a 6, z de 6 a 9) sobre a laje plana de uma casa de 20 × 10 × 6 m.
-    /// A norma não cobre alturas diferentes; a caixa leva a Tabela 6 dela mesma (ADR 0120, decisão 24): h/b = 3/2 = 1,5 e
+    /// A norma não cobre alturas diferentes; a caixa leva a Tabela 6 dela mesma (ADR 0120, decisão 25): h/b = 3/2 = 1,5 e
     /// a/b = 2, linha 1/2 &lt; h/b ≤ 3/2 e 2 ≤ a/b ≤ 4. Vento em +Y (α = 90°, na face de 4 m): A = +0,7, B = −0,6 e, nas
     /// faces de 2 m, C1/D1 = −0,9 até min(2h; b/2) = 1 m e C2/D2 = −0,5 no resto, média −0,7. Vento em +X (α = 0°): C = +0,7,
     /// D = −0,3 e, nas faces de 4 m, A1/B1 = −0,9 até x = min(max(b/3; a/4); 2h) = 1 m, A2/B2 = −0,4 até a/2 = 2 m e

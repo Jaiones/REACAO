@@ -358,7 +358,7 @@ public static class WindCaseGenerator
         // pontas, olham para os quatro lados. A norma não cobre edificação com alturas diferentes; o volume recebe a Tabela 6
         // dele mesmo (h = altura acima da cobertura, a × b da planta dele) com q na cota, como uma edificação sobre a laje.
         // Como platibanda (muro curto, fora da Tabela 23) ou lanternim (sucção da zona do telhado nas duas faces), a face de
-        // barlavento não tinha pressão e a força no volume saía nula ou contra o vento (ADR 0120, decisão 24).
+        // barlavento não tinha pressão e a força no volume saía nula ou contra o vento (ADR 0120, decisão 25).
         // O volume que ocupa a planta inteira é a própria edificação acima de um piso lançado como pano (fica como antes).
         var raisedOf = multi is null ? RaisedVolumes(aboveRoof, code).Where(kv => kv.Value.X1 - kv.Value.X0 < lx - 1e-3 || kv.Value.Y1 - kv.Value.Y0 < ly - 1e-3)
             .ToDictionary(kv => kv.Key, kv => kv.Value) : [];
@@ -752,7 +752,7 @@ public static class WindCaseGenerator
                 if (found[k] is not { } t) continue;
                 var isWall = wallSet.Contains(t.Panel);
                 var lantern = lanterns.Any(l => l.Panel == t.Panel);
-                var (kind, table) = raisedOf.ContainsKey(t.Panel) ? ("parede de volume elevado", "6.2.2, Tabela 6 do próprio volume (ADR 0120, decisão 24)")
+                var (kind, table) = raisedOf.ContainsKey(t.Panel) ? ("parede de volume elevado", "6.2.2, Tabela 6 do próprio volume (ADR 0120, decisão 25)")
                     : isWall ? ("parede", globalDrag is null ? "6.2.2, Tabela 6" : "6.1.2, força de arrasto global, sem Cpi")
                     : multi is not null ? (multi.Raised.Any(r => r.Panel == t.Panel) ? "face vertical de telhado múltiplo" : "telhado múltiplo", "Tabela 12")
                     : lantern ? ("lanternim", oneSlope ? "Tabela 8 (zona do telhado)" : "Tabela 7 (zona do telhado)")
