@@ -45,11 +45,15 @@ public sealed class IblabTrussShedGeneratorTests : IDisposable
         Assert.True(g.Generate(), g.Summary + " | " + g.Message);
         var d = vm.Session.Document;
 
-        // Telhas e fotovoltaico nos panos da cobertura, num caso permanente novo cada (gerenciador de casos + inspetor do pano).
+        // Telhas do memorial (0,12 kN/m²) só na cobertura, no caso de telhas que o gerador lança (0,06 em todos os panos), e
+        // fotovoltaico num caso permanente novo (gerenciador de casos + inspetor do pano).
         var roof = d.LoadPanels.Values.Where(p => p.Outline.Min(v => v.Z) > 5.4).Select(p => p.Id).ToList();
         Assert.Equal(2, roof.Count);
+        var sheeting = d.LoadCases.Single(c => c.Name == GeneratorEdits.SheetingCase).Key;
+        vm.Session.History.Execute(PanelEdits.SetLoad(d.LoadPanels.Keys.Except(roof).ToList(), sheeting, 0));
+        vm.Session.History.Execute(PanelEdits.SetLoad(roof, sheeting, -0.12));
         vm.OpenLoadCases();
-        foreach (var q in new[] { "0,12", "0,18" })
+        foreach (var q in new[] { "0,18" })
         {
             vm.LoadCases!.Add(vm.LoadCases.NewCase.Single(t => t.Nature == LoadNature.Permanent));
             var key = vm.Session.Document.LoadCases[^1].Key;
@@ -59,6 +63,7 @@ public sealed class IblabTrussShedGeneratorTests : IDisposable
 
         d = vm.Session.Document;
         Assert.Equal([-0.12, -0.12, -0.18, -0.18], d.LoadCases.Skip(2).SelectMany(c => c.Loads.OfType<PanelLoad>()).Select(l => l.Value));
+        Assert.Equal(GeneratorEdits.SheetingCase, d.LoadCases[2].Name);
         vm.Interaction.Selection = SelectionSet.Empty;
 
         Assert.True(vm.Registry.Run("loads.wind"));

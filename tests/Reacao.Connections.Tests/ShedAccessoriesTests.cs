@@ -219,7 +219,7 @@ public class ShedAccessoriesTests
 
     /// <summary>
     /// Terça de tubo 100 × 100 sobre a mesa de viga W 410 × 46,1 (b_f = 140 mm): soldada direto, dois filetes ao longo
-    /// da largura da mesa (2·0,140 m), com a resultante da reação.
+    /// da largura da mesa (2·0,140 m, dos quais contam 85,4 mm cada), com a resultante da reação.
     /// </summary>
     [Fact]
     public void Terça_de_tubo_sobre_viga_I_sai_soldada_na_mesa()
@@ -241,6 +241,8 @@ public class ShedAccessoriesTests
         model.Connections = [c];
         var trail = ConnectionChecks.Run(model, new Axial(5)).Single().Trail!;
         Assert.Contains(trail.All(), s => s.Title == "Solda da terça na mesa");
+        // Largura efetiva da mesa sem enrijecedor (EN 1993-1-8:2005, 4.10(2)), à mão: 7,0 + 7·1·11,2 = 85,4 mm dos 140.
+        Assert.Equal(0.0854, trail.All().Single(s => s.Id == "ligacao.terca-tubo.largura").Value, 6);
         // Mesa puxada pela sucção (NBR 8800:2024, 5.7.2): 6,25·t_f²·f_y/γ_a1, com t_f = 11,2 mm da W 410 × 46,1.
         var flange = trail.All().Single(s => s.Title == "Flexão local da mesa da viga sob a terça");
         Assert.Equal(6.25 * 0.0112 * 0.0112 * ConnectionMaterials.Steel(Steel).Fy / 1.10, flange.Value, 6);

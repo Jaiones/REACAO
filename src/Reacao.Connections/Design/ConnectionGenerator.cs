@@ -154,6 +154,15 @@ public static class ConnectionGenerator
                         [.. ConnectionSizing.PlateRungs.Select(r => (Func<GenericConnection>)(() => Make(r.Thickness, r.Diameter)))]);
             }
 
+            // Rígida na alma do pilar: chapas de continuidade entre as mesas dele. A viga que não serve (inclinada, mesa larga) segue.
+            if (rigid && face == SupportFace.ColumnWeb && ClassicTemplates.Options(model, id, node, support.Id, beam.Id, face).FirstOrDefault(o => o.Kind == ClassicKind.WebContinuity) is { } web)
+            {
+                return forces is null || ConnectionSizing.GoverningLoads(model, forces, web.Connection) is not { } webLoads
+                    ? web.Connection
+                    : Later(id, Group("continuidade", support, beam, face), web.Connection, webLoads, false,
+                        [.. ClassicTemplates.ContinuityRungs(beam).Select(r => (Func<GenericConnection>)(() => ClassicTemplates.WebContinuity(model, id, node, support.Id, beam.Id, r.Thickness, r.Diameter)))]);
+            }
+
             var fits = ConnectionLibrary.Options(model, id, node, support.Id, beam.Id, face).Where(o => o.Fits).Select(o => o.Kind).ToHashSet();
             // Na alma do pilar, com viga rígida na mesa do mesmo nó, os enrijecedores dela passariam pela chapa de
             // extremidade rente (que também não engasta na alma): chapa de cisalhamento entre os enrijecedores.
@@ -666,7 +675,7 @@ public static class ConnectionGenerator
     [
         nameof(ClassicTemplates.ExtendedEndPlate), nameof(ClassicTemplates.WeldedBeam), nameof(ClassicTemplates.MomentFlangePlates),
         nameof(ClassicTemplates.MomentFlangeTees), nameof(ClassicTemplates.HaunchedKnee), nameof(ClassicTemplates.ApexHaunch),
-        nameof(ClassicTemplates.MitredJoint), nameof(ClassicTemplates.MomentBeamToBeam), nameof(ClassicTemplates.EndPlateSplice),
+        nameof(ClassicTemplates.MitredJoint), nameof(ClassicTemplates.MomentBeamToBeam), nameof(ClassicTemplates.EndPlateSplice), nameof(ClassicTemplates.WebContinuity),
     ];
 
     /// <summary>

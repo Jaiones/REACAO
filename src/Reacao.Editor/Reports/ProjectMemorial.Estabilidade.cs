@@ -247,7 +247,7 @@ public static partial class ProjectMemorial
                 plan > 0 ? N(steel / plan, "0.0") + " kg/m²" : "—"]);
         }
 
-        if (forces is not null && (document.Stairs.Count > 0 || document.Plates.Any(SlabChecks.IsConcreteWall) || document.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material))))
+        if (forces is not null && (document.Stairs.Count > 0 || document.StripFootings.Count > 0 || document.Plates.Any(SlabChecks.IsConcreteWall) || document.Members.Any(m => ConcreteMemberDesigner.IsConcrete(m.Material))))
         {
             // Lajes com a armadura da flexão, como na tela do concreto e no assistente; sem elas o total saía sem o aço das lajes.
             var flexure = set is null ? null : SlabChecks.Flexure(document, set);

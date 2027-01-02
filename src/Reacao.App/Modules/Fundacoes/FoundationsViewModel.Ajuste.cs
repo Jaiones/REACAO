@@ -74,7 +74,7 @@ public sealed partial class FoundationsViewModel
             return;
         }
 
-        var taken = _document.Foundations.SelectMany(f => f.Columns.Select(c => c.Node)).ToHashSet();
+        var taken = _document.Foundations.SelectMany(f => f.Columns.Select(c => c.Node)).Concat(StripFootingChecks.FoundedNodes(ModelBridge.ToModel(_document)).Keys).ToHashSet();
         var id = FoundationEdits.NextId(_document);
         if (StartFootings(_document.Supports.Keys.Where(n => !taken.Contains(n)).Order().Select(n => (id++, n, ColumnAt(n) ?? (0.2, 0.2)))) is not { } made)
         {
