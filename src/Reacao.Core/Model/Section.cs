@@ -81,7 +81,7 @@ public sealed record Section(
     /// Produto de inércia Iyz = ∫y·z dA nos eixos locais (cantoneira, Z); zero quando y ou z é eixo de simetria. Não zero,
     /// a barra prismática de pórtico flete nos eixos principais (<c>MemberMatrices.LocalStiffness</c>), e os esforços
     /// continuam nos eixos locais. Sai do catálogo (<c>ToCoreSection</c>; no cálculo, também pelo perfil ligado à seção de
-    /// arquivo antigo) e vai ao arquivo só quando não é zero, sem número de formato: o programa antigo ignora o campo.
+    /// arquivo antigo) e vai ao arquivo só quando não é zero (formato 73, ADR 0296).
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public double ProductOfInertia { get; init; }

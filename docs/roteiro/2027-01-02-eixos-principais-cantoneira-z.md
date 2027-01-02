@@ -1,0 +1,1 @@
+- Cantoneira e Z fletem nos eixos principais (PR #PR, formato 73, ADR 0296): a barra prismática de pórtico com produto de inércia gira a flexão para os eixos principais e devolve os esforços nos eixos locais; terça fica nos eixos da seção. Conferido com solução fechada e OpenSees.

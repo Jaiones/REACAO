@@ -77,4 +77,16 @@ public sealed class PrincipalAxesBendingTests
         Assert.Equal(L * L * L * L / (384 * E) * v, mid.Uy, 1e-9);
         Assert.Equal(L * L * L * L / (384 * E) * w, mid.Uz, 1e-9);
     }
+
+    [Fact]
+    public void File_keeps_the_product_of_inertia_and_omits_it_when_zero()
+    {
+        var model = Line(1, fixedEnd: false);
+        var json = Reacao.Core.IO.ModelFile.ToJson(model);
+        Assert.Contains("\"productOfInertia\"", json);
+        Assert.Equal(Skew.ProductOfInertia, Reacao.Core.IO.ModelFile.FromJson(json).Members.Single().Section.ProductOfInertia);
+        var plain = new StructuralModel();
+        plain.AddMember(new Member(1, plain.AddNode(1, 0, 0, 0), plain.AddNode(2, 1, 0, 0), Skew with { ProductOfInertia = 0 }, Steel));
+        Assert.DoesNotContain("productOfInertia", Reacao.Core.IO.ModelFile.ToJson(plain));
+    }
 }
