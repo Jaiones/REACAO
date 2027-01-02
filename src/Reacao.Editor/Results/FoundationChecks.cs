@@ -29,6 +29,15 @@ public static class FoundationChecks
             .ToList();
     }
 
+    /// <summary>Uma fundação só, com as reações do cálculo: a mesma conta de <see cref="Run"/>, para a prumada do pilar.</summary>
+    public static MemberCheckResult One(StructuralModel model, ResultSet set, Foundation f)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(f);
+        return Check(model, f, Loads(model, f, set, new ResultDesignForces(set)));
+    }
+
     /// <summary>
     /// Uma fundação de <paramref name="model"/> com os esforços dados (já nos eixos a e b): a mesma conta de
     /// <see cref="Run"/>, para a janela de Fundações e o memorial não divergirem.
@@ -49,7 +58,7 @@ public static class FoundationChecks
         ArgumentNullException.ThrowIfNull(result);
         var starters = ConcreteMemberDesigner.StarterHeight(model, f, forces);
         return f.H >= f.Cover + starters - 1e-9 ? result : result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "ANCORAGEM_ESPERAS", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
-            $"As barras do pilar não ancoram na altura da fundação: h = {100 * f.H:0} cm, e pedem {100 * (f.Cover + starters):0.0} cm com o cobrimento e as malhas. Use h = {100 * ConcreteMemberDesigner.HeightToAnchor(f, starters):0} cm ou, no pilar, barras mais finas ou em maior número."),
+            $"As barras do pilar não ancoram na altura da fundação: h = {100 * f.H:0} cm, com o cobrimento e as malhas. Use h = {100 * ConcreteMemberDesigner.HeightToAnchor(f, starters):0} cm; as barras automáticas do pilar se ajustam a ela, e as gravadas ficam."),
             new NormReference("ABNT NBR 6118", "2023", f.Kind == FoundationKind.PileCap ? "22.7.4.1.4 e 9.4.2.5" : "22.6.4.1.2 e 9.4.2.5"))] };
     }
 

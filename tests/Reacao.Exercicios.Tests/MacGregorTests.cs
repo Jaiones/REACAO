@@ -498,4 +498,44 @@ public sealed class MacGregorTests(ITestOutputHelper output)
         Assert.Contains(Check(opened, uplift, 1).Notes, n => n.Id == "NO_ABRINDO");
         Assert.DoesNotContain(ConcreteMemberDesigner.DetailColumn(opened, 1, uplift)?.Checks ?? [], c => c.Id == "ESTRIBOS_NO_CANTO");
     }
+
+    /// <summary>
+    /// Figuras 17-45 a 17-47: no canto que abre, metade da armadura da viga vai em barras a 45° no canto de dentro, ancoradas dos dois lados
+    /// dele. Viga de 20 × 50 com 60 kN·m: 60/0,41/43,5/2 = 1,7 cm². As pontas que não cabem a 45° no pilar de 30 cm dobram e descem por ele.
+    /// </summary>
+    [Fact]
+    public void Figura_17_47_barras_inclinadas_no_canto_que_abre()
+    {
+        var (m, f) = Joint(0.2, 0.3, 0.2, 0.5, 25, 3, above: false, (1, -60));
+        var rebars = ConcreteMemberDesigner.ColumnRebars(m, 1, f)!;
+        var bars = rebars.Bars.Where(b => b.Mark == "N6").ToList();
+        var c = rebars.Cover;
+        var edge = c + 0.015;
+        var needed = 60 / (0.9 * (0.5 - edge)) / Fyd / 2;
+        Assert.True(bars.Count >= 2 && bars.Sum(b => Math.PI * b.Diameter * b.Diameter / 4) >= needed * (1 - 1e-3), $"{bars.Count} barras para {needed * 1e4:0.00} cm²");
+
+        var corner = new Vector3(0.15, 0, 3 - 0.25); // face do pilar com o fundo da viga
+        foreach (var bar in bars)
+        {
+            // Todas dentro do concreto, com o cobrimento, e o trecho inclinado a 45° rente ao canto de dentro.
+            Assert.All(bar.Points, p => Assert.True(p.X > -0.15 + c && p.Z < 3.25 - c && Math.Abs(p.Y) < 0.1 - c && (p.X < 0.15 - c || p.Z > 2.75 + c), $"{p}"));
+            var k = Enumerable.Range(1, bar.Points.Count - 1).Single(i => (bar.Points[i] - bar.Points[i - 1]) is var d && Math.Abs(d.X - d.Z) < 1e-9 && d.X > 0);
+            var (a, b) = (bar.Points[k - 1], bar.Points[k]);
+            var away = Math.Abs((a.X - corner.X) - (a.Z - corner.Z)) / Math.Sqrt(2);
+            Assert.InRange(away, c + bar.Diameter / 2, c + 0.02);
+            // Ancoragem para cada lado do ponto mais perto do canto: ao menos 0,3·ℓb, 10φ e 10 cm (9.4.2.5).
+            var middle = new Vector3(corner.X - away / Math.Sqrt(2), a.Y, corner.Z + away / Math.Sqrt(2));
+            double Length(IEnumerable<Vector3> points) => points.Zip(points.Skip(1), (p, q) => (q - p).Length).Sum();
+            var least = Math.Max(0.1, 0.3 * 25 * bar.Diameter);
+            Assert.True(Length([.. bar.Points.Take(k), middle]) >= least && Length([middle, .. bar.Points.Skip(k)]) >= least);
+        }
+
+        var note = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, f), m, f, []).Single(r => r.MemberId == 1).Notes.Single(n => n.Id == "NO_ABRINDO");
+        Assert.Contains("(N6, viga", note.Message);
+        Assert.Contains("laço", note.Message);
+
+        // Fechando o nó, nada disso sai.
+        var (closed, gravity) = Joint(0.2, 0.3, 0.2, 0.5, 25, 3, above: false, (1, 60));
+        Assert.DoesNotContain(ConcreteMemberDesigner.ColumnRebars(closed, 1, gravity)!.Bars, b => b.Mark == "N6");
+    }
 }

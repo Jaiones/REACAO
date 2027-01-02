@@ -34,7 +34,7 @@
   "concreteStack.foundation.PileCap": "Pile cap",
   "concreteStack.foundation.EdgeFooting": "Edge footing",
   "concreteStack.foundation.CombinedFooting": "Combined footing",
-  "concreteStack.legend": "Width and height use different scales. Red: bars of the lift. Orange: separate starters. Blue: stirrups. In the chart, ● is the worst combination and the blue line is the resistance envelope of the lift; hover it to see the forces.",
+  "concreteStack.legend": "Width and height use different scales. Red: bars of the lift. Orange: separate starters and inclined bars of the roof corner. Blue: stirrups. In the chart, ● is the worst combination and the blue line is the resistance envelope of the lift; hover it to see the forces.",
   "concreteTabs.columns": "Columns",
   "concreteTabs.lift": "By lift",
   "concreteTabs.beams": "Beams",

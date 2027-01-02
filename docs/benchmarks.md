@@ -1611,6 +1611,25 @@ A sucção a mais na água de sotavento cresce com o comprimento e cai com a inc
 −0,40 da tabela a partir de 40 m; a 5° a água de barlavento fica com menos sucção que a tabela. Como nos prédios em H
 o RANS exagerou a sucção da cobertura em 0,07 a 0,14, só o excesso acima disso pesa (5° a 70 m: 0,28).
 
+### Chão rugoso no túnel (01/01/2027)
+
+O terreno do túnel usa parede lisa, e o perfil da entrada acelera um pouco até a edificação (limitacoes.md, "Perfil não
+homogêneo no terreno"). Testei o chão rugoso coerente com o z0 da categoria, pela relação ks = 9,793·z0/Cs de Blocken,
+Stathopoulos e Carmeliet (2007, *Atmospheric Environment* 41), com `nutkRoughWallFunction` e o ks na metade da menor
+célula junto ao chão. Rodei os 8 casos dos prédios em H (Carvalho et al. 2023) e o prisma a 0°, malha grossa.
+
+| Variante | Diferença média nas 104 faces | Faces a até 0,20 | Faces com menos carga que o ensaio (mais de 0,10) | Viés médio (CFD − ensaio) | Barlavento do prisma (Tabela 6: +0,70) |
+| --- | --- | --- | --- | --- | --- |
+| Parede lisa (atual) | 0,16 | 73 | 13 | −0,08 | +0,74 |
+| Chão rugoso, entrada da NBR | 0,13 | 85 | 39 | +0,02 | +0,60 |
+| Chão rugoso, entrada logarítmica | — | — | — | — | +0,58 |
+
+O chão rugoso aproxima a média, mas tira sucção e pressão de muitas faces: o prédio baixo a 90° passa de −0,47 para
+−0,20 a sotavento, e o barlavento fica abaixo da tabela. A entrada logarítmica com o mesmo z0 não muda isso. A causa
+mais provável é o q de referência: o Cp continua referido ao q(h) da entrada, e o chão rugoso freia o escoamento antes
+da edificação. Sem medir o perfil no lugar da edificação num domínio vazio, não dá para separar as duas coisas. Ficou a
+parede lisa, que erra para o lado da segurança.
+
 ## Ligações simples: SCI P358 (Eurocode 3) contra a NBR 8800
 
 Fonte: SCI P358, *Joints in Steel Construction: Simple Joints to Eurocode 3* (SCI/BCSA, 2014), exemplos resolvidos de chapa de cisalhamento e de chapa de extremidade parcial. O PDF não entra no repositório. O Reação verifica pela NBR 8800, então as resistências diferem pela norma. Esta comparação separa a diferença que vem da norma, que é esperada, da que vem de falta no modelo, que precisa de conserto. O teste é `P358ComparisonTests.cs`. O catálogo não tem S275 (f_y 275, f_u 410), por isso a conta usa MR250 (250 e 400). Os valores do Reação abaixo são a cortante que leva cada verificação ao aproveitamento 1.
