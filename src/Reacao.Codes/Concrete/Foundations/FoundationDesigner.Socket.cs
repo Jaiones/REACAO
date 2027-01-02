@@ -40,28 +40,19 @@ public static partial class FoundationDesigner
         if (ultimate.FirstOrDefault(l => !(l.N > 1e-6)) is { } pulled)
             return Refused("CALICE_TRACAO", $"O pilar traciona o cálice em {pulled.Combination}: a norma pede embutimento de 2·h e interface que não seja lisa, e essa conta não é feita aqui.", "7.7.2.2");
 
-        // O mais fraco entre o pilar e o colarinho; o enchimento tem de acompanhar.
-        var concrete = new ConcreteDesignParameters(Math.Min(f.Fck, c.Fck ?? f.Fck) / 1000);
         var rho = Ratio(f);
-        var rows = new List<(FoundationLoad Load, SocketResult A, SocketResult B, (double Utilization, double Distance, double Force, double TauSd, double TauRd)? Punching)>();
+        List<SocketRow> rows;
         try
         {
-            foreach (var l in ultimate)
-            {
-                // O cortante só entra quando aumenta o momento para baixo; no sentido contrário, a favor da segurança, não alivia.
-                static (double M, double V) Plane(double m, double v) => (Math.Abs(m), Math.Abs(m) < 1e-9 ? Math.Abs(v) : Math.Max(0, Math.Sign(m) * v));
-                var ((ma, va), (mb, vb)) = (Plane(l.Ma, l.Ha), Plane(l.Mb, l.Hb));
-                var a = SocketFoundation.Design(l.N, ma, va, c.Ap, c.Bp, s.Embedment, s.Wall, s.Gap, s.Interface, concrete, minimum: false);
-                var b = SocketFoundation.Design(l.N, mb, vb, c.Bp, c.Ap, s.Embedment, s.Wall, s.Gap, s.Interface, concrete, minimum: false);
-                rows.Add((l, a, b, f.Kind != FoundationKind.Footing ? null
-                    : SocketFoundation.Punching(a.Base >= b.Base ? a : b, l.N, ma, va, c.Ap, c.Bp, s.Embedment, s.Wall, s.Gap, s.Interface, f.A, f.B, f.H, f.Cover, rho,
-                        new ConcreteDesignParameters(f.Fck / 1000), mb + vb * (s.Embedment + f.H))));
-            }
+            rows = SocketRows(c, s, f.Fck, ultimate);
         }
         catch (ArgumentException e)
         {
             return Refused("CALICE_MEDIDAS", e.Message, "7.7");
         }
+
+        var punching = f.Kind != FoundationKind.Footing ? [] : rows.Select(r => (r.Load.Combination, P: SocketFoundation.Punching(r.A.Base >= r.B.Base ? r.A : r.B, r.Load.N, r.Ma, r.Va, c.Ap, c.Bp,
+            s.Embedment, s.Wall, s.Gap, s.Interface, f.A, f.B, f.H, f.Cover, rho, new ConcreteDesignParameters(f.Fck / 1000), r.Mb + r.Vb * (s.Embedment + f.H)))).ToList();
 
         var checks = new List<MemberCheck>
         {
@@ -74,11 +65,7 @@ public static partial class FoundationDesigner
             checks.Add(Largest("CALICE_BIELA", "Biela da parede longitudinal do cálice", "7.7.3.5", r => Math.Max(r.StrutStress / r.StrutLimit, r.TanBeta / 2), "σc ≤ fcd3 e tg β ≤ 2",
                 r => [Sym("σc", r.StrutStress / 1000, "MPa", "biela"), Sym("fcd3", r.StrutLimit / 1000, "MPa", "resistência da biela"), Sym("tg β", r.TanBeta, "", "inclinação; acima de 2 a parede é viga em balanço")]));
 
-        var tall = rows.MaxBy(r => r.A.VerticalSteel + r.B.VerticalSteel);
-        var need = SocketFoundation.WithMinimum(tall.A with
-        {
-            HorizontalSteel = rows.Max(r => r.A.HorizontalSteel + r.B.HorizontalSteel), VerticalSteel = tall.A.VerticalSteel + tall.B.VerticalSteel,
-        }, s.Wall, s.Interface);
+        var (need, tall) = SocketNeed(rows, s);
         static double Area(double phi) => Math.PI * phi * phi / 4;
         var corner = need.VerticalSteel / (s.Interface == SocketInterface.Keyed ? 2 : 1);
         if (SocketBars.Of(need, c.Ap, c.Bp, s.Embedment, s.Wall, s.Gap, f.Cover, s.Interface) is { } bars)
@@ -105,7 +92,7 @@ public static partial class FoundationDesigner
                     Sym("As,h", need.HorizontalSteel * 1e4, "cm²", "horizontal em cada parede, soma dos dois planos, e a mínima"), Sym("As,v", corner * 1e4, "cm²", "vertical em cada canto, soma dos dois planos, e a mínima"))));
         }
 
-        if (rows.Where(r => r.Punching is not null).Select(r => (r.Load.Combination, P: r.Punching!.Value)).ToList() is { Count: > 0 } punched && punched.MaxBy(r => r.P.Utilization) is var (combination, p))
+        if (punching.Count > 0 && punching.MaxBy(r => r.P.Utilization) is var (combination, p))
             checks.Add(new("CALICE_PUNCAO", "Punção da sapata sob o pilar no cálice", Norm with { Item = "19.5" }, combination, 0, p.Utilization,
                 Step("CALICE_PUNCAO", "Em volta do colarinho e, na interface lisa ou rugosa, também em volta do pilar", "τSd ≤ τRd1", p.Utilization,
                     Sym("x", p.Distance, "m", "do contorno à face"), Sym("F", p.Force, "kN", "força, descontada a reação do solo"),
@@ -117,6 +104,60 @@ public static partial class FoundationDesigner
             var (load, r, plane) = rows.SelectMany(x => new[] { (x.Load, R: x.A, Plane: "a"), (x.Load, R: x.B, Plane: "b") }).MaxBy(x => ratio(x.R));
             return new(id, title, Precast with { Item = item }, load.Combination, 0, ratio(r), Step(id, $"{title}, no plano de {plane}", expression, ratio(r), symbols(r)));
         }
+    }
+
+    private sealed record SocketRow(FoundationLoad Load, double Ma, double Va, double Mb, double Vb, SocketResult A, SocketResult B);
+
+    // Os dois planos do cálice em cada combinação do ELU, pelo concreto mais fraco entre o pilar e o colarinho; o enchimento tem de acompanhar.
+    private static List<SocketRow> SocketRows(FoundationColumn c, FoundationSocket s, double fck, IReadOnlyList<FoundationLoad> ultimate)
+    {
+        var concrete = new ConcreteDesignParameters(Math.Min(fck, c.Fck ?? fck) / 1000);
+        return [.. ultimate.Select(l =>
+        {
+            // O cortante só entra quando aumenta o momento para baixo; no sentido contrário, a favor da segurança, não alivia.
+            static (double M, double V) Plane(double m, double v) => (Math.Abs(m), Math.Abs(m) < 1e-9 ? Math.Abs(v) : Math.Max(0, Math.Sign(m) * v));
+            var ((ma, va), (mb, vb)) = (Plane(l.Ma, l.Ha), Plane(l.Mb, l.Hb));
+            return new SocketRow(l, ma, va, mb, vb, SocketFoundation.Design(l.N, ma, va, c.Ap, c.Bp, s.Embedment, s.Wall, s.Gap, s.Interface, concrete, minimum: false),
+                SocketFoundation.Design(l.N, mb, vb, c.Bp, c.Ap, s.Embedment, s.Wall, s.Gap, s.Interface, concrete, minimum: false));
+        })];
+    }
+
+    private static (SocketResult Need, SocketRow Tall) SocketNeed(List<SocketRow> rows, FoundationSocket s)
+    {
+        var tall = rows.MaxBy(r => r.A.VerticalSteel + r.B.VerticalSteel)!;
+        return (SocketFoundation.WithMinimum(tall.A with
+        {
+            HorizontalSteel = rows.Max(r => r.A.HorizontalSteel + r.B.HorizontalSteel), VerticalSteel = tall.A.VerticalSteel + tall.B.VerticalSteel,
+        }, s.Wall, s.Interface), tall);
+    }
+
+    /// <summary>
+    /// Barras do colarinho para a lista de ferros, as mesmas de CALICE_BARRAS: quadros de fora fechados com ganchos de 135° e de dentro com
+    /// traspasse, e verticais com gancho no pé. Vazia sem cálice, sem combinação do ELU ou quando o cálice não é verificado.
+    /// </summary>
+    public static IReadOnlyList<BarMark> SocketMarks(Foundation f, IReadOnlyList<FoundationLoad> loads)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        ArgumentNullException.ThrowIfNull(loads);
+        var ultimate = loads.Where(l => l.Ultimate).ToList();
+        if (f.Socket is not { } s || f.Columns is not [{ Round: false } c, ..] || ultimate.Count == 0 || ultimate.Any(l => !(l.N > 1e-6)))
+            return [];
+        SocketBars? found;
+        try { found = SocketBars.Of(SocketNeed(SocketRows(c, s, f.Fck, ultimate), s).Need, c.Ap, c.Bp, s.Embedment, s.Wall, s.Gap, f.Cover, s.Interface); }
+        catch (ArgumentException) { return []; }
+        if (found is not { } bars)
+            return [];
+        var concrete = new ConcreteDesignParameters(f.Fck / 1000);
+        var outline = f.Outline(c);
+        double Outer(double phi) => 2 * (outline.Ap + outline.Bp - 4 * f.Cover - 2 * phi) + 2 * Math.Max(5 * phi, 0.05);
+        // Por dentro, o cobrimento é 1 cm menor (NBR 9062, 7.7.5.6).
+        double Inner(double phi) => 2 * (c.Ap + c.Bp + 4 * s.Gap + 4 * (f.Cover - 0.01) + 2 * phi) + Laps.Tension(phi, concrete, 100, 1, 1);
+        // Do alto do colarinho às malhas da fundação, com a perna do gancho.
+        double Vertical(double phi) => s.Embedment + f.H - 2 * f.Cover - bars.TopDiameter - MeshOf(f) + BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi;
+        BarMark Mark(string id, double phi, int count, double length) => new($"F{f.Id}.{id}", phi, count, Math.Round(length, 3));
+        return [Mark("C1", bars.TopDiameter, bars.TopPairs, Outer(bars.TopDiameter)), Mark("C2", bars.TopDiameter, bars.TopPairs, Inner(bars.TopDiameter)),
+            Mark("C3", bars.LowDiameter, bars.LowPairs, Outer(bars.LowDiameter)), Mark("C4", bars.LowDiameter, bars.LowPairs, Inner(bars.LowDiameter)),
+            Mark("C5", bars.MainDiameter, 4 * bars.MainPerCorner, Vertical(bars.MainDiameter)), Mark("C6", bars.WallDiameter, 4 * bars.WallBars, Vertical(bars.WallDiameter))];
     }
 
     // Altura das malhas de baixo: as maiores bitolas gravadas em cada posição, ou duas de φ 10.

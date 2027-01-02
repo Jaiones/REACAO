@@ -1,5 +1,6 @@
 using System.Globalization;
 using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Concrete.Detailing;
 using Reacao.Codes.Design;
 using Reacao.Core.Model;
 
@@ -26,11 +27,14 @@ public sealed partial class ConcreteMemberDesigner
         return (column, into, Math.Min(Half(1, bounds.YMax - bounds.YMin), Half(2, bounds.ZMax - bounds.ZMin)));
     }
 
-    private static (MemberCheck? Check, IReadOnlyList<CriteriaIssue> Notes) CorbelCheck(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, CorbelSeat seat, double b)
+    // Consolo das pontas de uma viga, pela pior combinação: o resultado, o arranjo das barras e o concreto do pilar.
+    private sealed record CorbelWork(IReadOnlyList<(Member Column, Vector3 Into, double Face)> Ends, CorbelResult R, CorbelResult Sized, CorbelLayout Layout, double U, string Combination,
+        double X, double Fd, ConcreteDesignParameters Concrete, double Cover, double Depth);
+
+    private static (CorbelWork? Work, string Refusal) CorbelOf(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, CorbelSeat seat, double b)
     {
-        var norm = Precast with { Item = "7.3" };
         var pt = CultureInfo.GetCultureInfo("pt-BR");
-        (MemberCheck?, IReadOnlyList<CriteriaIssue>) Refuse(string message) => (null, [new CriteriaIssue(CriteriaIssueKind.Error, "CONSOLO_NAO_VERIFICADO", message, norm)]);
+        (CorbelWork?, string) Refuse(string message) => (null, message);
         var ends = new[] { true, false }.Where(s => (s ? m.ConnectionAtStart : m.ConnectionAtEnd).My == 0).Select(s => (Start: s, At: CorbelEnd(model, m, s))).Where(e => e.At is not null).ToList();
         if (ends.Count == 0)
             return Refuse("O critério da viga pede consolo, e nenhuma ponta dela é rotulada num pilar de concreto. Use \"Apoiar em consolo\" na janela Liberações, ou apague a altura do consolo.");
@@ -68,6 +72,16 @@ public sealed partial class ConcreteMemberDesigner
         var layout = CorbelLayout.Of(sized, seat.Distance, b, seat.Height, depth, seat.Bearing, x.Cover);
         if (layout is null)
             return Refuse(string.Create(pt, $"As barras do consolo não cabem em {b * 100:0.#} × {seat.Height * 100:0.#} cm: o tirante pede {x.Steel * 1e4:0.0#} cm² e a costura {sized.Stitching * 1e4:0.0#} cm². Aumente a altura do consolo ou a largura da viga."));
+        return (new([.. ends.Select(e => e.At!.Value)], x.R, sized, layout, x.U, x.Combination, x.X, x.Fd, x.Concrete, x.Cover, depth), "");
+    }
+
+    private static (MemberCheck? Check, IReadOnlyList<CriteriaIssue> Notes) CorbelCheck(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, CorbelSeat seat, double b)
+    {
+        var norm = Precast with { Item = "7.3" };
+        var pt = CultureInfo.GetCultureInfo("pt-BR");
+        var (work, refusal) = CorbelOf(model, m, forces, combinations, seat, b);
+        if (work is not { Layout: var layout, Sized: var sized, Depth: var depth } x)
+            return (null, [new CriteriaIssue(CriteriaIssueKind.Error, "CONSOLO_NAO_VERIFICADO", refusal, norm)]);
         var hook = layout.TieAnchorage(sized, x.Concrete, hook: true);
         var check = new MemberCheck("CONSOLO", "Consolo do pilar sob a ponta da viga", norm, x.Combination, x.X, x.U,
             Step("CONSOLO", string.Create(pt, $"Consolo de {b * 100:0.#} × {seat.Height * 100:0.#} cm, {layout.Length * 100:0} cm de comprimento: tirante de {layout.Count} φ{layout.Diameter * 1000:0.#} em {layout.Count / 2} alças, {layout.StitchCount} estribos horizontais φ{layout.StitchDiameter * 1000:0.#} na costura"),
@@ -76,9 +90,52 @@ public sealed partial class ConcreteMemberDesigner
                 Sym("a", seat.Distance, "m", "da face do pilar ao eixo do apoio"), Sym("d", depth, "m", "altura útil"), Sym("tgθ", x.R.TanTheta, "", "inclinação da biela"),
                 Sym("σ", x.R.StrutStress, "kN/m²", "no nó sob o aparelho de apoio"), Sym("fcd3", x.R.StrutLimit, "kN/m²", "limite do nó (22.3.2)"),
                 Sym("τwd", x.R.VeryShort ? x.R.ShearStress : double.NaN, "kN/m²", "no plano da face, consolo muito curto (7.3.4.2)"), Sym("τwu", x.R.VeryShort ? x.R.ShearLimit : double.NaN, "kN/m²", "limite dela"),
-                Sym("As,tir", x.Steel * 1e4, "cm²", "tirante, no alto do consolo"), Sym("As,cost", sized.Stitching * 1e4, "cm²", "costura em 2/3·d"), Sym("As,v", layout.VerticalSteel * 1e4, "cm²", "estribos verticais (7.3.7.2)"),
+                Sym("As,tir", sized.TieSteel * 1e4, "cm²", "tirante, no alto do consolo"), Sym("As,cost", sized.Stitching * 1e4, "cm²", "costura em 2/3·d"), Sym("As,v", layout.VerticalSteel * 1e4, "cm²", "estribos verticais (7.3.7.2)"),
                 Sym("ℓb", hook, "m", "ancoragem do tirante no pilar, com gancho")));
         return (check, [new CriteriaIssue(CriteriaIssueKind.Note, "CONSOLO_BARRAS", string.Create(pt,
-            $"As barras do consolo estão no resultado da verificação, sem desenho nem lista de ferros: {layout.Count} φ{layout.Diameter * 1000:0.#} no tirante, com {hook * 100:0} cm de ancoragem no pilar com gancho, e {layout.StitchCount} estribos φ{layout.StitchDiameter * 1000:0.#} na costura."), norm)]);
+            $"As barras do consolo estão na lista de ferros do pilar, sem desenho: {layout.Count} φ{layout.Diameter * 1000:0.#} no tirante, com {hook * 100:0} cm de ancoragem no pilar com gancho, e {layout.StitchCount} estribos φ{layout.StitchDiameter * 1000:0.#} na costura."), norm)]);
+    }
+
+    /// <summary>Um consolo do pilar para o quantitativo: volume e fôrma pelo tronco de altura h na face e h1 na ponta, e as barras dele.</summary>
+    private sealed record CorbelPiece(double Volume, double Formwork, IReadOnlyList<BarMark> Marks);
+
+    private static IReadOnlyList<BarMark> CorbelMarks(StructuralModel model, int columnId, IDesignForces forces) =>
+        [.. CorbelPieces(model, model.GetMember(columnId), forces).SelectMany(k => k.Marks).GroupBy(b => (b.Mark, b.Diameter, b.Length)).Select(g => g.First() with { Quantity = g.Sum(b => b.Quantity) })];
+
+    private static IEnumerable<CorbelPiece> CorbelPieces(StructuralModel model, Member column, IDesignForces forces)
+    {
+        var beams = model.Members.Where(o => o.Id != column.Id && (o.Start.Id == column.Start.Id || o.End.Id == column.Start.Id || o.Start.Id == column.End.Id || o.End.Id == column.End.Id)
+            && IsRole(model, o, MemberRole.Beam) && WebOf(o) is not null);
+        IReadOnlyList<string>? combinations = null;
+        foreach (var beam in beams)
+        {
+            CorbelSeat? seat;
+            try { seat = ConcreteCriteria.For(model, beam).Corbel; }
+            catch (FormatException) { continue; } // o critério inválido já reprova a viga
+            if (seat is null)
+                continue;
+            combinations ??= [.. forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name)];
+            var b = WebOf(beam)!.Value.B;
+            if (CorbelOf(model, beam, forces, combinations, seat, b).Work is not { Layout: var l } work)
+                continue;
+            foreach (var (_, _, face) in work.Ends.Where(e => e.Column.Id == column.Id))
+            {
+                var (h, c, length) = (seat.Height, work.Cover, l.Length);
+                static double Leg(double phi) => BeamDetailing.MandrelDiameter(phi) / 2 + phi / 2 + 8 * phi;
+                static double Hooks(double phi) => 2 * Math.Max(5 * phi, 0.05);
+                // Da ponta do consolo à face oposta do pilar, menos os cobrimentos.
+                var run = length + 2 * face - 2 * c;
+                var width = b - 2 * (c + 0.0063);
+                // Alças umas por dentro das outras: a largura cai dois espaçamentos por alça.
+                var marks = Enumerable.Range(0, l.Count / 2 / l.Layers).Select(k => new BarMark("C1", l.Diameter, l.Layers,
+                    Math.Round(2 * (run + Leg(l.Diameter)) + width - l.Diameter - 2 * k * l.Spacing, 3))).ToList();
+                marks.Add(new("C2", l.StitchDiameter, l.StitchCount, Math.Round(2 * (run + b - 2 * c - 2 * l.StitchDiameter) + Hooks(l.StitchDiameter), 3)));
+                // Estribos verticais de dois ramos, pela taxa mínima e a cada 15 cm, no máximo.
+                var vertical = Math.Max((int)Math.Ceiling(l.VerticalSteel / (2 * Math.PI * 0.0063 * 0.0063 / 4) - 1e-9), (int)Math.Ceiling(length / 0.15 - 1e-9));
+                marks.Add(new("C3", 0.0063, vertical, Math.Round(2 * (b + h - 4 * c - 2 * 0.0063) + Hooks(0.0063), 3)));
+                var side = length * (h + l.TipHeight) / 2;
+                yield return new(b * side, 2 * side + b * (l.TipHeight + Math.Sqrt(length * length + (h - l.TipHeight) * (h - l.TipHeight))), marks);
+            }
+        }
     }
 }

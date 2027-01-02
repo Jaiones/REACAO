@@ -670,7 +670,17 @@ public sealed partial class ConcreteMemberDesigner
                     marks = ScheduleOf(d);
             }
 
-            return new ConcreteMemberQuantity(m.Id, role, section * m.Length, formwork, marks);
+            var volume = section * m.Length;
+            if (role == MemberRole.Column)
+            {
+                // Consolos e o trecho dentro do cálice, que o comprimento entre nós não tem.
+                foreach (var k in CorbelPieces(model, m, forces))
+                    (volume, formwork) = (volume + k.Volume, formwork + k.Formwork);
+                if (model.Foundations.FirstOrDefault(f => f.Columns.Any(c => c.Node == (m.Start.Z <= m.End.Z ? m.Start : m.End).Id))?.Socket is { Embedment: var deep })
+                    (volume, formwork) = (volume + section * deep, formwork + (diameter is null ? 2 * (b + h) : Math.PI * b) * deep);
+            }
+
+            return new ConcreteMemberQuantity(m.Id, role, volume, formwork, marks);
         }
 
         List<ConcreteMemberQuantity> list;

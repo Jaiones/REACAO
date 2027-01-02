@@ -23,5 +23,5 @@ O cálice com colarinho (NBR 9062:2017, 7.7) só existia na janela Concreto, com
 ## Consequências
 
 - Programa anterior recusa o formato 70.
-- O trecho embutido não entra no comprimento, no volume nem nas barras do pilar; as barras do colarinho saem no texto da verificação, sem desenho nem lista de ferros.
+- O trecho embutido entra no volume e nas barras do pilar, mas não no comprimento de cálculo; as barras do colarinho entram na lista de ferros, sem desenho.
 - Pilar tracionado e pilar circular no cálice ficam como não verificados.
