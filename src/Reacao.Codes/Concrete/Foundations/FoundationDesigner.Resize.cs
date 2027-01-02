@@ -66,6 +66,11 @@ public static partial class FoundationDesigner
         ArgumentNullException.ThrowIfNull(f);
         if (f.Kind != FoundationKind.Footing || f.Columns.Count != 1 || !(step > 0))
             throw new ArgumentException("Redimensiona só sapata isolada de um pilar, com passo maior que zero.");
+        var recorded = f;
+        // O pilarete que reprova cresce antes da sapata, 5 cm em cada lado, até 30 cm a mais: a seção dele não depende dela.
+        for (var i = 1; i <= 6 && pedestal.Height > 0 && f.Socket is null
+            && Check(f, loadsAt, nodeXY, criteria, seismic: seismic, pedestal: pedestal).Checks.Any(c => c.Id is "PILARETE" or "FLEXAO_PILARETE" or "CORTANTE_PILARETE" && !c.Ok); i++)
+            f = recorded with { Columns = [recorded.Columns[0] with { Ap = Math.Round(recorded.Columns[0].Ap + 0.05 * i, 6), Bp = Math.Round(recorded.Columns[0].Bp + 0.05 * i, 6) }] };
         var column = f.Outline(f.Columns[0]);
         // Cobrimento abaixo do mínimo sobe para ele: crescer a sapata não o resolve, e ela ia até o maior lado.
         var cover = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, (criteria ?? ConcreteCriteria.Default).Exposure, (criteria ?? ConcreteCriteria.Default).RigorousControl);
@@ -131,7 +136,7 @@ public static partial class FoundationDesigner
             }
         }
 
-        return new FootingResize(f, current, check);
+        return new FootingResize(recorded, current, check);
 
         static double Need(MemberCheck tie, string position) =>
             tie.Trail.Symbols.First(x => x.Name == "As," + position).Value is var v && double.IsFinite(v) ? v / 1e4 : 0;
@@ -140,7 +145,7 @@ public static partial class FoundationDesigner
         static FoundationBars Spread(FoundationBars bar, Foundation g) => bar.Spacing is null || bar.Count < 2 ? bar
             : bar with { Spacing = Math.Floor(((bar.Position.Trim() == "a" ? g.B : g.A) - 2 * g.Cover) / (bar.Count - 1) * 100) / 100 };
 
-        // A malha gravada não se resolve crescendo a sapata (ela é refeita no fim), nem a seção do pilarete, que fica reprovada.
+        // A malha gravada não se resolve crescendo a sapata (ela é refeita no fim), nem a seção do pilarete, que já cresceu até o limite.
         // A base que não cobre o pilar em L, T ou U também cresce.
         static bool Short(MemberCheckResult c) => c.Checks.Count == 0 && c.Notes.Any(n => n.Id == "SAPATA_DESLOCADA") || c.Checks.Any(k => k.Id is not ("ARMADURA_ADOTADA" or "PILARETE" or "FLEXAO_PILARETE" or "CORTANTE_PILARETE") && k.Utilization > 1);
 
