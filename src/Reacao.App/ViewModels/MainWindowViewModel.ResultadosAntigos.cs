@@ -97,11 +97,13 @@ public sealed partial class MainWindowViewModel
     /// <summary>Cores do 3D da última verificação em dia; sem nenhuma, as cores normais.</summary>
     private void ShowCheckColors()
     {
+        (Display.PanelColorOverride, Display.LoadLabels) = (null, null);
         var members = _resultPanes.Keys.OfType<MemberChecksViewModel>().LastOrDefault(p => p.Colors is not null && !IsOutdated(p));
         Display.MemberColorOverride = members?.Colors;
         Display.PlateColorOverride = members?.PlateColors;
         Display.MemberHoverNotes = members?.HoverNotes;
         ResultsView.DesignView = members is not null;
         Display.NodeColorOverride = ConnectionChecks is { } c && !IsOutdated(c) ? c.NodeColors : null;
+        PaintLoads();
     }
 }

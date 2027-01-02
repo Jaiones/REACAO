@@ -63,6 +63,8 @@ public sealed partial class MainWindowViewModel
     {
         if (!HasResults)
             return;
+        if (LoadLibrary is { } loads)
+            loads.Paint = false; // as cores passam a ser as da verificação
         var checks = current;
         if (checks?.Owner is not Dock.Model.Core.IDock { VisibleDockables: { } open } || !open.Contains(checks))
         {

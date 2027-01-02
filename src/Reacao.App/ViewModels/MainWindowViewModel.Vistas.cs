@@ -417,6 +417,12 @@ public sealed partial class MainWindowViewModel
             Comparison = null;
         if (dockable is LoadCasesViewModel)
             LoadCases = null;
+        if (dockable is LoadLibraryViewModel)
+        {
+            LoadLibrary = null;
+            ShowCheckColors(); // fechar a conferência devolve as cores normais
+        }
+
         if (dockable == AxesPane)
             AxesPane = null;
         if (dockable == LevelsPane)

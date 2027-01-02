@@ -49,6 +49,8 @@ public sealed partial class MainWindowViewModel
         }
 
         var c = _l.Culture;
+        if (LoadLibrary is { } loads)
+            loads.Paint = false; // uma pintura de cada vez
         Display.StressLegend = max;
         Display.MemberHoverNotes = stresses.ToDictionary(s => s.Member, s => _l.Format("stress.hover", s.Member,
             (s.Tension / 1000).ToString("0.#", c), (s.Compression / 1000).ToString("0.#", c)));
