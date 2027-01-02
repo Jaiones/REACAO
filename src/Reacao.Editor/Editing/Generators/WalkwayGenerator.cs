@@ -124,7 +124,9 @@ public static partial class GeneratorEdits
                     }),
                 NextLoadCaseKey = qk + 1,
                 AnalysisCases = d.AnalysisCases with { ModalMass = [.. own is null ? [] : new[] { new CombinationTerm(own.Key, 1.0) }, new CombinationTerm(g, 1.0), new CombinationTerm(qk, 0.1)] },
-                Analysis = d.Analysis with { Modal = d.Analysis.Modal with { MaterialMass = false } },
+                // P-Delta ligada, como no galpão: sem ela a passarela não tem apoio lateral que dê B₂ e todas as barras saíam com a
+                // pendência ESFORCOS_SEM_2A_ORDEM (galeria até o memorial, 02/01/2027).
+                Analysis = d.Analysis with { Modal = d.Analysis.Modal with { MaterialMass = false }, PDelta = d.Analysis.PDelta with { Enabled = true } },
             };
             return d;
         }, lines.Count + floors.Count + struts.Count + bracing.Count);

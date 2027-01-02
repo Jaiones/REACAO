@@ -52,6 +52,8 @@ public sealed class WalkwayGalleryTests : IDisposable
         // (decisão do João, 26/12) e atendem, sem pendência.
         Assert.DoesNotContain("soldado(s) de tubo", vm.MemberChecks.Pendencies);
         Assert.DoesNotContain("vários planos", vm.MemberChecks.Pendencies);
+        Assert.True(vm.Session.Document.Analysis.PDelta.Enabled);
+        Assert.DoesNotContain(rows, r => r.Result.Notes.Any(n => n.Id == "ESFORCOS_SEM_2A_ORDEM"));
 
         Assert.True(vm.Registry.Run("model.connections"));
         await vm.Connections!.GenerateCommand.ExecuteAsync(null);
@@ -60,8 +62,10 @@ public sealed class WalkwayGalleryTests : IDisposable
         var forces = new ResultDesignForces(vm.LastResults);
         var checks = ConnectionChecks.Run(model, forces);
         // Todo nó da passarela fica numa ligação verificada (nós soldados de tubo e apoios).
-        Assert.All(model.Nodes.Where(n => model.Members.Count(m => m.Start == n || m.End == n) > 1),
-            n => Assert.Contains(checks, c => c.Connection.Node == n.Id));
+        // Nós do documento: a P-Delta divide as barras no modelo dos resultados.
+        var d = vm.Session.Document;
+        Assert.All(d.Nodes.Keys.Where(n => d.Members.Values.Count(m => m.Start.Id == n || m.End.Id == n) > 1),
+            n => Assert.Contains(checks, c => c.Connection.Node == n));
         MultiplanarPending.Dump("passarela", checks, model);
         var bad = checks.Where(r => (r.Problem is not null || r.Trail?.Verdict?.Ok != true) && !MultiplanarPending.Only(r))
             .Select(r => $"{r.Connection.Node} {(r.Connection as GenericConnection)?.Template}: {r.Problem} {r.Trail?.Verdict?.Utilization:0.00} "

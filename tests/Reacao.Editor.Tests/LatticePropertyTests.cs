@@ -84,6 +84,10 @@ public sealed class LatticePropertyTests(ITestOutputHelper output)
         var (deck, crowd, wind) = (U(0.5, 2), U(3, 5), U(0.1, 1));
         var doc = GeneratorEdits.Walkway(new Vec3(0, 0, 0), pattern, span, panels, height, width, S(chord), S(web), S("W 150 x 13,0"), SteelGrades.A572Grade50.ToCoreMaterial(), deck, crowd)
             .Apply(ModelDocument.Empty());
+        // Em 1ª ordem: os perfis sorteados não são dimensionados, e a Warren sem montantes dobra o trecho do banzo de cima. Na
+        // semente 48 (Tubo 100 x 100, trecho de 7 m) a flambagem no plano é real: o Motor mediu fator 0,3 a 0,38 na ELU 1 e a
+        // verificação linear reprova o banzo a 397-528 %. A P-Delta do gerador fica no WalkwayGalleryTests, com os perfis da galeria.
+        doc = doc with { Analysis = doc.Analysis with { PDelta = doc.Analysis.PDelta with { Enabled = false } } };
         var model = ModelBridge.ToModel(doc);
         var (g, q) = (model.LoadCases[0], model.LoadCases[1]);
         var loaded = q.UniformLoads.Sum(l => l.Value * l.Member.Length);
