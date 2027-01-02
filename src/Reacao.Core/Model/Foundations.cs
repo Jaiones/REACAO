@@ -36,11 +36,14 @@ public sealed record FoundationColumn(int Node, double Ap, double Bp)
     public double? LeverSupport { get; init; }
 
     /// <summary>
-    /// Pilar em L, T ou U: lados do retângulo equivalente nas bielas e no tirante, a área da seção (m²) e o quanto o pilar se afasta do nó em a e em b (m);
+    /// Pilar em L, T ou U: lados do retângulo equivalente nas bielas e no tirante, a área da seção (m²) e as pontas do contorno em a e em b, a partir do nó (m);
     /// Ap e Bp seguem os da caixa. Também não vai para o arquivo.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public (double Ap, double Bp, double Area, double ReachA, double ReachB)? Equal { get; init; }
+    public (double Ap, double Bp, double Area, (double From, double To) EndsA, (double From, double To) EndsB)? Equal { get; init; }
+
+    /// <summary>Pontas do contorno do pilar na direção a ou b, a partir do nó (m); só no L, T ou U ficam fora do meio.</summary>
+    public (double From, double To) Ends(bool alongA) => Equal is { } q ? (alongA ? q.EndsA : q.EndsB) : (alongA ? Ap : Bp) / 2 is var half ? (-half, half) : default;
 }
 
 /// <summary>Superfície do pilar e de dentro do cálice (NBR 9062:2017, 7.7.1.3).</summary>

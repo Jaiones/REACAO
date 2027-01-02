@@ -120,7 +120,7 @@ public static class TubeJointDesign
     internal static string OffsetComment(double e, double d0, double gap, bool overlap, string fallback, string symbol = "d₀") =>
         overlap ? "As diagonais se sobrepõem no banzo: afaste os nós (excentricidade) ou use diagonais menores."
         : e > 0.25 * d0 ? $"As diagonais se sobrepõem com os eixos no eixo do banzo; afastá-las exigiria excentricidade de {e * 1000:0} mm, acima de 0,25·{symbol}: use diagonais menores ou banzo maior."
-        : e > 0 ? $"{fallback} Nó com afastamento g = {gap * 1000:0.0} mm: os eixos das diagonais cruzam {e * 1000:0} mm além do eixo do banzo; dentro de −0,55·{symbol} ≤ e ≤ 0,25·{symbol} o momento da excentricidade fica fora do nó (EN 1993-1-8, 5.1.5(5)), mas o banzo comprimido o recebe na verificação da barra."
+        : e > 0 ? $"{fallback} Nó com afastamento g = {gap * 1000:0.0} mm: os eixos das diagonais cruzam {e * 1000:0} mm além do eixo do banzo; dentro de −0,55·{symbol} ≤ e ≤ 0,25·{symbol} o momento da excentricidade fica fora do nó (EN 1993-1-8, 5.1.5(5)), mas o banzo comprimido o recebe (passo próprio abaixo)."
         : fallback;
 
     /// <summary>

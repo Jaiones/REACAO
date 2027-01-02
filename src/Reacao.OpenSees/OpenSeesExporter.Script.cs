@@ -664,13 +664,17 @@ public static partial class OpenSeesExporter
                     {
                         var integrals = ShellShapeIntegrals(s.Shell);
                         var (x, _, z, _) = s.Shell.LocalAxes();
-                        for (var p = 0; p < ShellPairs.Length; p++)
+                        var pairs = PairsOf(s.Shell);
+                        // Base de um só sentido: sai do modelo nas cascas que _equilibrio achou descoladas; a modal a mantém, como no Reação.
+                        Arg? when = s.Shell.FoundationContact == FoundationContact.Both ? null
+                            : new($"massa is not None or {s.Shell.Id} not in DESCOLADAS", $"$massa >= 0 || {s.Shell.Id} ni $::DESCOLADAS");
+                        for (var p = 0; p < pairs.Length; p++)
                         {
-                            var (i, j) = ShellPairs[p];
-                            var area = i == j ? Enumerable.Range(0, 4).Sum(k => integrals[i, k]) : -integrals[i, j];
+                            var (i, j) = pairs[p];
+                            var area = i == j ? Enumerable.Range(0, s.Shell.Nodes.Count).Sum(k => integrals[i, k]) : -integrals[i, j];
                             var from = i == j ? _shellGround[s.Shell.Nodes[i].Id] : _nodeTag[s.Shell.Nodes[i].Id];
                             body.Add(new Cmd("uniaxialMaterial", new[] { S("Elastic"), I(++material), D(s.Shell.FoundationModulus * area) }));
-                            body.Add(new Cmd("element", new[] { S("zeroLength"), I(s.Springs[p]), I(from), I(_nodeTag[s.Shell.Nodes[j].Id]), S("-mat"), I(material), S("-dir"), I(1), S("-orient"), D(Clean(z.X)), D(Clean(z.Y)), D(Clean(z.Z)), D(Clean(x.X)), D(Clean(x.Y)), D(Clean(x.Z)) }, p == 0 ? $"base da casca {s.Shell.Id}" : null));
+                            body.Add(new Cmd("element", new[] { S("zeroLength"), I(s.Springs[p]), I(from), I(_nodeTag[s.Shell.Nodes[j].Id]), S("-mat"), I(material), S("-dir"), I(1), S("-orient"), D(Clean(z.X)), D(Clean(z.Y)), D(Clean(z.Z)), D(Clean(x.X)), D(Clean(x.Y)), D(Clean(x.Z)) }, p == 0 ? $"base da casca {s.Shell.Id}" : null, when));
                         }
                     }
                 }
@@ -1431,6 +1435,13 @@ public static partial class OpenSeesExporter
             _analyses.Any(a => a is BucklingRequest) || (_model.BracingPairs.Count > 0 && _analyses.Any(a => a is StaticAnalysis))
             ? _plans.Where(p => p.AxialLimit != AxialLimit.None).Select(p => (p.Member.Id, p.Tag, p.AxialLimit == AxialLimit.TensionOnly ? 1 : -1))
             : Array.Empty<(int, int, int)>();
+
+        /// <summary>Cascas com base de um só sentido: nós e normal, no sentido em que o deslocamento médio descola a casca.</summary>
+        private IEnumerable<(int Shell, int[] Nodes, double[] Away)> OneSidedBases() =>
+            from s in _shellPlans
+            where s.Springs.Length > 0 && s.Shell.FoundationContact != FoundationContact.Both
+            let z = s.Shell.LocalAxes().Z * (s.Shell.FoundationContact == FoundationContact.BelowOnly ? 1 : -1)
+            select (s.Shell.Id, s.Shell.Nodes.Select(n => _nodeTag[n.Id]).ToArray(), new[] { Clean(z.X), Clean(z.Y), Clean(z.Z) });
 
         private IEnumerable<(int Slave, int Master, double[] Arm)> RigidShellTable() => _analyses.Any(a => a is BucklingRequest)
             ? RigidShellNodes().Select(r => (_nodeTag[r.Slave], _nodeTag[r.Master], r.Arm))

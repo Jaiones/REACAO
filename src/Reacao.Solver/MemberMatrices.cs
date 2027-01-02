@@ -57,6 +57,15 @@ internal sealed class MemberStiffness
 
     public double GAz => _start[5];
 
+    /// <summary>
+    /// E·Iyz (produto de inércia nos eixos locais) da barra prismática de cantoneira ou Z; zero nas demais. Não zero, a
+    /// rigidez à flexão é montada nos eixos principais e girada para os locais (<see cref="MemberMatrices.LocalStiffness"/>).
+    /// </summary>
+    public double EIyz { get; init; }
+
+    /// <summary>A mesma barra sem o produto de inércia (flexão desacoplada nos eixos locais).</summary>
+    public MemberStiffness Uncoupled() => EIyz == 0 ? this : new(L, _start) { Warping = Warping };
+
     /// <summary>A mesma seção (prismática) com outro comprimento.</summary>
     public MemberStiffness ForLength(double length) => new(length, _start);
 
@@ -145,11 +154,15 @@ internal static class MemberMatrices
             };
         }
 
+        // Terça: a telha trava a mesa e a barra flete no eixo da alma, como nos eixos locais.
+        var skew = frame && m.Section.ProductOfInertia != 0 && m.Design?.Role != MemberRole.Purlin && m.Section.InertiaY > 0 && m.Section.InertiaZ > 0;
+        var fb = m.Modifiers ?? new StiffnessModifiers();
         return m.IsPrismatic
             ? new MemberStiffness(l, Rigidities(m.Section, WarpingFactor(m, l)))
             {
                 Warping = torsionFree || WarpingFactor(m, l) == 1.0 ? null
                     : (l * Math.Sqrt(g * m.Section.TorsionConstant / (e * m.Section.WarpingConstant)), m.WarpingRestraint),
+                EIyz = skew ? Math.Sqrt(fb.BendingY * fb.BendingZ) * e * m.Section.ProductOfInertia : 0,
             }
             : new MemberStiffness(
                 l, Rigidities(m.Section, 1.0),
@@ -169,6 +182,11 @@ internal static class MemberMatrices
         if (!p.IsPrismatic)
         {
             return VariableSectionStiffness(p);
+        }
+
+        if (p.EIyz != 0)
+        {
+            return Principal(p);
         }
 
         var l = p.L;
@@ -231,6 +249,54 @@ internal static class MemberMatrices
     }
 
     /// <summary>
+    /// Flexão nos eixos principais: com y' = y·cos α + z·sen α e z' = −y·sen α + z·cos α, tg 2α = 2·Iyz/(Iz − Iy) zera
+    /// Iy'z' (flexão assimétrica: Boresi e Schmidt, Advanced Mechanics of Materials, 6ª ed., 7.1). A matriz desacoplada
+    /// nos eixos principais volta aos locais por K = Rᵀ·K'·R, com R girando translações e giros de cada nó em torno de x.
+    /// As áreas de cisalhamento ficam nos eixos locais (a cortante da cantoneira e do Z pesa pouco na flecha).
+    /// </summary>
+    private static double[,] Principal(MemberStiffness p)
+    {
+        var (eiy, eiz, eiyz) = (p.EIy, p.EIz, p.EIyz);
+        var alpha = 0.5 * Math.Atan2(2 * eiyz, eiz - eiy);
+        var (c, s) = (Math.Cos(alpha), Math.Sin(alpha));
+        var principal = new[]
+        {
+            p.EA,
+            eiy * c * c + eiz * s * s - 2 * eiyz * s * c,
+            eiz * c * c + eiy * s * s + 2 * eiyz * s * c,
+            p.GJ, p.GAy, p.GAz,
+        };
+        var kp = LocalStiffness(new MemberStiffness(p.L, principal) { Warping = p.Warping });
+
+        // R: linhas do vetor nos eixos principais a partir do vetor local (blocos u, v, w e θx, θy, θz de cada nó).
+        var r = new double[Size, Size];
+        for (var b = 0; b < Size; b += 3)
+        {
+            r[b, b] = 1;
+            (r[b + 1, b + 1], r[b + 1, b + 2]) = (c, s);
+            (r[b + 2, b + 1], r[b + 2, b + 2]) = (-s, c);
+        }
+
+        var k = new double[Size, Size];
+        for (var i = 0; i < Size; i++)
+            for (var j = 0; j < Size; j++)
+            {
+                var sum = 0.0;
+                for (var a = 0; a < Size; a++)
+                {
+                    if (r[a, i] == 0)
+                        continue;
+                    for (var d = 0; d < Size; d++)
+                        sum += r[a, i] * kp[a, d] * r[d, j];
+                }
+
+                k[i, j] = sum;
+            }
+
+        return k;
+    }
+
+    /// <summary>
     /// Esforços de engastamento perfeito (barra biengastada) no sistema local, para qualquer conjunto de cargas.
     /// <para>
     /// Método: a barra é solta na extremidade final (balanço engastado em I). Os deslocamentos da ponta livre
@@ -245,6 +311,14 @@ internal static class MemberMatrices
         if (loads.IsEmpty)
         {
             return f;
+        }
+
+        // Viga biengastada prismática de Euler-Bernoulli: ∫M dx = ∫M·x dx = 0 em cada plano, com ou sem produto de
+        // inércia; então os esforços de engastamento são os da flexão desacoplada, fechados com a matriz dela.
+        if (p.EIyz != 0)
+        {
+            p = p.Uncoupled();
+            k = LocalStiffness(p);
         }
 
         var l = p.L;

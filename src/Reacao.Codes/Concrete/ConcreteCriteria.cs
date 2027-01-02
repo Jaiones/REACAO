@@ -188,6 +188,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>f_ck da peça pré-moldada no saque, MPa (NBR 9062:2017, 8.2.2.2).</summary>
     public double EarlyFck { get; init; } = LoosePiece.LeastEarlyFck;
 
+    /// <summary>Ângulo do cabo de içamento com a peça pré-moldada, graus, de 45 a 90 (NBR 9062:2017, 5.3.3.2).</summary>
+    public double SlingAngle { get; init; } = 45;
+
     /// <summary>δ pedido para o momento negativo das vigas contínuas nos pilares (14.6.4.3), de 0,75 a 1; 1 = sem redistribuição.</summary>
     public double Redistribution { get; init; } = 1;
 
@@ -405,6 +408,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
                 : null,
             LiftDistance = options.ContainsKey(ConcreteCriteriaKeys.LiftDistance) ? Within(ConcreteCriteriaKeys.LiftDistance, 0, 20, 0) : null,
             EarlyFck = Within(ConcreteCriteriaKeys.EarlyFck, LoosePiece.LeastEarlyFck, 90, c.EarlyFck),
+            SlingAngle = Within(ConcreteCriteriaKeys.SlingAngle, 45, 90, c.SlingAngle),
             StockLength = Within(ConcreteCriteriaKeys.StockLength, 6, 15, c.StockLength),
             StirrupTwoLegWidth = options.ContainsKey(ConcreteCriteriaKeys.StirrupTwoLegWidth) ? Within(ConcreteCriteriaKeys.StirrupTwoLegWidth, 0.15, 2, 0) : null,
             PileCap = new()

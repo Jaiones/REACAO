@@ -683,6 +683,32 @@ public class BracingDesignTests
         Assert.Empty(BracingTemplates.Generate(model, new ConnectionPreference()).Connections);
     }
 
+    /// <summary>
+    /// Emenda do banzo de cantoneira na chapa de nó com um montante: no nó, a chapa vai da faixa do banzo até a ponta do
+    /// montante, fora do eixo do banzo, e a seção leva N e M = N·e (NBR 8800:2024, 5.2.2 e 5.4.2). Conta à mão com a altura
+    /// e o meio lidos do sólido da chapa: N/(h·t·f_y/1,10) + N·e/(t·h²/4·f_y/1,10).
+    /// </summary>
+    [Fact]
+    public void Chapa_de_no_na_emenda_do_banzo_leva_a_forca_excentrica()
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var angle = Profile(ProfileShape.Angle, 60, 80, "b");
+        var mid = model.AddNode(2, 0, 0, 0);
+        model.AddMember(new Member(1, model.AddNode(1, -2, 0, 0), mid, angle, steel));
+        model.AddMember(new Member(2, mid, model.AddNode(3, 2, 0, 0), angle, steel));
+        model.AddMember(new Member(3, mid, model.AddNode(4, 0, 0, 2), angle, steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        var layout = new BraceLayout(3, 0.016, 0.05, 0.035, 0.008, 0, 0, 0.006);
+        var c = BracingTemplates.Crossing(model, 1, 2, [(1, layout), (2, layout), (3, layout)]);
+        model.Connections = [c];
+
+        var step = ConnectionChecks.Run(model, new Axial(100)).Single().Trail!.All().Single(s => s.Id == "ligacao.contraventamento.chapa-no");
+        var z = ConnectionGeometry.Plates(model, c).Single().Faces.SelectMany(f => f).Select(p => p.Z).ToList();
+        var (h, e) = (z.Max() - z.Min(), (z.Max() + z.Min()) / 2);
+        Assert.InRange(e, 0.02, 0.2);
+        Assert.Equal(100 / (h * 0.008 * 250e3 / 1.10) + 100 * e / (0.008 * h * h / 4 * 250e3 / 1.10), step.Verdict!.Utilization, 6);
+    }
+
     [Fact]
     public void Emenda_de_tubo_com_chapas_de_topo()
     {

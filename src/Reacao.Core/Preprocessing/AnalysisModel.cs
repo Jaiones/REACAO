@@ -84,6 +84,7 @@ public sealed class AnalysisModel
         || model.Members.Any(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false })
         || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PlateLineLoads.Count > 0 || c.PanelLoads.Count > 0 || c.StairLoads.Count > 0)
         || model.Analysis.MemberDivisions > 1 || model.Analysis.RigidJoints || model.Analysis.FlexibleWideColumns
+        || model.Analysis.SheetingLateralStiffness is not null
         || ModelValidator.CoarseCompositePieces(model).Count > 0
         || model.Members.Any(m => m.Behavior == MemberBehavior.Frame && m.Length is > 0 and <= ShortPiece);
 
@@ -143,6 +144,7 @@ public sealed class AnalysisModel
 
         SubdivideComposite(copy, pieces, notes, tolerance);
         Subdivide(copy, copy.Analysis.MemberDivisions, pieces, tolerance);
+        SheetingSprings(copy, notes);
 
         foreach (var c in copy.LoadCases)
         {
@@ -273,7 +275,7 @@ public sealed class AnalysisModel
         }
     }
 
-    private static double HalfWidth(Member m, Vector3 side)
+    public static double HalfWidth(Member m, Vector3 side)
     {
         var axes = m.LocalAxes();
         double Across(int i) => Math.Abs(axes[i, 0] * side.X + axes[i, 1] * side.Y + axes[i, 2] * side.Z);
@@ -1918,7 +1920,7 @@ public sealed class AnalysisModel
 
     /// <summary>
     /// Viga no plano da laje fora das linhas da malha (torta em planta, ou com a borda da laje na face dela): os nós da malha mais
-    /// perto do eixo, um por fila, entram na barra com trecho rígido do nó ao eixo. Só nos trechos sem nó sobre o eixo por mais de um
+    /// perto do eixo (até meia malha ou a meia largura da viga), um por fila, entram na barra com trecho rígido do nó ao eixo. Só nos trechos sem nó sobre o eixo por mais de um
     /// lado da malha. Sem isso a viga passava solta por baixo da laje.
     /// </summary>
     private static IEnumerable<(double T, Node Node, Vector3? Offset)> Links(Member m, Surface surface, IReadOnlyList<(double T, Node Node, Vector3? Offset)> cuts)
@@ -1929,17 +1931,17 @@ public sealed class AnalysisModel
         if (length <= size || new[] { a, b }.Any(p => Math.Abs(Vector3.Dot(p - plate.Outline[0], normal)) > PanelLoadDistribution.PlaneTolerance))
             yield break;
         var dir = (b - a).Normalized();
+        var half = EdgeSnap + HalfWidth(m, Vector3.Cross(normal, dir));
         var mine = nodes.ToHashSet();
         var stations = cuts.Where(c => mine.Contains(c.Node)).Select(c => c.T * length).ToList();
         if (mine.Contains(m.Start)) stations.Add(0);
         if (mine.Contains(m.End)) stations.Add(length);
         bool Loose(double x) => stations.Where(s => s >= x).DefaultIfEmpty(length).Min() - stations.Where(s => s <= x).DefaultIfEmpty(0).Max() > 1.05 * size;
         var near = nodes.Except([m.Start, m.End, .. cuts.Select(c => c.Node)]).Select(n => (Node: n, At: new Vector3(n.X, n.Y, n.Z) - a)).Select(x => (x.Node, x.At, X: Vector3.Dot(x.At, dir)))
-            .Where(x => x.X > EdgeSnap && x.X < length - EdgeSnap).Select(x => (x.Node, x.X, Arm: dir * x.X - x.At)).Where(x => x.Arm.Length <= size / 2 && Loose(x.X))
+            .Where(x => x.X > EdgeSnap && x.X < length - EdgeSnap).Select(x => (x.Node, x.X, Arm: dir * x.X - x.At)).Where(x => x.Arm.Length <= Math.Max(size / 2, half) && Loose(x.X))
             .OrderBy(x => x.Arm.Length).ThenBy(x => x.X).ToList();
         if (near.Count == 0)
             yield break;
-        var half = EdgeSnap + HalfWidth(m, Vector3.Cross(normal, dir));
         // Um nó por fila; os da mesma linha da malha, quase paralela à viga, entram todos (malha refinada junto ao pilar).
         var taken = stations.Select(s => (X: s, Arm: Vector3.Zero)).ToList();
         foreach (var (node, x, arm) in near)
@@ -2141,6 +2143,48 @@ public sealed class AnalysisModel
         if (linked.Count > 0)
             notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                 $"Vigas fora das linhas da malha da laje, ligadas aos nós mais próximos por trechos rígidos de até {reach * 100:0.#} cm: {string.Join(", ", linked)}."));
+    }
+
+    /// <summary>
+    /// Mola lateral da telha nas terças (<see cref="AnalysisSettings.SheetingLateralStiffness"/>): em cada nó de terça sem
+    /// apoio, um apoio elástico só no eixo y local da terça, com a rigidez por metro vezes a metade do comprimento das peças
+    /// de terça que chegam ao nó. Só os nós que existem no modelo de análise recebem mola (as correntes, as divisões por barra
+    /// e as da 2ª ordem dão nós no meio do vão).
+    /// </summary>
+    private static void SheetingSprings(StructuralModel model, List<string> notes)
+    {
+        if (model.Analysis.SheetingLateralStiffness is not { } k)
+        {
+            return;
+        }
+
+        var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        var atNode = new Dictionary<int, (double Length, Vector3 Lateral, Vector3 Axis)>();
+        var purlins = model.Members.Where(m => m.Design?.Role == MemberRole.Purlin).ToList();
+        foreach (var m in purlins)
+        {
+            var e = m.LocalAxes();
+            var axis = new Vector3(e[0, 0], e[0, 1], e[0, 2]);
+            var lateral = new Vector3(e[1, 0], e[1, 1], e[1, 2]);
+            foreach (var n in new[] { m.Start, m.End }.Where(n => !supported.Contains(n.Id)))
+            {
+                atNode[n.Id] = atNode.TryGetValue(n.Id, out var v) ? (v.Length + m.Length / 2, v.Lateral, v.Axis) : (m.Length / 2, lateral, axis);
+            }
+        }
+
+        foreach (var (id, (length, y, x)) in atNode)
+        {
+            var z = Vector3.Cross(x, y);
+            model.AddSupport(new Support(model.GetNode(id), [false, false, false, false, false, false], [0, k * length, 0, 0, 0, 0])
+            {
+                Axes = new[,] { { x.X, x.Y, x.Z }, { y.X, y.Y, y.Z }, { z.X, z.Y, z.Z } },
+            });
+        }
+
+        var skipped = purlins.SelectMany(m => new[] { m.Start.Id, m.End.Id }).Distinct().Count(supported.Contains);
+        notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"Mola lateral da telha: {k:0.###} kN/m por metro de terça, no eixo y local de {purlins.Count} peça(s) de terça, em {atNode.Count} nó(s)") +
+            (skipped > 0 ? $"; {skipped} nó(s) com apoio ficam sem ela." : "."));
     }
 
     /// <summary>

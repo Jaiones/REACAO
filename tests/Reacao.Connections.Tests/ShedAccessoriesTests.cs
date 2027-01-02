@@ -191,6 +191,12 @@ public class ShedAccessoriesTests
         model.Connections = [.. made];
         Assert.Empty(ConnectionInterference.Find(model));
         Assert.NotNull(ConnectionChecks.Check(model, c, 10).Trail);
+
+        // Com esforços, a chapa sai dimensionada pela normal que a viga passa ao pilarete, e a verificação atende.
+        model.Connections = [];
+        var pressed = new Axial(-70);
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(false, false), pressed).Connections;
+        Assert.True(ConnectionChecks.Run(model, pressed).Single().Trail!.Verdict!.Ok);
     }
 
     /// <summary>

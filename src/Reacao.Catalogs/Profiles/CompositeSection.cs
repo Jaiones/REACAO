@@ -292,6 +292,50 @@ public sealed class CompositeSection : ISectionShape
     /// <summary>Indica se a seção tem célula fechada (J de Bredt, Cw = 0).</summary>
     public bool IsClosed { get; private set; }
 
+    /// <summary>
+    /// τ máxima por unidade de torque (1/m³): t_máx/J nas paredes abertas (a da região soldada leva a soma das
+    /// espessuras, como o J) e o fluxo de Bredt sobre a espessura, q/(t·T), nas células. Nula quando as peças trabalham
+    /// separadas.
+    /// </summary>
+    public double? ShearPerTorque { get; private set; }
+
+    /// <summary>Maior |ω_n| da área setorial normalizada (m²); zero na seção fechada, nula com as peças separadas.</summary>
+    public double? WarpingOrdinate { get; private set; }
+
+    private static readonly System.Reflection.PropertyInfo[] DataProperties = typeof(CompositeData)
+        .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance).Where(p => p.CanWrite).ToArray();
+
+    /// <summary>Dados da disposição a partir do que foi gravado na seção (nomes desconhecidos ficam de fora).</summary>
+    public static CompositeData DataFrom(IReadOnlyDictionary<string, double>? values)
+    {
+        var data = new CompositeData();
+        foreach (var p in DataProperties)
+            if (values is not null && values.TryGetValue(p.Name, out var v))
+                p.SetValue(data, p.PropertyType == typeof(bool) ? v != 0 : v);
+        return data;
+    }
+
+    /// <summary>Reabre a composta gravada na seção; nulo se ela não é composta, se um perfil não é achado ou se a geometria não fecha.</summary>
+    public static CompositeSection? From(Reacao.Core.Model.CatalogReference? reference, Func<string, CatalogProfile?> find)
+    {
+        ArgumentNullException.ThrowIfNull(find);
+        if (reference is not { Arrangement: { } a, Connection: { } c }
+            || !Enum.TryParse<CompositeArrangement>(a, out var arrangement) || !Enum.TryParse<CompositeConnection>(c, out var connection)
+            || find(reference.Designation) is not { } profile)
+            return null;
+        var second = reference.Second is { } d ? find(d) : null;
+        if (reference.Second is not null && second is null)
+            return null;
+        try
+        {
+            return new CompositeSection(profile, arrangement, connection, DataFrom(reference.Data), second);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Disposições válidas para o formato de perfil, na ordem em que a tela as mostra. A primeira é sempre a simples.</summary>
     public static IReadOnlyList<CompositeOption> OptionsFor(ProfileShape shape)
     {
@@ -507,6 +551,8 @@ public sealed class CompositeSection : ISectionShape
             j = a.J ?? (IsClosed ? r.J : a.Parts.Sum(x => x.Shape.Properties.J) + a.ExtraJ);
             cw = a.Cw ?? (IsClosed ? 0 : r.Cw);
             sc = r.ShearCenter;
+            ShearPerTorque = Math.Max(r.OpenThickness, r.CellShear) / j;
+            WarpingOrdinate = r.WarpingOrdinate;
         }
         else
         {

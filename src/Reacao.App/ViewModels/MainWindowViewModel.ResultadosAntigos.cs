@@ -99,6 +99,7 @@ public sealed partial class MainWindowViewModel
     {
         var members = _resultPanes.Keys.OfType<MemberChecksViewModel>().LastOrDefault(p => p.Colors is not null && !IsOutdated(p));
         Display.MemberColorOverride = members?.Colors;
+        Display.PlateColorOverride = members?.PlateColors;
         Display.MemberHoverNotes = members?.HoverNotes;
         ResultsView.DesignView = members is not null;
         Display.NodeColorOverride = ConnectionChecks is { } c && !IsOutdated(c) ? c.NodeColors : null;

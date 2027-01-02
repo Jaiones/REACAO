@@ -208,10 +208,15 @@ public enum CraneDuty { Light, Moderate, Heavy, Severe }
         var piece = 0;
         // Alturas das longarinas, sem a base e sem o beiral (lá já há a terça).
         var girts = Enumerable.Range(1, Math.Max(0, girtSpaces - 1)).Select(i => eave * i / girtSpaces).ToList();
+        // Longarinas do oitão acima do beiral até a altura dada (topo do pilarete), no espaçamento da parede e com pelo menos
+        // meio espaço até a viga inclinada, como a parede alta da uma água.
+        IEnumerable<double> GableGirts(double top) => girtSpaces > 0
+            ? Enumerable.Range(girtSpaces, 1000).Select(i => eave * i / girtSpaces).TakeWhile(z => z <= top - eave / girtSpaces / 2 + 1e-9)
+            : [];
         // Parede alta da uma água: acima do beiral baixo, mais longarinas no mesmo espaçamento até meio espaço abaixo do topo, no
         // máximo (a terça do beiral alto leva no máximo meio espaço de parede, como a do beiral baixo).
         var highGirts = girtSpaces > 0 && monoSlope
-            ? girts.Concat(Enumerable.Range(girtSpaces, 1000).Select(i => eave * i / girtSpaces).TakeWhile(z => z <= ridge - eave / girtSpaces / 2 + 1e-9)).ToList()
+            ? girts.Concat(GableGirts(ridge)).ToList()
             : girts;
         List<double> WallGirts(bool right) => right ? highGirts : girts;
         for (var k = 0; k < frames.Count; k++)
@@ -245,14 +250,27 @@ public enum CraneDuty { Light, Moderate, Heavy, Severe }
                     var x = span * i / (posts + 1);
                     var foot = frames[k] + new Vec3(x, 0, 0);
                     var top = foot + new Vec3(0, 0, monoSlope ? eave + (ridge - eave) * x / span : eave + (ridge - eave) * (1 - Math.Abs(x - span / 2) / (span / 2)));
-                    var heights = girts.Select(z => foot + new Vec3(0, 0, z)).Prepend(foot).Append(top).ToList();
+                    var heights = girts.Concat(GableGirts(top.Z - foot.Z)).Select(z => foot + new Vec3(0, 0, z)).Prepend(foot).Append(top).ToList();
                     for (var h = 0; h + 1 < heights.Count; h++)
-                        lines.Add(new(heights[h], heights[h + 1], MemberRole.Column, girts.Count > 0 ? piece : -1, Post: true));
+                        lines.Add(new(heights[h], heights[h + 1], MemberRole.Column, heights.Count > 2 ? piece : -1, Post: true));
                     piece++;
                     stations.Add(x);
                 }
 
                 stations.Add(span);
+                // Triângulo (ou trapézio) acima do beiral: longarinas só entre os pilaretes (e o pilar da parede alta da uma
+                // água) que passam da altura com meio espaço de folga; a ponta junto à viga inclinada fica sem longarina.
+                foreach (var z in GableGirts(ridge))
+                {
+                    double TopAt(double x) => x >= span - 1e-9 ? (monoSlope && rightWall ? ridge : eave)
+                        : x <= 1e-9 ? eave : monoSlope ? eave + (ridge - eave) * x / span : eave + (ridge - eave) * (1 - Math.Abs(x - span / 2) / (span / 2));
+                    var held = stations.Where(x => GableGirts(TopAt(x)).Any(w => Math.Abs(w - z) < 1e-9)).ToList();
+                    for (var s = 0; s + 1 < held.Count; s++)
+                        if (stations.IndexOf(held[s + 1]) == stations.IndexOf(held[s]) + 1)
+                            lines.Add(new(frames[k] + new Vec3(held[s], 0, z), frames[k] + new Vec3(held[s + 1], 0, z), MemberRole.Purlin, Girt: true,
+                                SlottedEnd: held[s + 1] >= span - 1e-9));
+                }
+
                 foreach (var z in girts)
                 {
                     // Longarina na altura do consolo da ponte: começa e termina na ponta do consolo, que já sai do pilar nessa

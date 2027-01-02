@@ -259,7 +259,8 @@ public sealed partial class ConcreteMemberDesigner
         AdoptedBars Choose(SectionForces[] governing, bool low, double other)
         {
             var vibrator = low ? 0 : criteria.VibratorGap;
-            var ms = frequent.Count > 0 ? frequent.Max(f => (low ? 1 : -1) * f.My) * (inBands && !low ? deepTop / (deepTop + deepMiddle) : 1) : 0;
+            var face = low ? 1 : -1;
+            var (ms, nt) = frequent.MaxBy(f => Pull(f, face, h)) is { } s && Pull(s, face, h) > 0 ? (face * s.My * (inBands && !low ? deepTop / (deepTop + deepMiddle) : 1), Math.Max(s.N, 0)) : (0, 0);
             // Barra fina comprimida flamba entre os estribos: na face que precisa de compressão vale o φ mínimo do critério.
             IReadOnlyList<double> Sizes(double at)
             {
@@ -275,9 +276,9 @@ public sealed partial class ConcreteMemberDesigner
                 var sizes = Sizes(at);
                 var steel = torsion.Face + Math.Max(ChordNeed(low, at), low ? Math.Max(deepTie, governing.Max(f => Need(f, low, at, other))) : TopNeed(governing.Max(f => Need(f, low, other, at))));
                 var c = BarChoice.ForArea(steel, b, cover, phiT, criteria.Aggregate, sizes, criteria.MaxLayers, criteria.BeamFewestBars, vibrator);
-                var edge = cover + phiT + c.Diameter / 2;
-                if (ms > 0 && CrackWidth(c, ms, b, b, h, h - at, edge, concrete) > limit
-                    && CrackBars(steel, ms, b, b, h, h - at, edge, cover, criteria with { BarDiameters = sizes }, concrete, limit, vibrator) is { } better)
+                var place = new BarPlace(cover, phiT, Math.Max(cross.Bottom, cross.Top), criteria.Aggregate, vibrator);
+                if (ms + nt > 0 && CrackWidth(c, ms, nt, b, b, h, place, concrete).Wk > limit
+                    && CrackBars(steel, ms, nt, b, b, h, place, criteria with { BarDiameters = sizes }, concrete, limit) is { } better)
                     c = better;
                 return new AdoptedBars(Math.Max(2, c.Count), c.Diameter);
             }

@@ -1,0 +1,2 @@
+- [x] Sapata de divisa e associada sob pilar em L, T ou U (02/01/2027): bielas, tirante transversal e viga alavanca com o retângulo equivalente e a posição real do nó; a folga da divisa conta da face do pilar, e a sapata que não cobre o contorno é recusada. Sai a pendência `PILAR_COMPOSTO_CAIXA`.
+- [x] Barra curta da viga alavanca sugerida no limite exato (02/01/2027): a sugestão e a verificação usam o mesmo comprimento arredondado, e a barra sugerida não reprova mais por diferença de arredondamento.
