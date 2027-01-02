@@ -62,7 +62,7 @@ public static partial class AssistantReports
             [.. c.Result.Notes.Select(n => n.Message)], Situation(c.Result))
         {
             ParedeNaBorda = c.Footing.Edge == StripEdge.None ? null : true,
-            Travessas = c.Footing.Tie is { } tie ? $"{Mm(tie.Width)} x {Mm(tie.Height)} mm a cada {tie.Spacing:0.##} m, {tie.Span:0.##} m até a fundação interna" : null,
+            Travessas = c.Footing.Tie is { } tie ? $"{Mm(tie.Width)} x {Mm(tie.Height)} mm a cada {tie.Spacing:0.##} m, {tie.Span:0.##} m até a fundação interna{(tie.InnerStrip is { } inner ? $" (sapata corrida {inner})" : tie.InnerNodes is { Count: > 0 } held ? $" (nós {string.Join(", ", held)})" : ", que não foi informada")}" : null,
         }).ToList();
         if (document.Foundations.IsEmpty && strips.Count > 0)
             notice = "Só sapatas corridas sob parede, verificadas pela NBR 6118 (o solo em serviço).";

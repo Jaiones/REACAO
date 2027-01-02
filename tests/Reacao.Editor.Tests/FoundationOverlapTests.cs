@@ -76,6 +76,12 @@ public sealed class FoundationOverlapTests
         Assert.Equal([1000 - 800 * 0.85 / 4.15, 1000 + 30 * 0.85 / 4.15], all.Skip(2).Select(l => Math.Round(l.N, 9)), (a, b) => Math.Abs(a - b) < 1e-6);
         Assert.Same(edge, FoundationChecks.WithLevers(m, m.Foundations[0], 1, edge, _ => []));
 
+        // Com a viga de 25 × 40, metade dos 3 m livres pesa 25·0,25·0,4·3/2 = 3,75 kN no interno: entra só onde passa do alívio.
+        var beam = m.Foundations[0] with { LeverBeam = new(0.25, 0.4) };
+        m.Foundations = [beam, m.Foundations[1]];
+        Assert.Equal([1000, 1000 + 1.4 * 3.75], FoundationChecks.WithLevers(m, m.Foundations[1], 2, inner, n => n == 1 ? edge : []).Take(2).Select(l => Math.Round(l.N, 9)));
+        m.Foundations = [beam with { LeverBeam = null }, m.Foundations[1]];
+
         // A ancoragem da viga no pilar interno conta o menor lado dele.
         m.Foundations = [m.Foundations[0], m.Foundations[1] with { Columns = [new(2, 0.4, 0.14)] }];
         Assert.Equal(0.14, FoundationChecks.WithColumns(m.Foundations[0], m).Columns[0].LeverSupport);

@@ -32,7 +32,7 @@ public static class PendingReasons
         ["ATERRO_NAO_INFORMADO"] = D("Informe a altura do aterro sobre a fundação."),
         ["COBRIMENTO_PILAR_SOLO"] = D("Confira o cobrimento de 45 mm do trecho do pilar enterrado no detalhamento."),
         ["VIGA_ALAVANCA"] = D("Grave a seção e as barras da viga alavanca na fundação de divisa (janela de Fundações)."),
-        ["TRAVESSA_REACAO"] = U("Confira à mão a fundação interna em que as travessas da sapata corrida se apoiam: a carga permanente dela tem que segurar a força para cima."),
+        ["TRAVESSA_REACAO"] = U("Informe na aba Sapata corrida a fundação interna das travessas, ou confira à mão a fundação interna em que as travessas da sapata corrida se apoiam: a carga permanente dela tem que segurar a força para cima."),
         ["CORTANTE_PILAR_CIRCULAR"] = U("Confira a cortante do pilar circular à mão."),
         ["TORCAO_PILAR_NAO_VERIFICADA"] = U("Confira a torção do pilar à mão."),
         [PendingChecks.Fire] = U("Verifique a peça em situação de incêndio por outro método da NBR 15200, ou mude a seção para entrar nos limites do método."),

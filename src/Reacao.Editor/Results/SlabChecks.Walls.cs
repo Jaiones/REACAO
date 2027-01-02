@@ -102,7 +102,7 @@ public static partial class SlabChecks
     private static string Side(Vector3 n) =>
         (Math.Abs(n.X) > 0.3 ? n.X > 0 ? "+X" : "−X" : "") + (Math.Abs(n.Y) > 0.3 ? n.Y > 0 ? "+Y" : "−Y" : "");
 
-    private static WallRow WallOf(StructuralModel document, ResultSet set, Plate plate)
+    internal static WallRow WallOf(StructuralModel document, ResultSet set, Plate plate)
     {
         var normal = PlaneGeometry.Normal(plate.Outline);
         var row = new WallRow(plate.Id, NameOf(document, plate), plate.Thickness, Side(normal), Side(normal * -1), null);

@@ -204,6 +204,17 @@ public static partial class FoundationDesigner
         static double? Ratio(double need, double have) => have > 0 ? need / have : null;
     }
 
+    // A 45° até a armadura, sem sair do bloco nem invadir o alargamento da estaca vizinha; zero com o critério desligado.
+    private static double StrutSpread(Foundation f, ConcreteCriteria criteria)
+    {
+        if (!criteria.PileStrutSpread)
+            return 0;
+        var (piles, radius) = (f.Piles!, f.PileDiameter!.Value / 2);
+        var edge = piles.Min(p => Math.Min(f.A / 2 - Math.Abs(p.X), f.B / 2 - Math.Abs(p.Y))) - radius;
+        var gap = piles.SelectMany((p, i) => piles.Skip(i + 1).Select(q => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)))).DefaultIfEmpty(double.PositiveInfinity).Min() / 2 - radius;
+        return Math.Max(Math.Min(f.Cover + 0.01, Math.Min(edge, gap)), 1e-6);
+    }
+
     // Deslocamento do centro em relação ao primeiro pilar, nos eixos a e b.
     private static (double A, double B) OffsetAxes(Foundation f)
     {
@@ -243,7 +254,7 @@ public static partial class FoundationDesigner
                 var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
                 return Regular(piles) is { } polygon
                     ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
-                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads), StrutSpread = criteria.PileStrutSpread, Settings = criteria.PileCap }, loads)
+                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads), StrutSpread = StrutSpread(f, criteria), Settings = criteria.PileCap }, loads)
                     : PileCapAnyLayout(node, f, piles, column, fck, loads, criteria);
         }
 
@@ -661,7 +672,7 @@ public static partial class FoundationDesigner
             // A estaca tracionada fica com o modelo espelhado de TensionPiles; aqui, só as comprimidas.
             var r = Reactions(l, 0)?.Select(x => Math.Max(x, 0)).ToArray();
             if (r is not null)
-                try { g = PileCapGeneral.Design(piles, r, column.Ap, column.Bp, d, pileArea, concrete, criteria.PileStrutSpread ? f.H - d : 0); }
+                try { g = PileCapGeneral.Design(piles, r, column.Ap, column.Bp, d, pileArea, concrete, StrutSpread(f, criteria)); }
                 catch (ArgumentException) { }
             return (Load: l, G: g, Max: r?.Max() ?? 0);
         }).ToList();

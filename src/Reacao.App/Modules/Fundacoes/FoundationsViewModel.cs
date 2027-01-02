@@ -890,12 +890,12 @@ public sealed partial class FoundationsViewModel : ObservableObject
         var tableResults = _loadsFrom is { } source && source.Results.TryGetTarget(out var loaded) ? loaded : _results();
         // Com a tabela trazida do cálculo, a parcela da viga alavanca já está nos esforços.
         FoundationLoad Levered(FoundationLoad l) => _loadsFrom?.Node == support.ToString(CultureInfo.InvariantCulture) ? l with { LeverFrame = Reacao.Editor.Results.FoundationChecks.LeverFrame(tableResults, record, l.Combination) } : l;
-        var first = Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, support, [.. loads.Select(Centered).Select(ToAxes).Select(Levered)], SecondColumnLoads);
+        var first = Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, support, [.. loads.Select(Centered).Select(ToAxes).Select(Levered)], SecondColumnLoads, tableResults);
         // Associada: o segundo pilar entra com N, momentos e cortantes de cada combinação do cálculo (antes só com N2 de
         // serviço, o que tirava os momentos dele do solo, contra a segurança). Sem resultado do nó 2, fica o N2 digitado, com nota.
         var fromModel = IsCombined ? SecondColumnLoads(record.Columns[1].Node) : [];
         var second = fromModel.Count > 0
-            ? [.. Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, record.Columns[1].Node, [.. fromModel.Select(ToAxes)], SecondColumnLoads)]
+            ? [.. Reacao.Editor.Results.FoundationChecks.WithLevers(model, record, record.Columns[1].Node, [.. fromModel.Select(ToAxes)], SecondColumnLoads, tableResults)]
             : loads.Where(l => !l.Ultimate).Select(l => new FoundationLoad(l.Combination, false, Parse(N2) ?? 0)).ToList();
         if (IsCombined && fromModel.Count == 0)
             Notes.Add(_l["foundations.note.secondOnlyN"]);
