@@ -27,9 +27,12 @@ public sealed class GalleryBuildingDefaultsTests : IDisposable
 
         // Sobrecarga da NBR 6120:2019, Tabela 10: 2,5 kN/m² no pavimento de escritório e 1,0 kN/m² na cobertura.
         var d = vm.Session.Document;
-        var live = d.LoadCases.Single(c => c.Name == "Sobrecarga de uso").Loads.OfType<PanelLoad>().ToList();
-        var top = live.Max(l => d.LoadPanels[l.Panel].Outline[0].Z);
-        Assert.All(live, l => Assert.Equal(Math.Abs(d.LoadPanels[l.Panel].Outline[0].Z - top) < 1e-6 ? -1.0 : -2.5, l.Value));
+        // A sobrecarga vai na laje de steel deck, lançada em cada vão; o peso dela entra no peso próprio.
+        var live = d.LoadCases.Single(c => c.Name == "Sobrecarga de uso").Loads.OfType<PlatePressure>().ToList();
+        Assert.Equal(d.Plates.Count, live.Count);
+        Assert.All(d.Plates.Values, p => Assert.Equal(SlabType.SteelDeck, p.System!.Type));
+        var top = live.Max(l => d.Plates[l.Plate].Outline[0].Z);
+        Assert.All(live, l => Assert.Equal(Math.Abs(d.Plates[l.Plate].Outline[0].Z - top) < 1e-6 ? -1.0 : -2.5, l.Value));
         // X de barra redonda: só tração, montada apertada e em pares.
         var braces = d.Members.Values.Where(m => m.Design?.Role == MemberRole.Brace).ToList();
         Assert.All(braces, m => Assert.Equal(AxialLimit.TensionOnly, m.AxialLimit));
