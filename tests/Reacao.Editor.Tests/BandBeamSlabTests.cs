@@ -141,9 +141,9 @@ public sealed class BandBeamSlabTests
         Assert.Equal(498.0 / 834, flange.Punching, 0.01);
         Assert.True(flange.Ok);
         Assert.Equal((0.54, 0), (Math.Round(one.Other!.Value.Md, 2), one.Other.Value.Point));
-        // Outra força a 30 cm: manda a borda na nervura, 14·(1 + 0,70)/π = 7,58 kN·m/m, com cos⁴φ = [0,68²/(0,68² + 0,30²)]² = 0,70; fora do contorno da primeira, não fura junto.
+        // Outra força a 30 cm: manda a borda na nervura, 14·(1 + 0,837)/π = 8,19 kN·m/m, com cos²φ = 0,68²/(0,68² + 0,30²) = 0,837 (art. 51); fora do contorno da primeira, não fura junto.
         var two = At(3.6, 3.6, 10, second: 0.3).Flange!.Value;
-        Assert.Equal(0.54 + 7.58, two.Md, 0.01);
+        Assert.Equal(0.54 + 8.19, two.Md, 0.01);
         Assert.Equal(14, two.Point, 6);
         Assert.Equal(28, At(3.6, 3.6, 10, second: 0.1).Flange!.Value.Point, 6);
         Assert.False(At(3.6, 3.6, 30).Flange!.Value.Ok);

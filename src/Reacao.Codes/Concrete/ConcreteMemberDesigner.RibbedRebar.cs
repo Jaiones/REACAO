@@ -130,15 +130,14 @@ public sealed partial class ConcreteMemberDesigner
     /// <summary>
     /// Momento por metro na mesa, para força unitária a <paramref name="distance"/> do ponto: no vão, o da faixa infinita apoiada de
     /// vão <paramref name="span"/> com a força no meio, num círculo de raio c, P/(4π)·[(1 + ν)·ln(2ℓ/(π·c)) + 1] (TIMOSHENKO e WOINOWSKY-KRIEGER,
-    /// Theory of Plates and Shells, 2ª ed., art. 35); na nervura, o limite da força junto ao engaste, P/π·cos⁴φ (placa em balanço infinita, art. 49). A mesa
+    /// Theory of Plates and Shells, 2ª ed., art. 35); na nervura, o limite da força junto ao engaste, P/π·cos²φ (placa semi-infinita engastada, art. 51). A mesa
     /// engastada dos dois lados fica abaixo dos dois: no meio do vão, 0,168·P na nervura (Tabela 37).
     /// </summary>
     public static (double Field, double Support) FlangePointMoment(double span, double distance = 0)
     {
         const double Poisson = 0.2;
         var c = Math.Max(distance, FlangePatch / Math.Sqrt(Math.PI));
-        var cos2 = span * span / (span * span + distance * distance);
-        return (Math.Max(0, (1 + Poisson) * Math.Log(2 * span / (Math.PI * c)) + 1) / (4 * Math.PI), cos2 * cos2 / Math.PI);
+        return (Math.Max(0, (1 + Poisson) * Math.Log(2 * span / (Math.PI * c)) + 1) / (4 * Math.PI), span * span / (span * span + distance * distance) / Math.PI);
     }
 
     /// <summary>
