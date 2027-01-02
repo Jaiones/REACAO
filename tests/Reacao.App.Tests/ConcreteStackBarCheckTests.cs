@@ -20,7 +20,7 @@ public sealed class ConcreteStackBarCheckTests : IDisposable
 
     public void Dispose() => _s.Dispose();
 
-    private static StructuralModel Model()
+    internal static StructuralModel Model()
     {
         var m = new StructuralModel();
         var c25 = Concrete.FromFck(25).ToCoreMaterial();
