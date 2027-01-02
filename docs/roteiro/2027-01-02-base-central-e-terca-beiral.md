@@ -1,0 +1,2 @@
+- [x] Base do pilar central com muita carga: nos elementos finitos a compressão do pilar ia toda para o filete, e a base não fechava nem com placa de 75 mm e filete de 16 mm (1,30 no prédio de 8 pavimentos, 1,18 no de vãos de 9 m). Passa por contato, como na conta fechada.
+- [x] Terça do beiral com vento forte: quando nenhuma Ue do catálogo atende em poucas linhas, a troca pelo mais leve passa só elas para W (`GroupOptimizer.Run`).
