@@ -509,14 +509,14 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             {
                 // shortcut: sem viga alinhada depois do apoio, o giro (pilar, torção da transversal) fica como saiu da análise,
                 // só com a fluência; reduzir a rigidez da transversal fissurada se aparecer sacada presa só nela.
-                support = SupportTurn(atStart ? span[0] : span[^1], atStart);
+                support = SupportTurn(atStart ? span[0] : span[^1], atStart, Math.Abs(atStart ? m1 : m2));
                 turn = rotation * (support.Member > 0 && model.GetMember(support.Member).Modifiers?.BendingY is > 0 and < 1 and var k ? k : 1);
                 whole = flexure + turn;
             }
         }
 
-        // Fator e fluência do vão que continua a viga depois do apoio do balanço.
-        (int Member, double Factor, double Creep) SupportTurn((int Member, double Length, bool Along) first, bool atStart)
+        // Fator e fluência do vão que continua a viga depois do apoio do balanço, com o momento do balanço nesse apoio.
+        (int Member, double Factor, double Creep) SupportTurn((int Member, double Length, bool Along) first, bool atStart, double moment)
         {
             var f = model.GetMember(first.Member);
             var root = first.Along == atStart ? f.Start : f.End;
@@ -537,9 +537,32 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             try
             {
                 return BeamStiffness(next, bn, hn, FlangeOf(next), hn - far, far, new ConcreteDesignParameters(fck), ultimate, model, forces, rules, qp) is { } back
-                    && back.Equivalent([.. back.Service.Select(s => s.My)]) is var e ? (id, back.Ecs * e.Span.Ic / e.EI, back.Creep) : (0, 1, criteria.Creep);
+                    ? (id, TurnFactor(back, root, moment), back.Creep) : (0, 1, criteria.Creep);
             }
             catch (ArgumentException) { return (0, 1, criteria.Creep); } // vizinha com seção insuficiente: já reprova nela
+        }
+
+        // Quanto a fissura do vão vizinho aumenta o giro no apoio do balanço. O giro é ∫M·(1 − x/ℓ)/EI dx, x do apoio: o trecho
+        // fissurado junto dele é o que mais pesa, e a média de 17.3.2.1.1 (0,15·ℓ) o escondia. O apoio reparte o momento do
+        // balanço entre o vizinho, que perde rigidez, e o resto do nó (pilar, transversal), que a mantém.
+        double TurnFactor(BeamServiceSpan back, Node root, double moment)
+        {
+            var along = back.Service.Select(s => (X: back.Along(s.Member, s.X), s.My)).ToList();
+            var (from, to) = (back.Span[0], back.Span[^1]);
+            var atFirst = model.GetMember(from.Member) is var a && (from.Along ? a.Start : a.End) == root;
+            if (!atFirst && (model.GetMember(to.Member) is var z && (to.Along ? z.End : z.Start) != root))
+                return back.Equivalent([.. back.Service.Select(s => s.My)]) is var e ? back.Ecs * e.Span.Ic / e.EI : 1;
+            double Turn(Func<double, double> stiffness) => Math.Abs(along.Zip(along.Skip(1)).Where(p => p.Second.X > p.First.X).Sum(p => Enumerable.Range(0, 10).Sum(i =>
+            {
+                var t = (i + 0.5) / 10;
+                var (x, my) = (p.First.X + t * (p.Second.X - p.First.X), p.First.My + t * (p.Second.My - p.First.My));
+                return (p.Second.X - p.First.X) / 10 * my * (atFirst ? 1 - x / back.Length : x / back.Length) / stiffness(my);
+            })));
+            var (gross, cracked) = (Turn(_ => back.Gross), Turn(back.At));
+            if (!(gross > 0 && cracked > gross && moment > 0))
+                return 1;
+            var share = Math.Min(1, Math.Abs((atFirst ? along[0] : along[^1]).My) / moment);
+            return 1 / (share * gross / cracked + 1 - share);
         }
 
         // Grelha fissurada: a análise já tem a rigidez de Branson de cada viga (e a do vão vizinho no giro do balanço), então
@@ -570,7 +593,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 Sym("δel", grid is not null ? integral : whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
                 Sym("δg", turn > 0 ? turn : double.NaN, "m", "parte da flecha elástica que vem do giro do apoio do balanço"),
                 Sym("nv", !overhang && grid is null && HangingEnd(model, span) is { } hanging ? hanging : double.NaN, "", "nó da ponta do vão apoiada em outra viga, sem pilar"),
-                Sym("kv", turn > 0 ? support.Factor : double.NaN, "", support.Member > 0 ? $"Ecs·Ic/(EI)eq do vão vizinho, barra {support.Member}" : "giro do apoio sem viga que continue o balanço"),
+                Sym("kv", turn > 0 ? support.Factor : double.NaN, "", support.Member > 0 ? $"quanto a fissura do vão vizinho, barra {support.Member}, aumenta o giro do apoio" : "giro do apoio sem viga que continue o balanço"),
                 Sym("M1", m1, "kN·m", "momento no apoio inicial"), Sym("M0", m0, "kN·m", "maior momento positivo"), Sym("M2", m2, "kN·m", "momento no apoio final"),
                 Sym("Mr", middle.Mr, "kN·m", "momento de fissuração"),
                 Sym("As", own.Steel(true).As * 1e4, "cm²", own.Steel(true).Adopted ? "armadura adotada no vão" : "armadura calculada no vão"),
@@ -665,6 +688,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     {
         public required Func<IReadOnlyList<double>, (EquivalentStiffness Span, EquivalentStiffness Left, EquivalentStiffness Right, double A1, double A2, double EI)> Equivalent { get; init; }
         public required Func<bool, (double As, double D, bool Adopted)> Steel { get; init; }
+        /// <summary>Rigidez de uma seção sob o momento dela: Branson com expoente 4, o da seção (o 3 de 17.3.2.1.1 é a média do vão).</summary>
+        public required Func<double, double> At { get; init; }
+        public required double Gross { get; init; }
 
         // Posição no vão de uma seção de uma das barras dele.
         public double Along(int id, double x) => Span.TakeWhile(p => p.Member != id).Sum(p => p.Length) + (Span.First(p => p.Member == id) is { Along: true } ? x : Span.First(p => p.Member == id).Length - x);
@@ -738,6 +764,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         return result = new BeamServiceSpan(span, service, L, ecs, overhang, rho, criteria.FixedCreep ?? BeamDeflection.CreepFactor(criteria.LongTermLoadingMonths, rho))
         {
             Steel = Steel,
+            Gross = Stiff(0, true).EI,
+            At = my => Stiff(my, my > 0) is var s && s.Uncracked ? s.EI : Math.Pow(s.Mr / Math.Abs(my), 4) is var r ? ecs * Math.Min(s.Ic, r * s.Ic + (1 - r) * s.III) : 0,
             Equivalent = my =>
             {
                 var (start, positive, end) = (my[0], my.Max(), my[^1]);
