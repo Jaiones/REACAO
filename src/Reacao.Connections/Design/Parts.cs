@@ -176,7 +176,7 @@ internal static class Parts
     /// comprimento <paramref name="along"/> até a ponta, e a tração entre as linhas (bloco do meio) ou das linhas às bordas da
     /// largura <paramref name="width"/> (dois blocos de fora), o menor.
     /// </summary>
-    internal static CalcStep EndBlock(BoltGroup g, double along, double width, double t, Codes.Nbr.SteelGrade steel, double force, string title)
+    internal static CalcStep EndBlock(BoltGroup g, double along, double width, double t, Codes.Nbr.SteelGrade steel, double force, string title, bool thin = false)
     {
         var hole = Nbr8800Tension.HoleWidth(Nbr8800Connections.Hole(g.Diameter, HoleKind.Standard).Width);
         var gv = 2 * along * t;
@@ -184,7 +184,7 @@ internal static class Parts
         var inner = (g.Rows - 1) * (g.Pitch - hole) * t;
         var outer = 2 * ((width - (g.Rows - 1) * g.Pitch) / 2 - hole / 2) * t;
         var nt = inner > 0 && (outer <= 0 || inner < outer) ? inner : outer;
-        return Nbr8800Connections.BlockShear(gv, nv, nt, steel, force: force).Trail.Titled(title);
+        return (thin ? Nbr14762Connections.BlockShear(gv, nv, nt, steel, force) : Nbr8800Connections.BlockShear(gv, nv, nt, steel, force: force)).Trail.Titled(title);
     }
 
     /// <summary>Põe no passo raiz o veredito do conjunto: atende se todos atendem, com o maior aproveitamento.</summary>

@@ -177,6 +177,12 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
             return new NetSectionData(0, [], Welded: true);
         }
 
+        // Viga U na chapa de cisalhamento: só a alma ligada, como a terça na chapa de apoio.
+        if (c is ShearPlateConnection { Bolts: var sb } && WebShape.Of(m) is { Channel: true } && PurlinDesign.Section(m) is { } channel)
+        {
+            return PurlinDesign.Net(channel, sb.Rows, sb.Columns, sb.Diameter, sb.Pitch, sb.Gauge);
+        }
+
         if (c is null || ConnectionChecks.Dimension(m, "d") is not { } d || ConnectionChecks.Dimension(m, "bf") is not { } bf
             || ConnectionChecks.Dimension(m, "tf") is not { } tf || ConnectionChecks.Dimension(m, "tw") is not { } tw)
         {

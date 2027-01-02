@@ -617,7 +617,7 @@ public static class ConnectionChecks
     {
         var shear = GoverningShear(model, forces, c, beam).V;
         var axial = c is ShearPlateConnection ? ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Member == beam.Id).Select(e => Math.Abs(e.Forces.N)).DefaultIfEmpty(0).Max() : 0;
-        var scale = MinimumForce.Scale(model, forces, beam, Math.Sqrt(shear * shear + axial * axial));
+        var scale = MinimumForce.BeamScale(model, forces, beam, Math.Sqrt(shear * shear + axial * axial));
         return (shear * scale, axial * scale, scale);
     }
 
@@ -659,7 +659,7 @@ public static class ConnectionChecks
                 force = Math.Sqrt(Math.Pow(r.Shear, 2) + Math.Pow(Math.Max(axial.Item2, axial.Item3), 2));
             }
 
-            if (MinimumForce.Scale(model, forces, m, force) > 1)
+            if ((c is ShearPlateConnection ? MinimumForce.BeamScale(model, forces, m, force) : MinimumForce.Scale(model, forces, m, force)) > 1)
             {
                 trail.Add(MinimumForce.Step(m.Id, force, MinimumForce.Of(model, forces, m)));
             }
@@ -888,7 +888,7 @@ public static class ConnectionChecks
     /// <summary>A mesma conta para uma chapa qualquer de espessura <paramref name="tp"/> e altura <paramref name="hp"/> soldada na alma do apoio I.</summary>
     internal static CalcStep? WebPull(StructuralModel model, IDesignForces forces, Member support, int node, double tp, double hp, double scale)
     {
-        if (Dimension(support, "tw") is not { } tw || Dimension(support, "d") is not { } d || Dimension(support, "tf") is not { } tf)
+        if (WebShape.Of(support) is not { Web: var tw, Depth: var d, FlangeThickness: var tf })
         {
             return null;
         }
@@ -1008,7 +1008,7 @@ public static class ConnectionChecks
 
     /// <summary>Altura livre da alma para a peça centrada nela: d − 2·t_f, ou até a borda do recorte mais fundo (m); nula sem perfil I de catálogo.</summary>
     internal static double? WebHeight(StructuralModel model, Member beam, SteelConnection c) =>
-        c is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection && Dimension(beam, "d") is { } d && Dimension(beam, "tf") is { } tf
+        c is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection && WebShape.Of(beam) is { Depth: var d, FlangeThickness: var tf }
             ? d - 2 * (BeamNotch.Of(model, c) is { } notch ? Math.Max(tf, Math.Max(notch.Top, notch.Bottom)) : tf) : null;
 
     /// <summary>
@@ -1033,6 +1033,23 @@ public static class ConnectionChecks
         return needed > d - 2 * tf + 1e-9 ? (needed, d - 2 * tf) : null;
     }
 
+    /// <summary>Por que a viga U, ou a principal U, não liga por chapa de cisalhamento neste apoio; nulo se liga ou se as duas são I.</summary>
+    internal static string? OffSquare(StructuralModel model, int node, Member support, Member beam, SupportFace face)
+    {
+        var (b, s) = (WebShape.Of(beam), face == SupportFace.GirderWeb ? WebShape.Of(support) : null);
+        if (s is { Channel: true } && BeamSkew.Of(model, node, support, beam, face) is not null)
+            return $"viga esconsa na alma do perfil {support.Section.Name}: sem modelo pronto";
+        if (b is not { Channel: true } || TubeColumn(support) is not { } tube)
+            return null;
+        if (tube.Shape != BraceShape.RectangularTube)
+            return $"a alma da viga {beam.Section.Name} fica fora do eixo e a chapa não encosta na parede curva do pilar {support.Section.Name}; use perfil I ou pilar de tubo retangular";
+        // A chapa nas costas do U cai na parte plana da parede (canto com raio externo de 1,5·t).
+        var along = ConnectionGeometry.Frame(model, node, new PartPlacement(beam.Id, 0, 0, 0, PartPlane.XY)).U;
+        var (w, h) = TubeSide(support, along);
+        var flat = (w > h ? tube.Width : tube.Depth) / 2 - 1.5 * tube.Thickness;
+        return Math.Abs(b.Back) + 0.0095 > flat ? $"a alma da viga {beam.Section.Name} cai no canto do pilar {support.Section.Name}; use pilar mais largo" : null;
+    }
+
     /// <summary>Verifica a ligação para a cortante dada (kN). Devolve a trilha, ou o motivo de não verificar.</summary>
     /// <param name="axial">|N| da viga apoiada (kN); só a chapa de cisalhamento lê.</param>
     public static (CalcStep? Trail, string? Problem) Check(StructuralModel model, SteelConnection c, double shear, double axial = 0)
@@ -1051,9 +1068,14 @@ public static class ConnectionChecks
             return (null, $"Ligação {c.Id}: barra {(beam is null ? c.SupportedMember : c.SupportingMember)} fora do modelo.");
         }
 
-        if (Dimension(beam, "tw") is not { } tw)
+        if (WebShape.Of(beam) is not { Web: var tw } shape)
         {
-            return (null, $"Ligação {c.Id}: a barra {beam.Id} não tem perfil I de catálogo (falta a espessura da alma).");
+            return (null, $"Ligação {c.Id}: a barra {beam.Id} não tem perfil I nem U de catálogo, com a alma em pé (falta a espessura da alma).");
+        }
+
+        if (shape.Channel && c is not ShearPlateConnection)
+        {
+            return (null, $"Ligação {c.Id}: a viga {beam.Section.Name} só liga pelas costas da alma; use a chapa de cisalhamento.");
         }
 
         var tube = TubeColumn(support);
@@ -1062,9 +1084,15 @@ public static class ConnectionChecks
             return (null, $"Ligação {c.Id}: no pilar tubular {support.Section.Name} só a chapa de cisalhamento soldada na parede.");
         }
 
-        if ((tube?.Thickness ?? Dimension(support, c.Face == SupportFace.ColumnFlange ? "tf" : "tw")) is not { } ts)
+        var girder = c is ShearPlateConnection && c.Face == SupportFace.GirderWeb ? WebShape.Of(support) : null;
+        if ((tube?.Thickness ?? girder?.Web ?? Dimension(support, c.Face == SupportFace.ColumnFlange ? "tf" : "tw")) is not { } ts)
         {
             return (null, $"Ligação {c.Id}: a barra {support.Id} não tem perfil I de catálogo.");
+        }
+
+        if (OffSquare(model, c.Node, support, beam, c.Face) is { } off)
+        {
+            return (null, $"Ligação {c.Id}: {off}.");
         }
 
         // Perfil trocado depois da ligação pronta: a peça que não cabe mais vira pendência, em vez de passar com a conta velha.
@@ -1086,14 +1114,14 @@ public static class ConnectionChecks
         // Viga recortada para passar pelas mesas da principal: a alma vale na altura que sobra, e a ponta ganha as contas do recorte.
         var notch = BeamNotch.Of(model, c);
         var skew = BeamSkew.Of(model, c);
-        var depth = Dimension(beam, "d") ?? 0;
+        var depth = shape.Depth;
         var web = depth - (notch?.Top ?? 0) - (notch?.Bottom ?? 0);
         CalcStep Notched(CalcStep root, BoltGroup bolts, double leg)
         {
             if (notch is null)
                 return root;
             var end = leg - bolts.EndDistance - (bolts.Columns - 1) * bolts.Gauge - (skew?.Gap ?? ConnectionTemplates.Gap);
-            notch.Add(root, depth, Dimension(beam, "bf") ?? 0, Dimension(beam, "tf") ?? 0, tw, ConnectionMaterials.Steel(beam.Material), bolts with { EndDistance = end }, shear, skew?.Gap ?? ConnectionTemplates.Gap);
+            notch.Add(root, depth, shape.Flange, shape.FlangeThickness, tw, ConnectionMaterials.Steel(beam.Material), bolts with { EndDistance = end }, shear, skew?.Gap ?? ConnectionTemplates.Gap, shape.Thin);
             return Parts.Close(root);
         }
 
@@ -1102,7 +1130,7 @@ public static class ConnectionChecks
             return c switch
             {
                 DoubleAngleConnection a => (Notched(DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear, web), a.BeamBolts, a.Angles.LegOnBeam), null),
-                ShearPlateConnection p => (Notched(ShearPlateDesign.Check(p, tw, beam.Material, shear, web, ts, support.Material, axial, tube is not null, skew), p.Bolts, p.Plate.Width), null),
+                ShearPlateConnection p => (Notched(ShearPlateDesign.Check(p, tw, beam.Material, shear, web, ts, support.Material, axial, tube is not null, skew, shape.Thin), p.Bolts, p.Plate.Width), null),
                 EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material, ts, support.Material, shear), null),
                 GenericConnection g => (null, $"Ligação {c.Id}: {g.Template ?? "a genérica"} se verifica pelos elementos finitos, com os esforços da combinação (Run ou a análise da janela de Ligações)."),
                 _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),

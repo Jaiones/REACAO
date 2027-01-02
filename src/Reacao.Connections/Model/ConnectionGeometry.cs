@@ -637,7 +637,7 @@ public static class ConnectionGeometry
         }
 
         return model.Members.Where(m => m.Start.Id == nodeId || m.End.Id == nodeId)
-            .All(m => Math.Abs(m.End.Z - m.Start.Z) < 0.0175 * m.Length && ConnectionChecks.Dimension(m, "tf") is not null && ConnectionChecks.Dimension(m, "bf") is not null) ? level : 0;
+            .All(m => Math.Abs(m.End.Z - m.Start.Z) < 0.0175 * m.Length && WebShape.Of(m) is not null) ? level : 0;
     }
 
     /// <summary>

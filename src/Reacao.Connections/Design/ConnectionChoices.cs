@@ -57,7 +57,7 @@ public static class ConnectionChoices
         var shear = ConnectionChecks.GoverningShear(model, forces, candidates[0].Connection, beam).V;
         // A chapa de cisalhamento lê também a maior normal, como na verificação.
         var axial = ConnectionForces.At(model, forces, candidates[0].Connection, ForceFilter.All).Where(e => e.Member == beam.Id).Select(e => Math.Abs(e.Forces.N)).DefaultIfEmpty(0).Max();
-        var scale = MinimumForce.Scale(model, forces, beam, Math.Sqrt(shear * shear + axial * axial));
+        var scale = MinimumForce.BeamScale(model, forces, beam, Math.Sqrt(shear * shear + axial * axial));
         (shear, axial) = (shear * scale, axial * scale);
         RankedConnection Check((string Name, SteelConnection Connection, bool Rigid, string? Reason) x, bool withMesh)
         {
