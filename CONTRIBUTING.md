@@ -14,7 +14,7 @@ Obrigado pelo interesse! O Reação é um projeto pessoal aberto ao público. Pa
 
 1. Abra uma *issue* descrevendo o que pretende fazer.
 2. Crie um *branch* a partir do `main`.
-3. Rode `dotnet build` e `dotnet test` antes de abrir o *pull request*; a integração contínua repete os dois.
+3. Rode `dotnet build` e `dotnet test` antes de abrir o *pull request*; a integração contínua repete os dois. Ela também compara o aproveitamento das peças de três modelos antes e depois do PR: se algo mudou de propósito, explique na seção `## Resultados` da descrição (`docs/vigia-de-resultados.md`).
 4. Descreva no *pull request* o que mudou, como foi validado e quais fontes foram usadas.
 
 ### Textos da interface

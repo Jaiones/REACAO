@@ -28,6 +28,9 @@ public interface IDialogs
     /// <summary>Janela da troca pelo mais leve por grupo; verdadeiro quando o usuário aplica.</summary>
     Task<bool> ConfirmGroupOptimizationAsync(ViewModels.Panes.GroupOptimizeViewModel optimize) => Task.FromResult(false);
 
+    /// <summary>Conferência das seções da proposta; verdadeiro para aplicar as trocas marcadas.</summary>
+    Task<bool> ConfirmSectionReviewAsync(ViewModels.Panes.SectionReviewViewModel review) => Task.FromResult(false);
+
     /// <summary>Quadro do cálculo anterior ao lado do atual.</summary>
     Task ShowRunComparisonAsync(string title, IReadOnlyList<ViewModels.RunComparisonRow> rows) => Task.CompletedTask;
 

@@ -37,6 +37,7 @@ Software aberto de análise estrutural, inspirado no Autodesk React Structures. 
 6. Rode `dotnet build` e `dotnet test` antes de entregar; os testes precisam passar.
 7. Ao fim de cada conversa de módulo: atualize `docs/roteiro.md` e `docs/limitacoes.md` e, se houve decisão que cruza módulos, crie uma ADR.
 8. Fale com o João em português do Brasil.
+9. O CI calcula três modelos antes e depois de cada PR. Se o aproveitamento de alguma peça mudar de propósito, ponha na descrição do PR uma seção `## Resultados` com o que mudou e por quê, e repita só a parte que falhou. Se não era para mudar, corrija (`docs/vigia-de-resultados.md`).
 
 ## Comandos
 

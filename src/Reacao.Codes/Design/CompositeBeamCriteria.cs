@@ -36,6 +36,12 @@ public static class CompositeBeamKeys
     /// <summary>Construção escorada.</summary>
     public const string Shored = "composite.shored";
 
+    /// <summary>
+    /// Não escorada: perfil fabricado com a contraflecha que falta para o limite da flecha total (ao milímetro, para cima),
+    /// até a flecha do peso próprio e do concreto fresco no perfil sozinho (δ_c), descontada da soma (δ_0 da Tabela B.1).
+    /// </summary>
+    public const string CamberFresh = "composite.camberFresh";
+
     /// <summary>Sobrecarga de construção na fase não escorada (kN/m²). Vazio: 1 kN/m².</summary>
     public const string ConstructionLoad = "composite.constructionLoad";
 }

@@ -138,9 +138,18 @@ public enum CraneDuty { Light, Moderate, Heavy, Severe }
             var frames = Cumulative(bays).Select(y => origin + new Vec3(0, y, h)).ToList();
             var spaces = (int)Math.Ceiling(w / 2.5 - 1e-9);
             var xs = Enumerable.Range(0, spaces + 1).Select(i => w * i / spaces).ToList();
-            foreach (var f in frames)
+            for (var k = 0; k < frames.Count; k++)
             {
-                lines.Add(new(f + new Vec3(w, 0, -h), f + new Vec3(w, 0, 0), MemberRole.Column, Mezzanine: true));
+                var f = frames[k];
+                // Pé do X num nó do pilar acima da placa de base (BraceFoot), como na parede.
+                var foot = f + new Vec3(w, 0, BraceFoot - h);
+                if (k <= 1 || k >= bays.Count - 1)
+                {
+                    lines.Add(new(f + new Vec3(w, 0, -h), foot, MemberRole.Column, pieces, Mezzanine: true));
+                    lines.Add(new(foot, f + new Vec3(w, 0, 0), MemberRole.Column, pieces++, Mezzanine: true));
+                }
+                else
+                    lines.Add(new(f + new Vec3(w, 0, -h), f + new Vec3(w, 0, 0), MemberRole.Column, Mezzanine: true));
                 for (var i = 0; i < spaces; i++)
                     lines.Add(new(f + new Vec3(xs[i], 0, 0), f + new Vec3(xs[i + 1], 0, 0), MemberRole.Beam, spaces > 1 ? pieces : -1, Mezzanine: true));
                 pieces++;
@@ -151,8 +160,8 @@ public enum CraneDuty { Light, Moderate, Heavy, Severe }
                     lines.Add(new(frames[k] + new Vec3(x, 0, 0), frames[k + 1] + new Vec3(x, 0, 0), MemberRole.Beam, Mezzanine: true));
             foreach (var k in new[] { 0, bays.Count - 1 }.Distinct())
             {
-                lines.Add(new(frames[k] + new Vec3(w, 0, -h), frames[k + 1] + new Vec3(w, 0, 0), MemberRole.Tie, Mezzanine: true));
-                lines.Add(new(frames[k] + new Vec3(w, 0, 0), frames[k + 1] + new Vec3(w, 0, -h), MemberRole.Tie, Mezzanine: true));
+                lines.Add(new(frames[k] + new Vec3(w, 0, BraceFoot - h), frames[k + 1] + new Vec3(w, 0, 0), MemberRole.Tie, Mezzanine: true));
+                lines.Add(new(frames[k] + new Vec3(w, 0, 0), frames[k + 1] + new Vec3(w, 0, BraceFoot - h), MemberRole.Tie, Mezzanine: true));
             }
         }
 

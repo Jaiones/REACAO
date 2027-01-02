@@ -29,3 +29,11 @@ vigota pré-moldada e lê só a positiva fica com menos da metade da armadura. N
   malha é refinada, a nervura da borda leva até uns 15% a mais e a do meio a menos (a soma fecha). A verificação pega a maior.
 - A nervura só é cortada no contorno da laje: viga que cruza a laje por dentro não vira apoio da vigota (lance uma laje por vão).
 - O padrão dos arquivos existentes não muda. Deixar a vigota biapoiada por padrão nas lajes novas é decisão da interface.
+
+## Revisão de 01/01/2027: a parte das vigas paralelas
+
+A decisão 3 deixava as vigas paralelas às vigotas quase sem carga da laje, com uma pendência para somar a faixa à mão. Numa casa de
+dois pavimentos eram 23 vigas pendentes para sempre. O modelo de análise passa a fazer a soma (`JoistEdgeShare`): a faixa da regra
+(42 − 17λ) % entra nas paralelas como carga em linha e sai das vigas de apoio, metade de cada uma. A carga não sai da laje, porque a
+vigota é dimensionada com ela inteira; sai das vigas de apoio, para a soma das reações não mudar. Na casa medida, as 23 pendências
+somem, o aço das vigas cai 3 % e nenhuma viga passa a reprovar.

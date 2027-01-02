@@ -15,6 +15,9 @@ public static class ConnectionSizing
     private static readonly double[] Diameters = { 0.016, 0.020, 0.022, 0.024, 0.027 };
     private static readonly double[] Thicknesses = { 0.0095, 0.0125, 0.016, 0.019 };
 
+    // Chapa de cisalhamento mais fina que a inicial, por último: a que não punciona a alma fina do apoio (SCI P358, Check 10).
+    private static readonly double[] Thinner = { 0.008, 0.0063 };
+
     /// <summary>Os valores iniciais do tipo.</summary>
     public static SteelConnection Start(StructuralModel model, ConnectionKind kind, int id, int node, int supportingMember, int supportedMember, SupportFace face) =>
         kind switch
@@ -94,26 +97,25 @@ public static class ConnectionSizing
             DoubleAngleConnection a => a.Angles.Thickness,
             _ => 0,
         };
-        foreach (var d in Diameters)
+        var thin = c is ShearPlateConnection ? Thinner.Where(t => t < first - 1e-9) : [];
+        foreach (var (d, t) in Diameters.SelectMany(d => Thicknesses.Where(x => x > first + 1e-9).Prepend(first).Select(t => (d, t)))
+            .Concat(Diameters.SelectMany(d => thin.Select(t => (d, t)))))
         {
-            foreach (var t in Thicknesses.Where(x => x > first + 1e-9).Prepend(first))
+            var leg = t > 0.0125 + 1e-9 ? 0.008 : 0.006;
+            switch (c)
             {
-                var leg = t > 0.0125 + 1e-9 ? 0.008 : 0.006;
-                switch (c)
-                {
-                    case ShearPlateConnection p:
-                        yield return new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
-                            p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.Weld with { Leg = Math.Max(leg, ShearPlateDesign.MinLeg(p.Plate with { Thickness = t })) });
-                        break;
-                    case EndPlateConnection p:
-                        yield return new EndPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
-                            p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.FlangeWeld with { Leg = leg }, p.WebWeld with { Leg = leg });
-                        break;
-                    case DoubleAngleConnection a:
-                        yield return new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
-                            a.Angles with { Thickness = t }, a.BeamBolts with { Diameter = d }, a.SupportBolts with { Diameter = d });
-                        break;
-                }
+                case ShearPlateConnection p:
+                    yield return new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                        p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.Weld with { Leg = Math.Max(leg, ShearPlateDesign.MinLeg(p.Plate with { Thickness = t })) });
+                    break;
+                case EndPlateConnection p:
+                    yield return new EndPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
+                        p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.FlangeWeld with { Leg = leg }, p.WebWeld with { Leg = leg });
+                    break;
+                case DoubleAngleConnection a:
+                    yield return new DoubleAngleConnection(a.Id, a.Node, a.SupportingMember, a.SupportedMember, a.Face,
+                        a.Angles with { Thickness = t }, a.BeamBolts with { Diameter = d }, a.SupportBolts with { Diameter = d });
+                    break;
             }
         }
     }
