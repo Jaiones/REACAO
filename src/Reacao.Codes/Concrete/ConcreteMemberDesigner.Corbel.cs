@@ -29,7 +29,7 @@ public sealed partial class ConcreteMemberDesigner
 
     // Consolo das pontas de uma viga, pela pior combinação: o resultado, o arranjo das barras e o concreto do pilar.
     private sealed record CorbelWork(IReadOnlyList<(Member Column, Vector3 Into, double Face)> Ends, CorbelResult R, CorbelResult Sized, CorbelLayout Layout, double U, string Combination,
-        double X, double Fd, ConcreteDesignParameters Concrete, double Cover, double Depth, ConcreteDesignParameters Weakest, double Room);
+        double X, double Fd, ConcreteDesignParameters Concrete, double Cover, double Depth, ConcreteDesignParameters Weakest, double Room, double Eccentricity, double Factor, double Arm, double Drift);
 
     private static (CorbelWork? Work, string Refusal) CorbelOf(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, CorbelSeat seat, double b)
     {
@@ -38,7 +38,9 @@ public sealed partial class ConcreteMemberDesigner
         var ends = new[] { true, false }.Where(s => (s ? m.ConnectionAtStart : m.ConnectionAtEnd).My == 0).Select(s => (Start: s, At: CorbelEnd(model, m, s))).Where(e => e.At is not null).ToList();
         if (ends.Count == 0)
             return Refuse("O critério da viga pede consolo, e nenhuma ponta dela é rotulada num pilar de concreto. Use \"Apoiar em consolo\" na janela Liberações, ou apague a altura do consolo.");
-        (CorbelResult R, double U, string Combination, double X, double Fd, ConcreteDesignParameters Concrete, double Cover, double Steel)? worst = null;
+        (CorbelResult R, double U, string Combination, double X, double Fd, ConcreteDesignParameters Concrete, double Cover, double Steel, double E, double K, double A)? worst = null;
+        var span = SpanOf(model, m)?.Length ?? m.Length;
+        var (tallest, drift) = (WebOf(m)?.H ?? 0, 0.0);
         foreach (var (start, at) in ends)
         {
             if (Fck(at!.Value.Column.Material) is not (>= 20 and <= 90 and var fck))
@@ -55,13 +57,17 @@ public sealed partial class ConcreteMemberDesigner
                 if (fd <= 1e-6)
                     continue;
                 CorbelResult r;
-                try { r = Corbel.Design(fd, Math.Abs(f.N), seat.Distance, b, seat.Height, d, seat.Bearing, concrete, support: seat.Support); }
+                // No nível do apoio, a força lateral do eixo da viga também torce; planos das pernas de fora do tirante.
+                var planes = b - 2 * (cover + 0.0063 + 0.010);
+                var loads = Corbel.Twisted(fd, Math.Abs(f.N), f.Vy, Math.Abs(f.T) + Math.Abs(f.Vy) * tallest / 2, seat.Distance, b, planes, span);
+                drift = Math.Max(drift, loads.Eccentricity);
+                try { r = Corbel.Design(loads.Fd, loads.Hd, loads.A, b, seat.Height, d, seat.Bearing, concrete, support: seat.Support); }
                 catch (ArgumentException e) { return Refuse($"Consolo de {(seat.Height * 100).ToString("0.#", pt)} cm no pilar {at.Value.Column.Id}: {e.Message}"); }
                 // tg θ entre 0,57 e 2 (22.3.1); o muito curto segue pelo atrito-cisalhamento e não tem o limite de cima.
                 var angle = Math.Max(0.57 / r.TanTheta, r.VeryShort ? 0 : r.TanTheta / 2);
                 var u = Math.Max(Math.Max(r.StrutStress / r.StrutLimit, r.ShearStress / r.ShearLimit), angle);
                 var steel = Math.Max(r.TieSteel, worst?.Steel ?? 0);
-                worst = worst is not { } w || u > w.U ? (r, u, combination, start ? 0 : m.Length, fd, concrete, cover, steel) : w with { Steel = steel };
+                worst = worst is not { } w || u > w.U ? (r, u, combination, start ? 0 : m.Length, fd, concrete, cover, steel, loads.Eccentricity, loads.Factor, loads.A) : w with { Steel = steel };
             }
         }
 
@@ -75,7 +81,7 @@ public sealed partial class ConcreteMemberDesigner
         var layout = CorbelLayout.Of(sized, seat.Distance, b, seat.Height, depth, seat.Bearing, x.Cover, (weakest, room));
         if (layout is null)
             return Refuse(string.Create(pt, $"As barras do consolo não cabem em {b * 100:0.#} × {seat.Height * 100:0.#} cm: o tirante pede {x.Steel * 1e4:0.0#} cm² e a costura {sized.Stitching * 1e4:0.0#} cm². Aumente a altura do consolo ou a largura da viga."));
-        return (new([.. ends.Select(e => e.At!.Value)], x.R, sized, layout, x.U, x.Combination, x.X, x.Fd, x.Concrete, x.Cover, depth, weakest, room), "");
+        return (new([.. ends.Select(e => e.At!.Value)], x.R, sized, layout, x.U, x.Combination, x.X, x.Fd, x.Concrete, x.Cover, depth, weakest, room, x.E, x.K, x.A, drift), "");
     }
 
     private static (IReadOnlyList<MemberCheck> Checks, IReadOnlyList<CriteriaIssue> Notes) CorbelCheck(StructuralModel model, Member m, IDesignForces forces, IReadOnlyList<string> combinations, CorbelSeat seat, double b)
@@ -90,7 +96,8 @@ public sealed partial class ConcreteMemberDesigner
             Step("CONSOLO", string.Create(pt, $"Consolo de {b * 100:0.#} × {seat.Height * 100:0.#} cm, {layout.Length * 100:0} cm de comprimento: tirante de {layout.Count} φ{layout.Diameter * 1000:0.#} em {layout.Count / 2} alças, {layout.StitchCount} estribos horizontais φ{layout.StitchDiameter * 1000:0.#} na costura"),
                 "σ ≤ fcd3 no nó do apoio; τwd ≤ τwu no consolo muito curto; 0,57 ≤ tg θ ≤ 2", x.U,
                 Sym("Fd", x.Fd, "kN", "reação da viga, sem γn"), Sym("γn", Corbel.AdditionalFactor, "", "adicional do consolo (NBR 6118, 22.2)"), Sym("Hd", x.R.Horizontal, "kN", "horizontal com γn, no mínimo a do tipo de apoio (7.3.9)"),
-                Sym("a", seat.Distance, "m", "da face do pilar ao eixo do apoio"), Sym("d", depth, "m", "altura útil"), Sym("tgθ", x.R.TanTheta, "", "inclinação da biela"),
+                Sym("a", x.Arm, "m", "da face do pilar ao eixo do apoio, com a torção acidental ℓ/300 (MC-CEB/90)"),
+                Sym("e", x.Eccentricity, "m", "desvio da reação pela torção do cálculo, T/Fd (7.3.1.8)"), Sym("kT", x.Factor, "", "multiplica Fd: o plano de bielas mais carregado, ou o contato em b − 2e"), Sym("d", depth, "m", "altura útil"), Sym("tgθ", x.R.TanTheta, "", "inclinação da biela"),
                 Sym("σ", x.R.StrutStress, "kN/m²", "no nó sob o aparelho de apoio"), Sym("fcd3", x.R.StrutLimit, "kN/m²", "limite do nó (22.3.2)"),
                 Sym("τwd", x.R.VeryShort ? x.R.ShearStress : double.NaN, "kN/m²", "no plano da face, consolo muito curto (7.3.4.2)"), Sym("τwu", x.R.VeryShort ? x.R.ShearLimit : double.NaN, "kN/m²", "limite dela"),
                 Sym("As,tir", sized.TieSteel * 1e4, "cm²", "tirante, no alto do consolo"), Sym("As,cost", sized.Stitching * 1e4, "cm²", "costura em 2/3·d"), Sym("As,v", layout.VerticalSteel * 1e4, "cm²", "estribos verticais (7.3.7.2)")));
@@ -99,7 +106,10 @@ public sealed partial class ConcreteMemberDesigner
                 "ℓb,nec ≤ bpilar − c", hook / x.Room,
                 Sym("φ", layout.Diameter * 1000, "mm", "tirante"), Sym("As,ef", layout.Count * Math.PI * layout.Diameter * layout.Diameter / 4 * 1e4, "cm²", "adotada"),
                 Sym("ℓb,nec", hook, "m", "com gancho, má aderência (NBR 6118, 9.4.2.5)"), Sym("disp.", x.Room, "m", "da face do consolo ao cobrimento da face oposta do pilar")));
-        return ([check, anchorage], [new CriteriaIssue(CriteriaIssueKind.Note, "CONSOLO_BARRAS", string.Create(pt,
+        // Fora do terço médio o apoio descola de um lado, e a viga pede ligação que a segure.
+        CriteriaIssue[] lifted = x.Drift > b / 6 + 1e-9 ? [new(CriteriaIssueKind.Note, "CONSOLO_TORCAO", string.Create(pt,
+            $"Em alguma combinação a torção desloca a reação {x.Drift * 100:0.#} cm do eixo do consolo, mais que 1/6 da largura: o apoio descola de um lado. Prenda a viga com chumbadores ou trave-a no apoio; essa ligação não é dimensionada."), norm with { Item = "7.3.1.8" })] : [];
+        return ([check, anchorage], [.. lifted, new CriteriaIssue(CriteriaIssueKind.Note, "CONSOLO_BARRAS", string.Create(pt,
             $"As barras do consolo estão na lista de ferros do pilar, sem desenho: {layout.Count} φ{layout.Diameter * 1000:0.#} no tirante, com {hook * 100:0} cm de ancoragem no pilar com gancho, e {layout.StitchCount} estribos φ{layout.StitchDiameter * 1000:0.#} na costura."), norm)]);
     }
 

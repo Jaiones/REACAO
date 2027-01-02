@@ -81,6 +81,8 @@ Para um galpão pré-moldado lançado no modelo, o caminho é:
 O consolo sai na verificação da viga, e o cálice, na da fundação; os dois entram no memorial. A viga e o pilar também são verificados soltos,
 no saque, no transporte e na montagem. Informe nas opções de norma da peça a distância da ponta à alça e o f_ck no saque; sem a distância, o
 programa usa a que menos exige da peça e a escreve no resultado. Essa posição tem de ir ao projeto.
+Informe também o ângulo do cabo com a peça: a alça de aço A36 sai dimensionada, com o comprimento dentro do concreto. A torção que a viga
+leva ao apoio entra no consolo.
 
 ## Túnel virtual (OpenFOAM)
 
