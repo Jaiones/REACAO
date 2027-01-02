@@ -125,6 +125,38 @@ public static class SocketFoundation
             kind == SocketInterface.Keyed ? embedment : embedment / 2);
     }
 
+    /// <summary>Taxa da armadura de flexão da sapata sem outra informada: a mínima de laje (NBR 6118, Tabelas 17.3 e 19.1).</summary>
+    public const double LeastSlabSteel = 0.0015;
+
+    /// <summary>
+    /// Punção da sapata no fundo do cálice, com a reação do solo de dentro do contorno descontada e o contorno de maior
+    /// aproveitamento até 2·d (<see cref="FoundationDesigner.FlexiblePunching"/>; NBR 6118, 19.5). A normal toda e o momento na
+    /// base, na área de fora do colarinho (NBR 9062, 7.7.4.6), e, na interface lisa ou rugosa, também <see cref="SocketResult.Base"/> na
+    /// área do pilar, centrada, porque o momento sai pelas paredes; vale o pior.
+    /// </summary>
+    /// <param name="bottom">Espessura da sapata sob o pilar, m (20 cm no mínimo, 7.7.5.1).</param>
+    /// <param name="cover">Cobrimento da armadura de baixo, m.</param>
+    /// <param name="rho">Taxa da armadura de flexão da sapata nas duas direções (média geométrica).</param>
+    /// <returns>Aproveitamento, distância do contorno à face (m), força (kN), τSd e τRd (kN/m²).</returns>
+    public static (double Utilization, double Distance, double Force, double TauSd, double TauRd) Punching(SocketResult r, double nd, double md, double vd, double h, double b, double embedment, double wall,
+        double gap, SocketInterface kind, double footingA, double footingB, double bottom, double cover, double rho, ConcreteDesignParameters concrete)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        if (!(bottom >= 0.20 - 1e-9 && bottom - cover > 0.01 && rho >= 0))
+            throw new ArgumentException("A sapata precisa de 20 cm ou mais sob o pilar (NBR 9062, 7.7.5.1).");
+        (double Utilization, double Distance, double Perimeter, double Force, double TauSd, double TauRd) Around(double n, double m, double around)
+        {
+            var footing = new FootingData(footingA, footingB, bottom, h + around, b + around, cover, concrete.FckMPa, 1);
+            return footingA >= footing.Ap && footingB >= footing.Bp ? FoundationDesigner.FlexiblePunching(n, m, 0, footing, rho, rho, concrete)
+                : throw new ArgumentException("A sapata precisa ser maior que o colarinho em planta.");
+        }
+
+        var p = Around(nd, md + vd * (embedment + bottom), 2 * (gap + wall));
+        if (kind != SocketInterface.Keyed && Around(r.Base, 0, 0) is var column && column.Utilization > p.Utilization)
+            p = column;
+        return (p.Utilization, p.Distance, p.Force, p.TauSd, p.TauRd);
+    }
+
     /// <summary>
     /// Equilíbrio do trecho embutido: Hsf a <paramref name="a"/> do topo, a reação de trás a a da base, Nb a enb do eixo e atrito μ
     /// nas três faces. Com enb = h/4 e a = Lemb/10 é a equação de 7.7.3.1.
