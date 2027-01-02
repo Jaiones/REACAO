@@ -379,6 +379,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Bloco de uma estaca: com a carga centrada, é verificado na biela vertical e no fendilhamento (NBR 6118:2023, 21.2 e 22.7.3), com a área dos estribos horizontais, que a janela sugere, confere e desenha (posição "estribo horizontal"), com os verticais construtivos; antes saía como não verificado.
 - Estaca pela sondagem: linha em branco entre as leituras de N é recusada na tela; antes as leituras de baixo entravam um metro acima.
 - Viga alavanca: a ancoragem no pilar interno usa o menor lado dele quando tem menos de 20 cm; antes valia sempre o do pilar de divisa.
+- Viga alavanca da sapata de divisa: o empuxo que o pilar de divisa, engastado nela, faz na base fica na própria viga, que liga as duas sapatas, e não vai mais para o solo. Desde o #1712 ele entrava na tensão no solo e no deslizamento das duas, com folga a mais: no Beachlife, a sapata interna F8 passava de 0,93 para 1,07 da tensão admissível. O momento nos pilares e a carga vertical seguem como estavam.
 - Sapata isolada ou de divisa com o pilar tracionado: as barras de cima ganham posição própria ("superior a" e "superior b"), sugeridas, conferidas, desenhadas e na lista de ferros; antes a área só aparecia na trilha. Na piramidal, acompanham a rampa.
 - Fundação baixa para ancorar as barras do pilar: o aviso do pilar e a janela de Fundações dizem a altura que resolve, sem mudar a gravada.
 - Altura da fundação para ancorar o pilar: a janela e "Otimizar as sapatas" usam a menor altura em que as barras automáticas que saem nela ancoram (no P1 de uma casa, 40 cm em vez de 50).
@@ -480,6 +481,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Laje treliçada: linhas de escoras na concretagem, distância entre elas e carga por metro, na janela de lajes e no memorial. (#1716)
 - Viga pré-moldada com capa moldada no local: a peça sozinha na montagem, com ou sem escora, os estribos que costuram o contato dos dois concretos e a flecha da montagem, pela NBR 9062:2017, 6.3, nas opções da aba Norma do tipo de barra. (#1766)
 - Pré-laje treliçada como tipo de laje: armadura que cruza as juntas calculada e desenhada só na capa, contato entre a placa e a capa pela NBR 9062:2017, 6.3.3, e escoras na concretagem. (#1771)
+- Nervura de travamento da laje treliçada, com o número, a largura e as barras pelo vão e pela altura da treliça, na planta e na lista de ferros. (#1782)
 - Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1716)
 
 ### Assistente de IA
