@@ -16,6 +16,13 @@ public static class OpenFoamWindCases
     /// <summary>Cp abaixo do Ce da tabela por mais que isto (em módulo) gera aviso.</summary>
     public const double TableTolerance = 0.05;
 
+    /// <summary>
+    /// O túnel dá carga menor que a tabela: Cp menor em módulo (com folga de <see cref="TableTolerance"/>) ou de sentido
+    /// contrário, como sucção onde a tabela dá pressão (a carga da tabela nesse sentido some).
+    /// </summary>
+    public static bool BelowTable(double cp, double ce) =>
+        Math.Abs(cp) < Math.Abs(ce) - TableTolerance || (Math.Abs(ce) > TableTolerance && Math.Sign(cp) != Math.Sign(ce));
+
     /// <summary>Uma direção rodada: o caso gerado, o resultado lido e onde ficou a pasta do caso.</summary>
     public sealed record Direction(OpenFoamCase Case, OpenFoamRun Run, string CaseDirectory);
 
@@ -52,9 +59,12 @@ public static class OpenFoamWindCases
             var cp = d.Run.Coefficients.ToDictionary(k => k.Panel, k => k.Cp);
             var table = (tableCe ?? (x => TableCe(model, code, x.Case.Direction, x.Case.Panels)))(d);
             if (table is not null)
-                foreach (var (panel, value) in cp)
-                    if (table.TryGetValue(panel, out var ce) && Math.Abs(value) < Math.Abs(ce) - TableTolerance)
+                foreach (var (panel, net) in cp)
+                {
+                    var value = AsTable(model, d.Case, panel, net);
+                    if (table.TryGetValue(panel, out var ce) && BelowTable(value, ce))
                         warnings.Add($"CARGA_MENOR_QUE_A_TABELA: vento {d.Case.Direction:0}°, pano {panel}: Cp = {value:0.00} contra Ce = {ce:0.00} da {code.Designation}:{code.Edition}.");
+                }
 
             foreach (var c in cpi)
             {
@@ -116,6 +126,21 @@ public static class OpenFoamWindCases
     {
         var pts = panels.SelectMany(p => p.Outline).ToList();
         return new Vector3((pts.Min(p => p.X) + pts.Max(p => p.X)) / 2, (pts.Min(p => p.Y) + pts.Max(p => p.Y)) / 2, (pts.Min(p => p.Z) + pts.Max(p => p.Z)) / 2);
+    }
+
+    /// <summary>
+    /// Cp na convenção da tabela (positivo empurra para dentro, contra a normal externa). Pano fechado já vem assim; pano
+    /// solto dá o líquido contra a normal do contorno, que pode apontar para dentro: aí o sinal troca. Parede de galpão
+    /// aberto com contorno voltado para dentro dava −1,28 a barlavento contra Ce +0,70, e era carga maior, não menor.
+    /// </summary>
+    public static double AsTable(StructuralModel model, OpenFoamCase foamCase, int panel, double cp)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(foamCase);
+        if (!foamCase.FreePanels.Contains(panel) || model.FindLoadPanel(panel) is not { } p) return cp;
+        var center = Center(foamCase.Panels.Select(model.FindLoadPanel).OfType<LoadPanel>().ToList());
+        var normal = PlaneGeometry.Normal(p.Outline);
+        return cp * Math.Sign(Vector3.Dot(normal, Outward(p, normal, center)));
     }
 
     // Normal externa como no 5.1c: parede (normal quase horizontal) para fora do centro; cobertura para cima.

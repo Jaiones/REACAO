@@ -48,7 +48,21 @@ internal sealed class PDeltaRecovery
                 }
             }
         }
+
+        // Grau dependente de um mestre apoiado: a parte de 2ª ordem fora do equilíbrio nele passa à reação do mestre.
+        if (model.HasConstraints)
+        {
+            foreach (var (dof, terms) in Dependents(model, _node))
+            {
+                foreach (var (master, coefficient) in terms.Where(t => t.Coefficient != 0 && _supportRows.ContainsKey(t.Dof)))
+                {
+                    _passed.Add((master, coefficient, dof, stiffness.Row(dof).Select(kv => (kv.Key, kv.Value)).ToArray()));
+                }
+            }
+        }
     }
+
+    private readonly List<(int Master, double Coefficient, int Dof, (int Dof, double K)[] Row)> _passed = [];
 
     /// <summary>
     /// Falso com temperatura em casca (a deformação imposta entra no esforço), rotação travada (a trava depende da rigidez) e
@@ -200,6 +214,20 @@ internal sealed class PDeltaRecovery
                 else
                 {
                     r[c] -= s.Springs[c] * p.Delta[d];
+                }
+            }
+
+            foreach (var (master, coefficient, dof, row) in _passed)
+            {
+                if (master / 6 == _node[s.Node.Id] && !_supportRows.ContainsKey(dof))
+                {
+                    var residual = -p.Force[dof];
+                    foreach (var (j, value) in row)
+                    {
+                        residual += value * p.Delta[j];
+                    }
+
+                    r[master % 6] += coefficient * residual;
                 }
             }
 

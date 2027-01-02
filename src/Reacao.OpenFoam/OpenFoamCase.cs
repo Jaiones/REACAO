@@ -40,6 +40,12 @@ public sealed record OpenFoamCase(
     /// <summary>Patch do verso de um pano solto (a face oposta à normal do contorno).</summary>
     public static string BackName(int panel) => $"pano_{panel}_verso";
 
+    /// <summary>Início do aviso dos panos soltos, que também vai para as mensagens do resultado.</summary>
+    public const string FreePanelsNote = "Panos soltos";
+
+    /// <summary>Início da mensagem das frestas fechadas só no túnel.</summary>
+    public const string ClosedGapsNote = "Frestas fechadas só na geometria do túnel";
+
     /// <summary>
     /// Panos soltos (platibanda, marquise, parede de edificação aberta): ar dos dois lados. Na malha ganham espessura
     /// e o Cp é o líquido, frente menos verso, sem Cpi.
@@ -113,7 +119,7 @@ public static class OpenFoamCaseBuilder
         if (gaps.Count > 0 && closeGaps)
         {
             selected = gaps.Closed;
-            closed = "Frestas fechadas só na geometria do túnel (o modelo não mudou): " + GapList(gaps.List, "movido") + ".";
+            closed = OpenFoamCase.ClosedGapsNote + " (o modelo não mudou): " + GapList(gaps.List, "movido") + ".";
             warnings.Add(closed);
         }
         else if (gaps.Count > 0)
@@ -145,7 +151,7 @@ public static class OpenFoamCaseBuilder
         var solids = outlines.SelectMany(o => free.Contains(o.Id) ? Plate(o.Id, o.Points, thickness) : [(OpenFoamCase.PatchName(o.Id), o.Points)]).ToList();
         solids.AddRange(Neighbors(model, ToCase, domain, warnings));
         if (free.Count > 0)
-            warnings.Add($"Panos soltos (ar dos dois lados: platibanda, marquise ou edificação aberta): {string.Join(", ", free)}. " +
+            warnings.Add($"{OpenFoamCase.FreePanelsNote} (ar dos dois lados: platibanda, marquise ou edificação aberta): {string.Join(", ", free)}. " +
                          $"Na malha ganham {thickness:0.##} m de espessura, e o Cp é o líquido, frente menos verso, sem Cpi.");
         var cells = (double)domain.Nx * domain.Ny * domain.Nz;
         if (cells > 5e6) warnings.Add($"Malha de fundo com {cells:0} células: confira a memória da máquina.");
@@ -282,7 +288,7 @@ public static class OpenFoamCaseBuilder
     /// <summary>Aviso das frestas antes de rodar, com os panos e a distância.</summary>
     public static string GapText(IReadOnlyList<PanelGap> gaps) =>
         $"Frestas entre panos: {GapList(gaps, "a")}. O túnel vê a edificação aberta por elas: os panos da borda viram panos soltos, e um pano mais fino que a malha some dela. " +
-        "Feche no modelo ou marque \"Fechar frestas só no túnel\".";
+        "A caixa \"Fechar frestas só no túnel\" vem marcada e fecha só na geometria do túnel; desmarque se a abertura for de propósito.";
 
     private static string GapList(IReadOnlyList<PanelGap> gaps, string verb) => string.Join("; ", gaps
         .GroupBy(g => (g.Panel, g.Other))

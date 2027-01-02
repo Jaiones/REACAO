@@ -26,7 +26,9 @@ public static class OpenFoamWindTunnel
             run.Coefficients.Select(c => new WindTunnelPanel(c.Panel, c.Cp, c.StandardDeviation)).ToList())
         {
             Stable = run.Stable,
-            Messages = foamCase.ClosedGaps is { } closed ? [closed, .. run.Messages] : run.Messages,
+            // Frestas fechadas e panos soltos mudam o que o Cp quer dizer: ficam com o resultado, não só nos avisos do caso.
+            Messages = [.. foamCase.ClosedGaps is { } closed ? [closed] : Array.Empty<string>(),
+                .. foamCase.Warnings.Where(w => w.StartsWith(OpenFoamCase.FreePanelsNote, StringComparison.Ordinal)), .. run.Messages],
             Horizontal = field is null ? null : Plane(field.Horizontal, maxPoints),
             Vertical = field is null ? null : Plane(field.Vertical, maxPoints),
             Building = field is null ? null : new WindTunnelSurface(Thin(field.Building.Points, maxPoints), Thin(field.Building.Cp, maxPoints)),
