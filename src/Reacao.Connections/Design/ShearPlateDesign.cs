@@ -1,3 +1,4 @@
+using Reacao.Codes;
 using Reacao.Codes.Nbr;
 using Reacao.Codes.Trail;
 using Reacao.Connections.Model;
@@ -19,7 +20,7 @@ public static class ShearPlateDesign
     private static double ThroatRatio(ConnectionPlate p) => ConnectionMaterials.Steel(p.Steel).Fy > 300e3 ? 0.6 : 0.5;
 
     /// <summary>Menor perna de solda (m, em milímetros inteiros) cuja garganta 0,7·s atende <see cref="ThroatRatio"/>.</summary>
-    internal static double MinLeg(ConnectionPlate p) => Math.Ceiling(ThroatRatio(p) * p.Thickness / 0.7 * 1000 - 1e-6) / 1000;
+    internal static double MinLeg(ConnectionPlate p, double throat = 1) => Math.Ceiling(ThroatRatio(p) * p.Thickness / 0.7 / throat * 1000 - 1e-6) / 1000;
 
     /// <summary>Da face do apoio à primeira coluna de parafusos (m): acima de 3 1/2" a chapa é longa (AISC, Manual, 15. ed., parte 10).</summary>
     private const double LongReach = 0.0889;
@@ -122,8 +123,9 @@ public static class ShearPlateDesign
     /// <param name="axial">|N_Sd| da viga na ligação (kN): soma ao parafuso, à solda e confere a chapa e a alma à tração
     /// (SCI P358, amarração da chapa de cisalhamento).</param>
     /// <param name="tube">O apoio é a parede de um pilar tubular, que leva as contas da alma (SCI P358, Check 10).</param>
+    /// <param name="skew">Viga esconsa: a ponta recua mais que a folga e a garganta do filete diminui.</param>
     public static CalcStep Check(ShearPlateConnection c, double beamWeb, ConnectionSteel beamSteel, double shear, double beamDepth = 0,
-        double supportThickness = 0, ConnectionSteel? supportSteel = null, double axial = 0, bool tube = false)
+        double supportThickness = 0, ConnectionSteel? supportSteel = null, double axial = 0, bool tube = false, BeamSkew? skew = null)
     {
         ArgumentNullException.ThrowIfNull(c);
         if (!(beamWeb > 0) || !(shear >= 0))
@@ -166,7 +168,12 @@ public static class ShearPlateDesign
         root.Add(Parts.Bearing(b, p.Thickness, plate, force, "Pressão de contato na chapa", edge: true));
         // O momento do grupo empurra o parafuso para a ponta da viga, que fica na folga além da face do apoio (SCI P358,
         // Check 2, apoio da alma da viga na horizontal).
-        var beamEnd = p.Width - b.EndDistance - (b.Columns - 1) * b.Gauge - ConnectionTemplates.Gap;
+        var beamEnd = p.Width - b.EndDistance - (b.Columns - 1) * b.Gauge - (skew?.Gap ?? ConnectionTemplates.Gap);
+        if (!(beamEnd > Nbr8800Connections.Hole(b.Diameter, HoleKind.Standard).Width / 2))
+        {
+            throw new ArgumentException("a chapa é curta: a ponta da viga não alcança os parafusos; refaça a ligação.");
+        }
+
         var beamSteelGrade = ConnectionMaterials.Steel(beamSteel);
         root.Add(Parts.Bearing(b, beamWeb, beamSteelGrade, force, "Pressão de contato na alma da viga", edge: false, end: beamEnd));
         Parts.Element(root, p.Height, p.Thickness, b, plate, shear, e, "chapa", Prefix, axial);
@@ -211,6 +218,27 @@ public static class ShearPlateDesign
         }
 
         var w = c.Weld;
+        if (skew is not null)
+        {
+            // Filete obtuso: mesma perna, garganta menor; entra como a perna que daria essa garganta no esquadro.
+            w = w with { Leg = w.Leg * skew.Throat };
+            root.Add(new CalcStep
+            {
+                Id = Prefix + ".esconsa",
+                Title = "Viga esconsa: filete do lado obtuso",
+                Formula = "s_ef = s·cos[(90° + θ)/2]/cos 45°, com θ ≤ 30°",
+                Symbols = new[]
+                {
+                    new TrailSymbol("θ", skew.Angle * 180 / Math.PI, "°", "da viga com a normal da face do apoio, em planta"), new TrailSymbol("s", c.Weld.Leg, "m", "perna da solda"),
+                    new TrailSymbol("g", skew.Gap, "m", "da face do apoio à ponta da viga, ao longo dela"),
+                },
+                Value = w.Leg,
+                Unit = "m",
+                Norm = new NormReference("EN 1993-1-8", "2005", "4.3.2.1"),
+                Comment = "A ponta da viga recua para a quina da mesa não encostar no apoio; a excentricidade dos parafusos cresce junto.",
+            });
+        }
+
         root.Add(Nbr8800Connections.FilletWeld(w.Leg, w.Length, w.ElectrodeStrength, force: Math.Sqrt(shear * shear + axial * axial) / 2).Trail
             .Titled("Solda da chapa no apoio, por cordão"));
         // Ductilidade: a solda não pode ser a peça mais fraca (SCI P358, Check 8: a ≥ 0,5·t_p até f_y 275 MPa, 0,6·t_p acima).
@@ -220,7 +248,7 @@ public static class ShearPlateDesign
             Id = Prefix + ".garganta",
             Title = "Garganta da solda pela espessura da chapa",
             Formula = $"a = 0,7·s ≥ {ratio.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))}·t_p",
-            Symbols = new[] { new TrailSymbol("t_p", p.Thickness, "m", "espessura da chapa"), new TrailSymbol("s", w.Leg, "m", "perna da solda") },
+            Symbols = new[] { new TrailSymbol("t_p", p.Thickness, "m", "espessura da chapa"), new TrailSymbol("s", w.Leg, "m", "perna da solda, a efetiva na viga esconsa") },
             Value = 0.7 * w.Leg,
             Unit = "m",
             Books = new[] { new BookReference("sci-p358", "chapa de cisalhamento, Check 8") },

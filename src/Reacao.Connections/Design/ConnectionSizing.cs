@@ -34,7 +34,7 @@ public static class ConnectionSizing
         ArgumentNullException.ThrowIfNull(kinds);
         SteelConnection? best = null;
         var lowest = double.MaxValue;
-        foreach (var c in kinds.SelectMany(Ladder))
+        foreach (var c in kinds.SelectMany(k => Ladder(k, BeamSkew.Of(model, k)?.Throat ?? 1)))
         {
             var (trail, _) = ConnectionChecks.Check(model, c, shear, axial);
             if (trail?.Verdict is not { } verdict)
@@ -90,7 +90,8 @@ public static class ConnectionSizing
     /// Os degraus de um tipo, do mais leve ao mais pesado: para cada diâmetro, as espessuras. O filete acompanha a chapa:
     /// 6 mm até 12,5 mm e 8 mm acima (escolha prática; a perna mínima da NBR 8800 fica abaixo disso).
     /// </summary>
-    public static IEnumerable<SteelConnection> Ladder(SteelConnection c)
+    /// <param name="throat">Garganta do filete da viga esconsa sobre a do esquadro (<see cref="BeamSkew.Throat"/>).</param>
+    public static IEnumerable<SteelConnection> Ladder(SteelConnection c, double throat = 1)
     {
         ArgumentNullException.ThrowIfNull(c);
         var first = c switch
@@ -109,7 +110,7 @@ public static class ConnectionSizing
             {
                 case ShearPlateConnection p:
                     yield return new ShearPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,
-                        p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.Weld with { Leg = Math.Max(leg, ShearPlateDesign.MinLeg(p.Plate with { Thickness = t })) });
+                        p.Plate with { Thickness = t }, p.Bolts with { Diameter = d }, p.Weld with { Leg = Math.Max(leg, ShearPlateDesign.MinLeg(p.Plate with { Thickness = t }, throat)) });
                     break;
                 case EndPlateConnection p:
                     yield return new EndPlateConnection(p.Id, p.Node, p.SupportingMember, p.SupportedMember, p.Face,

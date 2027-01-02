@@ -504,6 +504,8 @@ public static class ConnectionChoices
             ClassicTemplates.HaunchedKnee(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, r.Thickness, r.Diameter, face: g.Face))],
         nameof(ClassicTemplates.WebContinuity) when model.Members.FirstOrDefault(m => m.Id == g.SupportedMember) is { } beam => [.. ClassicTemplates.ContinuityRungs(beam).Select(r =>
             ClassicTemplates.WebContinuity(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, r.Thickness, r.Diameter))],
+        nameof(ClassicTemplates.SkewedClipAngle) => [.. ClassicTemplates.SkewedRungs.Select(r =>
+            ClassicTemplates.SkewedClipAngle(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, r.Thickness, diameter: r.Diameter))],
         _ => null,
     };
 

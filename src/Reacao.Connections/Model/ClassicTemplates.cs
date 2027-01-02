@@ -497,6 +497,14 @@ public static class ClassicTemplates
             return options;
         }
 
+        // Os outros são no esquadro em planta: com a viga esconsa entrariam no apoio.
+        if (model.Members.FirstOrDefault(m => m.Id == supportingMember) is { } s && model.Members.FirstOrDefault(m => m.Id == supportedMember) is { } b
+            && BeamSkew.Of(model, node, s, b, face) is not null)
+        {
+            Add(ClassicKind.SkewedClipAngle, false, false, () => SkewedClipAngle(model, id, node, supportingMember, supportedMember, face));
+            return options;
+        }
+
         void Add(ClassicKind kind, bool rigid, bool welded, Func<GenericConnection> make)
         {
             try
@@ -926,6 +934,9 @@ public static class ClassicTemplates
         return new GenericConnection(id, node, supportingMember, memberA, SupportFace.ColumnWeb, ops, new[] { memberB }) { Template = moment ? nameof(MomentBeamToBeam) : nameof(ThroughPlate) };
     }
 
+    /// <summary>Degraus da cantoneira dobrada: espessura e diâmetro (m).</summary>
+    internal static readonly (double Thickness, double Diameter)[] SkewedRungs = [(0.008, 0.016), (0.0095, 0.016), (0.0095, 0.020), (0.0125, 0.020), (0.016, 0.022)];
+
     /// <summary>
     /// Cantoneira dobrada para viga oblíqua em planta (Revit "Clip angle - skewed"; AISC Manual, parte 10, cantoneiras
     /// dobradas): uma aba encostada na alma da viga e a outra na alma (ou mesa) do apoio, unidas no canto com o ângulo da
@@ -933,21 +944,23 @@ public static class ClassicTemplates
     /// iniciais. A viga é cortada reto, afastada do apoio o bastante para a quina da mesa não encostar nele.
     /// </summary>
     public static GenericConnection SkewedClipAngle(StructuralModel model, int id, int node, int supportingMember, int supportedMember,
-        SupportFace face = SupportFace.ColumnWeb, double thickness = 0.008, double leg = 0.090, string steel = "ASTM A36")
+        SupportFace face = SupportFace.ColumnWeb, double thickness = 0.008, double leg = 0.090, string steel = "ASTM A36", double diameter = 0.016)
     {
         var (beam, support, h, bf, tf, tw, at) = Dimensions(model, id, supportingMember, supportedMember, face);
         var (b, s) = (beam.Id, support.Id);
-        var bolts = ConnectionDefaults.DoubleAngle(model, id, node, s, b, face).BeamBolts;
+        var bolts = ConnectionDefaults.DoubleAngle(model, id, node, s, b, face).BeamBolts with { Diameter = diameter };
         var height = (bolts.Rows - 1) * bolts.Pitch + 2 * bolts.EndDistance;
         var bf0 = ConnectionGeometry.Frame(model, node, new PartPlacement(b, 0, 0, 0, PartPlane.XY));
         var sf = ConnectionGeometry.Frame(model, node, new PartPlacement(s, 0, 0, 0, PartPlane.XY));
         // Normal da face de apoio (y local na alma do perfil em pé, z local na mesa), apontando para a viga.
         var lying = support.Section.AxisOnLocalY == SectionAxis.Y;
-        var web = face == SupportFace.ColumnWeb;
+        var web = face != SupportFace.ColumnFlange;
         var n = web == !lying ? sf.V : sf.N;
         var sideN = Vector3.Dot(n, bf0.U) >= 0 ? 1 : -1;
         n *= sideN;
-        var g = sf.U;
+        // A horizontal no plano da face: o eixo da viga principal, ou a largura da face do pilar.
+        var column = Math.Abs(sf.U.Z) > 0.5;
+        var g = column ? Vector3.Cross(sf.U, n) : sf.U;
         var cos = Vector3.Dot(bf0.U, n);
         if (cos < Math.Cos(60 * Math.PI / 180))
         {
@@ -962,10 +975,10 @@ public static class ClassicTemplates
         var beta = (tw / 2 - alpha * Vector3.Dot(n, y)) / Vector3.Dot(g, y);
         var corner = n * alpha + g * beta;
         var xc = Vector3.Dot(corner, bf0.U);
-        var cut = (at + Gap + bf / 2 * Math.Abs(Vector3.Dot(bf0.V, n))) / cos;
+        var cut = BeamSkew.Of(model, node, support, beam, column ? face : SupportFace.GirderWeb) is { } skew ? at / cos + skew.Gap
+            : (at + Gap + bf / 2 * Math.Abs(Vector3.Dot(bf0.V, n))) / cos;
         var onBeam = Math.Max(leg, cut - xc + 2 * bolts.EndDistance);
         var e = Math.Sign(Vector3.Dot(y, g));
-        var uc = Vector3.Dot(corner, sf.U);
         // Aba no apoio no plano x–z do perfil em pé (normal −y local): do lado +y a placa fica em at + t, crescendo para at.
         var supportY = Vector3.Dot(n, sf.V) > 0 ? at + thickness : -at;
         var beamY = sigma > 0 ? tw / 2 + thickness : -tw / 2;
@@ -973,15 +986,21 @@ public static class ClassicTemplates
         {
             new CutOperation(1, b, cut),
             PlateOperation.Rectangle(2, onBeam, height, thickness, steel, new PartPlacement(b, xc + onBeam / 2, beamY, 0, PartPlane.XZ)),
-            web == !lying
-                ? PlateOperation.Rectangle(3, leg, height, thickness, steel, new PartPlacement(s, uc + e * leg / 2, supportY, 0, PartPlane.XZ))
-                : PlateOperation.Rectangle(3, leg, height, thickness, steel, new PartPlacement(s, uc + e * leg / 2, 0, Vector3.Dot(n, sf.N) > 0 ? at : -at - thickness, PartPlane.XY)),
+            PlateOperation.Rectangle(3, column ? height : leg, column ? leg : height, thickness, steel, OnSupport(leg / 2)),
             new ContactOperation(4, 2, 3, ContactKind.Welded),
             new BoltOperation(5, bolts, new PartPlacement(b, xc + onBeam - bolts.EndDistance, 0, 0, PartPlane.XZ), new[] { 2, -b }),
         };
-        var supportAt = (ops[2] as PlateOperation)!.At;
-        ops.Add(new BoltOperation(6, bolts, supportAt with { X = uc + e * (leg - bolts.EndDistance) }, new[] { 3, -s }));
-        return new GenericConnection(id, node, s, b, face, ops) { Template = nameof(SkewedClipAngle) };
+        ops.Add(new BoltOperation(6, bolts, OnSupport(leg - bolts.EndDistance) with { Rotation = column ? Math.PI / 2 : 0 }, new[] { 3, -s }));
+        return ConnectionTemplates.CoverColumnTop(model, new GenericConnection(id, node, s, b, face, ops) { Template = nameof(SkewedClipAngle) });
+
+        // Ponto da aba do apoio a uma distância do canto, no plano da face em que ela encosta.
+        PartPlacement OnSupport(double distance)
+        {
+            var p = g * (beta + e * distance);
+            var x = Vector3.Dot(p, sf.U);
+            return web == !lying ? new PartPlacement(s, x, supportY, Vector3.Dot(p, sf.N), PartPlane.XZ)
+                : new PartPlacement(s, x, Vector3.Dot(p, sf.V), Vector3.Dot(n, sf.N) > 0 ? at : -at - thickness, PartPlane.XY);
+        }
     }
 
     /// <summary>
@@ -1399,6 +1418,9 @@ public enum ClassicKind
 
     /// <summary>Viga rígida na alma do pilar, pelas chapas de continuidade.</summary>
     WebContinuity,
+
+    /// <summary>Cantoneira dobrada no ângulo da viga esconsa.</summary>
+    SkewedClipAngle,
 }
 
 /// <summary>Um modelo pronto clássico para a ligação.</summary>

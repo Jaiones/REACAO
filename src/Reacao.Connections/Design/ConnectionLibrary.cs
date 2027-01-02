@@ -53,6 +53,12 @@ public static class ConnectionLibrary
                 continue;
             }
 
+            if (BeamSkew.Problem(model, c) is { } slanted)
+            {
+                options.Add(new(kind, false, slanted, null, c));
+                continue;
+            }
+
             if (ConnectionChecks.TooWide(model, c) is not null)
             {
                 options.Add(new(kind, false, "não cabe entre as mesas do pilar", null, c));

@@ -68,11 +68,18 @@ public static class ConnectionTemplates
             return new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, skewed);
         }
 
+        var gap = Gap;
+        if (c is ShearPlateConnection && BeamSkew.Of(model, c) is { } angled)
+        {
+            // Viga esconsa: o eixo dela fura a face do apoio mais longe, e a ponta recua até a quina da mesa passar.
+            (face, gap) = (face / Math.Cos(angled.Angle), angled.Gap);
+        }
+
         IReadOnlyList<ConnectionOperation> ops = c switch
         {
             ShearPlateConnection p => new ConnectionOperation[]
             {
-                new CutOperation(1, b, face + Gap),
+                new CutOperation(1, b, face + gap),
                 // Chapa encostada num lado da alma (normal −y local: espessura para fora da alma).
                 Rectangle(2, face, face + p.Plate.Width, -p.Plate.Height / 2, p.Plate.Height / 2, p.Plate.Thickness, p.Plate.Steel,
                     new PartPlacement(b, 0, -tw / 2, 0, PartPlane.XZ)),
