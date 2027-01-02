@@ -371,6 +371,24 @@ public class IfcStructureLayoutTests
         AllBeamsReachAColumn(layout);
     }
 
+    /// <summary>
+    /// Porta encostada no canto (de 5 cm a 1 m da parede de baixo): o pilar do canto não tem para onde ir. A proposta não o
+    /// tira calada: ele sai na lista dos pilares em porta ou janela, por prumada, para o usuário decidir.
+    /// </summary>
+    [Fact]
+    public void Corner_column_in_a_door_is_listed_for_the_user()
+    {
+        IfcPlanWall W(string storey, double x1, double y1, double x2, double y2, params IfcPlanOpening[] o) =>
+            new(storey, null, x1, y1, x2, y2, 0.2) { Height = 2.8, Openings = o };
+        IfcPlanWall[] Floor(string s) => [W(s, 0, 0, 8, 0, new IfcPlanOpening(0.05, 1.0, 2.1)), W(s, 0, 4, 8, 4), W(s, 0, 0.1, 0, 3.9), W(s, 8, 0.1, 8, 3.9)];
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0), new IfcPlanStorey("Superior", 3)], [], []) { Walls = [.. Floor("Térreo"), .. Floor("Superior")] };
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 5);
+
+        Assert.Equal([("Térreo", 0.0, 0.0), ("Superior", 0.0, 0.0)], layout.InOpenings.Select(p => (p.Storey, Math.Round(p.X, 6), Math.Round(p.Y, 6))));
+        Assert.Contains(layout.Warnings, w => w.StartsWith("2 pilar(es) em 1 prumada(s) ficaram dentro ou rente a porta ou janela", StringComparison.Ordinal)
+            && w.EndsWith("(0; 0) do Térreo ao Superior.", StringComparison.Ordinal));
+    }
+
     /// <summary>Com a meia largura do pilar dada (30 cm, pilar de 60 cm ao longo da parede), o pilar vai a 30 cm do batente.</summary>
     [Fact]
     public void Column_keeps_its_own_half_width_from_the_jamb()

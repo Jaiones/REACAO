@@ -21,6 +21,10 @@ public static class StripFootingEdits
                 throw new ArgumentException($"A parede de concreto {wall} não existe no modelo.");
             if (f.Wall is { } taken && d.StripFootings.FirstOrDefault(x => x.Wall == taken && x.Id != f.Id) is { } other)
                 throw new ArgumentException($"A parede {taken} já está na sapata corrida {other.Id}.");
+            if (f.Tie?.InnerStrip is { } inner && d.StripFootings.All(x => x.Id != inner))
+                throw new ArgumentException($"A sapata corrida {inner}, que seguraria as travessas, não existe.");
+            if (f.Tie?.InnerNodes?.Where(n => !d.Foundations.Any(g => g.Columns.Any(c => c.Node == n))).ToList() is { Count: > 0 } bare)
+                throw new ArgumentException($"Para segurar as travessas, os nós {string.Join(", ", bare)} precisam ter fundação gravada.");
             return d with { StripFootings = [.. d.StripFootings.RemoveAll(x => x.Id == f.Id).Append(f).OrderBy(x => x.Id)] };
         }, f.Id);
     }

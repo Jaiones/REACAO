@@ -97,6 +97,12 @@ public sealed class StripFootingsTabTests
         Assert.Equal("", p.Error);
         Assert.NotEqual("", p.TieText);
         Assert.NotNull(vm.Session.Document.StripFootings[0].Tie!.Bars);
+        p.TieInner = "cinco";
+        p.CheckCommand.Execute(null);
+        Assert.NotEqual("", p.Error);
+        p.TieInner = "SC7"; // não existe: Gravar recusa
+        p.SaveCommand.Execute(null);
+        Assert.Contains("7", p.Error);
 
         var module = main.OwnedWindows.Single();
         var tabs = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(module).OfType<Avalonia.Controls.TabControl>().First();

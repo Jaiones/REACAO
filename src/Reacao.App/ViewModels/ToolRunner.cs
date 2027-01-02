@@ -1250,7 +1250,8 @@ public sealed partial class ToolRunner : ObservableObject
         }
 
         _session.History.Execute(PlateEdits.AddOpening([.. _outline]));
-        Message = _l.Format("tool.opening.done", id);
+        // A laje tem nome (L101…) desde que nasce; "L1" era o número interno (passeio do prédio, 02/01).
+        Message = _l.Format("tool.opening.done", _session.Document.Plates.TryGetValue(id, out var slab) && slab.Name is { Length: > 0 } name ? name : $"L{id}");
         _outline.Clear();
         _i.Outline = [];
         _i.LastPoint = null;
