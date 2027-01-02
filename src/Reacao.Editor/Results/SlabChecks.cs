@@ -170,6 +170,13 @@ public sealed record RibbedSlabRow(int Plate, string Name, SlabType Type, int Ri
 /// </summary>
 public static partial class SlabChecks
 {
+    /// <summary>
+    /// Nome da laje nas tabelas: o do modelo e, quando outra laje tem o mesmo nome (pano dividido no lançamento), com o id
+    /// junto, para o leitor distinguir as linhas; "" sem nome (quem mostra usa L&lt;id&gt;).
+    /// </summary>
+    public static string NameOf(StructuralModel model, Plate plate) =>
+        string.IsNullOrEmpty(plate.Name) ? "" : model.Plates.Count(p => p.Name == plate.Name) > 1 ? $"{plate.Name} (L{plate.Id})" : plate.Name;
+
     private const double Bar = 0.010; // bitola de referência da laje para a altura útil (eixo da 1ª camada a φ/2 do cobrimento)
 
     /// <summary>
@@ -635,7 +642,7 @@ public static partial class SlabChecks
         Plate plate, IReadOnlyList<int>? ribIds, double topping)
     {
         var sys = plate.System!;
-        var name = plate.Name ?? "";
+        var name = NameOf(document, plate);
         RibbedSlabRow Fail(string error) => new(plate.Id, name, sys.Type, 0, 0, 0, 0, 0, 0, 0, 0, null, false, false, error);
         if (Fck(plate.Material) is not { } fck || fck < 20 || fck > 90)
             return Fail($"O nome do concreto \"{plate.Material.Name}\" não diz a classe (C20 a C90).");
@@ -1247,7 +1254,7 @@ public static partial class SlabChecks
         out Dictionary<int, (double Bx, double By, double Tx, double Ty)> perShell)
     {
         perShell = [];
-        var name = plate.Name ?? "";
+        var name = NameOf(document, plate);
         SlabFlexureRow Fail(string error) => new(plate.Id, name, plate.Thickness, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, error);
         if (Fck(plate.Material) is not { } fck || fck < 20 || fck > 90)
             return Fail($"O nome do concreto \"{plate.Material.Name}\" não diz a classe (C20 a C90).");

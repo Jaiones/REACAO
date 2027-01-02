@@ -51,7 +51,13 @@ public static class DesignCoverage
         var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
         var bases = ends.Count(g => supported.Contains(g.Key) && !joined.Contains(g.Key));
         if (bases > 0)
-            list.Add($"{bases} base(s) de barra de aço no apoio sem ligação gravada: placas de base e chumbadores não foram verificados (gerar_ligacoes e reacao_ligacoes).");
+            list.Add($"{bases} base(s) de barra de aço no apoio sem ligação gravada: placas de base e chumbadores ficam fora do projeto; a verificação que aparece delas é só o pré-dimensionamento que o programa faria, sem nada gravado (gerar_ligacoes e reacao_ligacoes).");
+        // Viga mista com fôrma de aço no critério e nenhuma laje steel deck lançada (o prédio da galeria): a laje só existe
+        // como mesa da viga, e o "atende" das vigas não diz nada da fôrma nem da laje entre elas.
+        if (model.Plates.All(p => p.System?.Type != Core.Model.SlabType.SteelDeck)
+            && model.DesignCriteria.Any(c => c.Options?.GetValueOrDefault(Codes.Design.CompositeBeamKeys.FormHeight) is { } h
+                && double.TryParse(h, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hf) && hf > 0))
+            list.Add("Laje mista de steel deck: entra só como mesa das vigas mistas (Anexo L da NBR 8800); a fôrma na concretagem e a laje mista entre as vigas (Anexo Q) não estão no modelo e não foram verificadas. Lance a laje steel deck para verificá-las.");
         list.AddRange(ConcreteOptional(model).NotChecked);
         return list;
     }

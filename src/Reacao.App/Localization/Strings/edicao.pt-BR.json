@@ -467,6 +467,7 @@
   "edit.userProfile": "Cadastrar perfil do usuário",
   "edit.addPlatePressure": "Carga na laje",
   "edit.reservoirLoad": "reservatório na laje",
+  "edit.roofPointLoad": "concentrada de cobertura em {0} barra(s)",
   "edit.partitionLoad": "divisórias em {0} laje(s)",
   "edit.barrierLoad": "guarda-corpo em {0} barra(s)",
   "edit.flipPlatePressure": "Inverter carga da laje",

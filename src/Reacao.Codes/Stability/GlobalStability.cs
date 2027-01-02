@@ -21,7 +21,11 @@ public sealed record StoreyData(double Elevation, double VerticalLoad, double Ho
 /// Força gravitacional de cálculo que atua só nos pilares dos pórticos rígidos do andar, ΣN_pr (kN); zero quando nenhuma
 /// subestrutura de contraventamento do andar é pórtico (R_s = 1).
 /// </param>
-public sealed record StoreyDrift(double Height, double Drift, double AxialLoad, double StoreyShear, double FrameAxialLoad = 0);
+/// <param name="SecondOrderDrift">
+/// Deslocamento relativo do mesmo andar na análise de 2ª ordem da mesma combinação (m), quando ela foi feita (P-Delta);
+/// nulo sem ela. Com ele, a classificação usa a razão medida u₂/u₁ (4.10.4.8) em vez da estimativa pelo B2.
+/// </param>
+public sealed record StoreyDrift(double Height, double Drift, double AxialLoad, double StoreyShear, double FrameAxialLoad = 0, double? SecondOrderDrift = null);
 
 /// <summary>Classificação da estrutura pelo γz (NBR 6118).</summary>
 public enum GammaZClass
@@ -222,6 +226,30 @@ public static class GlobalStability
         foreach (var (given, i) in storeys.Select((s, i) => (s, i + 1)))
         {
             Nbr8800.Positive(given.Height, given.StoreyShear);
+            // Com a 2ª ordem já calculada, vale a razão medida entre os deslocamentos do andar (4.10.4.8), que o B2 só estima.
+            // O B2 supõe o Δh causado pela força horizontal: com o andar deslocado pela carga vertical (planta assimétrica)
+            // e ΣH_Sd de poucos kN, a fórmula dá B2 de dezenas ou "instável" com u₂/u₁ medido de 1,02 a 1,09.
+            if (given.SecondOrderDrift is { } d2 && Measured(given, d2) is { } measured)
+            {
+                b2.Add(measured);
+                root.Add(new CalcStep
+                {
+                    Id = $"nbr8800.deslocabilidade.b2.{i}",
+                    Title = $"u₂/u₁ do andar {i}",
+                    Formula = "u₂/u₁ = Δh₂ / Δh₁",
+                    Symbols = new[]
+                    {
+                        S("h", given.Height, "m", "altura do andar"),
+                        S("Δh₁", given.Drift, "m", "deslocamento relativo de 1ª ordem"),
+                        S("Δh₂", d2, "m", "deslocamento relativo de 2ª ordem (P-Delta)"),
+                    },
+                    Value = measured,
+                    Norm = Nbr8800.Ref("4.10.4.8"),
+                    Comment = "Razão medida na análise de 2ª ordem; dispensa a estimativa pelo B2 (C.2.3).",
+                });
+                continue;
+            }
+
             // Deslocamento contra a força com (Δh/h)·(ΣN_Sd/ΣH_Sd) desprezível (até 0,05): não há amplificação, e o B2 é 1.
             // É o andar da altura da treliça na cobertura do galpão (Δh de centésimos de mm, ou ΣN_Sd = 0 na sucção);
             // recusar dava B2 infinito sem carga para instabilizar. Na instabilidade de 1ª ordem, o termo passa de 1.
@@ -268,6 +296,16 @@ public static class GlobalStability
             _ => $"Acima de {b}: grande deslocabilidade.",
         }) + (withInitialImperfections ? " Limites com as imperfeições iniciais (4.10.4.5)." : string.Empty);
         return new SwayResult(b2, ratio, cls, root);
+    }
+
+    // u₂/u₁ de um andar com os dois deslocamentos. Andar cujo momento P-Δ de 2ª ordem, ΣN_Sd·Δh₂, não passa de
+    // NegligibleSway·ΣH_Sd·h não amplifica nada e fica com 1 (o de 1ª ordem de micrômetros, num andar que quase não anda, dava
+    // razões de 3 a 10 sem efeito nos esforços). Nulo quando a razão não tem sentido (sinais opostos ou Δh₁ nulo), e aí vale o B2.
+    private static double? Measured(StoreyDrift s, double second)
+    {
+        if (Math.Abs(second) / s.Height * Math.Max(0, s.AxialLoad) <= NegligibleSway * s.StoreyShear)
+            return 1;
+        return Math.Abs(s.Drift) > 1e-9 * s.Height && second / s.Drift > 0 ? second / s.Drift : null;
     }
 
     /// <summary>

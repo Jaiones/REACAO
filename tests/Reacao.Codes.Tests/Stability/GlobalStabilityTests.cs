@@ -125,4 +125,28 @@ public class GlobalStabilityTests
         // Prédio baixo: θ1 limitado a 1/200 (H = 1 m daria 1/100).
         Assert.Equal(1.0 / 200 * Math.Sqrt(1.25 / 2), GlobalStability.WindVersusSway([new(1, 10, 1, 0)], 1, 4).ThetaA, 12);
     }
+
+    /// <summary>
+    /// Com a 2ª ordem calculada, a classificação usa a razão medida entre os deslocamentos de 2ª e de 1ª ordem (NBR 8800:2024,
+    /// 4.10.4.8), que o B2 (C.2.3) só estima. O andar do caso vem do prédio de concreto que motivou a mudança (valores
+    /// anônimos): h = 4,30 m, Δh₁ = 3,786 mm, Δh₂ = 3,852 mm, ΣN = 899 kN e ΣH = 0,593 kN; a fórmula dava termo 1,33
+    /// ("instável"), e a razão é 1,017.
+    /// </summary>
+    [Fact]
+    public void Measured_second_order_ratio_replaces_the_B2_estimate()
+    {
+        StoreyDrift storey = new(4.30, 3.786e-3, 899, 0.593, 899);
+        Assert.Throws<ArgumentException>(() => GlobalStability.Sway([storey]));
+        var measured = GlobalStability.Sway([storey with { SecondOrderDrift = 3.852e-3 }]);
+        Assert.Equal(3.852 / 3.786, measured.Ratio, 12);
+        Assert.Equal(SwayClass.Small, measured.Class);
+        Assert.Equal("4.10.4.8", measured.Trail.Steps[0].Norm!.Item);
+
+        // Andar que quase não anda: ΣN·Δh₂ até 0,05·ΣH·h não amplifica nada, por maior que seja a razão (μm sobre μm).
+        Assert.Equal(1, GlobalStability.Sway([new(4.30, 5e-6, 517, 18.5, 517, 4.9e-5)]).Ratio);
+
+        // Razão sem sentido (sinais opostos): volta à estimativa pelo B2, com o Δh₁.
+        var fallback = GlobalStability.Sway([new(3, 0.005, 3000, 60, 0, -0.5)]);
+        Assert.Equal(1.0 / (1.0 - 0.005 / 3 * 50), fallback.Ratio, 12);
+    }
 }

@@ -9,7 +9,7 @@
   "slabFloor.col.frequency": "Frequência (Hz)",
   "slabFloor.col.limit": "Mínimo (Hz)",
   "slabFloor.fails": "Vibração do piso: {0} Hz, abaixo do mínimo de {1} Hz (NBR 6118, 23.3); aumente a altura da laje ou das vigas.",
-  "slabService.title": "Lajes maciças em serviço: flecha com Branson e fluência (17.3.2.1, limite da Tabela 13.3) e abertura de fissuras na combinação frequente (17.3.3.2, Tabela 13.4). Pede combinações quase permanente e frequente.",
+  "slabService.title": "Lajes em serviço (maciças por faixa de 1 m; nervuradas pela nervura como viga T): flecha com Branson e fluência (17.3.2.1, limite da Tabela 13.3) e abertura de fissuras na combinação frequente (17.3.3.2, Tabela 13.4). Pede combinações quase permanente e frequente.",
   "slabService.col.deflection": "Flecha / limite (mm)",
   "slabService.col.factors": "Fissuração · fluência",
   "slabService.earlyCracking": "até {0} se fissurar com 2/3 de Mr",

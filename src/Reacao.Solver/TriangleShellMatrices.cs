@@ -68,6 +68,16 @@ internal sealed class TriangleShellMatrices : IShellMatrices
 {
     private const double ShearFactor = 5.0 / 6.0;
     private const double DrillingFactor = 0.1;
+
+    /// <summary>
+    /// α do cortante estabilizado, k·G·t / (1 + α·h²/t²), com h o maior lado (Lyly, Stenberg e Vihinen, "A stable bilinear
+    /// element for the Reissner-Mindlin plate model", Computer Methods in Applied Mechanics and Engineering 110, 1993): sem
+    /// ele o MITC3 trava em placa fina (placa engastada de 5 m, t = 0,12 m, malha de 0,5 m: flecha 10% baixa e, com
+    /// <see cref="ShellElement.ThinPlate"/>, 98%). O termo some ao refinar a malha. Com 0,05 o momento no vão fica pior; com
+    /// 0,1 a flecha da torção pura sobe uns 5% na malha grossa, a favor da segurança.
+    /// </summary>
+    private const double ShearStabilization = 0.1;
+
     private readonly ShellElement _shell;
     private readonly double[] _x = new double[3];
     private readonly double[] _y = new double[3];
@@ -355,7 +365,12 @@ internal sealed class TriangleShellMatrices : IShellMatrices
     internal double ShearRigidityValue => ShearRigidity() * _material.G[0, 0];
 
     /// <summary>Fator k·t do cortante transversal (multiplica os módulos G).</summary>
-    private double ShearRigidity() => ShearFactor * (_shell.Modifiers?.Shear ?? 1.0) * (_shell.BendingThickness ?? _shell.Thickness) * (_shell.ThinPlate ? 1000.0 : 1.0);
+    private double ShearRigidity()
+    {
+        var t = _shell.BendingThickness ?? _shell.Thickness;
+        var h2 = Enumerable.Range(0, 3).Max(i => Math.Pow(_x[(i + 1) % 3] - _x[i], 2) + Math.Pow(_y[(i + 1) % 3] - _y[i], 2));
+        return ShearFactor * (_shell.Modifiers?.Shear ?? 1.0) * t / ((_shell.ThinPlate ? 1e-3 : 1.0) + ShearStabilization * h2 / (t * t));
+    }
 
     /// <summary>
     /// Distorções [γxz; γyz] em função de (w, θx, θy) dos nós (2 × 9), pela interpolação MITC3: as distorções
