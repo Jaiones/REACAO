@@ -566,6 +566,7 @@
   "refs.intro.levels": "Escreva as alturas dos pavimentos como 3x3 4,5 (três de 3 m e um de 4,5 m), a partir da origem, ou marque os níveis de um IFC. Gerar troca os níveis do modelo; os eixos ficam como estão. Dá para desfazer.",
   "refs.applied.axes": "{0} eixos no modelo.",
   "refs.applied.levels": "{0} níveis no modelo.",
+  "refs.applied.levels.moved": "{0} níveis no modelo. {1} nó(s) estavam num nível que mudou de cota e foram junto, com as lajes, panos e escadas apoiados neles. Ctrl+Z desfaz.",
   "refs.cleared.axes": "Eixos apagados.",
   "refs.cleared.levels": "Níveis apagados.",
   "tool.option.role": "TIPO DE BARRA",

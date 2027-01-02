@@ -326,8 +326,10 @@ public sealed partial class ReferencesViewModel : Document
             return false;
         }
 
+        var shifted = IsLevels ? ReferenceGenerator.LevelShifts(_document, g.Levels).Count : 0;
         var ok = _execute(ReferenceGenerator.SetReferences(g.Axes, g.Levels));
-        Message = ok ? L.Format(IsLevels ? "refs.applied.levels" : "refs.applied.axes", IsLevels ? g.Levels.Count : g.Axes.Count) : "";
+        Message = !ok ? "" : shifted > 0 ? L.Format("refs.applied.levels.moved", g.Levels.Count, shifted)
+            : L.Format(IsLevels ? "refs.applied.levels" : "refs.applied.axes", IsLevels ? g.Levels.Count : g.Axes.Count);
         return ok;
     }
 
