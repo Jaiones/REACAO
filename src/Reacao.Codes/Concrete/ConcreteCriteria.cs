@@ -185,6 +185,9 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Desconta da flecha total das barras a contraflecha necessária (<see cref="Beams.BeamDeflection.Camber"/>).</summary>
     public bool Camber { get; init; }
 
+    /// <summary>Flecha das vigas pela grelha fissurada (<see cref="ConcreteCriteriaKeys.CrackedGrid"/>).</summary>
+    public bool CrackedGrid { get; init; }
+
     /// <summary>Como <see cref="Camber"/>, nas lajes.</summary>
     public bool SlabCamber { get; init; }
 
@@ -444,6 +447,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             SlabWallDeflection = Ratio(ConcreteCriteriaKeys.SlabWallDeflection),
             SlabCriticalSection = options.TryGetValue(ConcreteCriteriaKeys.SlabCriticalSection, out var cs) && cs == "true",
             Camber = options.TryGetValue(ConcreteCriteriaKeys.Camber, out var bc) && bc == "true",
+            CrackedGrid = options.TryGetValue(ConcreteCriteriaKeys.CrackedGrid, out var cg) && cg == "true",
             SlabCamber = options.TryGetValue(ConcreteCriteriaKeys.SlabCamber, out var sbc) && sbc == "true",
         };
         if (options.TryGetValue(ConcreteCriteriaKeys.MaxLayers, out var ly))

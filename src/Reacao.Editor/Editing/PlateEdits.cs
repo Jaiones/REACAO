@@ -102,7 +102,7 @@ public static class PlateEdits
             var plate = new Plate(id, outline.Select(v => new Vector3(v.X, v.Y, v.Z)).ToList(), spec.Thickness, spec.Material, spec.MeshSize) { Kind = kind };
             if (plate.Validate() is { Count: > 0 } errors)
                 throw new InvalidOperationException(errors[0]);
-            var next = ConcreteSettingsEdits.WithDefaultNonlinearity(d, ModelBridge.SlabsFacingUp(d with { Plates = d.Plates.Add(id, plate) }), [], [id]);
+            var next = NamingEdits.NameNewSlabs(ConcreteSettingsEdits.WithDefaultNonlinearity(d, ModelBridge.SlabsFacingUp(d with { Plates = d.Plates.Add(id, plate) }), [], [id]), [id]);
             if (report is not null)
             {
                 var mesh = Mesh(next, id);
@@ -173,6 +173,28 @@ public static class PlateEdits
             }
 
             return plates == d.Plates ? d : d with { Plates = plates };
+        }, ids.Count);
+
+    /// <summary>Radier: coeficiente de reação do solo sob as lajes (kN/m³); nulo tira o solo e a tensão admissível dele.</summary>
+    public static EditCommand SetSoilModulus(IReadOnlyCollection<int> ids, double? modulus) =>
+        SetSoil(ids, p => p with { FoundationModulus = modulus, SoilPressure = modulus is null ? null : p.SoilPressure });
+
+    /// <summary>Radier: tensão admissível do solo sob as lajes (kN/m²); nulo = não informada.</summary>
+    public static EditCommand SetSoilPressure(IReadOnlyCollection<int> ids, double? pressure) => SetSoil(ids, p => p with { SoilPressure = pressure });
+
+    private static EditCommand SetSoil(IReadOnlyCollection<int> ids, Func<Plate, Plate> change) =>
+        new("edit.setPlates", d =>
+        {
+            var plates = d.Plates;
+            foreach (var id in ids.Where(d.Plates.ContainsKey))
+            {
+                var p = change(d.Plates[id]);
+                if (p.Validate() is { Count: > 0 } errors)
+                    throw new InvalidOperationException(errors[0]);
+                plates = plates.SetItem(id, p);
+            }
+
+            return d with { Plates = plates };
         }, ids.Count);
 
     /// <summary>

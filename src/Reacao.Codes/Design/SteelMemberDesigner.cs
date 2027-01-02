@@ -501,6 +501,31 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             return Nbr8800Torsion.StressRatio(sigma, shear, steel);
         }
 
+        // Viga mista: as tensões do perfil sozinho com o momento inteiro não valem (a laje leva a compressão). Interação pelos
+        // aproveitamentos, como no tubo (5.5.2.2): (flexão da seção mista + σ_w/(f_y/γ_a1)) + (cortante + τ_T/τ_Rd)².
+        if (result.Checks.Any(c => c.Id == "nbr8800.mista"))
+        {
+            var atPeak = peak;
+            var (tauT, sigmaW) = (Math.Abs(atPeak.F.T) * tm / j, warping(atPeak.Combination));
+            var (ut, uw) = (tauT / (0.6 * steel.Fy / Nbr8800.GammaA1), sigmaW / (steel.Fy / Nbr8800.GammaA1));
+            var um = U(c => c.Id is "nbr8800.mista" || c.Id.StartsWith("nbr8800.flexao", StringComparison.Ordinal));
+            var uv = U(c => c.Id.StartsWith("nbr8800.cortante", StringComparison.Ordinal));
+            var value = um + uw + Math.Pow(uv + ut, 2);
+            var step = new CalcStep
+            {
+                Id = "nbr8800.torcao.interacao",
+                Title = "Interação com a torção (viga mista)",
+                Formula = "(M_Sd/M_Rd + σ_w/(f_y/γ_a1)) + (V_Sd/V_Rd + τ_T/(0,6·f_y/γ_a1))² ≤ 1,0",
+                Symbols = [new("M_Sd/M_Rd", um, "", "maior da barra, seção mista"), new("σ_w", sigmaW, "kN/m²", "empenamento, limite superior T_máx·W_n/(λ·C_w)"),
+                    new("V_Sd/V_Rd", uv, "", "maior da barra"), new("τ_T", tauT, "kN/m²", "Saint-Venant, T·t_máx/J")],
+                Value = value,
+                Norm = Nbr8800.Ref("5.5.2.2"),
+                Comment = "Aproveitamentos nos piores pontos de cada esforço, a favor da segurança; a flexão é a da viga mista, não a do perfil sozinho.",
+                Verdict = new TrailVerdict(value <= 1, value),
+            };
+            return With("nbr8800.torcao", "Torção (viga mista)", (atPeak.Combination, atPeak.F), step);
+        }
+
         (string C, SectionForces F) worstAt = all.MaxBy(Ratio);
         var governing = StressesAt(worstAt);
         var worst = (At: worstAt, Step: Nbr8800Torsion.Stresses(governing.Sigma, governing.Tau, steel), governing.Tau);
@@ -1884,16 +1909,28 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             if (worst.D is not { } d)
                 return null;
             // A análise já usa I_ef na viga mista: volta à flecha do perfil sozinho antes de passar para I_ef,ℓ.
-            if (scaled)
-                d *= forces.CompositeStiffness(m.Id);
-            var steelOnly = d;
-            d *= scaled ? mixed?.Factor ?? 1 : 1;
             var composite = scaled ? mixed : null;
+            var ratio = scaled ? forces.CompositeStiffness(m.Id) : 1;
+            // A laje só enrijece a vertical: a horizontal (vento na viga de fachada) fica com o I_y do perfil.
+            var side = 0.0;
+            if (scaled && !split && Math.Abs(ratio * (composite?.Factor ?? 1) - 1) > 1e-9)
+            {
+                (string Name, double Z, double Y) Parted(string c) => forces.DeflectionLocal(m.Id, c) is { } l ? (c, Math.Abs(l.Z), Math.Abs(l.Y)) : (c, Math.Abs(read(c) ?? 0), 0);
+                var k = ratio * (composite?.Factor ?? 1);
+                var parted = service.Select(Parted).MaxBy(t => double.Hypot(t.Z * k, t.Y));
+                if (parted.Y > 1e-5)
+                    (worst.Name, d, side) = parted;
+            }
+
+            d *= ratio;
+            var steelOnly = d;
+            d = double.Hypot(d * (composite?.Factor ?? 1), side);
             var trail = new CalcStep
             {
                 Id = id,
                 Title = title,
-                Formula = composite is null ? $"{symbol} ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : $"{symbol} = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
+                Formula = composite is null ? $"{symbol} ≤ δ_lim, δ_lim = min(L/n; δ_abs)"
+                    : side > 0 ? $"{symbol} = √((δ_a·I_a/I_ef,ℓ)² + δ_h²) ≤ δ_lim, δ_lim = min(L/n; δ_abs)" : $"{symbol} = δ_a·I_a/I_ef,ℓ ≤ δ_lim, δ_lim = min(L/n; δ_abs)",
                 Symbols = new[]
                 {
                     new TrailSymbol(symbol, Math.Abs(d), "m", (composite is null ? meaning : "flecha da viga mista") + where),
@@ -1901,7 +1938,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                     new TrailSymbol("δ_lim", allowed, "m", "flecha limite"),
                 }.Concat(composite is { } x
                     ? new[] { new TrailSymbol("δ_a", Math.Abs(steelOnly), "m", "flecha com o perfil sozinho (a do modelo, vezes o I_ef/I_a usado na análise)"), new TrailSymbol("I_a", x.Ia, "m⁴", "perfil"), new TrailSymbol("I_ef,ℓ", x.Ief, "m⁴", "inércia efetiva de longa duração (L.5.2.2)") }
-                    : []).ToArray(),
+                    : []).Concat(side > 0 ? [new TrailSymbol("δ_h", side, "m", "flecha horizontal, só com o perfil")] : []).ToArray(),
                 Value = Math.Abs(d),
                 Unit = "m",
                 Norm = reference,

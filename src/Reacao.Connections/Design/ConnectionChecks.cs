@@ -130,7 +130,21 @@ public static class ConnectionChecks
     /// <param name="closedFormFirst">Chapa estendida, joelho e cumeeira só pela conta fechada (método dos componentes),
     /// sem os elementos finitos: para comparar muitos tipos depressa (<see cref="ConnectionChoices.Rank"/>). Os modelos
     /// prontos sem conta fechada seguem pelos elementos finitos.</param>
-    public static IReadOnlyList<ConnectionCheckResult> Run(StructuralModel model, IDesignForces forces, bool closedFormFirst = false)
+    public static IReadOnlyList<ConnectionCheckResult> Run(StructuralModel model, IDesignForces forces, bool closedFormFirst = false) =>
+        RunOnly(model, forces, closedFormFirst, null);
+
+    /// <summary>
+    /// A verificação só de <paramref name="c"/>, esteja ela no modelo ou não, com a força das barras que as ligações do modelo
+    /// prendem na viga dela (<see cref="ConnectionForces.Carried"/>).
+    /// </summary>
+    internal static ConnectionCheckResult Alone(StructuralModel model, SteelConnection c, IDesignForces forces, bool closedFormFirst = false) =>
+        RunOnly(With(model, c), forces, closedFormFirst, c.Id).Single();
+
+    /// <summary>O modelo só com <paramref name="c"/> e as ligações que prendem outras barras na viga dela.</summary>
+    internal static StructuralModel With(StructuralModel model, SteelConnection c) =>
+        model.WithConnections([c, .. c.SupportingMember == 0 ? [] : model.Connections.Where(x => x.Id != c.Id && x.Node == c.Node && x.SupportingMember == c.SupportedMember)]);
+
+    private static IReadOnlyList<ConnectionCheckResult> RunOnly(StructuralModel model, IDesignForces forces, bool closedFormFirst, int? only)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
@@ -138,12 +152,12 @@ public static class ConnectionChecks
         // ligação sai com o problema, em vez de "atende" com esforço zero.
         if (!forces.Combinations.Any(c => c.Ultimate))
         {
-            return model.Connections.OrderBy(c => c.Id)
+            return model.Connections.Where(c => only is null || c.Id == only).OrderBy(c => c.Id)
                 .Select(c => new ConnectionCheckResult(c, null, 0, null, "Sem combinação última com resultados: rode a análise e corrija os erros dela antes de verificar as ligações.")).ToList();
         }
 
         // Modelos prontos clássicos como genérica (joelho, estendida, soldada...): pelos elementos finitos, em paralelo.
-        var fem = model.Connections.OfType<GenericConnection>().Where(g => g.Template != nameof(ClassicTemplates.RunwaySeat) && BracingDesign.Governing(model, forces, g) is null)
+        var fem = model.Connections.OfType<GenericConnection>().Where(g => (only is null || g.Id == only) && g.Template != nameof(ClassicTemplates.RunwaySeat) && BracingDesign.Governing(model, forces, g) is null)
             .AsParallel().Select(g => (g.Id, Result: closedFormFirst && ClosedForm(model, forces, g) is { } quick ? quick : ByFem(model, forces, g)))
             .ToDictionary(x => x.Id, x => x.Result);
         ConnectionCheckResult One(SteelConnection c)
@@ -224,10 +238,8 @@ public static class ConnectionChecks
             }
 
             var governing = GoverningShear(model, forces, c, beam);
-            // A chapa de cisalhamento lê N: a maior das combinações, junto com a maior cortante (do lado seguro).
-            var axial = c is ShearPlateConnection ? ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Member == beam.Id).Select(e => Math.Abs(e.Forces.N)).DefaultIfEmpty(0).Max() : 0;
-            var scale = MinimumForce.Scale(model, forces, beam, Math.Sqrt(governing.V * governing.V + axial * axial));
-            var (trail, problem) = Check(model, c, governing.V * scale, axial * scale);
+            var (shear, axial, scale) = ShearAndAxial(model, forces, c, beam);
+            var (trail, problem) = Check(model, c, shear, axial);
             if (trail is not null && StrongMoment(forces, c, beam) is { } moment)
             {
                 trail.Add(moment);
@@ -249,7 +261,7 @@ public static class ConnectionChecks
         try
         {
             // Em paralelo: emenda e base com momento no eixo fraco também passam pelos elementos finitos.
-            results = [.. model.Connections.OrderBy(c => c.Id).AsParallel().AsOrdered().Select(One)];
+            results = [.. model.Connections.Where(c => only is null || c.Id == only).OrderBy(c => c.Id).AsParallel().AsOrdered().Select(One)];
         }
         catch (AggregateException e) when (e.InnerExceptions.Count > 0)
         {
@@ -264,7 +276,8 @@ public static class ConnectionChecks
         }
 
         // Peças de ligações diferentes no mesmo nó que se cruzam: a ligação não monta, mesmo passando nas contas.
-        foreach (var x in ConnectionInterference.Find(model))
+        // Com uma ligação só, as vizinhas do modelo entram pela força, e quem monta o nó confere o encaixe.
+        foreach (var x in only is null ? ConnectionInterference.Find(model) : [])
         {
             foreach (var (own, part, other, otherPart) in new[] { (x.ConnectionA, x.PartA, x.ConnectionB, x.PartB), (x.ConnectionB, x.PartB, x.ConnectionA, x.PartA) })
             {
@@ -330,7 +343,7 @@ public static class ConnectionChecks
         }
 
         // Chapa que cruza barra de outra ligação do mesmo nó (cartela no vão do U sobre as barras da treliça): não monta.
-        foreach (var (own, part, other, member, depth) in ConnectionInterference.NeighborMembers(model))
+        foreach (var (own, part, other, member, depth) in only is null ? ConnectionInterference.NeighborMembers(model) : [])
         {
             if (results.FirstOrDefault(r => r.Connection.Id == own)?.Trail is not { } t)
             {
@@ -570,17 +583,24 @@ public static class ConnectionChecks
         }
     }
 
+    /// <summary>
+    /// Maior cortante na alma e, na chapa de cisalhamento (que lê N), a maior normal das combinações, juntas do lado seguro
+    /// e já com a força mínima.
+    /// </summary>
+    internal static (double V, double N, double Scale) ShearAndAxial(StructuralModel model, IDesignForces forces, SteelConnection c, Member beam)
+    {
+        var shear = GoverningShear(model, forces, c, beam).V;
+        var axial = c is ShearPlateConnection ? ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Member == beam.Id).Select(e => Math.Abs(e.Forces.N)).DefaultIfEmpty(0).Max() : 0;
+        var scale = MinimumForce.Scale(model, forces, beam, Math.Sqrt(shear * shear + axial * axial));
+        return (shear * scale, axial * scale, scale);
+    }
+
     /// <summary>Combinação última de maior cortante na alma, na ponta da barra apoiada que fica no nó da ligação.</summary>
     internal static (string Name, double V) GoverningShear(StructuralModel model, IDesignForces forces, SteelConnection c, Member beam)
     {
         var web = beam.Section.AxisOnLocalY == SectionAxis.Y ? (Func<SectionForces, double>)(f => f.Vy) : f => f.Vz;
-        return forces.Combinations.Where(x => x.Ultimate).Select(x => x.Name)
-            .Select(name =>
-            {
-                var stations = forces.Stations(beam.Id, name);
-                var end = stations.Count == 0 ? null : beam.Start.Id == c.Node ? stations[0] : stations[^1];
-                return (Name: name, V: end is null ? 0 : Math.Abs(web(end)));
-            })
+        return ConnectionForces.At(model, forces, c, ForceFilter.All).Where(e => e.Member == beam.Id)
+            .Select(e => (Name: e.Combination, V: Math.Abs(web(e.Forces))))
             .DefaultIfEmpty((Name: "", V: 0))
             .MaxBy(x => x.V);
     }
@@ -840,11 +860,15 @@ public static class ConnectionChecks
         var row = support.Section.AxisOnLocalY == SectionAxis.Y ? 2 : 1;
         var normal = new Vector3(axes[row, 0], axes[row, 1], axes[row, 2]);
         var along = (support.EndPoint - support.StartPoint).Normalized();
-        Vector3 Away(Member m) => (m.Start.Id == c.Node ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
-        var others = model.Members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && Math.Abs(Vector3.Dot(Away(m), along)) < 0.99)
+        // Diagonal com o pé num nó do apoio logo acima da viga (folga do gusset) chega à mesma região da alma.
+        var here = model.GetNode(c.Node);
+        var near = model.Nodes.Where(n => n.Id == c.Node || new Vector3(n.X - here.X, n.Y - here.Y, n.Z - here.Z) is var v && v.Length <= d / 2 && Vector3.Cross(v, along).Length < 1e-3)
+            .Select(n => n.Id).ToHashSet();
+        Vector3 Away(Member m) => (near.Contains(m.Start.Id) ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
+        var others = model.Members.Where(m => near.Contains(m.Start.Id) != near.Contains(m.End.Id) && Math.Abs(Vector3.Dot(Away(m), along)) < 0.99)
             .Select(m => (Member: m, Lever: Vector3.Dot(Away(m), normal))).Where(t => Math.Abs(t.Lever) > 1e-3).ToList();
         var worst = forces.Combinations.Where(x => x.Ultimate)
-            .Select(x => (x.Name, Force: Math.Abs(others.Sum(t => forces.Stations(t.Member.Id, x.Name) is { Count: > 0 } f ? (t.Member.Start.Id == c.Node ? f[0] : f[^1]).N * t.Lever : 0))))
+            .Select(x => (x.Name, Force: Math.Abs(others.Sum(t => forces.Stations(t.Member.Id, x.Name) is { Count: > 0 } f ? (near.Contains(t.Member.Start.Id) ? f[0] : f[^1]).N * t.Lever : 0))))
             .DefaultIfEmpty().MaxBy(x => x.Force);
         var force = worst.Force * scale;
         if (force <= 0.5)

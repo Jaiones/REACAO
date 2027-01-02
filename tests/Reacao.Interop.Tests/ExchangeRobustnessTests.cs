@@ -113,6 +113,19 @@ public class ExchangeRobustnessTests
         Assert.Equal((1.0, false, PlateAlignment.Middle), (back.FindPlate(2)!.TwistFactor, back.FindPlate(2)!.Hinged, back.FindPlate(2)!.Alignment));
     }
 
+    /// <summary>Solo sob o radier (formato 71) é o apoio do prédio: sem ele na volta, o modelo fica solto.</summary>
+    [Fact]
+    public void Ifc_brings_back_the_soil_under_the_raft()
+    {
+        var model = new StructuralModel();
+        var concrete = new Material("C30", 2.6e7, 25, 1.1e7);
+        model.SetPlate(new Plate(1, [new(0, 0, 0), new(5, 0, 0), new(5, 4, 0), new(0, 4, 0)], 0.4, concrete, 0.5) { FoundationModulus = 20_000, SoilPressure = 150 });
+        var file = IfcExporter.Export(model);
+        Assert.Contains(file.Warnings, w => w.Contains("base elástica de solo", StringComparison.Ordinal));
+        var plate = Assert.Single(IfcImporter.Import(file.Text).Model.Plates);
+        Assert.Equal((20_000.0, 150.0), (plate.FoundationModulus, plate.SoilPressure));
+    }
+
     private static void SameCombinations(StructuralModel a, StructuralModel b) =>
         Assert.Equal(
             a.Combinations.Select(c => (c.Name, c.Kind, c.Description, string.Join("|", c.Terms.Select(t => $"{t.Case.Name}*{t.Factor:R}")))),

@@ -73,4 +73,30 @@ public sealed class WindTunnelMemorialTests
         Assert.Equal(rows[0], rows[1]);
         Assert.Equal(["0°", "4 (solto)", "+1,28", "0,00", "+0,70"], rows[0]);
     }
+
+    /// <summary>
+    /// Casos gerados com a tabela como piso (ponte OpenFOAM, opção tableFloor): a descrição lista os panos que ficaram com
+    /// o Ce. O capítulo ganha a coluna "Carga aplicada": pano 2 nos dois Cpi, pano 3 só no Cpi −0,3, os outros do túnel.
+    /// Projeto sem casos do túnel não ganha a coluna.
+    /// </summary>
+    [Fact]
+    public void Chapter_says_which_panels_took_the_table_in_the_cases()
+    {
+        var m = Prism();
+        m.WindTunnel = [new WindTunnelDirection(0, "OpenCfd v2506", 29.2, new WindTunnelMesh(1.5, 80, 30, 20, 2),
+            [new(1, -0.5, 0.01), new(2, -0.1, 0.02), new(3, -0.5, 0.01), new(4, 0.86, 0.0), new(5, -0.6, 0.02)])];
+        Assert.Equal(5, ProjectMemorial.WindTunnel(m)!.Tables[1].Header.Count);
+        foreach (var (cpi, list) in new[] { (0.2, "2"), (-0.3, "2, 3") })
+            m.AddLoadCase(new LoadCase($"Vento 0° Cpi {cpi} (OpenFOAM)")
+            {
+                Nature = LoadNature.Wind,
+                WindOrigin = new WindCaseOrigin(0, cpi),
+                Description = $"OpenFOAM v2506 (OpenCfd), gerado pelo Reação: vento a 0°. Ce da NBR 6123:2023 no lugar do túnel nos panos: {list}.",
+            });
+        var chapter = ProjectMemorial.WindTunnel(m)!;
+        var cp = chapter.Tables[1];
+        Assert.Equal("Carga aplicada", cp.Header[^1]);
+        Assert.Equal(["túnel", "NBR 6123", "NBR 6123 (Cpi −0,3)", "túnel", "túnel"], cp.Rows.Select(r => r[^1]));
+        Assert.Contains(chapter.Paragraphs, p => p.Contains("|Ce − Cpi| > |Cp − Cpi|"));
+    }
 }

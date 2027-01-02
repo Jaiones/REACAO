@@ -1,0 +1,1 @@
+- [x] Pilarete sob pilar de aço: flexão composta oblíqua e cortante (02/01/2027, NBR 6118:2023, 17.2.2 e 17.4.2.2), com o desenho e a lista de ferros pelas barras verificadas; os dez do galpão da v1.0 seguem com a mínima.

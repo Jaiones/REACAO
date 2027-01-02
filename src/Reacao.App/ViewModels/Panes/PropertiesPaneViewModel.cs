@@ -578,6 +578,7 @@ public sealed partial class PropertiesPaneViewModel : Tool
                 v => { if (v is bool hinged) Run(PlateEdits.SetPlates(ids, hinged: hinged)); }, Many));
         }
 
+        AddSoilFields(ids, plates);
         if (ids.Count != 1)
         {
             // Lajes do prédio inteiro de uma vez: revestimento e uso iguais em todos os pisos (prédio de concreto pela tela, 25/12).
@@ -598,6 +599,26 @@ public sealed partial class PropertiesPaneViewModel : Tool
         AddPlateCorners(id);
         AddPlateOpenings(id);
         AddPlateLoads([id]);
+    }
+
+    /// <summary>Radier: coeficiente de reação e tensão admissível do solo sob a laje maciça horizontal; em branco, laje sem solo.</summary>
+    private void AddSoilFields(IReadOnlyCollection<int> ids, List<Reacao.Core.Model.Plate> plates)
+    {
+        if (!plates.All(p => p.Kind == PlateKind.Slab && p.System is null or { IsSolid: true } && !(p with { FoundationModulus = 1 }).Validate().Except(p.Validate()).Any()))
+            return;
+        string Text(double? v) => v?.ToString("0.###", _l.Culture) ?? "";
+        void Add(string label, Func<Reacao.Core.Model.Plate, double?> read, Func<double?, EditCommand> edit) =>
+            Fields.Add(new TextField(_l[label], Common(plates, p => Text(read(p))) ?? "", Common(plates, p => Text(read(p))) is null ? Many : "", text =>
+            {
+                double value = 0;
+                if (!string.IsNullOrWhiteSpace(text) && Number(text, out value) is { } error)
+                    return error;
+                return string.IsNullOrWhiteSpace(text) ? Run(edit(null)) ? null : _l["properties.error.number"]
+                    : value > 0 && Run(edit(value)) ? null : _l["properties.error.number"];
+            }));
+        Add("plate.soilModulus", p => p.FoundationModulus, v => PlateEdits.SetSoilModulus(ids, v));
+        if (plates.All(p => p.FoundationModulus is not null))
+            Add("plate.soilPressure", p => p.SoilPressure, v => PlateEdits.SetSoilPressure(ids, v));
     }
 
     /// <summary>Aberturas da laje: cantos e área, com o botão que tira a abertura.</summary>

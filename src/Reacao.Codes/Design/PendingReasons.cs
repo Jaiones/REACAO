@@ -49,6 +49,7 @@ public static class PendingReasons
         [PendingChecks.TorsionWarpingUnchecked] = U("Confira a torção com empenamento à mão ou troque por perfil fechado."),
         [PendingChecks.ColdFormedInteriorCrippling] = U("Confira o enrugamento da alma no apoio interno da terça com a interação do momento (NBR 14762, Anexo D)."),
         ["VIGA_ESTREITA"] = U("Alargue a viga para 12 cm ou justifique a largura menor (NBR 6118 13.2.2)."),
+        ["PECA_SOLTA_ESTABILIDADE"] = U("Confira as alças de içamento e o travamento da viga pré-moldada até a laje prender, ou aumente a largura (NBR 9062 6.1.6)."),
         ["INSTABILIDADE_LATERAL"] = U("Lance a laje que trava a viga ou confira a instabilidade lateral à mão (NBR 6118 15.10)."),
         [PendingChecks.UnshoredCamber] = D("Indique a contraflecha da viga mista não escorada no detalhamento."),
         [PendingChecks.DeckPropping] = D("Indique o escoramento da fôrma da laje mista na obra."),

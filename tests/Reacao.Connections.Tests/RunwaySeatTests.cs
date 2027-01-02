@@ -66,6 +66,34 @@ public class RunwaySeatTests
     }
 
     [Fact]
+    public void Proposta_poe_o_assento_e_ele_nao_cruza_a_outra_viga()
+    {
+        // No galpão com ponte da galeria, 16 pontas saíam sem ligação (a proposta tentava os tipos de alma, até 1,63), e o
+        // assento gerado reprovava por cruzar a viga vizinha, desenhada no nível do consolo.
+        var model = Model(both: true);
+        var forces = new Forces(100);
+        var seats = ConnectionChoices.Propose(model, forces, cancel: TestContext.Current.CancellationToken).Connections.Where(c => c.Node == 4).ToList();
+        Assert.Equal(new[] { 4, 5 }, seats.Select(c => c.SupportedMember).Order());
+        Assert.All(seats, c => Assert.Equal(nameof(ClassicTemplates.RunwaySeat), Assert.IsType<GenericConnection>(c).Template));
+        Assert.Equal(1, seats.Cast<GenericConnection>().Sum(g => g.Operations.OfType<StiffenerOperation>().Count()));
+        Assert.All(ConnectionChecks.Run(model.WithConnections(seats), forces), r => Assert.True(r is { Problem: null, Trail.Verdict.Ok: true }));
+    }
+
+    [Fact]
+    public void Viga_no_topo_do_pilar_sem_funcao_nao_e_viga_de_rolamento()
+    {
+        // O modelo sem função nas barras lia o pilar como consolo, e a escolha do tipo oferecia só o assento.
+        var model = new StructuralModel();
+        var p = Model(both: false).Members.First(m => m.Id == 4);
+        var (foot, top, end) = (model.AddNode(1, 0, 0, 0), model.AddNode(2, 0, 0, 3), model.AddNode(3, 6, 0, 3));
+        model.AddMember(new Member(1, foot, top, p.Section, p.Material));
+        model.AddMember(new Member(2, top, end, p.Section, p.Material) { ConnectionAtStart = EndConnection.Pinned });
+        var ranked = ConnectionChoices.Rank(model, new Forces(60), new Junction(2, 1, 2, SupportFace.ColumnFlange));
+        Assert.DoesNotContain(ranked, r => r.Name == nameof(ClassicTemplates.RunwaySeat));
+        Assert.True(ranked.Count(r => r.Ok) > 1);
+    }
+
+    [Fact]
     public void Canto_do_galpao_tambem_ganha_assento()
     {
         var model = Model(both: false);

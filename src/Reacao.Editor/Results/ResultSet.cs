@@ -728,7 +728,8 @@ public static class AnalysisRunner
         var nonlinear = new HashSet<LoadCase>(ReferenceEqualityComparer.Instance);
         // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
-        var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
+        var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both })
+            || model.Shells.Any(s => s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both);
         // Rigidez geométrica única: as combinações saem da soma dos casos e não guardam um resultado inteiro cada.
         var summable = pDelta && model.Analysis.PDelta.SingleGeometricStiffness && !oneWay && model.Solids.Count == 0 && !model.Analysis.ConstructionSequence;
         if ((oneWay || pDelta) && !summable && model.Combinations.Count > 0 &&
@@ -1383,9 +1384,10 @@ public static class AnalysisRunner
     /// <summary>Trechos mínimos de cada barra de pórtico nas combinações em 2ª ordem (P-Delta).</summary>
     public const int SecondOrderDivisions = 2;
 
-    private static ResultMessage ToMessage(ModelIssue i) => new(
-        i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning,
-        i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
+    private static ResultMessage ToMessage(ModelIssue i) => i.Diagnostic.Code == "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS"
+        // O modelo de análise divide esses vãos (AnalysisModel.SubdivideComposite): fica a nota, não o aviso.
+        ? new(MessageSeverity.Note, i.Diagnostic.Code, i.Message.Split(": a flecha")[0] + $": o cálculo divide cada vão em pelo menos {ModelValidator.MinimumEccentricPieces} trechos, com nós comuns.", i.Diagnostic.Entities)
+        : new(i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning, i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
         new(d.Code is "MAL_CONDICIONADO" or "FLAMBAGEM_FATOR_NAO_CONFIRMADO" or "PDELTA_TIRANTES_MANTIDOS" && severity == MessageSeverity.Note ? MessageSeverity.Warning : severity, d.Code, $"{state}: {d.Message}", d.Entities);

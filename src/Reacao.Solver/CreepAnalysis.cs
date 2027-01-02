@@ -96,7 +96,8 @@ public static class CreepAnalysis
             throw new NotSupportedException("A análise de fluência não aceita recalques impostos no caso de carga mantido.");
         }
 
-        if (model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both }))
+        if (model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both })
+            || model.Shells.Any(sh => sh.FoundationModulus > 0 && sh.FoundationContact != FoundationContact.Both))
         {
             throw new NotSupportedException("A análise de fluência não aceita barras de um só sentido nem base que descola.");
         }

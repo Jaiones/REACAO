@@ -160,7 +160,10 @@ public static partial class ProjectMemorial
         var gz = N(maxGammaZ, "0.000");
         var local = (Stiffness(document) is { } factors ? $" Rigidez à flexão no cálculo (15.7.3): {N(factors.Beam)} nas vigas, {N(factors.Column)} nos pilares e {N(factors.Slab)} nas lajes."
                 + (factors.WithinNorm ? factors.Beam > 0.4 ? " Acima de 0,4 nas vigas, a norma pede As' = As." : "" : " Aviso: há fator acima do que a norma aceita (0,8 nos pilares, 0,5 nas vigas e 0,3 nas lajes), contra a segurança no γz e nos esforços.") : " Aviso: a não linearidade física de 15.7.3 está desligada (0,8 nos pilares, 0,4 nas vigas e 0,3 nas lajes), e o γz e os esforços saíram com a rigidez integral, contra a segurança: ligue-a na aba Concreto e calcule de novo.")
-            + " Os efeitos locais de 2ª ordem dos pilares (15.8) seguem na verificação de cada pilar.";
+            + " Os efeitos locais de 2ª ordem dos pilares (15.8) seguem na verificação de cada pilar."
+            // A mesma condição nos pilares do método analítico e das tabelas; a verificação de cada pilar não conhece o γz do prédio.
+            + (maxGammaZ > 1.3 && document.DesignCriteria.Any(c => c.Options?.GetValueOrDefault(ConcreteCriteriaKeys.FireMinutes) is { Length: > 0 }) && document.Members.Any(m => document.EffectiveDesign(m).Role == MemberRole.Column && ConcreteMemberDesigner.IsConcrete(m.Material))
+                ? " Pendência: a situação de incêndio dos pilares (NBR 15200:2024) só vale com γz ≤ 1,30; enrijeça a estrutura ou verifique os pilares ao fogo por outro método." : "");
         return set.SecondOrder == true
             ? $"Análise de 2ª ordem (P-Delta): os esforços já têm os efeitos globais de 2ª ordem, e o γz (até {gz}) fica só como classificação (NBR 6118, 15.5.3)." + local
             : maxGammaZ <= 1.1

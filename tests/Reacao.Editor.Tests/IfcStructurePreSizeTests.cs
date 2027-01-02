@@ -217,4 +217,23 @@ public sealed class IfcStructurePreSizeTests
         var (wide, _) = IfcStructureProposal.Build(ModelDocument.Empty(), layout, IfcStructureChoice.Concrete with { ThinColumns = false }, preSize: true);
         Assert.Equal("Ret 20x20", Section(wide, 4, 0, 0, 2.8));
     }
+
+    /// <summary>
+    /// Viga reta que passa por um nó sem pilar, onde outra chega de lado: as duas metades saíam com alturas diferentes pelo vão
+    /// de cada uma (Esplanades, 20 × 35 e 20 × 40), e o detalhamento tomava a que chega de lado como apoio da metade mais alta
+    /// (ANCORAGEM_APOIO_PENDENTE). Ficam com a mesma altura, a maior. Geometria conferida à mão.
+    /// </summary>
+    [Fact]
+    public void Straight_beam_through_a_node_keeps_one_height()
+    {
+        // pilar que nasce na metade da direita: ela sobe até as esperas ancorarem, e a da esquerda ficava mais baixa
+        IfcProposedColumn[] columns = [new("T", 0, 0, 0, 3), new("T", 8, 0, 0, 3), new("T", 2, 4, 0, 3), new("S", 5, 0, 3, 6)];
+        IfcProposedBeam[] beams = [new("T", 0, 0, 2, 0, 3, 0.2), new("T", 2, 0, 8, 0, 3, 0.2), new("T", 2, 0, 2, 4, 3, 0.2), new("S", 5, 0, 5, 3, 6, 0.2)];
+        var ops = IfcStructureProposal.Build(ModelDocument.Empty(), new IfcStructureLayout(columns, beams, [], []), IfcStructureChoice.Concrete, preSize: true)
+            .Operations.OfType<AddMemberOp>().Where(o => o.Funcao == "viga" && o.Yi == 0 && o.Yf == 0 && o.Zi == 3 && Math.Abs(o.Xf - 2) < 1e-9).ToList();
+        ops.AddRange(IfcStructureProposal.Build(ModelDocument.Empty(), new IfcStructureLayout(columns, beams, [], []), IfcStructureChoice.Concrete, preSize: true)
+            .Operations.OfType<AddMemberOp>().Where(o => o.Funcao == "viga" && o.Yi == 0 && o.Yf == 0 && o.Zi == 3 && Math.Abs(o.Xi - 2) < 1e-9));
+        Assert.Equal(2, ops.Count);
+        Assert.Equal(ops[0].Secao, ops[1].Secao);
+    }
 }

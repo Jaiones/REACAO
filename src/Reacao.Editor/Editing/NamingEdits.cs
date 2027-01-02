@@ -89,6 +89,34 @@ public static class NamingEdits
             && groups.All(g => !string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase));
     });
 
+    /// <summary>
+    /// Nome das lajes <paramref name="ids"/> (as novas): L{pavimento}{nn}, o próximo livre do pavimento, como o
+    /// <see cref="Number"/> dá. Antes a laje nascia sem nome e a cópia de pavimento repetia o da origem (02/01/2027). Laje fora
+    /// de pavimento (inclinada ou fora das cotas) fica como veio.
+    /// </summary>
+    public static ModelDocument NameNewSlabs(ModelDocument after, IEnumerable<int> ids)
+    {
+        var fresh = ids.Distinct().Where(after.Plates.ContainsKey).Select(id => after.Plates[id]).Where(p => p.Kind == PlateKind.Slab).OrderBy(p => p.Id).ToList();
+        if (fresh.Count == 0)
+            return after;
+        var stories = DrawEdits.Stories(after);
+        var plates = after.Plates;
+        foreach (var p in fresh)
+        {
+            var z = p.Outline[0].Z;
+            var k = p.Outline.All(v => Math.Abs(v.Z - z) < Tol) ? stories.ToList().FindIndex(s => Math.Abs(s.Elevation - z) < Tol) : -1;
+            if (k < 0)
+                continue;
+            var prefix = $"L{k + 1}";
+            var used = plates.Values.Where(o => o.Id != p.Id && o.Name is { } n && n.StartsWith(prefix, StringComparison.Ordinal)
+                                                && n.Length == prefix.Length + 2 && int.TryParse(n.AsSpan(prefix.Length), out _))
+                .Select(o => int.Parse(o.Name!.AsSpan(prefix.Length))).DefaultIfEmpty(0).Max();
+            plates = plates.SetItem(p.Id, p with { Name = $"{prefix}{used + 1:00}" });
+        }
+
+        return after with { Plates = plates };
+    }
+
     /// <summary>Troca o nome da peça ou do grupo (pilar, viga); recusa nome vazio ou já usado.</summary>
     public static EditCommand Rename(string from, string to) => new("edit.renamePiece", d =>
     {

@@ -664,6 +664,11 @@ public class ShellFeatureTests
         Near(pressure / k / contact * (length - contact), lifted, relative: 0.03);
         Assert.Contains(r.Notes, note => note.Contains("descoladas"));
 
+        // Fluência e etapas com fluência são lineares: recusam a base que descola, como nas barras, em vez de deixá-la puxar.
+        Assert.Throws<NotSupportedException>(() => CreepAnalysis.Run(model, lc, new Dictionary<Member, CreepProperties>()));
+        Assert.Throws<NotSupportedException>(() => StagedConstructionAnalysis.RunWithCreep(
+            model, [new ConstructionStage("tudo") { Loads = lc }], new Dictionary<Member, TimeProperties>(), 1000));
+
         // Com base nos dois sentidos a distribuição é linear com tração: P/A·(1 ± 6e/L).
         var both = new StructuralModel();
         var bothMesh = PanelMesher.Quadrilateral(
