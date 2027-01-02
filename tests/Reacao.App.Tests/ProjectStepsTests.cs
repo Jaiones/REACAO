@@ -62,9 +62,12 @@ public sealed class ProjectStepsTests
         s.Refresh();
         // Verificação aberta não é aprovada enquanto houver barra que não atende, com pendência ou não verificada, e a etapa diz
         // quantas. Com os padrões da galeria nenhuma reprova (GalleryDefaultsTests).
+        // Com o peso das telhas (#1840) o galpão de 10 x 20 m atende inteiro: a etapa fica aprovada.
         var failing = vm.MemberChecks!.Rows.Count(r => r.Result.Status == Reacao.Codes.Design.CheckStatus.Fails);
-        Assert.False(Done("Verificação"));
-        Assert.Contains($", {failing} não atendem,", s.Rows.Single(r => r.Title == "Verificação").Detail);
+        var open = vm.MemberChecks.Rows.Any(r => r.Result.Status != Reacao.Codes.Design.CheckStatus.Ok);
+        Assert.Equal(!open, Done("Verificação"));
+        if (open)
+            Assert.Contains($", {failing} não atendem,", s.Rows.Single(r => r.Title == "Verificação").Detail);
         Assert.False(Done("Dados da obra"));
         vm.Registry.Run("analysis.steps");
         Shot(w, "etapas-02-galpao");

@@ -64,8 +64,10 @@ public sealed class IblabShedFromScreenTests : IDisposable
         var d = vm.Session.Document;
 
         // Telhas e fotovoltaico nos panos da cobertura, num caso permanente novo cada (gerenciador de casos + inspetor do pano).
+        // As telhas do memorial ficam no lugar das do gerador (0,06 kN/m² em todos os panos), que sai.
         var roof = d.LoadPanels.Values.Where(p => p.Outline.Min(v => v.Z) > 5.4).Select(p => p.Id).ToList();
         Assert.Equal(2, roof.Count);
+        vm.Session.History.Execute(PropertyEdits.DeleteLoadCase(d.LoadCases.Single(c => c.Name == GeneratorEdits.SheetingCase).Key));
         vm.OpenLoadCases();
         foreach (var q in new[] { "0,12", "0,18" })
         {

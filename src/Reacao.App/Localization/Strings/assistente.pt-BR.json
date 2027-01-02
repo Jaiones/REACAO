@@ -190,6 +190,8 @@
   "gen.shed.naves": "Naves lado a lado",
   "gen.shed.mezzanineWidth": "Mezanino: largura (m; 0 = sem)",
   "gen.shed.mezzanineHeight": "Mezanino: altura do piso (m)",
+  "gen.shed.mezzanineLive": "Mezanino: uso (kN/m²)",
+  "gen.shed.mezzanineFloor": "Mezanino: peso do piso (kN/m²)",
   "gen.shed.steelSheeting": "Telha de aço parafusada nas terças e longarinas (NBR 14762, Anexo F)",
   "gen.crane.enable": "Ponte rolante (consolos, vigas de rolamento e posições da ponte)",
   "gen.crane.intro": "Duas rodas por lado. Impacto vertical, força transversal e longitudinal pela NBR 6120:2019 (Anexo C); flecha da viga de rolamento pelo regime da ponte (NBR 8800:2024, Tabela B.1).",
