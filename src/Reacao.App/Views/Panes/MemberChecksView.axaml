@@ -111,6 +111,21 @@
                   </DataGrid.Columns>
                 </DataGrid>
               </StackPanel>
+              <!-- Radier: só aparece quando há laje sobre o solo. -->
+              <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding HasRafts}" x:CompileBindings="False" Margin="0,8,0,0">
+                <TextBlock Text="{l:Tr raftSoil.title}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <DataGrid ItemsSource="{Binding RaftRows}" AutoGenerateColumns="False" IsReadOnly="True" CanUserReorderColumns="False"
+                          GridLinesVisibility="Horizontal" FontSize="12" RowHeight="24" MaxHeight="140">
+                  <DataGrid.Columns>
+                  <DataGridTextColumn Header="{l:Tr slab.col.slab}" Binding="{Binding Slab}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr checks.col.combination}" Binding="{Binding Combination}" Width="1.4*" />
+                  <DataGridTextColumn Header="{l:Tr raftSoil.col.pressure}" Binding="{Binding Pressure}" Width="1.4*" />
+                  <DataGridTextColumn Header="{l:Tr raftSoil.col.contact}" Binding="{Binding Contact}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr raftSoil.col.settlement}" Binding="{Binding Settlement}" Width="*" />
+                  <DataGridTextColumn Header="{l:Tr checks.col.status}" Binding="{Binding Status}" Width="1.6*" />
+                  </DataGrid.Columns>
+                </DataGrid>
+              </StackPanel>
               <!-- Incêndio: só aparece com o TRRF no critério. -->
               <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding HasFire}" x:CompileBindings="False" Margin="0,8,0,0">
                 <TextBlock Text="{l:Tr slabFire.title}" Classes="text2" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4" />

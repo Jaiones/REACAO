@@ -30,6 +30,8 @@
   "openfoam.free.some": "Panos soltos no túnel (ar dos dois lados): {0}. Platibanda e marquise são assim; parede solta indica pano faltando no contorno (embaixo do oitão, por exemplo), e o túnel vê a edificação aberta.",
   "openfoam.withoutNeighbors": "Rodar também sem os vizinhos",
   "openfoam.withoutNeighbors.tip": "Cada direção roda de novo sem as edificações vizinhas, e cada pano fica com a maior carga das duas rodadas: o abrigo do vizinho pode sumir, e a NBR 6123 só soma o efeito dele quando aumenta a carga (6.4.4). Dobra o tempo.",
+  "openfoam.tableFloor": "Nos casos, usar a tabela da NBR 6123 onde ela der mais carga que o túnel",
+  "openfoam.tableFloor.tip": "Ao gerar os casos de vento, cada pano fica com a maior carga entre o Cp do túnel e o Ce da tabela da NBR 6123, em cada Cpi. O túnel (RANS permanente) dá menos sucção que a norma depois das quinas e a sotavento. Os panos que ficaram com a tabela aparecem nas mensagens, na descrição do caso e no memorial.",
   "openfoam.running.bare": "(sem os vizinhos)",
   "openfoam.freePanel": "pano solto: Cp líquido dos dois lados, no sentido da tabela",
   "openfoam.belowTable": "menor que a norma ou de sinal trocado: gerando com estes Cp, este pano fica com menos carga que a NBR 6123",

@@ -739,6 +739,8 @@ public sealed class AnalysisModel
             var properties = new PanelProperties(membrane, plate.Material)
             {
                 BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
+                FoundationModulus = plate.FoundationModulus ?? 0,
+                FoundationContact = normal.Z > 0 ? FoundationContact.BelowOnly : FoundationContact.AboveOnly,
                 Modifiers = ribs is not null && (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck || plate.System.PinnedRibs) ? new ShellModifiers(Bending: 0.001, Shear: 0.001) { Topping = true }
                     : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist, Ribbed = true, Direction = plate.System!.Direction ?? plate.LocalAxisX ?? polygon[1] - polygon[0] }
                     : ribs is null && plate.TwistFactor < 1 ? new ShellModifiers { Twist = plate.TwistFactor, Direction = plate.DesignAxes().X } : null,
@@ -791,6 +793,11 @@ public sealed class AnalysisModel
             if (plate.Kind == PlateKind.Wall)
             {
                 SupportWallBase(model, plate, tolerance, notes);
+            }
+
+            if (plate.FoundationModulus is { } soil)
+            {
+                HoldRaft(model, plate, shells, soil / 2, notes);
             }
 
             TendonLoads(model, plate, normal, tolerance, notes);
@@ -1072,6 +1079,23 @@ public sealed class AnalysisModel
             .Concat(RegionCorners(plate, tolerance))
             .ToList();
         return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, openings, through, tolerance, ColumnRefinement(model, plate, tolerance)).Shells;
+    }
+
+    /// <summary>
+    /// Atrito do solo sob o radier: mola horizontal em cada nó livre da malha, pela área dele. A base de Winkler só tem a
+    /// direção normal, e sem isto o prédio sobre o radier era um mecanismo.
+    /// </summary>
+    private static void HoldRaft(StructuralModel model, Plate plate, IReadOnlyList<ShellElement> shells, double modulus, List<string> notes)
+    {
+        var held = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        foreach (var g in shells.SelectMany(s => s.Nodes.Select(n => (Node: n, Area: s.Area / s.Nodes.Count))).GroupBy(x => x.Node.Id).Where(g => !held.Contains(g.Key)))
+        {
+            var k = modulus * g.Sum(x => x.Area);
+            model.AddSupport(new Support(g.First().Node, new bool[6], [k, k, 0, 0, 0, 0]));
+        }
+
+        notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"Placa {plate.Id}: radier sobre o solo, {2 * modulus:0.##} kN/m³ na vertical (só empurra) e metade na horizontal."));
     }
 
     /// <summary>

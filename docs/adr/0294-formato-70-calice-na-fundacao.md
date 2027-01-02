@@ -22,6 +22,6 @@ O cálice com colarinho (NBR 9062:2017, 7.7) só existia na janela Concreto, com
 
 ## Consequências
 
-- Programa anterior recusa o formato 70.
+- O formato 71 (radier, ADR 0292) entrou antes no main. A versão corrente fica em 71, que já inclui o cálice; um programa de desenvolvimento no 71 sem este PR abre o arquivo sem ler o cálice, e nenhuma versão publicada está nesse caso.
 - O trecho embutido entra no volume e nas barras do pilar, mas não no comprimento de cálculo; as barras do colarinho entram na lista de ferros, sem desenho.
 - Pilar tracionado e pilar circular no cálice ficam como não verificados.

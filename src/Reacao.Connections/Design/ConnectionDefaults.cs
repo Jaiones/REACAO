@@ -89,6 +89,12 @@ public static class ConnectionDefaults
         var depth = beam is null ? null : ConnectionChecks.Dimension(beam, "d");
         var flange = beam is null ? null : ConnectionChecks.Dimension(beam, "tf");
         var web = (depth ?? 0.300) - 2 * (flange ?? 0.010);
+        // Viga baixa (W 150): duas linhas a 70 mm não cabem na alma; a 50 mm (3·d_b), com 28 mm de borda (Tabela 16), cabem.
+        if (columns == 1 && web < 0.150)
+        {
+            return new BoltGroup(Bolt, Grade, 2, columns, 0.050, gauge, 0.028, Edge, ThreadsInShearPlane: true);
+        }
+
         var rows = Math.Clamp((int)Math.Floor((0.6 * web - 2 * Edge) / Pitch) + 1, 2, 10);
         return new BoltGroup(Bolt, Grade, rows, columns, Pitch, gauge, Edge, Edge, ThreadsInShearPlane: true);
     }

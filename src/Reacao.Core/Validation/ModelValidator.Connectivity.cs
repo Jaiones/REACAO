@@ -173,7 +173,7 @@ public static partial class ModelValidator
 
     private static void UnsupportedParts(StructuralModel model, List<ModelIssue> issues)
     {
-        if (model.Supports.Count == 0)
+        if (model.Supports.Count == 0 && model.Plates.All(p => p.FoundationModulus is null))
         {
             return; // SEM_APOIOS já acusa
         }
@@ -240,9 +240,9 @@ public static partial class ModelValidator
 
         foreach (var m in model.Members.Where(m => m.Foundation is not null)) groundedRoots.Add(Find(m.Start.Id));
         foreach (var s in model.Shells.Where(s => s.FoundationModulus > 0)) groundedRoots.Add(Find(s.Nodes[0].Id));
-        foreach (var plate in model.Plates.Where(p => p.Kind == PlateKind.Wall))
+        foreach (var plate in model.Plates.Where(p => p.Kind == PlateKind.Wall || p.FoundationModulus is not null))
         {
-            // A parede se apoia sozinha na base (SupportWallBase), quando há apoio nas pontas: conta como apoiada.
+            // A parede se apoia sozinha na base (SupportWallBase), quando há apoio nas pontas, e o radier, no solo: contam como apoiados.
             var normal = PlaneGeometry.Normal(plate.Outline);
             var n = model.Nodes.FirstOrDefault(n => Math.Abs(Vector3.Dot(P(n) - plate.Outline[0], normal)) <= 1e-6 && parent.ContainsKey(n.Id));
             if (n is not null) groundedRoots.Add(Find(n.Id));

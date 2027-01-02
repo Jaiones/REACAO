@@ -190,6 +190,14 @@ public static class WindCaseGenerator
         if (selected.Count == 0) throw new ArgumentException("Nenhum pano de carga para receber o vento.", nameof(panels));
 
         var warnings = new List<string>();
+        // Piso interno (laje de pavimento com outra cobertura em cima): não é cobertura e não pega vento. Com todos os panos
+        // no vento, as lajes dos andares recebiam a sucção do telhado e as paredes acima do 1º piso viravam platibanda.
+        var interior = InteriorPanels(selected);
+        if (interior.Count > 0 && interior.Count < selected.Count)
+        {
+            selected = selected.Except(interior).ToList();
+            warnings.AddPt($"Piso interno: {interior.Count} pano(s) horizontal(is) com cobertura em cima ficam sem vento (não são cobertura): {string.Join(", ", interior.Take(12).Select(p => $"P{p.Id}"))}{(interior.Count > 12 ? "…" : "")}.");
+        }
         if (code.Status != DataStatus.Reviewed) warnings.AddPt($"DADOS_A_CONFERIR: os dados da {code.Designation}:{code.Edition} ainda não foram conferidos.");
 
         var info = selected.Select(p => (Panel: p, Normal: PlaneGeometry.Normal(p.Outline), Center: Centroid(p.Outline))).ToList();
@@ -1296,6 +1304,20 @@ public static class WindCaseGenerator
                 for (var j = 0; i + j <= n; j++)
                     yield return p0 + e1 * ((double)i / n) + e2 * ((double)j / n);
         }
+    }
+
+    /// <summary>
+    /// Panos horizontais ou inclinados com outro pano horizontal ou inclinado mais de 0,5 m acima do centro deles, dentro da
+    /// planta desse outro (retângulo envolvente): lajes de pavimento e fundo de caixa d'água. Ficam fora do vento.
+    /// </summary>
+    public static IReadOnlyList<LoadPanel> InteriorPanels(IEnumerable<LoadPanel> panels)
+    {
+        var flat = panels.Where(p => p.Outline.Count >= 3 && Math.Abs(PlaneGeometry.Normal(p.Outline).Z) >= 0.05)
+            .Select(p => (Panel: p, Center: Centroid(p.Outline))).ToList();
+        return flat.Where(r => flat.Any(o => o.Panel != r.Panel && o.Panel.Outline.Min(v => v.Z) > r.Center.Z + 0.5
+                && r.Center.X > o.Panel.Outline.Min(v => v.X) + 1e-3 && r.Center.X < o.Panel.Outline.Max(v => v.X) - 1e-3
+                && r.Center.Y > o.Panel.Outline.Min(v => v.Y) + 1e-3 && r.Center.Y < o.Panel.Outline.Max(v => v.Y) - 1e-3))
+            .Select(r => r.Panel).ToList();
     }
 
     private static Vector3 Centroid(IReadOnlyList<Vector3> outline) =>

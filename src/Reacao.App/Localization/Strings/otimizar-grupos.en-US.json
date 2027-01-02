@@ -33,5 +33,5 @@
   "optgroups.secondOrder": "Second order (P-Delta)",
   "optgroups.secondOrder.tip": "Each analysis of the swap runs P-Delta, so the lightest section is chosen with second-order effects. Slower.",
   "optgroups.connectionsLost": "Connections {0} passed and fail with the new profiles (the swap only checks members): after accepting, calculate and use Connections > Redo pending, which replaces only those, at the same joint and with the same number.",
-  "optgroups.jointGroups": "Groups {0} were kept heavier than the members required, so the welded tube joints still pass."
+  "optgroups.jointGroups": "Groups {0} were kept heavier than the members required, so the connections still pass (welded tube joints, or beams with a brace attached)."
 }
