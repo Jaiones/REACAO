@@ -1,3 +1,6 @@
+using Reacao.Codes.Concrete;
+using Reacao.Codes.Concrete.Beams;
+using Reacao.Codes.Concrete.Detailing;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Results;
@@ -313,6 +316,43 @@ public sealed class FlatSlabServiceTests
             var ultimate = new[] { r.MdBottomX, r.MdBottomY, -r.MdTopX, -r.MdTopY }.Max();
             Assert.InRange(service.MaFrequent / ultimate, 0.01, 7.25 / 12.95 * 1.02);
         }
+    }
+
+    [Fact]
+    public void Thick_bars_are_designed_with_their_own_effective_depth()
+    {
+        // NBR 6118:2023, 17.2.2: a altura útil vai ao centro da barra. A conta é com φ10; adotada uma mais grossa, a área tem de servir para a dela.
+        var (model, set) = Slab(2, 6, 0.28, 14);
+        var r = Assert.Single(SlabChecks.Flexure(model, set));
+        var (bx, by, tx, ty) = ConcreteMemberDesigner.SlabLayers(model, 1, (r.AsBottomX, r.AsBottomY, r.AsTopX, r.AsTopY));
+        Assert.True(Math.Max(tx!.Diameter, ty!.Diameter) >= 0.016, $"{r}");
+        var cover = r.Thickness - r.D - 0.005;
+        void Covers(double md, double d, SlabLayer layer) => Assert.True(
+            layer.AreaPerMeter >= RectangularBeamFlexure.Design(1, r.Thickness, d, r.Thickness - d, Math.Abs(md), new ConcreteDesignParameters(40)).AsRequired - 1e-9);
+        Covers(r.MdBottomX, r.Thickness - cover - bx!.Diameter / 2, bx);
+        Covers(r.MdBottomY, r.Thickness - cover - bx.Diameter - by!.Diameter / 2, by);
+        Covers(r.MdTopX, r.Thickness - cover - tx.Diameter / 2, tx);
+        Covers(r.MdTopY, r.Thickness - cover - tx.Diameter - ty.Diameter / 2, ty);
+    }
+
+    [Theory]
+    [InlineData(0.75, 16, true)]
+    [InlineData(0.75, 2, false)] // cortante baixa: a malha não muda a resposta
+    [InlineData(0.2, 16, false)]
+    public void A_coarse_mesh_beside_a_column_with_beams_leaves_the_slab_pending(double mesh, double live, bool pending)
+    {
+        var m = new StructuralModel();
+        for (var i = 0; i < 9; i++)
+            Column(m, i + 1, i % 3 * 6, i / 3 * 6);
+        var beam = new Section("20x50", 0.1, 0.2 * 0.125 / 12, 0.5 * 0.008 / 12, 0.001) { Bounds = new SectionBounds(-0.1, 0.1, -0.25, 0.25) };
+        var id = 200;
+        for (var i = 0; i < 9; i++)
+            foreach (var to in new[] { i % 3 < 2 ? i + 1 : -1, i < 6 ? i + 3 : -1 }.Where(x => x > 0))
+                m.AddMember(new Member(++id, m.GetNode(i + 1), m.GetNode(to + 1), beam, C40) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(12, 0, 0), new(12, 12, 0), new(0, 12, 0)], 0.25, C40, mesh) { LocalAxisX = new Vector3(1, 0, 0) });
+        var r = Assert.Single(SlabChecks.Flexure(m, Solve(m, live)));
+        Assert.True(r.MeshOk, $"{r.Error} {r.ShearUtilization}");
+        Assert.True(pending == r.Pending.Any(p => p.Code == "LAJE_MALHA_GROSSA"), $"{r.ShearUtilization}");
     }
 
     private static StructuralModel LShape(double mesh, SlabSystem? system)

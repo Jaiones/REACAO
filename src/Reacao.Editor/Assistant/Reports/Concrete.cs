@@ -55,7 +55,8 @@ public static partial class AssistantReports
         {
             Adotadas = s.Error is null ? Adopted(model, s) : [],
             Observacao = s.GammaN > 1 ? $"Laje em balanço: esforços com γn = {s.GammaN:0.00} (NBR 6118:2023, Tabela 13.2)."
-                : s.RoofOnly ? "Espessura só permitida em cobertura; piso pede ao menos 8 cm (13.2.4.1)." : null,
+                : s.RoofOnly ? "Espessura só permitida em cobertura; piso pede ao menos 8 cm (13.2.4.1)."
+                : s.Pending.Count > 0 ? s.Pending[0].Message : null,
         }).ToList();
         var punching = SlabChecks.PunchingChecks(model, set).Select(p => new PunchingInfo(p.Column, p.Plate,
             p.Position switch { PunchingPosition.Interior => "interno", PunchingPosition.Edge => "borda", _ => "canto" },

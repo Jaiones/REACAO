@@ -1952,9 +1952,11 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     // Quando nenhuma bitola escolhida cobre a área, vale a série inteira: laje sem barra seria pior que bitola fora da lista.
+    // Por último as da região maciça: φ20 e, sobre o pilar, até 8 cm.
     private static SlabLayer? ChooseLayer(ConcreteCriteria criteria, double required, double h, bool main) =>
         SlabDetailing.Choose(required, h, main, criteria.SlabBarDiameters, criteria.SlabSpacing)
-        ?? SlabDetailing.Choose(required, h, main, null, criteria.SlabSpacing) ?? SlabDetailing.Choose(required, h, main);
+        ?? SlabDetailing.Choose(required, h, main, null, criteria.SlabSpacing)
+        ?? SlabDetailing.Choose(required, h, main) ?? SlabDetailing.Choose(required, h, main, [.. SlabDetailing.Standard, 0.020]) ?? SolidBars(required, h);
 
     // Do nó ao centroide em cada ponta: ponto de inserção e deslocamentos da disposição (ADR 0050), mesmo quando a
     // disposição é só desenho, porque a armadura vai onde o concreto está.

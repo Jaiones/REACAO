@@ -51,6 +51,19 @@ public class SlabRebarsTests
         Assert.Null(ty);
     }
 
+    [Theory]
+    [InlineData(20e-4, 0.016, 0.10)]
+    [InlineData(20.3e-4, 0.020, 0.15)] // φ16 c/10 dá 20,1
+    [InlineData(36e-4, 0.020, 0.08)]
+    [InlineData(40e-4, 0, 0)] // nem φ20 c/8 (39,3)
+    public void When_16_mm_is_not_enough_a_thick_slab_goes_to_20_mm(double area, double diameter, double spacing)
+    {
+        var model = Model();
+        model.SetPlate(model.Plates.Single() with { Thickness = 0.28 });
+        var layer = ConcreteMemberDesigner.SlabLayers(model, 1, (area, double.NaN, double.NaN, double.NaN)).BottomX;
+        Assert.Equal((diameter, spacing), (Math.Round(layer?.Diameter ?? 0, 4), Math.Round(layer?.Spacing ?? 0, 4)));
+    }
+
     private static Plate Slab(int id, double x0, double x1, IReadOnlyList<IReadOnlyList<Vector3>>? openings = null) =>
         new(id, [new(x0, 0, 3), new(x1, 0, 3), new(x1, 5, 3), new(x0, 5, 3)], 0.10, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial(), 0.5)
             { Openings = openings };
