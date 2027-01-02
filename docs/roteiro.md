@@ -1,5 +1,7 @@
 # Roteiro do Reação
 
+Desde 02/01/2027, o que cada PR entrega fica em [docs/roteiro/](roteiro/LEIAME.md), um arquivo por PR; não acrescente linha no fim deste.
+
 Uma fase de cada vez: a próxima só começa quando a anterior está testada, validada e publicada. Toda fase termina com testes automáticos, benchmarks de livro, registro do que foi feito e uma versão publicada.
 
 Desde 19/12/2026 as fases da v0.4 à v0.8 andam em paralelo, e o João decidiu (22/12/2026) não publicar as versões intermediárias: tudo segue no `main` e a próxima versão publicada é a v1.0. O que falta para ela está logo abaixo; o resumo do que já entrou está no [CHANGELOG](../CHANGELOG.md).
