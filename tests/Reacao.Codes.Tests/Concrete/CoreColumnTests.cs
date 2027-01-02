@@ -63,17 +63,47 @@ public class CoreColumnTests
         // 15.9.3: 2,20 m em faixas de até 60 cm = 4 de 55 cm. Sem momento da análise, a mais comprimida sai do momento mínimo.
         Assert.Equal(0.55, Get(r, "LAMINA_PILAR_PAREDE", "a"), 9);
         Assert.True(Get(r, "LAMINA_PILAR_PAREDE", "Nd,i") > 15000 / 1.24 * 0.55 * 0.20);
-        // Barras gravadas não entram na conta do pilar composto: o aviso diz.
-        Assert.DoesNotContain(r.Notes, n => n.Id == "BARRAS_GRAVADAS_SEM_USO");
-        var model = Model("U 20x220 mesa 220x20", 4);
-        model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(20, 0.016) }];
-        var saved = Check(model, new Forces(Constant(4, -15000)));
-        Assert.Contains(saved.Notes, n => n.Id == "BARRAS_GRAVADAS_SEM_USO");
-        Assert.Equal(Get(r, "PILAR_COMPOSTO", "As"), Get(saved, "PILAR_COMPOSTO", "As"));
         // Com o pé-direito de 2,20 m as bordas ficam em λ = 34 e o efeito localizado se dispensa (15.9.2).
         var low = Check(Model("U 20x220 mesa 220x20", 2.2), new Forces(Constant(2.2, -15000)));
         Assert.Equal(3.46 * 2.2 / (1 + Math.Pow(2.2 / 6.3, 2)) / 0.20, Get(low, "LAMINA_PILAR_PAREDE", "λi"), 9);
         Assert.Contains(low.Checks, c => c.Id == "LAMINA_PILAR_PAREDE" && c.Reference.Item == "15.9.2");
+    }
+
+    [Fact]
+    public void Saved_bars_of_a_composite_column_are_the_ones_checked_and_drawn()
+    {
+        // U 20x220, mesas de 220x20: Ac = 3·2,20·0,20 − 2·0,20² = 1,24 m², As,máx = 496 cm².
+        var forces = new Forces(Constant(4, -15000));
+        (MemberCheckResult, StructuralModel) With(BarSet? bars, StirrupSet? stirrups = null)
+        {
+            var model = Model("U 20x220 mesa 220x20", 4);
+            model.Reinforcements = [new MemberReinforcement(1) { Longitudinal = bars, Stirrups = stirrups }];
+            return (Check(model, forces), model);
+        }
+
+        var auto = Check(Model("U 20x220 mesa 220x20", 4), forces);
+        var (r, model) = With(new(100, 0.016), new(0.008, 0.10));
+        var n = Get(r, "PILAR_COMPOSTO", "n,adot");
+        Assert.True(n >= 100 && Get(auto, "PILAR_COMPOSTO", "As") < Get(r, "PILAR_COMPOSTO", "As"));
+        Assert.Equal(n * Math.PI * 0.8 * 0.8, Get(r, "PILAR_COMPOSTO", "As"), 9);
+        Assert.Equal(n != 100, r.Notes.Any(x => x.Id == "BARRAS_GRAVADAS_DISTRIBUICAO"));
+        Assert.Equal(CheckStatus.Ok, r.Status);
+        Assert.Equal(n * Math.PI * 0.8 * 0.8 / 496, r.Checks.Single(c => c.Id == "AS_MAXIMA").Utilization, 9);
+        // 18.5: 25 % da vertical da face mais armada, em cm²/m; φ 8 c/ 10 tem 5,03.
+        Assert.Equal(Math.PI * 0.4 * 0.4 / 0.10, Get(r, "ESTRIBOS_GRAVADOS", "Ash"), 9);
+        Assert.Equal((int)n, ConcreteMemberDesigner.ColumnRebars(model, 1, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal).Sum(b => b.Count));
+
+        // Barras de menos: reprovam (As,mín = 0,15·Nd/fyd = 15000·0,15/43,48 = 51,75 cm²), e seguem no desenho.
+        var (few, fewModel) = With(new(20, 0.010));
+        Assert.Equal(0.15 * 15000 / (500 / 1.15) * 10, Get(few, "AS_MINIMA", "As,mín"), 6);
+        Assert.True(few.Checks.Single(c => c.Id == "AS_MINIMA").Utilization > 1);
+        Assert.NotNull(ConcreteMemberDesigner.CompositeBars(fewModel, 1, forces));
+        // Estribo aberto demais reprova: com φ 10, 12φ = 12 cm (18.4.3).
+        Assert.Equal(0.25 / 0.12, With(null, new(0.008, 0.25)).Item1.Checks.Single(c => c.Id == "ESTRIBOS_GRAVADOS").Utilization, 9);
+        // Bitola acima de 1/8 da lâmina: fica a automática, com aviso.
+        var (thick, _) = With(new(40, 0.032));
+        Assert.Contains(thick.Notes, x => x.Id == "BARRAS_GRAVADAS_SEM_USO");
+        Assert.Equal(Get(auto, "PILAR_COMPOSTO", "As"), Get(thick, "PILAR_COMPOSTO", "As"));
     }
 
     [Fact]

@@ -132,6 +132,45 @@ public sealed class ConcreteModuleTests : IDisposable
     }
 
     [Fact]
+    public void Composite_column_bars_are_edited_and_checked()
+    {
+        Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse("U 20x220 mesa 220x20", out var u));
+        var m = new StructuralModel();
+        m.AddNode(1, 0, 0, 0);
+        m.AddNode(2, 0, 0, 3);
+        m.AddMember(new Member(1, m.GetNode(1), m.GetNode(2), u!.ToCoreSection(), Concrete.FromFck(30).ToCoreMaterial())
+            { Design = new MemberDesign { Role = MemberRole.Column } });
+        m.AddSupport(new Support(m.GetNode(1), [true, true, true, true, true, true]));
+        var q = new LoadCase("Q");
+        q.Add(new NodalLoad(m.GetNode(2), Fz: -1000));
+        m.AddLoadCase(q);
+        m.AddCombination("ELU", (q, 1.0));
+        _s.Vm.Session.OpenJson(ModelFile.ToJson(m));
+        _s.Vm.RunAnalysisNow();
+        _s.Vm.OpenConcreteElement(1);
+        var vm = _s.Vm.ConcreteModule!;
+        var (auto, mass) = (vm.BottomCount, vm.TotalText);
+        Assert.NotEmpty(vm.Checks);
+        Assert.All(vm.Checks, c => Assert.True(c.Ok, c.Title));
+
+        // Gravadas, são as da conta e da lista de ferros; a tela mostra as que cabem na distribuição.
+        vm.BottomCount = "61";
+        vm.BottomDiameter = "16";
+        vm.ApplyBarsCommand.Execute(null);
+        Assert.Equal(new BarSet(61, 0.016), ReinforcementEdits.Of(_s.Vm.Session.Document, 1)!.Longitudinal);
+        Assert.True(int.Parse(vm.BottomCount) >= 61);
+        Assert.Contains("61", vm.ElementMessage);
+        Assert.Equal("16", vm.BottomDiameter);
+        Assert.NotEqual(mass, vm.TotalText);
+        vm.StirrupSpacing = "25";
+        vm.ApplyBarsCommand.Execute(null);
+        Assert.Contains(vm.Checks, c => !c.Ok);
+
+        vm.AutoBarsCommand.Execute(null);
+        Assert.Equal((auto, mass), (vm.BottomCount, vm.TotalText));
+    }
+
+    [Fact]
     public void Column_bars_are_edited_and_checked()
     {
         var c30 = Concrete.FromFck(30).ToCoreMaterial();

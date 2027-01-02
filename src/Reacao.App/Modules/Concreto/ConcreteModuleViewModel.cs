@@ -725,7 +725,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         double? Mm(string s) => double.TryParse(s.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0 ? v / 1000 : null;
         int? N(string s, int min) => int.TryParse(s.Trim(), out var v) && v >= min ? v : null;
         var error = _l[item.IsColumn ? "concreteModule.error.columnBars" : "concreteModule.error.bars.edit"];
-        if (N(BottomCount, item.IsColumn ? 4 : 2) is not { } nb || (item.IsColumn && nb % 2 != 0 && ColumnSection is not { Circle: true }) || Mm(BottomDiameter) is not { } db
+        if (N(BottomCount, item.IsColumn ? 4 : 2) is not { } nb || (item.IsColumn && nb % 2 != 0 && ColumnSection is not { Circle: true } && !ConcreteMemberDesigner.IsComposite(Model().GetMember(item.Id))) || Mm(BottomDiameter) is not { } db
             || Mm(StirrupDiameter) is not { } dt || Mm(StirrupSpacing) is not { } st)
         {
             ElementMessage = error;
@@ -759,7 +759,7 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
 
         _run(ReinforcementEdits.Set(typed ? value : FollowBars(value, item.IsColumn)));
         Recalculate(useEdited: true);
-        if (ElementMessage.Length == 0)
+        if (ElementMessage.Length == 0 || ElementMessage == _l["concreteModule.composite"])
             ElementMessage = _l["concreteModule.bars.saved"];
     }
 
@@ -778,6 +778,8 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
         HashSet<string> Failing(MemberReinforcement r)
         {
             model.Reinforcements = [.. others, r];
+            if (ConcreteMemberDesigner.IsComposite(model.GetMember(r.Member)))
+                return [.. new ConcreteMemberDesigner().Check(model, forces, [r.Member]).SelectMany(x => x.Checks).Where(c => c.Utilization > 1).Select(c => c.Id)];
             var stirrups = r.Stirrups is { } s ? new AdoptedStirrups(s.Diameter, s.Spacing, s.Legs) : null;
             var checks = column ? ConcreteMemberDesigner.DetailColumn(model, r.Member, forces, Adopted(r.Longitudinal), stirrups)?.Checks
                 : ConcreteMemberDesigner.DetailBeam(model, r.Member, forces, Adopted(r.Bottom), Adopted(r.Top), stirrups)?.Result.Checks;
@@ -910,18 +912,27 @@ public sealed partial class ConcreteModuleViewModel : ObservableObject
             saved?.Stirrups is { } st ? new AdoptedStirrups(st.Diameter, st.Spacing, st.Legs) : null);
         if (detail is null)
         {
-            if (!ConcreteMemberDesigner.IsComposite(model.GetMember(id)) || ConcreteMemberDesigner.ColumnRebars(model, id, forces) is not { } core)
+            var result = new ConcreteMemberDesigner().Check(model, forces, [id]).FirstOrDefault();
+            if (!ConcreteMemberDesigner.IsComposite(model.GetMember(id)) || result is null || ConcreteMemberDesigner.CompositeBars(model, id, forces) is not { } core)
             {
-                ElementMessage = WhyNotChecked(new ConcreteMemberDesigner().Check(model, forces, [id]).FirstOrDefault());
+                ElementMessage = WhyNotChecked(result);
                 return;
             }
 
-            // Pilar em L, T ou U: sem editor de barras; ficam o consumo e o caminho para a verificação.
-            var coreMarks = ConcreteMemberDesigner.ScheduleOf(core);
+            // Pilar em L, T ou U: as barras que a conta usa, editáveis, e o aproveitamento de cada verificação.
+            string P(double v, string f = "0.##") => double.IsFinite(v) ? v.ToString(f, _l.Culture) : "—";
+            (BottomCount, BottomDiameter) = (core.Bars.Count.ToString(CultureInfo.InvariantCulture), P(core.Bars.Diameter * 1000, "0.#"));
+            TopCount = TopDiameter = "";
+            (StirrupDiameter, StirrupSpacing) = (P(core.Stirrups.Diameter * 1000, "0.#"), P(core.Stirrups.Spacing * 100, "0.#"));
+            _shownStirrups = (StirrupDiameter, StirrupSpacing);
+            foreach (var c in result.Checks)
+                Checks.Add(new DetailingRow(c.Title, c.Reference.Item ?? "", "100 %", $"{P(c.Utilization * 100, "0")} %", c.Utilization <= 1));
+            var coreMarks = ConcreteMemberDesigner.ColumnRebars(model, id, forces) is { } drawn ? ConcreteMemberDesigner.ScheduleOf(drawn) : [];
             foreach (var s in BarSchedule.Summary(coreMarks))
                 Summary.Add(SummaryRow.Of(s, _l.Culture));
             TotalText = _l.Format("concreteModule.total", coreMarks.Sum(m => m.Mass).ToString("0.0", _l.Culture));
-            ElementMessage = _l["concreteModule.composite"];
+            ElementMessage = result.Checks.Any(c => c.Utilization > 1) ? _l["concreteModule.fails"]
+                : result.Notes.FirstOrDefault(n => n.Id.StartsWith("BARRAS_GRAVADAS", StringComparison.Ordinal))?.Message ?? _l["concreteModule.composite"];
             return;
         }
 
