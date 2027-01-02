@@ -29,6 +29,15 @@ public static class FoundationChecks
             .ToList();
     }
 
+    /// <summary>Uma fundação só, com as reações do cálculo: a mesma conta de <see cref="Run"/>, para a prumada do pilar.</summary>
+    public static MemberCheckResult One(StructuralModel model, ResultSet set, Foundation f)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(f);
+        return Check(model, f, Loads(model, f, set, new ResultDesignForces(set)));
+    }
+
     /// <summary>
     /// Uma fundação de <paramref name="model"/> com os esforços dados (já nos eixos a e b): a mesma conta de
     /// <see cref="Run"/>, para a janela de Fundações e o memorial não divergirem.

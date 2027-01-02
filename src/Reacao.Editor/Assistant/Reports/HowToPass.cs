@@ -35,11 +35,10 @@ public static partial class AssistantReports
         if (row.Situacao == AtendeComPendencia)
             return new HowToPassReport(source, row, [], $"A barra {barra} atende no que foi verificado, com pendência: trocar a seção não tira a pendência. Leia as notas ao usuário; elas dizem o que falta conferir ou gravar.");
         var member = document.Members[barra];
-        if (ConcreteMemberDesigner.IsConcrete(member.Material)
-            && System.Text.RegularExpressions.Regex.Match(member.Section.Name, @"^Ret (\d+)x(\d+)$") is { Success: true } ret)
-            return ConcreteToPass(document, source, row, barra, int.Parse(ret.Groups[1].Value), int.Parse(ret.Groups[2].Value), opcoes);
+        if (ConcreteMemberDesigner.IsConcrete(member.Material) && RectangleCm(member.Section) is var (rb, rh))
+            return ConcreteToPass(document, source, row, barra, rb, rh, opcoes);
         if (ConcreteMemberDesigner.IsConcrete(member.Material) || member.Material.Kind == Core.Model.MaterialKind.Timber)
-            return new HowToPassReport(source, row, [], "Opções recalculadas só para barras de aço com família no catálogo e de concreto retangulares (Ret b x h). Nas outras, mude a seção ou a armadura (proposta armadura) e confira de novo com reacao_verificacoes.");
+            return new HowToPassReport(source, row, [], "Opções recalculadas só para barras de aço com família no catálogo e de concreto retangulares. Nas outras, mude a seção ou a armadura (proposta armadura) e confira de novo com reacao_verificacoes.");
         if (member.Section.Profile is { Arrangement: not null })
             return new HowToPassReport(source, row, [], "Seção composta: troque o perfil da disposição pela tela (Troca de perfil) ou proponha outra composta.");
         if (ProfileFamilies.Of(member.Section) is not { } family)
@@ -106,6 +105,23 @@ public static partial class AssistantReports
             .Concat(IsColumn(member) ? Enumerable.Range(1, 8).Select(k => (b: b + 5 * k, h)) : [])
             .OrderBy(x => x.b * x.h).ThenBy(x => x.b);
 
+    /// <summary>
+    /// Lados, em cm, de uma seção retangular: "Ret b x h" ou, na seção só por propriedades (a que vem do Eberick, como
+    /// "V 15x50" ou "P X 25x50"), pelo retângulo envolvente, quando a área é a dele e os lados são centímetros inteiros.
+    /// </summary>
+    private static (int B, int H)? RectangleCm(Core.Model.Section section)
+    {
+        if (System.Text.RegularExpressions.Regex.Match(section.Name, @"^Ret (\d+)x(\d+)$") is { Success: true } ret)
+            return (int.Parse(ret.Groups[1].Value), int.Parse(ret.Groups[2].Value));
+        if (section.Profile is not null || section.Bounds is not { } box)
+            return null;
+        var (b, h) = ((box.YMax - box.YMin) * 100, (box.ZMax - box.ZMin) * 100);
+        return Math.Abs(b - Math.Round(b)) < 1e-6 && Math.Abs(h - Math.Round(h)) < 1e-6 && b > 0 && h > 0
+            && Math.Abs(section.Area - b * h / 1e4) < 1e-3 * section.Area
+            ? ((int)Math.Round(b), (int)Math.Round(h))
+            : null;
+    }
+
     private static HowToPassReport ConcreteToPass(ModelDocument document, string source, MemberCheckInfo row, int barra, int b, int h, int opcoes)
     {
         var member = document.Members[barra];
@@ -116,6 +132,8 @@ public static partial class AssistantReports
         var forces = new ResultDesignForces(Analyze(document));
         var options = new List<PassOption>();
         var tried = 0;
+        var sameFailure = 0;
+        string? stuck = null;
         var column = IsColumn(member);
         foreach (var (width, depth) in ConcreteSizes(member, b, h))
         {
@@ -126,24 +144,40 @@ public static partial class AssistantReports
                 continue;
             var doc = PropertyEdits.SetMembers([barra], new MemberChanges { Section = profile.ToCoreSection() }).Apply(document);
             // triagem com os esforços de agora, como no aço: só o que passa vai ao cálculo refeito
-            if (Design(ModelBridge.ToModel(doc), forces, [barra]).Results.Single().Status != CheckStatus.Ok)
+            // (só a barra, sem o espaçamento que redetalha o modelo inteiro: 15 s por seção no Superleste)
+            if (new ConcreteMemberDesigner().Check(ModelBridge.ToModel(doc), forces, [barra]).Single().Status == CheckStatus.Fails)
                 continue;
             tried++;
             var r = Design(ModelBridge.ToModel(doc), new ResultDesignForces(AnalysisRunner.Run(doc, version: 0, Cancel.Value)), [barra]).Results.Single();
             if (r.Status != CheckStatus.Ok)
+            {
+                // A mesma verificação reprovando em seções cada vez maiores: trocar a seção não é o caminho, e cada tentativa
+                // é um cálculo inteiro (40 s no Superleste, viga reprovada pela ancoragem no apoio).
+                if (r.Governing?.Title is { } t && t == row.Governa?.Titulo && ++sameFailure >= 3)
+                {
+                    stuck = t;
+                    break;
+                }
+
                 continue;
+            }
+
             var kg = Kg(profile.ToCoreSection().Area);
             options.Add(new PassOption(name, R(kg, 1), R((kg - current) * length, 1), r.Checks.Count == 0 ? null : R(r.Utilization), Situation(r), r.Governing?.Title,
                 $$"""{"tipo":"trocar_secao","barras":[{{barra}}],"secao":"{{name}}"}"""));
         }
 
-        var note = options.Count == 0
+        var note = options.Count == 0 && stuck is not null
+            ? $"Com {sameFailure} seções maiores a mesma verificação continua reprovando ({stuck}, {row.Governa!.Item}): trocar a seção não resolve. Diga isso ao usuário e mostre a verificação que governa; a saída é do detalhamento ou da estrutura, e quem decide é ele."
+            : options.Count == 0
             ? column
                 ? $"Nenhum pilar até {b + 40} x {h} ou {b} x {h + 40} cm atende: pergunte ao usuário por outra seção, armadura ou mudança na estrutura."
                 : $"Nenhuma altura até {h + 40} cm com largura {b} cm atende: pergunte ao usuário por outra largura, armadura ou mudança na estrutura."
             : column
                 ? "Concreto, pilar: cresce um lado por vez, do menor acréscimo de área; confira com o usuário qual lado a arquitetura deixa crescer. A armadura é a automática da verificação."
                 : "Concreto: a largura fica a de agora; só a altura sobe. A armadura é a automática da verificação.";
+        if (options.Count > 0 && !member.Section.Name.StartsWith("Ret ", StringComparison.Ordinal))
+            note += $" A seção {member.Section.Name} é lida como Ret {b}x{h} pelas medidas; as opções vêm com o nome Ret.";
         return new HowToPassReport(source, row, options, note) { MassaAtualPorMetro = R(current, 1), Comprimento = R(length) };
     }
 }
