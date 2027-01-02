@@ -555,6 +555,22 @@ public class ConcreteMemberDesignerTests
         Assert.DoesNotContain(r.Notes, n => n.Id == "TORCAO");
     }
 
+    [Fact]
+    public void Viga_reprovada_pela_torcao_aponta_a_opcao_dos_15_por_cento()
+    {
+        // Viga 20 × 50, C30, TSd = 40 kN·m: bem acima de TRd2 (17.7.2.2), e a opção 14.6.6.2 desligada.
+        var forces = new Forces([new(0, 0, 0, 80, 40, 0, 0), new(2.5, 0, 0, 0, 40, 50, 0), new(5, 0, 0, -80, 40, 0, 0)]);
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, forces));
+        Assert.True(r.Checks.Single(k => k.Id == "TORCAO").Utilization > 1);
+        Assert.Contains(r.Notes, n => n.Id == "TORCAO_COMPATIBILIDADE" && n.Message.Contains("14.6.6.2") && n.Message.Contains("Configurações do concreto"));
+        // Com a rigidez já em 15 %, o aviso some (a torção que sobra é de equilíbrio ou precisa de seção maior).
+        var beam = model.Members.Single();
+        model.RemoveMember(beam.Id);
+        model.AddMember(new Member(beam.Id, beam.Start, beam.End, beam.Section, beam.Material) { Design = beam.Design, Modifiers = new StiffnessModifiers(Torsion: 0.15) });
+        Assert.DoesNotContain(Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Notes, n => n.Id == "TORCAO_COMPATIBILIDADE");
+    }
+
     [Theory]
     [InlineData(MemberRole.Beam, 1.0, true)]
     [InlineData(MemberRole.Beam, 1.01, false)]
