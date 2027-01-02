@@ -34,6 +34,9 @@ public sealed record SlabFireCheckRow(string Slab, string Table, string Height, 
 /// <summary>Vibração de uma laje (NBR 6118, 23.3): frequências em Hz, já formatadas.</summary>
 public sealed record SlabFloorCheckRow(string Slab, string Frequency, string Limit, string Status);
 
+/// <summary>Linha do radier: tensão no solo, área comprimida e recalque, já formatados.</summary>
+public sealed record RaftSoilCheckRow(string Slab, string Combination, string Pressure, string Contact, string Settlement, string Status);
+
 /// <summary>Laje protendida: tensões da pior seção de uma situação (MPa), já formatadas.</summary>
 public sealed record PrestressCheckRow(string Slab, string Situation, string Combination, string Stresses, string Limits, string Utilization, string Status);
 
@@ -94,6 +97,27 @@ public sealed partial class MemberChecksViewModel
                 r.Limit.ToString("0.0", _l.Culture), r.Error ?? _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
         OnPropertyChanged(nameof(HasFloor));
     }
+
+    /// <summary>Tensão no solo dos radiers (SlabChecks.RaftSoil); a grade só aparece quando há laje com solo.</summary>
+    public ObservableCollection<RaftSoilCheckRow> RaftRows { get; } = [];
+
+    public bool HasRafts => RaftRows.Count > 0;
+
+    private void FillRafts(IReadOnlyList<RaftSoilRow> rows)
+    {
+        RaftRows.Clear();
+        var c = _l.Culture;
+        foreach (var r in rows)
+            RaftRows.Add(new(string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, r.Combination,
+                $"{r.Pressure.ToString("0.0", c)} / {(r.Limit > 0 ? r.Limit.ToString("0.0", c) : "—")}", $"{(r.Contact * 100).ToString("0", c)} %",
+                (r.Settlement * 1000).ToString("0.0", c), r.Error ?? _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
+        OnPropertyChanged(nameof(HasRafts));
+    }
+
+    private IEnumerable<ElementStatusRow> RaftStatus(IReadOnlyList<RaftSoilRow> rows) => rows.Where(r => !r.Ok).Select(r => new ElementStatusRow(
+        string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, _l["concrete.status.kind." + (r.Error is null ? "Fails" : "Error")], "RADIER_SOLO",
+        r.Error ?? (r.PressureOk ? _l.Format("raftSoil.contactFails", (r.Contact * 100).ToString("0", _l.Culture), r.ContactCombination)
+            : _l.Format("raftSoil.pressureFails", r.Pressure.ToString("0.0", _l.Culture), r.Limit.ToString("0.0", _l.Culture), r.Combination)), null));
 
     /// <summary>Linhas do Status para as lajes que não atendem ou não foram verificadas à vibração.</summary>
     private IEnumerable<ElementStatusRow> FloorStatus(IReadOnlyList<SlabFrequencyRow> rows) => rows.Where(r => !r.Ok).Select(r => new ElementStatusRow(
