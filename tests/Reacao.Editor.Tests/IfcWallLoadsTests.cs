@@ -86,6 +86,35 @@ public sealed class IfcWallLoadsTests
         Assert.Equal(-q * 4, built.Model.LoadCases.Single(c => c.Name == "Paredes").ShellPointLoads.Sum(l => l.Force.Z), 6);
     }
 
+    /// <summary>
+    /// A parede do IFC leva o item da tabela (ADR 0297), para a conferência das cargas não a mostrar como digitada: o fator é a
+    /// altura efetiva (4,48 / 1,6 = 2,8 m). Bloco fora da tabela (25 cm, na proporção) e concreto ficam sem item.
+    /// </summary>
+    [Fact]
+    public void Wall_carries_the_table_item_for_the_load_audit()
+    {
+        var d = Apply(Floor(), IfcWallLoads.Build(Floor(), Plan(Wall(1, 0, 5, 0), Wall(2, 0, 2, 4)), Choice()).Operations);
+        var loads = d.LoadCases.Single(c => c.Name == "Paredes").Loads;
+        var sources = loads.Select(l => l switch
+        {
+            MemberUniformLoad u => u.Source,
+            MemberDistributedLoad p => p.Source,
+            PlateLineLoad s => s.Source,
+            _ => null,
+        }).ToList();
+        Assert.All(sources, x =>
+        {
+            Assert.NotNull(x);
+            Assert.StartsWith("nbr6120:componente:", x!.Item);
+            Assert.Equal(1.6, x.Weight, 9);
+            Assert.Equal(2.8, x.Factor, 9);
+        });
+        Assert.DoesNotContain(LoadAudit.Of(d, [.. d.LoadCases.Select(c => c.Key)], false), r => r.Untagged || r.Changed);
+        Assert.Null(Ceramic.Item(0.25, 2));
+        Assert.Null(IfcWallLoads.Materials.Single(m => m.Id == "Concreto armado").Item(0.2, 2));
+        Assert.NotNull(IfcWallLoads.Materials.Single(m => m.Id == "Drywall").Item(0.1, 2));
+    }
+
     /// <summary>Pilar de 20 × 20 que a arquitetura desenhou como parede não vira carga, e o aviso diz.</summary>
     [Fact]
     public void Pillar_drawn_as_a_wall_carries_no_load()
