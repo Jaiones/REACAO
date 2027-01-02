@@ -1,0 +1,1 @@
+- [x] Alma do apoio puxada ou empurrada pela chapa de cisalhamento ou pela cartela: a compressão do próprio pilar passa a reduzir a resistência.

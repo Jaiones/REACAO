@@ -867,12 +867,11 @@ public static class ConnectionChecks
     /// Alma do apoio empurrada ou puxada fora do plano pela chapa soldada no meio dela: linhas de escoamento da alma presa nas
     /// mesas, a expressão da chapa longitudinal em parede de tubo retangular (AISC 360-16, Tabela K1.2; a mesma ideia de
     /// Tamboli, 3. ed., cap. 2, Fig. 2.52). A força é a soma, em cada combinação, do que todas as barras do nó dão na normal da alma:
-    /// a viga do outro lado e a diagonal que devolvem a força aliviam.
+    /// a viga do outro lado e a diagonal que devolvem a força aliviam. A compressão do próprio apoio na mesma combinação reduz a
+    /// resistência por Q_f = √(1 − U²) da mesma tabela, com U na borda da alma (normal e momento do eixo forte).
+    /// Aqui Q_f multiplica a soma toda, a favor da segurança: na conta das linhas de escoamento, ele só reduz a parcela das linhas transversais.
     /// </summary>
-    /// <remarks>
-    /// shortcut: sem reduzir pela tensão do próprio apoio e sem contar enrijecedor perto da chapa; com um dos dois no
-    /// modelo, vale a análise da ligação por elementos finitos.
-    /// </remarks>
+    /// <remarks>shortcut: sem contar enrijecedor perto da chapa; com ele no modelo, vale a análise da ligação por elementos finitos.</remarks>
     internal static CalcStep? WebPull(StructuralModel model, IDesignForces forces, ShearPlateConnection c, double scale)
     {
         // Parede do tubo: a mesma conta da cartela soldada nele, só com a normal da viga, e o limite de esbeltez da parede.
@@ -905,32 +904,41 @@ public static class ConnectionChecks
         Vector3 Away(Member m) => (near.Contains(m.Start.Id) ? m.EndPoint - m.StartPoint : m.StartPoint - m.EndPoint).Normalized();
         var others = model.Members.Where(m => near.Contains(m.Start.Id) != near.Contains(m.End.Id) && Math.Abs(Vector3.Dot(Away(m), along)) < 0.99)
             .Select(m => (Member: m, Lever: Vector3.Dot(Away(m), normal))).Where(t => Math.Abs(t.Lever) > 1e-3).ToList();
+        var (steel, h) = (ConnectionMaterials.Steel(support.Material), d - 2 * tf);
+        var lying = support.Section.AxisOnLocalY == SectionAxis.Y;
+        double Compression(SectionForces f) => -f.N / support.Section.Area + Math.Abs(lying ? f.Mz : f.My) * h / 2 / Math.Max(support.Section.InertiaY, support.Section.InertiaZ);
+        // Tensão dos dois lados do nó; apoio que passa sem terminar ali entra com a maior do comprimento.
+        var column = model.Members.Where(m => m == support || (near.Contains(m.Start.Id) != near.Contains(m.End.Id) && Math.Abs(Vector3.Dot(Away(m), along)) >= 0.99)).ToList();
+        double U(string combination) => Math.Clamp(column.SelectMany(m => forces.Stations(m.Id, combination) is not { Count: > 0 } f ? []
+                : near.Contains(m.Start.Id) ? [f[0]] : near.Contains(m.End.Id) ? [f[^1]] : f)
+            .Select(Compression).DefaultIfEmpty(0).Max() / steel.Fy, 0, 1);
         var worst = forces.Combinations.Where(x => x.Ultimate)
-            .Select(x => (x.Name, Force: Math.Abs(others.Sum(t => forces.Stations(t.Member.Id, x.Name) is { Count: > 0 } f ? (near.Contains(t.Member.Start.Id) ? f[0] : f[^1]).N * t.Lever : 0))))
-            .DefaultIfEmpty().MaxBy(x => x.Force);
-        var force = worst.Force * scale;
+            .Select(x => (x.Name, Force: scale * Math.Abs(others.Sum(t => forces.Stations(t.Member.Id, x.Name) is { Count: > 0 } f ? (near.Contains(t.Member.Start.Id) ? f[0] : f[^1]).N * t.Lever : 0)), U: U(x.Name)))
+            .Where(x => x.Force > 0.5).Select(x => (x.Name, x.Force, x.U, Qf: Math.Max(Math.Sqrt(1 - x.U * x.U), 1e-3)))
+            .DefaultIfEmpty().MaxBy(x => x.Force / x.Qf);
+        var force = worst.Force;
         if (force <= 0.5)
         {
             return null;
         }
 
-        var (steel, h) = (ConnectionMaterials.Steel(support.Material), d - 2 * tf);
         var beta = tp / h;
-        var rd = steel.Fy * tw * tw / (1 - beta) * (2 * hp / h + 4 * Math.Sqrt(1 - beta)) / Nbr8800.GammaA1;
+        var rd = steel.Fy * tw * tw / (1 - beta) * (2 * hp / h + 4 * Math.Sqrt(1 - beta)) * worst.Qf / Nbr8800.GammaA1;
         return new CalcStep
         {
             Id = "ligacao.chapa-cisalhamento.alma-do-apoio",
             Title = "Escoamento da alma do apoio pela força normal das barras",
-            Formula = "N ≤ f_y·t_w²/(1 − t_p/h)·(2·h_p/h + 4·√(1 − t_p/h))/γ_a1",
+            Formula = "N ≤ f_y·t_w²/(1 − t_p/h)·(2·h_p/h + 4·√(1 − t_p/h))·√(1 − U²)/γ_a1",
             Symbols =
             [
                 new TrailSymbol("N", force, "kN", $"força fora do plano da alma, {worst.Name}"), new TrailSymbol("t_w", tw, "m", "alma do apoio"), new TrailSymbol("h", h, "m", "alma entre as mesas"),
                 new TrailSymbol("h_p", hp, "m", "altura da chapa"), new TrailSymbol("t_p", tp, "m", "espessura da chapa"),
+                new TrailSymbol("U", worst.U, "", "compressão do apoio na borda da alma sobre f_y"),
             ],
             Value = rd,
             Unit = "kN",
             Books = [new BookReference("tamboli-2017", "cap. 2, Fig. 2.52, com a Tabela K1.2 do AISC 360-16")],
-            Comment = "Soma das barras do nó na direção normal à alma. Se não atende, ligue a chapa a enrijecedores soldados nas mesas ou engrosse a alma.",
+            Comment = "Soma das barras do nó na direção normal à alma. A compressão do apoio reduz a resistência. Se não atende, ligue a chapa a enrijecedores soldados nas mesas ou engrosse a alma.",
             Verdict = new TrailVerdict(force <= rd, force / rd),
         };
     }

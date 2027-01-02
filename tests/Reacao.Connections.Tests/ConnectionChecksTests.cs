@@ -49,12 +49,17 @@ public class ConnectionChecksTests
         }
     }
 
-    private sealed class Normal(double beam, double other) : IDesignForces
+    private sealed class Normal(double beam, double other, double column = 0, double moment = 0) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU", true) };
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
         {
+            if (memberId == 1)
+            {
+                return [new(0, column, 0, 0, 0, 0, 0), new(3, column, 0, 0, 0, moment, 0)];
+            }
+
             var n = memberId switch { 2 => beam, 3 => other, _ => 0 };
             return [new(0, n, 0, 50, 0, 0, 0), new(6, n, 0, 50, 0, 0, 0)];
         }
@@ -64,12 +69,19 @@ public class ConnectionChecksTests
     /// Viga na alma do pilar CS 300 × 62 (t_w = 8 mm, h = 281 mm) com chapa de 9,5 × 200 mm: linhas de escoamento da alma
     /// (AISC 360-16, Tabela K1.2, chapa longitudinal). À mão: 250·8²/0,966·(2·200/281 + 4·√0,966)/1,1 = 80,6 kN.
     /// </summary>
+    /// <remarks>
+    /// Com o pilar comprimido, a mesma tabela reduz por Q_f = √(1 − U²): N = −993,75 kN em A = 79,5 cm² são 125 MPa, U = 0,5 e
+    /// Q_f = 0,866. Tração não reduz.
+    /// </remarks>
     [Theory]
     [InlineData(60, 0, 60)]
     [InlineData(-100, 0, 100)]
     [InlineData(100, 90, 10)] // a viga do outro lado puxa de volta
     [InlineData(100, -30, 130)]
-    public void Forca_normal_da_viga_na_alma_do_pilar(double beam, double other, double net)
+    [InlineData(60, 0, 60, -0.5, 0, 0.866)]
+    [InlineData(60, 0, 60, 0.5, 0, 1)]
+    [InlineData(60, 0, 60, 0, 0.6, 0.8)] // momento do eixo forte com 0,6·f_y na borda da alma
+    public void Forca_normal_da_viga_na_alma_do_pilar(double beam, double other, double net, double axial = 0, double bending = 0, double qf = 1)
     {
         var (source, _) = Model();
         var (column, girder) = (source.GetMember(1), source.GetMember(2));
@@ -79,16 +91,17 @@ public class ConnectionChecksTests
         model.AddMember(new Member(2, top, a, girder.Section, girder.Material));
         model.AddMember(new Member(3, top, b, girder.Section, girder.Material));
         Assert.Equal(SupportFace.ColumnWeb, ConnectionGenerator.FaceAt(post, model.GetMember(2), 1));
+        var (n, m) = (axial * 250e3 * post.Section.Area, bending * 250e3 * Math.Max(post.Section.InertiaY, post.Section.InertiaZ) / (0.281 / 2));
         SteelConnection Plate(SupportFace face) => new ShearPlateConnection(7, 1, 1, 2, face, new ConnectionPlate(0.0095, 0.090, 0.200, "MR250"),
             new BoltGroup(0.016, "ASTM F3125 A325", 3, 1, 0.060, 0, 0.040, 0.035), new FilletWeld(0.007, 0.200, 485e3));
         CalcStep? Web(SupportFace face)
         {
             model.Connections = [Plate(face)];
-            return Assert.Single(ConnectionChecks.Run(model, new Normal(beam, other))).Trail!.Find("ligacao.chapa-cisalhamento.alma-do-apoio");
+            return Assert.Single(ConnectionChecks.Run(model, new Normal(beam, other, n, m))).Trail!.Find("ligacao.chapa-cisalhamento.alma-do-apoio");
         }
 
         var step = Web(SupportFace.ColumnWeb)!;
-        Assert.Equal(80.6, step.Value, 0.2);
+        Assert.Equal(80.6 * qf, step.Value, 0.2);
         Assert.Equal(net / step.Value, step.Verdict!.Utilization, 1e-6);
         Assert.Null(Web(SupportFace.ColumnFlange));
     }

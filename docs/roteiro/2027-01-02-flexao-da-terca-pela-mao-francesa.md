@@ -1,0 +1,1 @@
+- [x] Mão-francesa: a flexão que a cantoneira dá à terça entra na verificação da ligação, com os critérios da própria terça.

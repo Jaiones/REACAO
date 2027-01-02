@@ -214,6 +214,82 @@ public static class FlyBraceDesign
         return (p.Material.ElasticModulus * Math.Max(p.Section.InertiaY, p.Section.InertiaZ), span);
     }).ToList();
 
+    /// <summary>
+    /// Flexão da terça pela componente vertical da cantoneira, igual a F_br a 45°: carga concentrada a <paramref name="reach"/> do apoio,
+    /// com a outra ponta rotulada, M = P·a·(L_t − a)/L_t, para cima e para baixo, com os critérios da própria terça. Com cantoneira
+    /// dos dois lados, a força se divide pela rigidez de cada um, como em <see cref="Check(FlyBraceLayout, double, double, double, double, double, double, ConnectionSteel, int, double?, double, double?, IReadOnlyList{ValueTuple{double, double}}?)"/>.
+    /// Não se soma às outras ações da terça (NBR 8800:2024, 4.12.1.1).
+    /// </summary>
+    internal static IEnumerable<CalcStep> PurlinBending(StructuralModel model, IReadOnlyList<Member> purlins, int node, double force, double reach)
+    {
+        var spans = Purlins(model, purlins, node);
+        double K((double Ei, double Span) p) => p.Span > reach ? p.Ei * p.Span / Math.Pow(p.Span - reach, 2) : 0;
+        var total = spans.Sum(K);
+        foreach (var (purlin, side) in purlins.Zip(spans))
+        {
+            var load = total > 0 ? force * K(side) / total : 0;
+            if (load <= MinimumForce.Noise)
+            {
+                continue;
+            }
+
+            var peak = load * reach * (side.Span - reach) / side.Span;
+            MemberCheck? worst;
+            try
+            {
+                worst = new SteelMemberDesigner().Check(model, new PointLoad(purlin, purlin.Start.Id == node, load, peak, reach, side.Span), [purlin.Id]).Single().Checks
+                    .Where(c => c.Id.Contains("flexao", StringComparison.Ordinal) || c.Id.Contains("interacao", StringComparison.Ordinal)).MaxBy(c => c.Utilization);
+            }
+            catch (NotSupportedException)
+            {
+                continue;
+            }
+
+            if (worst is null)
+            {
+                continue;
+            }
+
+            var step = new CalcStep
+            {
+                Id = $"{Prefix}.terca-{purlin.Id}",
+                Title = $"Flexão da terça {purlin.Id} pela cantoneira",
+                Formula = "M = P·a·(L_t − a)/L_t",
+                Symbols = [new("P", load, "kN", "parcela vertical da cantoneira deste lado"), new("a", reach, "m", "do apoio à cantoneira"), new("L_t", side.Span, "m", "vão da terça")],
+                Value = peak,
+                Unit = "kN·m",
+                Norm = Nbr8800.Ref("4.12.1.1"),
+                Comment = "Não se soma às outras ações da terça. Se não atende, use uma terça mais pesada neste trecho.",
+                Verdict = new TrailVerdict(worst.Utilization <= 1, worst.Utilization),
+            };
+            step.Add(worst.Trail);
+            yield return step;
+        }
+    }
+
+    /// <summary>Carga concentrada na terça perto do nó, nos dois sentidos.</summary>
+    private sealed class PointLoad(Member purlin, bool fromStart, double load, double peak, double reach, double span) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("cantoneira empurrando a terça", true), new("cantoneira puxando a terça", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>
+            memberId != purlin.Id ? [] : new[] { 0, Math.Min(reach, purlin.Length), purlin.Length }.Select(x => fromStart ? x : purlin.Length - x).Distinct().Order()
+                .Select(x => ForcesAt(memberId, combination, x)!).ToList();
+
+        public SectionForces? ForcesAt(int memberId, string combination, double x)
+        {
+            if (memberId != purlin.Id)
+            {
+                return null;
+            }
+
+            var (sign, at) = (combination == Combinations[0].Name ? -1 : 1, fromStart ? x : purlin.Length - x);
+            var (v, m) = at <= reach ? (load * (span - reach) / span, peak * at / reach) : (-load * reach / span, peak * (span - at) / (span - reach));
+            (v, m) = (sign * v * (fromStart ? 1 : -1), sign * m);
+            return purlin.Section.AxisOnLocalY == SectionAxis.Y ? new(x, 0, v, 0, 0, 0, m) : new(x, 0, 0, v, 0, m, 0);
+        }
+    }
+
     internal static CatalogProfile Profile(string designation) =>
         ProfileCatalogs.FindAll(designation).FirstOrDefault() ?? throw new ArgumentException($"Cantoneira {designation} fora do catálogo.");
 }
