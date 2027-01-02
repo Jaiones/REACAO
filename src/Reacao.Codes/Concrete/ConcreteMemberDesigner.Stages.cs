@@ -276,7 +276,7 @@ public sealed partial class ConcreteMemberDesigner
 
                 notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "MONTAGEM_SEM_ESCORA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
                     $"Viga sem escora: na montagem entrou a carga {(span.Weights.Count > 1 ? "dos casos" : "do caso")} {string.Join(", ", span.Weights.Select(w => $"\"{w.Case.Name}\""))}, com a laje que já descarrega nela; o peso de laje lançado à mão em outro caso não entra.")
-                    + " O tombamento e a flambagem lateral da peça solta não são verificados.", Precast with { Item = "6.3.1" }));
+                    + " O tombamento da peça solta no apoio não é verificado.", Precast with { Item = "6.3.1" }));
                 if (part.ConstructionLoad is null)
                     notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "MONTAGEM_SEM_SOBRECARGA",
                         "A sobrecarga de obra da viga sem escora não foi informada e não entrou na montagem (usual: 1,5 kN/m² na faixa de laje da viga).", Precast with { Item = "6.3.2" }));
@@ -298,6 +298,24 @@ public sealed partial class ConcreteMemberDesigner
         }
 
         return (checks, notes);
+    }
+
+    /// <summary>
+    /// Estabilidade lateral da viga pré-moldada ainda solta, no saque, no transporte e na montagem, pelo critério geométrico da
+    /// NBR 9062:2017, 6.1.6: L/bf ≤ 50 e L·h/bf² ≤ 500, com a peça sem a capa e a laje que a trava só depois. L é o vão
+    /// inteiro, porque a posição das alças não está no modelo (6.1.2).
+    /// </summary>
+    private static IEnumerable<CriteriaIssue> LoosePieceStability(StructuralModel model, Member m, ConcreteCriteria criteria, double b, double h, Flange? flange)
+    {
+        if (criteria.Precast is null && m.Material.Kind != MaterialKind.PrecastConcrete)
+            yield break;
+        var (height, width) = criteria.Precast is { } part && part.Height < h ? (part.Height, b) : (h, flange?.Width ?? b);
+        var length = SpanOf(model, m)?.Length ?? m.Length;
+        var (slender, deep) = (length / width, length * height / (width * width));
+        if (slender > 50 + 1e-9 || deep > 500 + 1e-9)
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "PECA_SOLTA_ESTABILIDADE", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+                $"Viga pré-moldada solta, antes da laje e da capa: L/bf = {slender:0} (até 50) e L·h/bf² = {deep:0} (até 500), com L = {length:0.##} m, bf = {width * 100:0.#} cm e h = {height * 100:0.#} cm. Aproxime as alças de içamento e os apoios de transporte, trave a peça ou aumente a largura."),
+                Precast with { Item = "6.1.6" });
     }
 
     /// <summary>
