@@ -1,3 +1,4 @@
+using Reacao.Codes.Wind;
 using Reacao.Core.Model;
 
 namespace Reacao.Codes.Concrete;
@@ -97,6 +98,40 @@ public static class LiveLoadArrangements
         }
 
         return [.. unloaded.Values.Select(u => new LiveLoadArrangement(u.Text, Filter(regions, u.Out)))];
+    }
+
+    /// <summary>
+    /// Lajes de concreto contínuas que passam do limite da dispensa e têm a sobrecarga em todos os vãos ao mesmo tempo. <c>Inside</c>:
+    /// os vãos são da mesma placa, que os arranjos não dividem; senão, faltam os casos que <see cref="Of"/> daria.
+    /// </summary>
+    public static IReadOnlyList<(Plate Plate, bool Inside)> SlabsAtOnce(StructuralModel model)
+    {
+        var cases = model.LoadCases.Where(c => CanArrange(model, c)).ToList();
+        if (cases.Count == 0 || model.Plates.Count == 0)
+            return [];
+        var beams = model.Members.Where(m => Math.Abs(m.EndPoint.Z - m.StartPoint.Z) < 0.5 * m.Length && m.Length > 0.05).ToList();
+        var columns = model.Members.Where(m => Math.Abs(m.EndPoint.Z - m.StartPoint.Z) > 0.8 * m.Length).Select(m => m.StartPoint.Z > m.EndPoint.Z ? m.StartPoint : m.EndPoint)
+            .Concat(model.Supports.Where(s => s.Fixes[2]).Select(s => At(s.Node))).Distinct().ToList();
+        var (regions, _) = Regions(model, beams, columns);
+        Load(model, cases, regions);
+        var links = Edges(model, regions, columns);
+        var ungrouped = cases.Any(c => model.GroupOf(c) is null) && Of(model).Count > 0;
+        var found = new List<(Plate, bool)>();
+        for (var i = 0; i < regions.Count; i++)
+        {
+            if (regions[i].Plate is not { } plate || !Exceeds(regions[i]) || !ConcreteMemberDesigner.IsConcrete(plate.Material)
+                || plate.System is { PinnedRibs: true } or { Type: SlabType.PrestressedJoist or SlabType.HollowCore or SlabType.SteelDeck })
+                continue;
+            // Apoio dentro da placa, a mais de 30 cm das bordas: viga pelo meio dela, pilar pelo topo. Mola (radier) não conta.
+            bool Within(Vector3 p) => plate.Outline.Any(v => Math.Abs(v.Z - p.Z) < 0.5) && WindIsopleths.Inside((p.X, p.Y), [.. plate.Outline.Select(v => (v.X, v.Y))])
+                && Sides(plate.Outline).All(s => Distance(new(p.X, p.Y, s.A.Z), s.A, (s.B - s.A).Normalized(), (s.B - s.A).Length, Minimum) is null);
+            if (beams.Any(m => Within((m.StartPoint + m.EndPoint) * 0.5)) || columns.Any(Within))
+                found.Add((plate, true));
+            else if (ungrouped && !plate.Hinged && links.Any(l => l.Prop >= Prop.Beam && (l.A == i || l.B == i) && regions[l.A == i ? l.B : l.A] is { Plate: not null, Loaded: true }))
+                found.Add((plate, false));
+        }
+
+        return found;
     }
 
     // A norma não dispensa a alternância com mais de 5 kN/m² ou mais da metade da carga total. O pano só reparte carga: a metade se

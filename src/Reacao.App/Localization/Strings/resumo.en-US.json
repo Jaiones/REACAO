@@ -17,5 +17,7 @@
   "summary.col.status": "Status",
   "summary.col.element": "Element",
   "summary.col.governing": "Governing check",
-  "summary.message": "{0} elements: {1} fail and {2} with open items or not checked; {3} open items outside the elements."
+  "summary.message": "{0} elements: {1} fail and {2} with open items or not checked; {3} open items outside the elements.",
+  "summary.message.rows": "{0} slab, foundation or stability row(s) in red or orange in the report are also in the list.",
+  "summary.col.why": "Reason and what to do"
 }

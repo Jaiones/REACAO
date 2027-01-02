@@ -60,6 +60,9 @@ public sealed partial class MemberChecksViewModel
 
     public bool HasDeck => DeckRows.Count > 0;
 
+    /// <summary>Steel deck na faixa do aço, abaixo da lista das barras (no concreto ele fica na aba Lajes).</summary>
+    public bool ShowSteelDeck => !IsConcrete && HasDeck;
+
     /// <summary>Flecha e fissuração das lajes maciças (SlabChecks.Serviceability).</summary>
     public ObservableCollection<SlabServiceCheckRow> ServiceRows { get; } = [];
 
@@ -244,7 +247,9 @@ public sealed partial class MemberChecksViewModel
     private (IReadOnlyList<SlabFlexureRow> Slabs, IReadOnlyList<RibbedSlabRow> Ribbed, IReadOnlyList<PunchingRow> Punching, IReadOnlyList<DeckSlabRow> Deck, IReadOnlyList<SlabServiceRow> Service, IReadOnlyList<PrestressedSlabRow> Prestress) CheckSlabs(
         ResultSet set, StructuralModel model) =>
         IsConcrete ? (SlabChecks.Flexure(model, set), SlabChecks.Ribbed(model, set), SlabChecks.PunchingChecks(model, set), SlabChecks.SteelDeck(model, set), SlabChecks.Serviceability(model, set),
-            SlabChecks.Prestressed(model, set)) : ([], [], [], [], [], []);
+            SlabChecks.Prestressed(model, set))
+        // Na faixa do aço entra só o steel deck (NBR 8800, Anexo N): no prédio de aço ele não aparecia em tela nenhuma de aço.
+        : ([], [], [], SlabChecks.SteelDeck(model, set), [], []);
 
     /// <summary>O que falta ou não atende nas lajes e na punção do último cálculo, para o Status dos elementos.</summary>
     private IReadOnlyList<ElementStatusRow> _slabStatus = [];
@@ -333,6 +338,7 @@ public sealed partial class MemberChecksViewModel
         }
 
         OnPropertyChanged(nameof(HasDeck));
+        OnPropertyChanged(nameof(ShowSteelDeck));
     }
 
     private void FillSlabs(IReadOnlyList<SlabFlexureRow> slabs, IReadOnlyList<RibbedSlabRow> ribbed, IReadOnlyList<PunchingRow> punching)
@@ -344,7 +350,9 @@ public sealed partial class MemberChecksViewModel
         string N(double v, string f = "0.##") => v.ToString(f, c);
         string Cm(double m2) => N(m2 * 1e4, "0.00");
         string Pair(double x, double y, Func<double, string> f) => $"{f(x)} / {f(y)}";
-        var names = slabs.ToDictionary(s => s.Plate, s => string.IsNullOrEmpty(s.Name) ? $"L{s.Plate}" : s.Name);
+        // Punção em laje nervurada (região maciça) também leva o nome da laje, como no memorial.
+        var names = slabs.Select(s => (s.Plate, s.Name)).Concat(ribbed.Select(r => (r.Plate, r.Name))).DistinctBy(x => x.Plate)
+            .ToDictionary(x => x.Plate, x => string.IsNullOrEmpty(x.Name) ? $"L{x.Plate}" : x.Name);
         foreach (var s in slabs)
         {
             SlabRows.Add(s.Ok

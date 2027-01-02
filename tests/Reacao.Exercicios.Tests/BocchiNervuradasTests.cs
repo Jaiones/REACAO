@@ -133,9 +133,18 @@ public sealed class BocchiNervuradasTests(ITestOutputHelper output)
         // q·ℓ0²/12 com q = 1,4·(0,07·25 + 1 + 2) e ℓ0 = 1,00 m: contra o texto (placa engastada nos quatro lados), a favor da segurança.
         Assert.Equal(1.4 * 4.75 / 12, flange.Md, 3);
         Assert.True(flange.Ok && flange.Md / 1.4 > 0.23 && flange.As >= 1.05e-4);
-        Assert.Contains(one.Pending, p => p.Code == "NERVURA_ESTRIBOS");
+        Assert.DoesNotContain(one.Pending, p => p.Code == "NERVURA_ESTRIBOS");
         var steel = SlabChecks.RibbedSteel(m, set).Values.Single();
-        var mesh = ConcreteMemberDesigner.RibbedRebars(m, 1, steel.AsPerRib, steel.AsTopPerRib, cross: steel.Cross)!.Bars.First(b => b.Mark == "N5");
+        var bars = ConcreteMemberDesigner.RibbedRebars(m, 1, steel.AsPerRib, steel.AsTopPerRib, cross: steel.Cross, stirrups: steel.Stirrups)!.Bars;
+        var mesh = bars.First(b => b.Mark == "N5");
+        // Um conjunto de estribos por nervura, nas duas direções, com a área pedida.
+        foreach (var mark in new[] { "N11", "N12" })
+        {
+            var hoops = bars.Where(b => b.Mark == mark).ToList();
+            Assert.Equal(6, hoops.Count);
+            Assert.All(hoops, b => Assert.True((b.Kind == RebarKind.Stirrup ? 2 : 1) * Math.PI * b.Diameter * b.Diameter / 4 / b.Spacing >= one.AswPerS - 1e-9));
+        }
+
         Assert.True(Math.PI * mesh.Diameter * mesh.Diameter / 4 / mesh.Spacing >= flange.As - 1e-9);
 
         var two = Assert.Single(Run(Model(Ribbed(0.54, 0.04, 0.20, 0.04, true), 6.48, [0, 6.48], 0, 6.48, 0.27)).Rows);
