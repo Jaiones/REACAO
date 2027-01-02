@@ -50,6 +50,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // de perfil, e refazia a divisão dos panos em cada um (minutos num prédio de 6 pavimentos).
         var loaded = Loaded.GetValue(forces.Analysis, _ => new(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null));
         var columns = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
+        var cranes = new Lazy<Dictionary<int, double>>(() => ColumnDrift.CraneLevels(model));
         var net = netSections is null ? null : new ContinuousEnds(model, netSections);
         // A contenção é da NBR 8800: a peça travada em perfil formado a frio fica fora.
         var bracing = new LateralBracing(model, forces, ultimate, section => FlangeOf(section), m => m.Material.Kind == MaterialKind.Steel && Profile(m.Section) is ({ } shape, { } family)
@@ -101,7 +102,7 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
             var mixedScale = ief?.Symbols?.FirstOrDefault(s => s.Name == "I_a") is { } ia && ief.Symbols.FirstOrDefault(s => s.Name == "I_ef,ℓ") is { Value: > 0 } il
                 ? (Factor: ia.Value / il.Value, Ia: ia.Value, Ief: il.Value) : ((double Factor, double Ia, double Ief)?)null;
             var deflection = Deflection(model, member, forces, piece, mixedScale).ToList();
-            deflection.AddRange(ColumnDrift.Check(model, member, forces, columns.Value));
+            deflection.AddRange(ColumnDrift.Check(model, member, forces, columns.Value, cranes.Value));
             if (mixedScale is not null && deflection.Count > 0 && result.Checks.Any(c => c.Id == "nbr8800.mista"))
                 result = result with { Notes = result.Notes.Append(new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_MISTA_FLECHA", "Viga mista: flecha com a inércia efetiva de longa duração, I_ef,ℓ, em toda a combinação de serviço, a favor da segurança na viga escorada. Na não escorada, a flecha do peso próprio e do concreto fresco é a do perfil sozinho, conferida à parte.", Nbr8800.Ref("L.5.2"))).ToList() };
             // Não escorada (L.5.2.3): o peso próprio e o concreto fresco fletem o perfil sozinho, e não a seção mista. Sem a
