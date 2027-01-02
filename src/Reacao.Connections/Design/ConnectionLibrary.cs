@@ -41,7 +41,7 @@ public static class ConnectionLibrary
                 _ => ConnectionDefaults.ShearPlate(model, id, node, supportingMember, supportedMember, face),
             };
             var beam = model.Members.FirstOrDefault(m => m.Id == supportedMember);
-            if (beam is not null && ConnectionChecks.WebHeight(beam, c) is { } free && ConnectionChecks.Height(c) > free)
+            if (beam is not null && ConnectionChecks.WebHeight(model, beam, c) is { } free && ConnectionChecks.Height(c) > free)
             {
                 options.Add(new(kind, false, "não cabe na altura da alma da viga", null, c));
                 continue;

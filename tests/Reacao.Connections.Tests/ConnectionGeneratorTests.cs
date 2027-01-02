@@ -184,6 +184,42 @@ public class ConnectionGeneratorBaseAndSpliceTests
         Assert.All(ConnectionGeometry.Plates(model, g), p => Assert.True(p.Faces.SelectMany(f => f).Max(q => q.Z) <= columnTop + 1e-9));
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("VS 400 x 49", true)]
+    [InlineData("VS 250 x 27", false)]
+    public void No_topo_do_pilar_a_viga_na_alma_ganha_ligacao_e_o_pilar_sobe_ate_cobri_la(string? onFlange, bool connects)
+    {
+        var model = new StructuralModel();
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        Section Profile(string designation) =>
+            new(designation, 0.006, 1e-4, 1e-5, 1e-7) { Profile = new CatalogReference(ProfileCatalogs.Nbr5884.Name, designation) };
+        var top = model.AddNode(1, 0, 0, 6);
+        model.AddMember(new Member(1, model.AddNode(10, 0, 0, 0), top, Profile("CS 300 x 62"), steel));
+        model.AddMember(new Member(2, top, model.AddNode(2, 0, 10, 6), Profile("VS 450 x 51"), steel));
+        if (onFlange is not null)
+        {
+            model.AddMember(new Member(3, top, model.AddNode(3, 10, 0, 6), Profile(onFlange), steel));
+        }
+
+        var skipped = new List<string>();
+        var web = ConnectionGenerator.Generate(model, ConnectionKind.ShearPlate, false, null, s => skipped.Add(s.Reason)).Connections
+            .SingleOrDefault(c => c.Node == 1 && c.SupportedMember == 2);
+        Assert.Equal(connects, web is not null);
+        if (web is null)
+        {
+            Assert.Contains(skipped, r => r.Contains("chapa de topo do pilar cortaria"));
+            return;
+        }
+
+        Assert.Equal(SupportFace.ColumnWeb, web.Face);
+        var g = ConnectionTemplates.ToGeneric(model, web);
+        var columnTop = ConnectionGeometry.Members(model, g).Single(p => p.Part == -1).Faces.SelectMany(f => f).Max(p => p.Z);
+        Assert.True(columnTop > 6);
+        Assert.All(ConnectionGeometry.Plates(model, g).Concat(ConnectionGeometry.Bolts(model, g)),
+            p => Assert.True(p.Faces.SelectMany(f => f).Max(q => q.Z) <= columnTop + 1e-9));
+    }
+
     [Fact]
     public void No_pe_do_pilar_nao_gera_ligacao()
     {

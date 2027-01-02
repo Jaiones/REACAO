@@ -960,9 +960,10 @@ public static class ConnectionChecks
         _ => 0,
     };
 
-    /// <summary>Altura livre da alma entre as mesas, d − 2·t_f (m); nula sem perfil I de catálogo.</summary>
-    internal static double? WebHeight(Member beam, SteelConnection c) =>
-        c is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection && Dimension(beam, "d") is { } d && Dimension(beam, "tf") is { } tf ? d - 2 * tf : null;
+    /// <summary>Altura livre da alma para a peça centrada nela: d − 2·t_f, ou até a borda do recorte mais fundo (m); nula sem perfil I de catálogo.</summary>
+    internal static double? WebHeight(StructuralModel model, Member beam, SteelConnection c) =>
+        c is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection && Dimension(beam, "d") is { } d && Dimension(beam, "tf") is { } tf
+            ? d - 2 * (BeamNotch.Of(model, c) is { } notch ? Math.Max(tf, Math.Max(notch.Top, notch.Bottom)) : tf) : null;
 
     /// <summary>
     /// Largura (m) da peça encostada na alma do pilar que não passa entre as mesas dele (d − 2·t_f): as duas abas das
@@ -1015,9 +1016,9 @@ public static class ConnectionChecks
         }
 
         // Perfil trocado depois da ligação pronta: a peça que não cabe mais vira pendência, em vez de passar com a conta velha.
-        if (WebHeight(beam, c) is { } free && Height(c) > free + 1e-9)
+        if (WebHeight(model, beam, c) is { } free && Height(c) > free + 1e-9)
         {
-            return (null, $"Ligação {c.Id}: a peça de {Height(c) * 1000:0} mm não cabe na alma da viga {beam.Section.Name} ({free * 1000:0} mm entre as mesas); refaça a ligação.");
+            return (null, $"Ligação {c.Id}: a peça de {Height(c) * 1000:0} mm não cabe na alma da viga {beam.Section.Name} ({free * 1000:0} mm entre as mesas ou os recortes); refaça a ligação.");
         }
 
         if (TooWide(model, c) is var (needed, room))
@@ -1025,12 +1026,25 @@ public static class ConnectionChecks
             return (null, $"Ligação {c.Id}: a peça de {needed * 1000:0} mm não cabe entre as mesas do pilar {support.Section.Name} ({room * 1000:0} mm); use a chapa de cisalhamento.");
         }
 
+        // Viga recortada para passar pelas mesas da principal: a alma vale na altura que sobra, e a ponta ganha as contas do recorte.
+        var notch = BeamNotch.Of(model, c);
+        var depth = Dimension(beam, "d") ?? 0;
+        var web = depth - (notch?.Top ?? 0) - (notch?.Bottom ?? 0);
+        CalcStep Notched(CalcStep root, BoltGroup bolts, double leg)
+        {
+            if (notch is null)
+                return root;
+            var end = leg - bolts.EndDistance - (bolts.Columns - 1) * bolts.Gauge - ConnectionTemplates.Gap;
+            notch.Add(root, depth, Dimension(beam, "bf") ?? 0, Dimension(beam, "tf") ?? 0, tw, ConnectionMaterials.Steel(beam.Material), bolts with { EndDistance = end }, shear);
+            return Parts.Close(root);
+        }
+
         try
         {
             return c switch
             {
-                DoubleAngleConnection a => (DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear, Dimension(beam, "d") ?? 0), null),
-                ShearPlateConnection p => (ShearPlateDesign.Check(p, tw, beam.Material, shear, Dimension(beam, "d") ?? 0, ts, support.Material, axial), null),
+                DoubleAngleConnection a => (Notched(DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear, web), a.BeamBolts, a.Angles.LegOnBeam), null),
+                ShearPlateConnection p => (Notched(ShearPlateDesign.Check(p, tw, beam.Material, shear, web, ts, support.Material, axial), p.Bolts, p.Plate.Width), null),
                 EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material, ts, support.Material, shear), null),
                 GenericConnection g => (null, $"Ligação {c.Id}: {g.Template ?? "a genérica"} se verifica pelos elementos finitos, com os esforços da combinação (Run ou a análise da janela de Ligações)."),
                 _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),
