@@ -21,6 +21,11 @@ internal sealed class StabilityBound(StructuralModel model)
     private readonly object _gate = new();
     private double[]? _confirmed;
 
+    /// <summary>Fatorações feitas para conferir (cada uma custa uma resolução do sistema inteiro).</summary>
+    internal int Confirmations { get; private set; }
+    // Envoltória (mínimo por barra e por casca) da 1ª ordem das combinações que ainda vão chegar; nula depois que não se confirmou.
+    private double[]? _expected;
+
     /// <summary>Verdadeiro quando a rigidez com estes esforços é positiva definida; falso = não se sabe, confira a combinação.</summary>
     public bool Covers(LoadCase loadCase, CaseData data, FactorCache shared, Linear.Cholesky nearby,
         IReadOnlyDictionary<int, double> axial, IReadOnlyDictionary<int, (double Nx, double Ny, double Nxy)> membrane,
@@ -44,23 +49,58 @@ internal sealed class StabilityBound(StructuralModel model)
                 return false;
             }
 
-            var wider = new double[lowest.Length];
-            var bars = model.Members.Count;
-            var (barFloor, shellFloor) = (Floor * Largest(lowest.AsSpan(0, bars)), Floor * Largest(lowest.AsSpan(bars)));
-            for (var i = 0; i < wider.Length; i++)
+            // As combinações que ainda vêm entram na mesma envoltória: uma fatoração cobre todas, em vez de uma por
+            // combinação que chega fora dela. Se essa envoltória não for estável, segue-se só com a desta.
+            if (_expected is { } expected && expected.Length == lowest.Length && !Inside(expected))
             {
-                wider[i] = Math.Min(_confirmed?[i] ?? double.PositiveInfinity, lowest[i] - _margin * Math.Abs(lowest[i]) - _margin * (i < bars ? barFloor : shellFloor));
+                if (Confirm(Wider(Wider(_confirmed, expected), lowest), loadCase, data, shared, nearby))
+                {
+                    return true;
+                }
+
+                _expected = null;
             }
 
-            if (Confirm(wider, loadCase, data, shared, nearby))
+            if (Confirm(Wider(_confirmed, lowest), loadCase, data, shared, nearby))
             {
-                _confirmed = wider;
                 return true;
             }
 
             _margin /= 2;
             return false;
         }
+    }
+
+    /// <summary>Avisa os esforços de 1ª ordem de uma combinação que ainda vai ser conferida.</summary>
+    public void Expect(double[] lowest)
+    {
+        lock (_gate)
+        {
+            if (_expected is null)
+            {
+                _expected = (double[])lowest.Clone();
+                return;
+            }
+
+            for (var i = 0; i < lowest.Length; i++)
+            {
+                _expected[i] = Math.Min(_expected[i], lowest[i]);
+            }
+        }
+    }
+
+    /// <summary><paramref name="bound"/> (se houver) alargada para cobrir <paramref name="lowest"/> com a folga.</summary>
+    private double[] Wider(double[]? bound, double[] lowest)
+    {
+        var wider = new double[lowest.Length];
+        var bars = model.Members.Count;
+        var (barFloor, shellFloor) = (Floor * Largest(lowest.AsSpan(0, bars)), Floor * Largest(lowest.AsSpan(bars)));
+        for (var i = 0; i < wider.Length; i++)
+        {
+            wider[i] = Math.Min(bound?[i] ?? double.PositiveInfinity, lowest[i] - _margin * Math.Abs(lowest[i]) - _margin * (i < bars ? barFloor : shellFloor));
+        }
+
+        return wider;
     }
 
     private bool Inside(double[] lowest)
@@ -114,7 +154,14 @@ internal sealed class StabilityBound(StructuralModel model)
         var axial = _members.Select((m, i) => (m.Id, N: bound[i])).ToDictionary(x => x.Id, x => x.N);
         // Mesma membrana nas duas direções e sem distorção, constante na casca: abaixo de qualquer uma com essa principal.
         var membrane = model.Shells.Select((s, i) => (s.Id, N: bound[axial.Count + i])).ToDictionary(x => x.Id, x => (x.N, x.N, 0.0));
+        Confirmations++;
         RunOnce(model, loadCase, new SolveOptions { Case = data, Shared = shared, AxialForces = axial, ShellMembrane = membrane, AssembleOnly = true }, out var snapshot);
-        return snapshot.Stiffness.Size == nearby.Size && Linear.Definiteness.Confirm(snapshot.Stiffness, nearby);
+        if (snapshot.Stiffness.Size != nearby.Size || !Linear.Definiteness.Confirm(snapshot.Stiffness, nearby))
+        {
+            return false;
+        }
+
+        _confirmed = bound;
+        return true;
     }
 }

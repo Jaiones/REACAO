@@ -48,15 +48,15 @@ public sealed class PendingChecksTests
     }
 
     /// <summary>
-    /// Viga de aço na borda de uma laje de lado torto (triângulos sem refino junto aos pilares): com malha de 1 m a viga
-    /// fica com a pendência MALHA_LAJE_GROSSA, como a de concreto (ConcreteMemberDesignerTests); com 0,25 m, não.
+    /// Viga de aço na borda de uma laje de lado torto (triângulos): com malha de 1 m a viga fica com a pendência
+    /// MALHA_LAJE_GROSSA, como a de concreto (ConcreteMemberDesignerTests); com 0,5 m, não.
     /// </summary>
     [Fact]
     public void Viga_de_aco_sob_laje_de_malha_grossa_fica_com_pendencia()
     {
         var concrete = new Material("C30", 27e6, 25, 27e6 / 2.4) { Kind = MaterialKind.CastInPlaceConcrete };
         var steel = new Material("A572", 200e6, 77, 77e6) { Kind = MaterialKind.Steel };
-        foreach (var (mesh, expected) in new[] { (1.0, true), (0.25, false) })
+        foreach (var (mesh, expected) in new[] { (1.0, true), (0.5, false) })
         {
             var model = new StructuralModel();
             var a = model.AddNode(1, 0, 0, 0);

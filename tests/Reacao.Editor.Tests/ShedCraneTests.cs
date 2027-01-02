@@ -75,6 +75,37 @@ public sealed class ShedCraneTests(ITestOutputHelper output)
         });
     }
 
+    /// <summary>
+    /// O regime da ponte escolhe a flecha limite da viga de rolamento (ABNT NBR 8800:2024, Anexo B, Tabela B.1): L/750 nos
+    /// regimes leve e moderado, L/1000 no pesado e L/1250 no severo; horizontal L/500, L/750 no severo. Antes o gerador
+    /// gravava sempre L/750 e L/500, contra a segurança nos regimes pesado e severo.
+    /// </summary>
+    [Theory]
+    [InlineData(GeneratorEdits.CraneDuty.Light, 750, "500")]
+    [InlineData(GeneratorEdits.CraneDuty.Moderate, 750, "500")]
+    [InlineData(GeneratorEdits.CraneDuty.Heavy, 1000, "500")]
+    [InlineData(GeneratorEdits.CraneDuty.Severe, 1250, "750")]
+    public void Regime_da_ponte_da_a_flecha_da_viga_de_rolamento(GeneratorEdits.CraneDuty duty, double vertical, string horizontal)
+    {
+        var (v, h) = GeneratorEdits.ShedCrane.Limits(duty);
+        var doc = ShedSweepTests.Shed(20, 6, 4, 8, 0.10, 0.5, crane: Crane() with { DeflectionRatio = v, HorizontalRatio = h });
+        var criterion = doc.DesignCriteria.Single(c => c.Name == "Galpão · vigas de rolamento");
+        Assert.Equal(vertical, criterion.Design.Deflection!.Total!.Ratio!.Value, 9);
+        Assert.Equal(horizontal, criterion.Options!["deflection.horizontalRatio"]);
+    }
+
+    /// <summary>O regime da ponte do <c>gerar_galpao</c> segue a mesma Tabela B.1 da NBR 8800:2024; regime desconhecido é recusado.</summary>
+    [Fact]
+    public void Assistente_passa_o_regime_da_ponte()
+    {
+        var beam = ShedSweepTests.S("W 360 x 44,6");
+        var ponte = new Reacao.Editor.Assistant.PonteRolante(6, beam.Name, 2.5, 55, 20, 100, 15, Regime: "Severo");
+        var crane = ponte.ToCrane(beam);
+        Assert.Equal((1250.0, 750.0), (crane.DeflectionRatio, crane.HorizontalRatio));
+        Assert.Equal(750, new Reacao.Editor.Assistant.PonteRolante(6, beam.Name, 2.5, 55, 20, 100, 15).ToCrane(beam).DeflectionRatio);
+        Assert.Throws<Reacao.Editor.Assistant.ProposalException>(() => (ponte with { Regime = "extremo" }).ToCrane(beam));
+    }
+
     [Fact]
     public void Longarina_do_oitao_na_altura_do_consolo_nasce_na_ponta_dele()
     {

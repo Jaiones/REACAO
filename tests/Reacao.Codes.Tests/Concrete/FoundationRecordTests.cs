@@ -268,17 +268,17 @@ public class FoundationRecordTests
         FoundationLoad[] loads = [new("ELS", false, 800), new("ELU", true, 1120, Ha: -10, Hb: 5)];
         var r = FoundationDesigner.Check(framed, _ => loads, At);
         var sliding = r.Checks.Single(k => k.Id == "DESLIZAMENTO").Trail;
-        Assert.Equal(moment / 2, sliding.Symbols.Single(s => s.Name == "H,alavanca").Value, 6);
-        Assert.Equal(Math.Sqrt(Math.Pow(10 + moment / 2, 2) + 25), sliding.Symbols.Single(s => s.Name == "Hd").Value, 6);
-        Assert.Single(r.Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA");
+        // O empuxo fica na viga alavanca, que liga as duas bases: no solo, só a horizontal da análise.
+        Assert.Equal(Math.Sqrt(10 * 10 + 25), sliding.Symbols.Single(s => s.Name == "Hd").Value, 6);
+        Assert.Contains($"{(moment / 2).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))} kN de empuxo", Assert.Single(r.Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA").Message);
         // Linha digitada ao lado das do cálculo: o texto segue a origem dos números citados.
         var mixed = FoundationDesigner.Check(framed, _ => [.. loads, new("ELU2", true, 1, Ha: -10) { LeverFrame = (0.1, 0.05) }], At);
         Assert.Contains("estimados com as seções brutas", Assert.Single(mixed.Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA").Message);
         // Bastos, Sapatas de fundação, UNESP, 2023, 1.10.4: a rigidez é conferida só na direção transversal à viga, e o memorial diz isso.
         Assert.Contains("quem leva a flexão nessa direção é a viga alavanca", Assert.Single(r.Notes, n => n.Id == "RIGIDEZ_VIGA_ALAVANCA").Message);
 
-        // Mesmo sem força horizontal na análise ele é conferido; sem pilar de concreto ou sem a seção da viga, não há pórtico.
-        Assert.Contains(FoundationDesigner.Check(framed, StrapLoads, At).Checks, k => k.Id == "DESLIZAMENTO");
+        // Sem força horizontal na análise não há deslizamento; sem pilar de concreto ou sem a seção da viga, não há pórtico.
+        Assert.DoesNotContain(FoundationDesigner.Check(framed, StrapLoads, At).Checks, k => k.Id == "DESLIZAMENTO");
         foreach (var f in new[] { framed with { LeverBeam = null }, framed with { Columns = [new(1, 0.3, 0.3)] } })
             Assert.DoesNotContain(FoundationDesigner.Check(f, StrapLoads, At).Notes, n => n.Id == "EMPUXO_VIGA_ALAVANCA");
     }

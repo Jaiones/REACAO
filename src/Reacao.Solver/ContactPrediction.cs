@@ -13,6 +13,10 @@ public sealed class ContactPrediction
 {
     private const int MaxPasses = 50;
 
+    // Acima disso a previsão não compensa: F tem barras² termos e cada barra pede uma solução completa (15 mil molas numa base
+    // do galpão de 2 naves eram 1,8 GB e 4 min); quem usa segue pelo conjunto ativo, que confirma com a análise de qualquer jeito.
+    internal const int MaxBars = 3000;
+
     private readonly IReadOnlyList<Member> _bars;
     private readonly double[] _stiffness;
     private readonly double[,] _flexibility;
@@ -24,10 +28,15 @@ public sealed class ContactPrediction
         _stiffness = [.. bars.Select(b => b.Material.ElasticModulus * b.Section.Area / b.Length)];
     }
 
-    /// <summary>Prepara a previsão no modelo com todas as barras encostadas; nulo se a fatoração dele não está em <paramref name="factors"/>.</summary>
+    /// <summary>Prepara a previsão no modelo com todas as barras encostadas; nulo se a fatoração dele não está em <paramref name="factors"/> ou com mais de <see cref="MaxBars"/> barras.</summary>
     /// <param name="loadCase">Qualquer caso já resolvido neste modelo com as mesmas <paramref name="factors"/>.</param>
     public static ContactPrediction? Of(StructuralModel closed, LoadCase loadCase, IReadOnlyList<Member> bars, LinearStaticAnalysis.FactorCache factors)
     {
+        if (bars.Count > MaxBars)
+        {
+            return null;
+        }
+
         LinearStaticAnalysis.RunOnce(closed, loadCase, new LinearStaticAnalysis.SolveOptions { Factors = factors, AssembleOnly = true }, out var snapshot);
         if (factors.Find(snapshot.Stiffness) is not { } factor)
         {
@@ -35,10 +44,13 @@ public sealed class ContactPrediction
         }
 
         var position = snapshot.Free.Select((dof, i) => (dof, i)).ToDictionary(x => x.dof, x => x.i);
-        var columns = new double[bars.Count][];
+        // Cada barra é um vetor esparso b (as translações das duas pontas) e F[i, j] = bᵢᵀ·K⁻¹·bⱼ: uma solução por barra e
+        // o produto com as poucas posições de bⱼ. Guardar L⁻¹·bᵢ de todas (barras × graus de liberdade) estourava a memória
+        // na base do galpão de 2 naves, com as malhas de várias bases em paralelo.
+        var sparse = new Dictionary<int, double>[bars.Count];
         for (var i = 0; i < bars.Count; i++)
         {
-            var b = new double[factor.Size];
+            var b = sparse[i] = [];
             var (x, y, z) = Axis(bars[i]);
             Span<double> axis = [x, y, z];
             for (var d = 0; d < 3; d++)
@@ -46,8 +58,6 @@ public sealed class ContactPrediction
                 Add(bars[i].Start, d, -axis[d]);
                 Add(bars[i].End, d, axis[d]);
             }
-
-            factor.ForwardSolve(b, columns[i] = new double[factor.Size]);
 
             void Add(Node node, int direction, double value)
             {
@@ -58,23 +68,41 @@ public sealed class ContactPrediction
 
                 if (snapshot.Transform is null)
                 {
-                    b[free] += value;
+                    b[free] = b.GetValueOrDefault(free) + value;
                     return;
                 }
 
                 foreach (var (q, coefficient) in snapshot.Transform[free])
                 {
-                    b[q] += value * coefficient;
+                    b[q] = b.GetValueOrDefault(q) + value * coefficient;
                 }
             }
         }
 
         var flexibility = new double[bars.Count, bars.Count];
+        var (dense, solution, work) = (new double[factor.Size], new double[factor.Size], new double[factor.Size]);
         for (var i = 0; i < bars.Count; i++)
         {
+            foreach (var (q, v) in sparse[i])
+            {
+                dense[q] = v;
+            }
+
+            factor.Solve(dense, solution, work);
+            foreach (var q in sparse[i].Keys)
+            {
+                dense[q] = 0;
+            }
+
             for (var j = 0; j <= i; j++)
             {
-                flexibility[i, j] = flexibility[j, i] = Cholesky.Dot(columns[i], columns[j]);
+                var f = 0.0;
+                foreach (var (q, v) in sparse[j])
+                {
+                    f += v * solution[q];
+                }
+
+                flexibility[i, j] = flexibility[j, i] = f;
             }
         }
 

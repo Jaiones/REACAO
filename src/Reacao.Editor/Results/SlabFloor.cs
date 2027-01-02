@@ -10,12 +10,15 @@ public sealed record FloorSlab(Plate Plate, SlabDrawing? Drawing, IReadOnlyList<
     public int Id => Plate.Id;
 
     /// <summary>A barra fica na face de cima (negativa ou malha da capa)? O U da borda, que passa pelas duas, conta como de cima.</summary>
-    public bool IsTop(RebarPlacement bar) => bar.Points.Zip(bar.Points.Skip(1)).Where(s => Flat(s.First, s.Second) > 0.5)
+    public bool IsTop(RebarPlacement bar) => !IsCrossRib(bar) && bar.Points.Zip(bar.Points.Skip(1)).Where(s => Flat(s.First, s.Second) > 0.5)
         .Any(s => Vector3.Dot((s.First + s.Second) * 0.5 - Plate.Outline[0], Up) > 0);
 
     /// <summary>A barra é da malha da capa (N5 e N6 da nervurada e da vigota)? Ela cobre a laje toda e não é armadura negativa.</summary>
     public bool IsTopping(RebarPlacement bar) => Plate.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist }
         && (bar.Mark.StartsWith("N5", StringComparison.Ordinal) || bar.Mark.StartsWith("N6", StringComparison.Ordinal));
+
+    /// <summary>A barra é da nervura de travamento da treliçada (N7)? Ela corre de través às vigotas, embaixo e sob a capa.</summary>
+    public bool IsCrossRib(RebarPlacement bar) => Plate.System is { Type: SlabType.Lattice } && bar.Mark.StartsWith("N7", StringComparison.Ordinal);
 
     private Vector3 Up => PlaneGeometry.Normal(Plate.Outline) is { Z: < 0 } n ? n * -1 : PlaneGeometry.Normal(Plate.Outline);
 

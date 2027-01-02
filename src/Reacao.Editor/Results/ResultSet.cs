@@ -810,6 +810,13 @@ public static class AnalysisRunner
         else if (states.Count == model.LoadCases.Count || oneWay)
         {
             var results = new (IResultState? State, IReadOnlyList<Diagnostic> Notes, MessageSeverity Severity, Exception? Error)[model.Combinations.Count];
+            if (pDelta && !oneWay)
+            {
+                factors.ExpectCombinations(model, [.. model.Combinations
+                    .Where(c => !c.Terms.Any(t => nonlinear.Contains(t.Case)) && c.Terms.All(t => solved.ContainsKey(t.Case)))
+                    .Select(c => (IReadOnlyList<(AnalysisResult, double)>)[.. c.Terms.Select(t => (solved[t.Case], t.Factor))])]);
+            }
+
             ForEach(0, results.Length, i => model.Combinations[i].Name, i =>
             {
                 var c = model.Combinations[i];
