@@ -1,0 +1,1 @@
+- [x] Esforços das vigas alavanca (NBR 6118, 14.6.7) lidos uma vez por barra, e não em cada seção de cada combinação: numa casa de 1.484 combinações, a verificação das barras de concreto passa de 23 para 17 s e a das nervuradas de 14 para 8 s, com os mesmos resultados.
