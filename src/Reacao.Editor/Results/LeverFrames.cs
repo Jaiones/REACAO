@@ -81,6 +81,20 @@ internal sealed class LeverFrames
         static bool Held(Support s, int i) => s.Fixes[i] || s.Springs[i] > 0;
     }
 
+    /// <summary>O mesmo pórtico com a viga alavanca da fundação em outra altura: só as equações dela mudam; nulo sem essa alavanca.</summary>
+    public LeverFrames? WithHeight(ResultSet set, int foundation, double height)
+    {
+        if (_levers.FindIndex(l => l.Footing.Id == foundation) is not (>= 0 and var k) || _levers[k].Footing.LeverBeam is not { } beam)
+            return null;
+        var copy = new LeverFrames([.. _levers], _units);
+        copy._levers[k] = _levers[k] with { Stiffness = _levers[k].Stiffness * Math.Pow(height / beam.Height, 3) };
+        foreach (var s in set.States.Where(s => _shares.ContainsKey(s.Name) && s.Kind == ResultKind.Combination))
+            copy._shares[s.Name] = copy.Solve(s.State!);
+        return copy;
+    }
+
+    private LeverFrames(List<Lever> levers, List<AnalysisResult?> units) => (_levers, _units) = (levers, units);
+
     // Três equações por alavanca: giro e descida do pé do pilar de divisa e giro do pé do interno. Giros positivos no sentido de A; a viga
     // recebe N para baixo e −M na ponta do balanço e −M2 no pilar interno (vão v = ℓ − e).
     private double[] Solve(IResultState state)
