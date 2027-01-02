@@ -82,7 +82,8 @@ public sealed class AnalysisModel
         model.Plates.Count > 0 || model.LoadPanels.Count > 0 || model.Foundations.Any(IsOffCenter)
         || model.Members.Any(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false })
         || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PlateLineLoads.Count > 0 || c.PanelLoads.Count > 0 || c.StairLoads.Count > 0)
-        || model.Analysis.MemberDivisions > 1 || model.Analysis.RigidJoints || model.Analysis.FlexibleWideColumns;
+        || model.Analysis.MemberDivisions > 1 || model.Analysis.RigidJoints || model.Analysis.FlexibleWideColumns
+        || model.Analysis.SheetingLateralStiffness is not null;
 
     /// <summary>Monta o modelo de análise.</summary>
     /// <param name="model">Modelo do usuário (não é alterado).</param>
@@ -137,6 +138,7 @@ public sealed class AnalysisModel
         PanelsOnPlates(copy, orphans, plateShells, Math.Max(tolerance, PanelLoadDistribution.PlaneTolerance), lost);
 
         Subdivide(copy, copy.Analysis.MemberDivisions, pieces, tolerance);
+        SheetingSprings(copy, notes);
 
         foreach (var c in copy.LoadCases)
         {
@@ -2024,6 +2026,48 @@ public sealed class AnalysisModel
         if (linked.Count > 0)
             notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                 $"Vigas fora das linhas da malha da laje, ligadas aos nós mais próximos por trechos rígidos de até {reach * 100:0.#} cm: {string.Join(", ", linked)}."));
+    }
+
+    /// <summary>
+    /// Mola lateral da telha nas terças (<see cref="AnalysisSettings.SheetingLateralStiffness"/>): em cada nó de terça sem
+    /// apoio, um apoio elástico só no eixo y local da terça, com a rigidez por metro vezes a metade do comprimento das peças
+    /// de terça que chegam ao nó. Só os nós que existem no modelo de análise recebem mola (as correntes, as divisões por barra
+    /// e as da 2ª ordem dão nós no meio do vão).
+    /// </summary>
+    private static void SheetingSprings(StructuralModel model, List<string> notes)
+    {
+        if (model.Analysis.SheetingLateralStiffness is not { } k)
+        {
+            return;
+        }
+
+        var supported = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        var atNode = new Dictionary<int, (double Length, Vector3 Lateral, Vector3 Axis)>();
+        var purlins = model.Members.Where(m => m.Design?.Role == MemberRole.Purlin).ToList();
+        foreach (var m in purlins)
+        {
+            var e = m.LocalAxes();
+            var axis = new Vector3(e[0, 0], e[0, 1], e[0, 2]);
+            var lateral = new Vector3(e[1, 0], e[1, 1], e[1, 2]);
+            foreach (var n in new[] { m.Start, m.End }.Where(n => !supported.Contains(n.Id)))
+            {
+                atNode[n.Id] = atNode.TryGetValue(n.Id, out var v) ? (v.Length + m.Length / 2, v.Lateral, v.Axis) : (m.Length / 2, lateral, axis);
+            }
+        }
+
+        foreach (var (id, (length, y, x)) in atNode)
+        {
+            var z = Vector3.Cross(x, y);
+            model.AddSupport(new Support(model.GetNode(id), [false, false, false, false, false, false], [0, k * length, 0, 0, 0, 0])
+            {
+                Axes = new[,] { { x.X, x.Y, x.Z }, { y.X, y.Y, y.Z }, { z.X, z.Y, z.Z } },
+            });
+        }
+
+        var skipped = purlins.SelectMany(m => new[] { m.Start.Id, m.End.Id }).Distinct().Count(supported.Contains);
+        notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"Mola lateral da telha: {k:0.###} kN/m por metro de terça, no eixo y local de {purlins.Count} peça(s) de terça, em {atNode.Count} nó(s)") +
+            (skipped > 0 ? $"; {skipped} nó(s) com apoio ficam sem ela." : "."));
     }
 
     /// <summary>Comprimento até o qual um trecho de barra entre dois nós vira ligação rígida, m.</summary>

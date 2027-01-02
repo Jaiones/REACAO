@@ -206,7 +206,12 @@ public static partial class ProjectMemorial
     /// do Motor, #1312), com as mensagens dele: a combinação de referência, o aviso da barra mais comprimida que na
     /// referência (PDELTA_RIGIDEZ_UNICA_COMPRESSAO) e a nota de quando a opção não valeu.
     /// </summary>
-    internal static IReadOnlyList<string> SecondOrderMethod(ResultSet set)
+    internal static IReadOnlyList<string> SecondOrderMethod(ResultSet set) =>
+        set.Model?.Analysis.SheetingLateralStiffness is { } k
+            ? [.. Method(set), $"Terças com mola lateral da telha de {N(k, "0.###")} kN/m por metro de terça, informada pelo usuário (eixo y local de cada terça, nos nós do modelo de análise); sem ela, a terça só tem as correntes e os apoios de lado."]
+            : Method(set);
+
+    private static IReadOnlyList<string> Method(ResultSet set)
     {
         var single = set.Messages.Where(m => m.Code.StartsWith("PDELTA_RIGIDEZ_UNICA", StringComparison.Ordinal)).ToList();
         string? Text(string code) => single.FirstOrDefault(m => m.Code == code)?.Text;

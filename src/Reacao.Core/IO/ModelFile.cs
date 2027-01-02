@@ -1659,6 +1659,9 @@ public static class ModelFile
         /// <summary>Pilar alongado com faixa efetiva (formato 58); omitido quando é falso.</summary>
         public bool? FlexibleWideColumns { get; set; }
 
+        /// <summary>Mola lateral da telha nas terças, kN/m por metro; omitida sem mola (campo opcional, sem número de formato).</summary>
+        public double? SheetingLateralStiffness { get; set; }
+
         public static AnalysisDto From(StructuralModel model)
         {
             var a = model.Analysis;
@@ -1709,6 +1712,7 @@ public static class ModelFile
                 LoadReduction = a.LoadReduction ? true : null,
                 RigidJoints = a.RigidJoints ? true : null,
                 FlexibleWideColumns = a.FlexibleWideColumns ? true : null,
+                SheetingLateralStiffness = a.SheetingLateralStiffness,
             };
         }
 
@@ -1722,6 +1726,7 @@ public static class ModelFile
                 Engine = engine, MemberDivisions = MemberDivisions ?? 1, Imperfection = Imperfection, ConstructionSequence = ConstructionSequence ?? false,
                 LoadReduction = LoadReduction ?? false,
                 RigidJoints = RigidJoints ?? false, FlexibleWideColumns = FlexibleWideColumns ?? false,
+                SheetingLateralStiffness = SheetingLateralStiffness,
             };
             if (PDelta is { } p)
             {
