@@ -803,4 +803,35 @@ public class ColumnRebarsTests
         var results = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, forces, [1]), model, forces, []);
         Assert.Equal(!ok, results.Single().Checks.Any(c => c.Id == "AS_MAXIMA_EMENDA" && c.Utilization > 1));
     }
+
+    private sealed class Counting(IDesignForces forces) : IDesignForces
+    {
+        public int Reads;
+        public IReadOnlyList<DesignCombination> Combinations => forces.Combinations;
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination)
+        {
+            Interlocked.Increment(ref Reads);
+            return forces.Stations(memberId, combination);
+        }
+    }
+
+    [Fact]
+    public void Splice_over_the_limit_because_of_the_storey_above_says_so_without_trying_other_sections()
+    {
+        // NBR 6118:2023, 17.3.5.3.2: as barras do lance de cima, sozinhas, já passam do máximo da seção dele; mudar a de baixo não resolve.
+        var section = new RectangleSection(0.25, 0.40).ToCoreSection();
+        var model = Model(section);
+        model.AddNode(3, 2, 5, 6);
+        model.AddMember(new Member(2, model.GetNode(2), model.GetNode(3), section, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+            { Design = new MemberDesign { Role = MemberRole.Column } });
+        var forces = new Counting(new TwoStoreys(100, 400));
+        Assert.Contains(ConcreteMemberDesigner.DetailColumn(model, 2, forces)!.Checks, c => c.Id == "AS_MAXIMA" && !c.Ok);
+        var results = new ConcreteMemberDesigner().Check(model, forces, [1]);
+
+        forces.Reads = 0;
+        var r = ConcreteMemberDesigner.WithDetailing(results, model, forces, []).Single();
+        Assert.Contains(r.Checks, c => c.Id == "AS_MAXIMA_EMENDA" && c.Utilization > 1);
+        Assert.Contains("aumente o lance de cima", r.Notes.Single(n => n.Id == "PILAR_SECAO_MINIMA").Message);
+        Assert.True(forces.Reads < 20, $"{forces.Reads} leituras de esforços"); // testar seções lia mais de mil vezes
+    }
 }

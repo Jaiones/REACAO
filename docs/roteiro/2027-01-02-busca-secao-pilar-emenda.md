@@ -1,0 +1,1 @@
+- [x] Busca da menor seção do pilar: quando só a taxa na emenda passa do limite e as barras do lance de cima já passam sozinhas do máximo da seção dele (NBR 6118:2023, 17.3.5.3.2), a busca para antes de testar seções que não resolvem. O texto da nota não muda.
