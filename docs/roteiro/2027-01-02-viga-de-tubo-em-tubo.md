@@ -1,0 +1,1 @@
+- [x] Viga de tubo soldada em outra viga de tubo: cortante e momento da ponta na parede e na solda, com os lados certos do tubo em pé e o domínio da tabela 7.8 completo.
