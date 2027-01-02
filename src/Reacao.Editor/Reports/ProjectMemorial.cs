@@ -406,7 +406,7 @@ public static partial class ProjectMemorial
         // Uma fundação por vez levava ~10 s no prédio de 8 pavimentos (cada uma verifica todas as combinações); a ordem fica.
         var marks = model.Foundations.OrderBy(f => f.Id).AsParallel().AsOrdered()
             .SelectMany(f => ConcreteMemberDesigner.FoundationRebars(model, f.Id, forces) is not { } rebars ? []
-                : rebars.Bars.Select(b => (Foundation: f.Id, Mark: new BarMark(b.Mark, b.Diameter, Math.Max(1, b.Count), ConcreteMemberDesigner.BarLength(b)))))
+                : rebars.Bars.Select(b => new BarMark(b.Mark, b.Diameter, Math.Max(1, b.Count), ConcreteMemberDesigner.BarLength(b))).Concat(rebars.Listed).Select(b => (Foundation: f.Id, Mark: b)))
             // As esperas vêm uma barra por linha (8 linhas iguais "F1.E 1 × 1,28 m"): mesma posição, bitola e comprimento somam.
             .GroupBy(m => (m.Foundation, m.Mark.Mark, m.Mark.Diameter, Length: Math.Round(m.Mark.Length, 3)))
             .Select(g => (g.Key.Foundation, Mark: g.First().Mark with { Quantity = g.Sum(m => m.Mark.Quantity) }))
@@ -438,7 +438,7 @@ public static partial class ProjectMemorial
     private static IEnumerable<ApostilaElement> Foundations(StructuralModel model, ResultSet set) =>
         FoundationChecks.Run(model, set).Select(r => ApostilaElement.From(r.Result) with
         {
-            Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m{(r.Foundation.LeverBeam is { } v ? $", viga alavanca {N(v.Width)} × {N(v.Height)} m" : "")})",
+            Name = $"Fundação {r.Foundation.Id} ({FoundationChecks.Kind(r.Foundation)}, nó {r.Node}, {N(r.Foundation.A)} × {N(r.Foundation.B)} × {N(r.Foundation.H)} m{(r.Foundation.LeverBeam is { } v ? $", viga alavanca {N(v.Width)} × {N(v.Height)} m" : "")}{(r.Foundation.Socket is { } s ? $", cálice com embutimento de {N(s.Embedment)} m" : "")})",
             Group = FoundationGroup,
             Member = null,
             Node = r.Node,
