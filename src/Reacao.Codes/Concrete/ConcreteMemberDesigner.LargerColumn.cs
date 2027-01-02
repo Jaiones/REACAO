@@ -105,7 +105,8 @@ public sealed partial class ConcreteMemberDesigner
         var below = model.Members.Any(o => o.Id != m.Id && (o.Start.Id == foot.Id || o.End.Id == foot.Id) && Above(model, o)?.Id == m.Id && model.EffectiveDesign(o).Role == MemberRole.Column);
         return Note($"Este pilar de {Size(b, h)} não passa. Menor seção que atende com os mesmos esforços, de 5 em 5 cm: {found}. Troque a seção e calcule de novo, porque os esforços mudam com ela."
             + (below ? " Confira também o lance de baixo, que não deve ser menor." : "")
-            + (r.Checks.Any(c => c.Utilization > 1 && c.Id.StartsWith("ANCORAGEM_", StringComparison.Ordinal)) ? " A ancoragem, que também não passa, depende da viga ou da fundação e não entrou nesta busca." : ""));
+            + (r.Checks.Any(c => c.Utilization > 1 && c.Id.StartsWith("ANCORAGEM_", StringComparison.Ordinal)) ? " A ancoragem, que também não passa, depende da viga ou da fundação e não entrou nesta busca." : "")
+            + (model.Foundations.Select(f => Lever(f, foot.Id)).FirstOrDefault(t => t is not null) is { } lever ? $" {lever}." : ""));
 
         // A taxa no pé do lance de cima usa a seção dele: aumentar só este não a baixa.
         string None() => Above(model, m) is { } up && r.Checks.Where(c => c.Utilization > 1 && BySection(c.Id)).All(c => c.Id == "AS_MAXIMA_EMENDA")
