@@ -542,7 +542,7 @@ public class HeadlessWindowTests
         Assert.True(vm.Tools.Point(hole[0], plane));
         var slab = vm.Session.Document.Plates.Values.Single();
         Assert.Single(slab.Openings!);
-        Assert.Contains("Abertura feita", vm.Tools.Message);
+        Assert.Equal(Localizer.Instance.Format("tool.opening.done", slab.Name ?? $"L{slab.Id}"), vm.Tools.Message);
         vm.Registry.Run("select.clear");
         vm.Interaction.Selection = SelectionSet.Of(plates: [slab.Id]);
         Dispatch();
