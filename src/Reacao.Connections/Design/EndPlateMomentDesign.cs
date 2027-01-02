@@ -647,12 +647,14 @@ public static class EndPlateMomentDesign
             return x;
         }
 
+        // Força mínima (NBR 8800:2024, 6.1.5.2): N e a cortante sobem como nas cargas da malha.
+        var k = MinimumForce.Scale(model, forces, beam, SpliceDesign.LargestForce(model, forces, g, beam));
         // My positivo traciona a face −z (de baixo) da viga em pé.
         var worst = forces.Combinations.Where(x => x.Ultimate)
             .Select(x => (x.Name, Stations: forces.Stations(beam.Id, x.Name)))
             .Where(x => x.Stations.Count > 0)
             .Select(x => (x.Name, F: beam.Start.Id == g.Node ? x.Stations[0] : x.Stations[^1]))
-            .Select(x => (x.Name, M: x.F.My, x.F.N, V: x.F.Vz, Beta: Math.Round(Beta(x.Name, x.F), 3)))
+            .Select(x => (x.Name, M: x.F.My, N: x.F.N * k, V: x.F.Vz * k, Beta: Math.Round(Beta(x.Name, x.F), 3)))
             .Select(x => (x.Name, x.M, x.N, x.V, x.Beta, Side: Side(x.M < 0, x.Beta)))
             .Select(x => (x.Name, x.M, x.N, x.V, x.Beta, x.Side, U: x.Side.R is { } r ? Utilization(r, x.M, x.N, x.V) : double.PositiveInfinity))
             .DefaultIfEmpty()

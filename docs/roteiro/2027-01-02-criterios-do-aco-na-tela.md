@@ -1,0 +1,1 @@
+- [x] Critérios do aço na tela: a aba Norma do tipo de barra passa a mostrar os campos da NBR 8800 e da NBR 14762 (fadiga, flecha horizontal, esbeltez, mistos, vibração, tração), que só entravam pelo arquivo ou pelo assistente. Na fadiga, sem grupos informados, entram as posições da ponte que carregam a barra.
