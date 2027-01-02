@@ -126,6 +126,12 @@ public interface IDesignForces
     /// <see cref="Stations"/> (aí o Cb fica 1).
     /// </summary>
     SectionForces? ForcesAt(int memberId, string combination, double x) => null;
+
+    /// <summary>
+    /// Os mesmos esforços com a viga alavanca da fundação na altura dada (m), para experimentar sem calcular tudo de novo; nulo quando a
+    /// fonte não sabe refazer a parcela dela.
+    /// </summary>
+    IDesignForces? WithLeverHeight(int foundation, double height) => null;
 }
 
 /// <summary>

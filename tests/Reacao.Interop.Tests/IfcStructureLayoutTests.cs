@@ -64,6 +64,28 @@ public class IfcStructureLayoutTests
     }
 
     /// <summary>
+    /// Parede com um desvio de 0,5° no meio, onde chega outra de lado (Esplanades, paredes a 0,1° e 0,7°): o nó sem pilar ia
+    /// para o encontro dos eixos e a linha de vigas saía torta, e o detalhamento não a trata como contínua (as barras param no
+    /// nó). O nó vai para a reta entre as pontas de fora. Geometria conferida à mão.
+    /// </summary>
+    [Fact]
+    public void Almost_straight_beam_line_through_a_node_comes_out_straight()
+    {
+        var kink = (X: 4.0, Y: 4 * Math.Tan(0.5 * Math.PI / 180));
+        var walls = new[] { (0.0, 0.0, kink.X, kink.Y), (kink.X, kink.Y, 8.0, 0.0), (kink.X, kink.Y, 4.0, 4.0), (0, 0, 0, 4), (8, 0, 8, 4), (0, 4, 8, 4) }
+            .Select(w => new IfcPlanWall("Térreo", null, w.Item1, w.Item2, w.Item3, w.Item4, 0.2));
+        var plan = new IfcPlan([new IfcPlanStorey("Térreo", 0)], [], []) { Walls = [.. walls] };
+
+        var layout = IfcStructureLayout.Propose(plan, maxSpan: 9, minColumnSpacing: 10);
+
+        Assert.DoesNotContain(layout.Columns, c => Math.Abs(c.X - 4) < 0.05 && c.Y < 1);
+        var line = layout.Beams.Where(b => Math.Max(Math.Abs(b.Y1), Math.Abs(b.Y2)) < 0.1).ToList();
+        Assert.Equal(2, line.Count);
+        Assert.All(line, b => Assert.Equal(0, b.Y1, 4));
+        Assert.All(line, b => Assert.Equal(0, b.Y2, 4));
+    }
+
+    /// <summary>
     /// Duas salas encostadas com a parede do meio a 40 cm da ponta da outra (Esplanades: parede de 53 cm com a de 20 cm a 32 cm
     /// do canto): os dois pilares deixavam entre eles um trecho de viga de 40 cm, viga-parede (ℓ/h &lt; 2, NBR 6118, 22.4.1) que
     /// reprova. Viram um só, no encontro em T, e a viga do outro chega nele.

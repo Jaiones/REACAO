@@ -589,7 +589,9 @@ public static class LayeredShellAnalysis
             throw new NotSupportedException("A análise de cascas em camadas não aceita recalques impostos.");
         }
 
-        LinearStaticAnalysis.SolveOptions Options(double[]? imposed) => new() { AssembleOnly = imposed is null, Imposed = imposed };
+        // A rigidez elástica da malha é a mesma em todos os passos: montada e conferida uma vez.
+        var shared = new LinearStaticAnalysis.FactorCache();
+        LinearStaticAnalysis.SolveOptions Options(double[]? imposed) => new() { AssembleOnly = imposed is null, Imposed = imposed, Shared = shared };
         LinearStaticAnalysis.RunOnce(model, loadCase, Options(null), out var snapshot);
         var k = snapshot.Stiffness;
         var load = snapshot.ReducedLoad;
@@ -616,6 +618,8 @@ public static class LayeredShellAnalysis
         var lambda = 0.0;
         var origin = 0.0;
         var path = options.Path ?? new[] { control < 0 ? 1.0 : options.TargetDisplacement };
+        // Ordem de eliminação da tangente anterior: a malha é a mesma em toda a análise, só os coeficientes mudam.
+        Cholesky? like = null;
         // Verdadeiro quando o último TryStep refez a tangente em toda iteração (já foi um Newton completo).
         var everyIterationRefreshed = false;
         // Um passo até o alvo (fator de carga ou deslocamento de controle) por Newton; falso se não convergir.
@@ -626,7 +630,7 @@ public static class LayeredShellAnalysis
             var start = lambda;
             // Newton modificado: a fatoração da tangente (o grosso do custo) é reaproveitada enquanto o resíduo cair a
             // menos de 30% da iteração anterior; senão a tangente é refeita. Com modified falso, Newton completo (Bathe, Finite Element Procedures, 2ª ed., 8.4.1).
-            SkylineLdl? lu = null;
+            Func<double[], double[]>? solve = null;
             double[]? byLoad = null;
             var previous = double.MaxValue;
             var best = double.MaxValue;
@@ -660,7 +664,7 @@ public static class LayeredShellAnalysis
                     return false;
                 }
 
-                var refresh = !modified || lu is null || norm > 0.3 * previous;
+                var refresh = !modified || solve is null || norm > 0.3 * previous;
                 everyIterationRefreshed &= refresh;
                 previous = norm;
                 double[] delta;
@@ -678,18 +682,22 @@ public static class LayeredShellAnalysis
                         }
 
                         part.AddTangent(tangent);
-                        lu = SkylineLdl.Factor(tangent, perRow: options.PivotPerRow);
+                        // Tangente positiva definida (até o pico): fatoração esparsa; a em perfil fica para a indefinida e
+                        // para acusar a singular.
+                        var sparse = Cholesky.TryFactor(tangent, out _, 1e-11, like);
+                        like = sparse ?? like;
+                        solve = sparse is null ? SkylineLdl.Factor(tangent, perRow: options.PivotPerRow).Solve : sparse.Solve;
                         byLoad = null;
                     }
 
-                    var byResidual = lu!.Solve(residual);
+                    var byResidual = solve!(residual);
                     if (control < 0)
                     {
                         delta = byResidual;
                     }
                     else
                     {
-                        byLoad ??= lu!.Solve(load);
+                        byLoad ??= solve!(load);
                         // Grau de controle que o carregamento não desloca (desligado, fora do plano da carga): a divisão
                         // daria um fator de carga sem sentido. Erro de entrada, não de convergência.
                         if (!(Math.Abs(byLoad[control]) > 1e-12 * byLoad.Max(Math.Abs)))
