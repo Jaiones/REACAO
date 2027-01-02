@@ -2184,6 +2184,7 @@ public sealed class AnalysisModel
     /// <summary>Até onde a borda paralela conta como da viga (desenho na face ou na parede), m.</summary>
     private const double LooseReach = 0.5;
 
+    /// <summary>
     /// Barra de pórtico lançada com até <see cref="ShortPiece"/> (nó de ponta de viga a 1 mm do pilar): rigidez 10⁹ vezes a
     /// das vizinhas, que tira a precisão da solução e dava mecanismo falso. Vira ligação rígida entre os dois nós, só no
     /// cálculo, quando um dos nós está livre de apoio e de outra restrição e a barra não tem carga; senão fica como está.
