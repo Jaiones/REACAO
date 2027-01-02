@@ -260,7 +260,10 @@ public static class GroupOptimizer
             || ConnectionGenerator.Fits(n => Size(beam, n), n => Size(support, n), face);
         // Quem se ajusta é a viga (uma alma mais estreita custa pouco); o pilar só cresce pela viga que não achou perfil que caiba.
         var stuck = new bool[work.Count];
-        bool Beside(CatalogProfile p, int i, CatalogProfile[] others) => tight.All(j => j.Beam == i ? Room(p, others[j.Support], j.Face) : j.Support != i || !stuck[j.Beam] || Room(others[j.Beam], p, j.Face));
+        // Consolo da viga de rolamento: a mesa precisa caber os parafusos do assento, mesmo sobrando resistência.
+        var brackets = ConnectionGenerator.RunwayBrackets(ModelBridge.ToModel(document));
+        var minFlange = work.Select(w => w.Group.Members.Any(brackets.Contains) ? RunwaySeatDesign.MinimumFlange() * 1000 : 0).ToArray();
+        bool Beside(CatalogProfile p, int i, CatalogProfile[] others) => !(Size(p, "bf") < minFlange[i] - 1e-6) && tight.All(j => j.Beam == i ? Room(p, others[j.Support], j.Face) : j.Support != i || !stuck[j.Beam] || Room(others[j.Beam], p, j.Face));
         // Piso de massa por grupo vindo dos nós soldados de tubo: o banzo não afina além da parede que o nó pede.
         var tubes = work.Any(w => w.Before.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube);
         Dictionary<int, TubeJointResult>? passingJoints = null;

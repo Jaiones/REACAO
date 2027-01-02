@@ -806,6 +806,15 @@ public static class ConnectionGenerator
             && !beams.Any(b => b != a && Dot(Direction(b, node), Direction(a, node)) < -0.99));
     }
 
+    /// <summary>Os consolos do modelo que apoiam viga de rolamento pela mesa de cima (<see cref="Seat"/>), por número da barra.</summary>
+    public static IReadOnlySet<int> RunwayBrackets(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var at = model.Members.Where(Framing).SelectMany(m => new[] { (Node: m.Start.Id, M: m), (Node: m.End.Id, M: m) }).GroupBy(x => x.Node, x => x.M);
+        return at.Where(g => !g.Any(m => Math.Abs(Direction(m, g.Key).Z) >= Math.Cos(25 * Math.PI / 180)))
+            .SelectMany(g => g.Select(b => Seat(b, g.ToList(), g.Key)?.Id)).OfType<int>().ToHashSet();
+    }
+
     /// <summary>
     /// O assento de <paramref name="beam"/> no consolo <paramref name="bracket"/>, se for esse o encontro (<see cref="Seat"/>);
     /// nulo se não for. Os enrijecedores do consolo vão com a primeira viga do nó, ou com nenhuma se um assento do modelo já os tem.

@@ -23,6 +23,12 @@ public static class RunwaySeatDesign
 {
     private const string Prefix = "ligacao.assento";
 
+    /// <summary>
+    /// Menor mesa do consolo (m) em que a linha de parafusos de cada viga cabe na metade dela, com a distância à borda da
+    /// Tabela 16 dos dois lados. A troca pelo mais leve usa como piso: com W 310 x 23,8 (b_f = 101 mm) o assento não cabia.
+    /// </summary>
+    public static double MinimumFlange(double bolt = 0.020) => 2 * (2 * Nbr8800Connections.MinEdgeDistance(bolt) + ClassicTemplates.Gap);
+
     /// <summary>Verifica o assento com as forças da viga de rolamento na ponta (kN).</summary>
     public static CalcStep Check(StructuralModel model, GenericConnection g, SeatForces f)
     {
