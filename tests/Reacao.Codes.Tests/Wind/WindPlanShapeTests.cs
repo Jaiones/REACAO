@@ -69,20 +69,20 @@ public class WindPlanShapeTests
 
     /// <summary>
     /// Paredes do vão do U que não olham para o vento: o túnel virtual (Ponte OpenFOAM, entrada a 10H, malha grossa) deu
-    /// −0,43 a −0,55 nas faces do pátio contra −0,30 da tabela no retângulo envolvente; elas levam a maior sucção das
-    /// paredes da Tabela 6 nessa direção, e a de barlavento do vão (fundo, painel 3) fica com C.
+    /// −0,43 a −0,55 nas faces do pátio contra −0,30 da tabela no retângulo envolvente (malha média, no L: −0,14 a −0,57);
+    /// elas levam −0,60 (decisão do João em 01/01/2027; antes, a maior sucção das paredes, −0,77 aqui), e a de barlavento
+    /// do vão (fundo, painel 3) fica com C.
     /// </summary>
     [Fact]
-    public void ReentrantWallsNotFacingTheWindGetTheWorstWallSuction()
+    public void ReentrantWallsNotFacingTheWindGetTheTunnelSuction()
     {
         var g = Run(Building(U));
         var main = g.Memorial!.Panels.Where(t => !t.Kind.Contains("alternativo")).ToList();
         var ce = main.ToDictionary(t => t.Panel, t => t.Ce);
         var walls = Enumerable.Range(1, U.Length).ToList();
-        var worst = walls.Min(i => ce[i]);
-        Assert.Equal(worst, ce[2], 9);
-        Assert.Equal(worst, ce[4], 9);
-        Assert.True(ce[8] > worst + 0.05, $"lateral externa {ce[8]} x {worst}"); // x = 0, fora do vão: zonas da tabela
+        Assert.Equal(WindCaseGenerator.ReentrantWallCe, ce[2], 9);
+        Assert.Equal(WindCaseGenerator.ReentrantWallCe, ce[4], 9);
+        Assert.Equal(-0.6, WindCaseGenerator.ReentrantWallCe);
         Assert.True(ce[3] > 0);
         Assert.Contains("canto reentrante", main.Single(t => t.Panel == 2).Zones);
     }
