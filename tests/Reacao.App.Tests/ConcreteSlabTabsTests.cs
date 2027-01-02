@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using Reacao.App.ViewModels.Panes;
 using Reacao.Core.Model;
 using Reacao.Core.IO;
+using Reacao.Editor.Editing;
 using Reacao.Editor.Scene;
 using Xunit;
 
@@ -76,7 +77,7 @@ public sealed class ConcreteSlabTabsTests : IDisposable
 
         _s.Vm.Interaction.Selection = SelectionSet.Of(plates: [1]);
         TextField Field(string key) => _s.Vm.Dock.Properties.Fields.OfType<TextField>().Single(f => f.Label == _s.L[key]);
-        void Write(string key, string text) { var f = Field(key); f.Text = text; f.Commit(); Assert.Null(f.Error); }
+        void Write(string key, string text) { var f = Field(key); f.Text = text; f.Commit(); Assert.Equal("", f.Error ?? ""); }
         Write("plate.soilModulus", "20000");
 
         async Task<RaftSoilCheckRow> Row(string allowable)
