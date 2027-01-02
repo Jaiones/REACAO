@@ -163,12 +163,12 @@ public sealed partial class MemberChecksViewModel
 
     public bool HasPrestress => PrestressRows.Count > 0;
 
-    /// <summary>ELU de flexão e ELS-W das faixas das lajes protendidas (SlabChecks.PrestressedUltimate e PrestressedCracking).</summary>
+    /// <summary>ELU de flexão e ELS-W das faixas das lajes protendidas (SlabChecks.PrestressedUltimate, PrestressedCracking e PrestressedShear).</summary>
     public ObservableCollection<PrestressDesignRow> PrestressDesignRows { get; } = [];
 
     public bool HasPrestressDesign => PrestressDesignRows.Count > 0;
 
-    private void FillPrestressDesign(IReadOnlyList<PrestressedUltimateRow> ultimate, IReadOnlyList<PrestressedCrackRow> cracking)
+    private void FillPrestressDesign(IReadOnlyList<PrestressedUltimateRow> ultimate, IReadOnlyList<PrestressedCrackRow> cracking, IReadOnlyList<PrestressedShearRow> shear)
     {
         PrestressDesignRows.Clear();
         var c = _l.Culture;
@@ -183,6 +183,11 @@ public sealed partial class MemberChecksViewModel
                 r.Result.Error ?? _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
         }
 
+        foreach (var r in shear)
+            PrestressDesignRows.Add(new PrestressDesignRow(r.Name, _l["slabPrestressDesign.shear"],
+                _l.Format("slabPrestressDesign.section", r.Direction, N(r.Station), r.To > r.From ? $"{r.Strip} ({N(r.From)}–{N(r.To)} m)" : r.Strip),
+                r.Combination, ShearText(r), _l[r.Ok ? "checks.status.Ok" : "checks.status.Fails"]));
+
         foreach (var r in PrestressDesignSummary.Cracking(cracking))
         {
             PrestressDesignRows.Add(new PrestressDesignRow(r.Name, _l["slabPrestressDesign.cracking"], Where(r.Direction, r.Station, r.Strip, r.From, r.To, r.Top),
@@ -193,14 +198,20 @@ public sealed partial class MemberChecksViewModel
         OnPropertyChanged(nameof(HasPrestressDesign));
     }
 
+    private string ShearText(PrestressedShearRow r) => _l.Format("slabPrestressDesign.shearValue", r.Vsd.ToString("0.0", _l.Culture), r.Vrd1.ToString("0.0", _l.Culture))
+        + (r.ThicknessOk ? "" : _l.Format("slabPrestressDesign.thin", (r.Thickness.Minimum * 100).ToString("0", _l.Culture)));
+
     /// <summary>Linhas do Status para as faixas protendidas que não atendem.</summary>
-    private IEnumerable<ElementStatusRow> PrestressDesignStatus(IReadOnlyList<PrestressedUltimateRow> ultimate, IReadOnlyList<PrestressedCrackRow> cracking)
+    private IEnumerable<ElementStatusRow> PrestressDesignStatus(IReadOnlyList<PrestressedUltimateRow> ultimate, IReadOnlyList<PrestressedCrackRow> cracking, IReadOnlyList<PrestressedShearRow> shear)
     {
         foreach (var g in ultimate.Where(r => !r.Ok).GroupBy(r => r.Plate))
         {
             var r = g.First();
             yield return new ElementStatusRow(string.IsNullOrEmpty(r.Name) ? $"L{r.Plate}" : r.Name, _l["concrete.status.kind.Fails"], "LAJE_PROTENDIDA_ELU", r.Result.Error!, null);
         }
+
+        foreach (var r in shear.Where(r => !r.Ok).GroupBy(r => r.Plate).Select(g => g.MaxBy(x => x.Utilization)!))
+            yield return new ElementStatusRow(r.Name, _l["concrete.status.kind.Fails"], "LAJE_PROTENDIDA_CORTANTE", ShearText(r), null);
 
         foreach (var g in cracking.Where(r => !r.Ok).GroupBy(r => r.Plate))
         {

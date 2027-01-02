@@ -11,8 +11,19 @@ public sealed record FootingResize(Foundation Before, Foundation After, MemberCh
     public bool Changed => Before != After;
 }
 
+/// <summary>Faixa de cada lado da sapata dimensionada (m): o máximo que o vizinho deixa, ou o lado que não pode mudar (mínimo igual ao máximo).</summary>
+public sealed record FootingSides(double MinA = 0, double MinB = 0, double MaxA = double.PositiveInfinity, double MaxB = double.PositiveInfinity)
+{
+    public static FootingSides Free { get; } = new();
+
+    public bool Holds(Foundation f) => f is not null && f.A <= MaxA + 1e-9 && f.B <= MaxB + 1e-9;
+}
+
 public static partial class FoundationDesigner
 {
+    // Lado maior até 2,5 vezes o menor quando um dos dois está preso (prática): mais comprida que isso, a saída é a sapata associada.
+    private const double LongestRatio = 2.5;
+
     /// <summary>Menor altura de partida da sapata dimensionada do zero, m (prática); a rigidez e as esperas pedem mais.</summary>
     private const double MinimumHeight = 0.25;
 
@@ -59,9 +70,10 @@ public static partial class FoundationDesigner
     /// <param name="trim">Falso: as medidas gravadas são o mínimo, e a sapata que já atende volta igual. Verdadeiro: as
     /// medidas gravadas não contam, a sapata é dimensionada do zero com lados múltiplos de 5 cm (ou do múltiplo do escritório) e, se for piramidal, a borda
     /// é refeita por <see cref="Slope"/>.</param>
+    /// <param name="sides">Com <paramref name="trim"/>, a faixa dos lados: o que para no limite deixa o outro crescer sozinho, até 2,5 vezes.</param>
     public static FootingResize Resize(Foundation f, Func<int, IReadOnlyList<FoundationLoad>> loadsAt, Func<int, (double X, double Y)> nodeXY,
         double step = 0.05, double maxSide = 6, (double Height, bool PlateBuried) pedestal = default, ConcreteCriteria? criteria = null, bool seismic = false, double starters = 0,
-        bool trim = false)
+        bool trim = false, FootingSides? sides = null)
     {
         ArgumentNullException.ThrowIfNull(f);
         if (f.Kind != FoundationKind.Footing || f.Columns.Count != 1 || !(step > 0))
@@ -78,15 +90,24 @@ public static partial class FoundationDesigner
         var office = criteria ?? ConcreteCriteria.Default;
         var sized = WithOfficeSizes(f, office);
         var wide = Math.Max(sized.A - column.Ap, sized.B - column.Bp);
+        // Com o pilar fora do centro, a rigidez vem da aba maior dos dois lados (FootingData.Mirrored).
+        var (offA, offB) = OffsetAxes(f);
+        var range = trim && sides is not null ? sides : FootingSides.Free;
         (Foundation Footing, MemberCheckResult Check)? found = null, last = null;
         for (var k = trim ? 1 : 0; ; k++)
         {
             var (a, b) = trim ? (Scratch(column.Ap + k * step), Scratch(column.Bp + k * step))
                 : k == 0 ? (sized.A, sized.B) : (Side(Math.Round(column.Ap + wide + k * step, 6), office), Side(Math.Round(column.Bp + wide + k * step, 6), office));
-            if (last is { } previous && previous.Footing.A == a && previous.Footing.B == b)
-                continue; // o múltiplo do escritório é maior que o passo
-            if (last is not null && Math.Max(a, b) > maxSide + 1e-9)
+            (a, b) = (Math.Min(Math.Max(a, range.MinA), range.MaxA), Math.Min(Math.Max(b, range.MinB), range.MaxB));
+            if (last is not null && (Math.Max(a, b) > maxSide + 1e-9 || a >= range.MaxA && b > LongestRatio * a + 1e-9 || b >= range.MaxB && a > LongestRatio * b + 1e-9))
                 break;
+            if (last is { } previous && previous.Footing.A == a && previous.Footing.B == b)
+            {
+                if (a >= range.MaxA && b >= range.MaxB)
+                    break;
+                continue; // o múltiplo do escritório é maior que o passo
+            }
+
             var h = Lowest(a, b);
             var smaller = true;
             for (var i = 0; i <= 12; i++, h = Math.Round(h + 0.05, 6))
@@ -154,7 +175,7 @@ public static partial class FoundationDesigner
         double Lowest(double a, double b)
         {
             var h = Math.Max(Math.Max(trim ? MinimumHeight : f.H, office.FootingMinHeight), f.Socket is null ? 0 : 0.20);
-            while (h < cover + starters - 1e-9 || !SpreadFooting.IsRigid(a, b, column.Equal?.Ap ?? column.Ap, column.Equal?.Bp ?? column.Bp, h))
+            while (h < cover + starters - 1e-9 || !SpreadFooting.IsRigid(a + 2 * Math.Abs(offA), b + 2 * Math.Abs(offB), column.Equal?.Ap ?? column.Ap, column.Equal?.Bp ?? column.Bp, h))
                 h = Math.Round(h + 0.05, 6);
             return h;
         }

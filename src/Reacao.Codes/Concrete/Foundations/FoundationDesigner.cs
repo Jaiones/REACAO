@@ -85,6 +85,9 @@ public sealed record FootingData(double A, double B, double H, double Ap, double
     /// <summary>Faces reais do pilar (m), para a rigidez, quando ap e bp são os do quadrado equivalente ao circular; nulo = ap e bp.</summary>
     internal (double Ap, double Bp)? Faces { get; init; }
 
+    /// <summary>Mesas do pilar em U, a partir do eixo dele (<see cref="Reacao.Core.Model.FoundationColumn.Flanges"/>).</summary>
+    public (bool AlongA, double First, double Second, double Thickness)? Flanges { get; init; }
+
     /// <summary>Altura na borda e largura do topo da piramidal (m) em a e em b; só contam com <see cref="Sloped"/>.</summary>
     public (double H0, double TopA, double TopB) Ramp { get; init; }
 
@@ -325,6 +328,8 @@ public static partial class FoundationDesigner
                         Sym("As,a", ta is { } x ? Math.Max(StrutAndTie.TieSteel(x), minA) * 1e4 : double.NaN, "cm²", "tirante na direção de a, com a mínima na largura b (sem valor com a biela abatida, tg θ < 0,57)"),
                         Sym("As,b", tb is { } y ? Math.Max(StrutAndTie.TieSteel(y), minB) * 1e4 : double.NaN, "cm²", "tirante na direção de b, com a mínima na largura a")));
             })));
+
+        BetweenFlanges(f, standing, concrete, checks, notes);
 
         // Base que descola no ELU: na aba do lado que sobe não há pressão do solo embaixo, e o peso da sapata e do aterro a
         // flexiona para baixo, com tração na face de cima. O modelo de bielas (22.6.3) só vê a face de baixo. Em cada
