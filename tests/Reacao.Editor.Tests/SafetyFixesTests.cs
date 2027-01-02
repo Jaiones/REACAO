@@ -128,3 +128,26 @@ public sealed class SafetyFixLevelTests
         Assert.Empty(SafetyFixes.Uncertain(ModelFile.FormatVersion, model));
     }
 }
+
+// Laje malhada com triângulos antes do #1814 (cortante estabilizado do triângulo): abertura ou contorno de mais de quatro lados
+// fora das duas direções avisa; o retângulo e o L ortogonal, malhados com quadriláteros, não.
+public sealed class TriangleSlabFixTests
+{
+    private static StructuralModel Slab(IReadOnlyList<Vector3> outline, IReadOnlyList<IReadOnlyList<Vector3>>? openings = null)
+    {
+        var m = new StructuralModel { SavedFixLevel = null }; // gravado no formato 67, sem nível
+        m.SetPlate(new Plate(1, outline, 0.12, new Material("C30", 30e6, 25, 30e6 / 2.4), 0.5) { Openings = openings });
+        return m;
+    }
+
+    private static bool Warns(StructuralModel m) => SafetyFixes.Missing(67, m).Any(f => f.Pr == 1814);
+
+    [Fact]
+    public void Only_slabs_that_mesh_with_triangles_are_warned()
+    {
+        Assert.False(Warns(Slab([new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)])));
+        Assert.False(Warns(Slab([new(0, 0, 0), new(6, 0, 0), new(6, 2, 0), new(3, 2, 0), new(3, 4, 0), new(0, 4, 0)])));
+        Assert.True(Warns(Slab([new(0, 0, 0), new(6, 0, 0), new(6, 2, 0), new(4, 4, 0), new(0, 4, 0)])));
+        Assert.True(Warns(Slab([new(0, 0, 0), new(6, 0, 0), new(6, 4, 0), new(0, 4, 0)], [[new(2, 1, 0), new(3, 1, 0), new(3, 2, 0), new(2, 2, 0)]])));
+    }
+}

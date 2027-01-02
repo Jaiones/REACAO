@@ -98,6 +98,34 @@ public sealed class LiveLoadArrangementTests
         Assert.Equal(4, LiveLoadArrangements.Of(m, always: true).Count);
     }
 
+    // Três lajes de 5 m lado a lado, ou uma placa só de 15 m sobre as mesmas vigas.
+    [Theory]
+    [InlineData(6, false, 3)]
+    [InlineData(3, false, 0)]
+    [InlineData(6, true, 1)]
+    public void Continuous_slabs_loaded_all_at_once_are_found(double live, bool single, int expected)
+    {
+        var m = Floor(3, 1, 0);
+        var (g, q) = (m.LoadCases.Single(c => c.Name == "G"), m.LoadCases.Single(c => c.Name == "Q"));
+        for (var i = 0; i < (single ? 1 : 3); i++)
+        {
+            var (a, b) = (i * Bay, single ? 3 * Bay : (i + 1) * Bay);
+            m.SetPlate(new Plate(1 + i, [new(a, 0, 3), new(b, 0, 3), new(b, Bay, 3), new(a, Bay, 3)], 0.15, Concrete, 0.5));
+            g.Add(new PlatePressure(1 + i, -5));
+            q.Add(new PlatePressure(1 + i, -live));
+        }
+
+        var found = LiveLoadArrangements.SlabsAtOnce(m);
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, x => Assert.Equal(single, x.Inside));
+        if (live <= 5)
+            return;
+        // Com os casos gerados, só a placa única segue com todos os vãos carregados.
+        m.AddLoadCase(new LoadCase("Q1") { Nature = LoadNature.Variable });
+        m.AddLoadGroup(LoadGroup.ArrangementPrefix + "Q", LoadGroupRelation.Alternative, q, m.LoadCases.Single(c => c.Name == "Q1"));
+        Assert.Equal(single ? 1 : 0, LiveLoadArrangements.SlabsAtOnce(m).Count);
+    }
+
     [Fact]
     public void Single_span_and_steel_floors_do_not_alternate()
     {

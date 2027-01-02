@@ -199,12 +199,20 @@ namespace Reacao.Core.IO;
 /// quando é de 6 mm.
 /// </para>
 /// <para>
+/// Versão 70 (ADR 0294): cálice do pilar pré-moldado (<c>foundations[].socket</c>: <c>embedment</c>, <c>wall</c> e <c>gap</c>, m, e
+/// <c>interface</c>), omitido quando não há.
+/// </para>
+/// <para>
 /// Versão 68 (ADR 0291): correções contra a segurança sem número que o projeto já tem (<c>fixes</c>, nomes), ao lado do
 /// <c>fixLevel</c>; omitida quando não há.
 /// </para>
 /// <para>
 /// Versão 67 (ADR 0290): pré-laje treliçada com capa (<c>slabSystem.type</c> <c>PrecastPlank</c>, com <c>direction</c>, <c>topping</c>,
 /// <c>product</c> e <c>ribSpacing</c> = distância entre treliças).
+/// </para>
+/// <para>
+/// Versão 69 (ADR 0293): sapatas corridas sob parede (<c>stripFootings</c>, com <c>wall</c> = número da parede de concreto do modelo ou
+/// <c>dead</c> e <c>live</c> em kN/m), omitidas quando não há.
 /// </para>
 /// <para>
 /// Versão 63 (ADR 0287): barras de cima curtas da viga alavanca, na posição "viga superior curta" de <c>foundations[].bars</c>, com
@@ -226,6 +234,10 @@ namespace Reacao.Core.IO;
 /// <para>
 /// Versão 59 (ADR 0281): seção da viga alavanca da sapata de divisa (<c>foundations[].leverBeam</c>: <c>width</c> e
 /// <c>height</c>, m), omitida quando nula, e as barras dela em <c>foundations[].bars</c>, nas posições que começam com "viga".
+/// </para>
+/// <para>
+/// Versão 71 (ADR 0292): radier, laje sobre o solo: coeficiente de reação (<c>plates[].foundationModulus</c>, kN/m³) e tensão
+/// admissível (<c>plates[].soilPressure</c>, kN/m²), omitidos quando nulos.
 /// </para>
 /// <para>
 /// Versão 58 (ADR 0280): nó viga–pilar com dimensão na análise, trecho rígido (<c>analysis.rigidJoints</c>) e pilar alongado
@@ -260,7 +272,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 68;
+    public const int FormatVersion = 71;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -386,6 +398,7 @@ public static class ModelFile
             NeighborBuildings = model.NeighborBuildings.Count == 0 ? null : model.NeighborBuildings.Select(NeighborDto.From).ToList(),
             Foundations = model.Foundations.Where(f => f.Nodes.All(id => model.FindNode(id) is not null)).ToList() is { Count: > 0 } foundations ? foundations : null,
             PileGroups = model.PileGroups.Where(g => g.Nodes.All(id => model.FindNode(id) is not null)).ToList() is { Count: > 0 } piles ? piles : null,
+            StripFootings = model.StripFootings.Where(s => s.Wall is null || model.Plates.Any(p => p.Id == s.Wall && p.Kind == PlateKind.Wall)).ToList() is { Count: > 0 } strips ? strips : null,
             Reinforcements = model.Reinforcements.Where(r => model.FindMember(r.Member) is not null).ToList() is { Count: > 0 } bars ? bars : null,
             SlabReinforcements = model.SlabReinforcements.Where(r => model.FindPlate(r.Plate) is not null).ToList() is { Count: > 0 } meshes ? meshes : null,
             TimberBuiltUps = model.TimberBuiltUps.Where(t => model.FindMember(t.Member) is not null).ToList() is { Count: > 0 } builtUps ? builtUps : null,
@@ -424,6 +437,8 @@ public static class ModelFile
                 StiffnessFactor = x.StiffnessFactor == 1 ? null : x.StiffnessFactor,
                 TwistFactor = x.TwistFactor == 1 ? null : x.TwistFactor,
                 Hinged = x.Hinged ? true : null,
+                FoundationModulus = x.FoundationModulus,
+                SoilPressure = x.SoilPressure,
                 Alignment = x.Alignment == PlateAlignment.Middle ? null : x.Alignment,
                 Tendons = x.Tendons is { Count: > 0 } tendons
                     ? tendons.Select(t => new SlabTendonDto
@@ -753,6 +768,8 @@ public static class ModelFile
                     StiffnessFactor = x.StiffnessFactor ?? 1,
                     TwistFactor = x.TwistFactor ?? 1,
                     Hinged = x.Hinged ?? false,
+                    FoundationModulus = x.FoundationModulus,
+                    SoilPressure = x.SoilPressure,
                     Alignment = x.Alignment ?? PlateAlignment.Middle,
                     Tendons = x.Tendons?.Select(t => new SlabTendon(t.Name ?? "", (t.Path ?? []).Select(Vector).ToList(), t.Eccentricities ?? [],
                         t.JackingForce, t.LoadCase ?? "")
@@ -1032,6 +1049,21 @@ public static class ModelFile
                 model.PileGroups = pileGroups;
             }
 
+            if (file.StripFootings is { } strips)
+            {
+                if (strips.GroupBy(s => s.Id).FirstOrDefault(g => g.Count() > 1) is { } twiceStrip)
+                    throw new InvalidDataException($"A sapata corrida {twiceStrip.Key} está repetida.");
+                foreach (var s in strips)
+                {
+                    if (s.Validate() is { Count: > 0 } stripErrors)
+                        throw new InvalidDataException(stripErrors[0]);
+                    if (s.Wall is { } wall && !model.Plates.Any(p => p.Id == wall && p.Kind == PlateKind.Wall))
+                        throw new InvalidDataException($"Sapata corrida {s.Id}: a parede {wall} não existe.");
+                }
+
+                model.StripFootings = strips;
+            }
+
             if (file.Reinforcements is { } reinforcements)
             {
                 if (reinforcements.GroupBy(r => r.Member).FirstOrDefault(g => g.Count() > 1) is { } twiceBars)
@@ -1259,7 +1291,7 @@ public static class ModelFile
     {
         ["nodes"] = "nós", ["members"] = "barras", ["sections"] = "seções", ["materials"] = "materiais", ["supports"] = "apoios",
         ["loadCases"] = "casos de carga", ["combinations"] = "combinações", ["plates"] = "placas", ["shells"] = "cascas",
-        ["solids"] = "sólidos", ["loadPanels"] = "panos de carga", ["connections"] = "ligações", ["foundations"] = "fundações",
+        ["solids"] = "sólidos", ["loadPanels"] = "panos de carga", ["connections"] = "ligações", ["foundations"] = "fundações", ["stripFootings"] = "sapatas corridas",
         ["seismicCases"] = "casos sísmicos", ["designCriteria"] = "critérios de projeto", ["levels"] = "níveis", ["gridAxes"] = "eixos",
     };
 
@@ -1389,6 +1421,9 @@ public static class ModelFile
         public List<Foundation>? Foundations { get; set; }
         public List<PileGroup>? PileGroups { get; set; }
 
+        /// <summary>Sapatas corridas sob parede (formato 69).</summary>
+        public List<StripFooting>? StripFootings { get; set; }
+
         /// <summary>Armaduras editadas (formato 26).</summary>
         public List<MemberReinforcement>? Reinforcements { get; set; }
 
@@ -1483,6 +1518,12 @@ public static class ModelFile
 
         /// <summary>Fator da rigidez à torção (formato 55); nulo = 1.</summary>
         public double? TwistFactor { get; set; }
+
+        /// <summary>Radier: coeficiente de reação do solo, kN/m³; nulo = sem solo.</summary>
+        public double? FoundationModulus { get; set; }
+
+        /// <summary>Radier: tensão admissível do solo, kN/m²; nulo = não informada.</summary>
+        public double? SoilPressure { get; set; }
 
         /// <summary>Laje apoiada sem continuidade (formato 56); nulo = contínua.</summary>
         public bool? Hinged { get; set; }

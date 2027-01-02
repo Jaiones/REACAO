@@ -1683,6 +1683,27 @@ Fonte: SCI P398, *Joints in Steel Construction: Moment-Resisting Joints to Euroc
 
 Sem achado contra a segurança: no momento resistente do P398 o Reação reprova a ligação. A diferença (cerca de 20% na linha 1) é o custo de verificar parafusos pela análise linear (`shortcut` da 8.8b na frente Ligações, até o parafuso ter a mola não linear da norma).
 
+### Formas comuns contra a NBR 6123:2023, zona por zona (02/01/2027)
+
+Malha média, OpenCFD v2506, entrada a 10H, categoria III, V0 30 m/s. As faces foram divididas em faixas de 5 m para comparar com as zonas das Tabelas 6, 7 e 25, pelo Ce que o gerador de casos dá a cada faixa. Na tabela, "abaixo" conta as faixas em que o túnel dá carga menor que a norma (folga de 0,05).
+
+| Forma | Direção | Faixas | Abaixo | Média de \|Δ\| | Onde o túnel fica abaixo |
+| --- | --- | --- | --- | --- | --- |
+| Galpão 15 × 40 × 6 m, 10% | 0° (ao longo da cumeeira) | 38 | 31 | 0,12 | Paredes laterais e águas depois de 10 m: −0,06 a −0,17 contra −0,20 a −0,43; oitão de sotavento −0,17 contra −0,30 |
+| Galpão 10% | 90° | 38 | 14 | 0,14 | Água de barlavento −0,66 a −0,70 contra −0,94 (EF); oitões −0,66 contra −0,90. A água de sotavento fica com mais sucção: −0,58 contra −0,40 |
+| Galpão 30% | 0° | 38 | 33 | 0,15 | O mesmo padrão a 0°: faixas a jusante −0,02 a −0,09 contra −0,20 |
+| Galpão 30% | 90° | 38 | 12 | 0,06 | Parede de sotavento −0,29 a −0,41 contra −0,50; a água de barlavento bate (−0,75 a −0,81 contra −0,80) |
+| Prédio 20 × 30 × 60 m | 0° | 84 | 42 | 0,12 | Faixas da borda da face de barlavento +0,38 a +0,54 contra +0,80 (o centro dá +0,74 a +0,88); laterais na 1ª faixa −0,70 a −0,76 contra −1,00 |
+| Prédio alto | 90° | 84 | 40 | 0,16 | Sotavento −0,29 a −0,39 contra −0,60; laterais na 1ª faixa −0,57 a −0,67 contra −1,00 |
+| Cobertura isolada de duas águas 20 × 10 m, 10° | 90° | 2 | 2 | — | Líquido para cima −0,09 e −0,55 contra −0,63 e −1,00 do 2º carregamento da Tabela 25; o túnel não chega ao 1º carregamento (+1,02 para baixo) |
+
+Leitura:
+- O que falha é do RANS permanente, não do caso montado. A malha não explica: no estudo de malha do prisma, grossa e média diferem até 0,03. O domínio (10H a montante, 15H a jusante) não explica: passar a entrada de 5H para 10H mexeu só no barlavento (seção de 25/12). A turbulência da entrada confere com a categoria III (σu ≈ 5,4 m/s no topo do galpão). O chão rugoso já foi testado e piorou a comparação (seção de 01/01).
+- O k-ω SST permanente fecha a bolha de separação cedo e sem desprendimento de vórtices. Por isso as zonas a jusante das quinas (paredes laterais depois da 1ª faixa, águas a 0°, sotavento) ficam com 0,1 a 0,3 de sucção a menos. É o mesmo desvio das faces laterais dos prédios em H contra o ensaio (até 0,27; seção de 26/12). O sotavento do prédio alto é o caso mais forte, porque ali o desprendimento alternado de vórtices aprofunda a sucção média.
+- Parte é da própria norma. A Tabela 6 dá um Ce médio por zona que envolve ensaios com vários perfis e turbulências. A borda da face de barlavento do prédio alto (+0,4 a +0,5) fica abaixo da média da face, que a norma põe inteira em +0,8. A Tabela 25 da cobertura isolada é envoltória de obstruções embaixo, que o túnel não tem.
+- Nada foi ajustado no modelo. Esses panos já saem marcados como carga menor que a tabela, na tela, no aviso do gerador e no memorial.
+- Para os prédios altos, conferir o sotavento com URANS ou LES seria o próximo passo; custa cerca de 10 vezes o tempo.
+
 ### Método dos componentes (EndPlateMomentDesign) contra o P398
 
 Mesmas fontes (exemplos C.1 e C.2), agora pela verificação por norma do Reação (EN 1993-1-8:2005, 6.2.7), com as medidas e o γ = 1 do livro e F_t,Rd = 203 kN. Teste: `P398ComparisonTests.Metodo_dos_componentes_reproduz_o_exemplo_C1_do_P398` e `Enrijecedor_de_compressao_do_exemplo_C2_tira_o_corte_das_linhas`.
@@ -1708,6 +1729,8 @@ Fonte: notas de aula do prof. Paulo S. Bastos (UNESP Bauru), públicas em wwwp.f
 | Cortante, 1, modelo I (14 × 50, d = 46, C25, VSd = 153 kN) | VRd2 = 279,5; Vc0 = 49,6; Asw/s = 5,73 cm²/m; mínima 1,44 | iguais | nenhuma |
 | Cortante, 1, modelo II, θ = 30° | VRd2 = 242,0; Vc1 = 22,9; Asw/s = 4,17 | iguais | nenhuma |
 | Sapata rígida, 1 e 2 (pilar 80 × 20, Nk = 1250 kN, 265 × 205 × 70, d = 65, C25) | rígida; tirante pelas bielas 444,7 kN nas duas direções; τSd = 1,35 MPa contra τRd2 = 4,34 | rígida; 444,7; τSd 1,31; τRd2 4,34 | O Reação desconta da força no pilar a reação do solo sob ele (3%), como faz a própria `ColumnFaceShear`; Bastos não desconta |
+| Sapata corrida, 6 (parede de 20 cm, N = 200 kN/m, 190 × 60, d = 55, C20) | rígida; tirante 77,3 kN/m; As = 2,49 cm²/m | 77,3; 2,49 | nenhuma (`StripFootingTests`) |
+| Sapata corrida, 7 (a mesma com h = 50, d = 45) | flexível; Mk = 42,5 kN·m/m; VRd1 = 175,9 kN/m; VSd = 125,3 na face | 42,5; 175,9; VSd = 92,1 a d/2 da face | O livro toma a cortante na face; o Reação, a d/2 (NBR 6118, 17.4.1.2.1) |
 | Pilar intermediário, 1 (50 × 20, ℓe = 280, Nd = 1100 kN, C20) | λy = 48,4; M1d,mín = 23,10; Md,tot = 40,08 kN·m; ábaco A-4: As = 12,49 cm² | 48,5; 23,10; 40,08; com 12,49 cm² a seção por fibras dá aproveitamento 0,98 | nenhuma (a leitura do ábaco fica 2% a favor) |
 | Pilar de extremidade, 1 (20 × 70, Nd = 1554 kN, M1d,A = −M1d,B = 21,70) | αb = 1 (M1d,A abaixo do mínimo); Md,tot = 56,43 kN·m; As = 18,40 cm² | αb = 1; 56,49; As de 18,40 cm² fica entre 0,95 e 1,05 de aproveitamento | Bastos arredonda ν para 0,78 (0,777); +0,1% no Reação |
 | Pilar de canto, 1 (20 × 50, Nd = 1148 kN) | Md,tot = 41,42 e 34,44 kN·m | 41,5; 34,44 | mesmo arredondamento de ν; o As do ábaco fica fora da cópia pública |

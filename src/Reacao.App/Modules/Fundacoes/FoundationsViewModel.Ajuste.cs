@@ -74,7 +74,7 @@ public sealed partial class FoundationsViewModel
             return;
         }
 
-        var taken = _document.Foundations.SelectMany(f => f.Columns.Select(c => c.Node)).ToHashSet();
+        var taken = _document.Foundations.SelectMany(f => f.Columns.Select(c => c.Node)).Concat(StripFootingChecks.FoundedNodes(ModelBridge.ToModel(_document)).Keys).ToHashSet();
         var id = FoundationEdits.NextId(_document);
         if (StartFootings(_document.Supports.Keys.Where(n => !taken.Contains(n)).Order().Select(n => (id++, n, ColumnAt(n) ?? (0.2, 0.2)))) is not { } made)
         {
@@ -111,15 +111,19 @@ public sealed partial class FoundationsViewModel
         var friction = Parse(SoilFriction);
         // O aterro digitado vai junto (passeio do galpão IBLab, 26/12: as sapatas geradas saíam sem ele).
         var (fill, fillWeight) = (Parse(FillHeight) is > 0 and var h ? h : (double?)null, Parse(FillUnitWeight) is > 0 and var w ? w : (double?)null);
+        if (ReadSocket(out var badSocket) is var socket && badSocket)
+            return null;
         FoundationBars Mesh(string position, double width) => new(position, 0.0125, (int)Math.Floor((width - 2 * cover) / 0.15) + 1, 0.15);
         return [.. places.Select(x =>
         {
             var (ap, bp) = x.Column;
             var (a, b) = (Math.Round(Math.Max(ap + 0.4, 0.6), 2), Math.Round(Math.Max(bp + 0.4, 0.6), 2));
-            return new Foundation(x.Id, FoundationKind.Footing, [new(x.Node, ap, bp)], a, b, 0.4, cover, fck * 1000)
+            // Com cálice nos campos, a sapata nasce em volta do colarinho.
+            var outline = socket is null ? 0 : 2 * (socket.Wall + socket.Gap);
+            return new Foundation(x.Id, FoundationKind.Footing, [new(x.Node, ap, bp)], a + outline, b + outline, 0.4, cover, fck * 1000)
             {
-                SoilPressure = soil, SoilFriction = friction, Bars = [Mesh("a", b), Mesh("b", a)],
-                FillHeight = fill, FillUnitWeight = fill is null ? null : fillWeight,
+                SoilPressure = soil, SoilFriction = friction, Bars = [Mesh("a", b + outline), Mesh("b", a + outline)],
+                FillHeight = fill, FillUnitWeight = fill is null ? null : fillWeight, Socket = socket,
             };
         })];
     }

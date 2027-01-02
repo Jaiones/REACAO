@@ -295,7 +295,7 @@ public static class AnalysisRunner
 
         // Modelo e cargas de cada caso: as duas etapas da lista oficial que rodam sem calcular (ModelValidator.Checks).
         var issues = ModelValidator.Validate(model); // já confere os casos de carga
-        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
+        return issues.Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).Concat(PlateOverlap.Check(model)).ToList();
     }
 
     /// <summary>
@@ -331,7 +331,9 @@ public static class AnalysisRunner
             return [];
         var loaded = cases.SelectMany(c => c.PanelLoads).Where(l => l.Value != 0).Select(l => l.Panel).ToHashSet();
         var chosen = model.Wind?.Panels?.ToHashSet();
-        return model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false && !loaded.Contains(p.Id)).Select(p => p.Id).ToList();
+        var picked = model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false).ToList();
+        var interior = Reacao.Codes.Wind.WindCaseGenerator.InteriorPanels(picked).Select(p => p.Id).ToHashSet();   // pisos internos: sem vento de propósito
+        return picked.Where(p => !loaded.Contains(p.Id) && !interior.Contains(p.Id)).Select(p => p.Id).ToList();
     }
 
     /// <summary>
@@ -412,6 +414,51 @@ public static class AnalysisRunner
         var bare = SlabsWithoutLiveLoad(model);
         return bare.Count == 0 ? [] : [new ResultMessage(MessageSeverity.Warning, "LAJE_SEM_SOBRECARGA",
             $"Laje(s) sem carga em nenhum caso variável: {string.Join(", ", bare.Take(12).Select(id => $"L{id}"))}{(bare.Count > 12 ? "…" : "")}. Contra a segurança: a NBR 6120 pede a carga de uso do piso (Tabela 10) e, na cobertura, a de manutenção (6.4). Ponha a carga num caso de natureza variável, ou confira se ela veio por outro caminho (cargas nos nós).", [])];
+    }
+
+    /// <summary>
+    /// Barras acima do topo dos panos de vento (VOLUME_SEM_VENTO): caixa d'água, casa de máquinas ou andar recuado lançados
+    /// sem pano nas faces ficam sem força de vento nenhuma. Devolve a cota mais alta das barras e o topo dos panos, ou nulo
+    /// quando não há casos de vento gerados ou nada passa de 0,5 m acima dos panos.
+    /// </summary>
+    // shortcut: olha só a altura; volume ao lado, fora do contorno dos panos e mais baixo, não é achado.
+    public static (double Top, double PanelTop, IReadOnlyList<int> Members)? ExposedWithoutWind(StructuralModel model)
+    {
+        if (!model.LoadCases.Any(c => c.WindOrigin is not null)) return null;
+        var chosen = model.Wind?.Panels?.ToHashSet();
+        var panels = model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false).ToList();
+        if (panels.Count == 0) return null;
+        var panelTop = panels.Max(p => p.Outline.Max(v => v.Z));
+        var above = model.Members.Where(m => Math.Max(m.Start.Z, m.End.Z) > panelTop + 0.5).ToList();
+        return above.Count == 0 ? null : (above.Max(m => Math.Max(m.Start.Z, m.End.Z)), panelTop, above.Select(m => m.Id).ToList());
+    }
+
+    private static IEnumerable<ResultMessage> ExposedWithoutWindMessages(StructuralModel model) =>
+        ExposedWithoutWind(model) is { } x
+            ? [new ResultMessage(MessageSeverity.Warning, "VOLUME_SEM_VENTO",
+                string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"Há barras até {x.Top:0.##} m, acima do topo dos panos de vento ({x.PanelTop:0.##} m): o volume de cima (caixa d'água, casa de máquinas, andar recuado) não recebe vento. Contra a segurança: lance panos nas faces expostas desse volume, inclua-os nos panos do vento e gere o vento de novo."),
+                [.. x.Members.Take(50).Select(EntityRef.Member)])]
+            : [];
+
+    /// <summary>
+    /// Fachadas sem pano de vento, ou com panos que não chegam à cobertura, nos panos escolhidos para o vento gerado
+    /// (FACE_SEM_VENTO): a força da direção sai só com as outras faces. Vazio sem casos de vento gerados.
+    /// </summary>
+    public static IReadOnlyList<(string Side, double? Top, double Needed)> UncoveredWindFaces(StructuralModel model)
+    {
+        if (!model.LoadCases.Any(c => c.WindOrigin is not null)) return [];
+        var chosen = model.Wind?.Panels?.ToHashSet();
+        return Reacao.Codes.Wind.WindCaseGenerator.UncoveredFaces(model.LoadPanels.Where(p => chosen?.Contains(p.Id) != false));
+    }
+
+    private static IEnumerable<ResultMessage> UncoveredFaceMessages(StructuralModel model)
+    {
+        var faces = UncoveredWindFaces(model);
+        if (faces.Count == 0) return [];
+        var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+        var what = string.Join("; ", faces.Select(f => f.Top is { } t ? string.Create(pt, $"{f.Side} com panos só até {t:0.##} m (cobertura em {f.Needed:0.##} m)") : $"{f.Side} sem pano"));
+        return [new ResultMessage(MessageSeverity.Warning, "FACE_SEM_VENTO",
+            $"Fachada(s) sem vento: {what}. O vento que bate nelas não tem onde agir, e a força dessas direções sai só com as outras faces. Contra a segurança: lance os panos dessas fachadas, inclua-os nos panos do vento e gere o vento de novo; fachada aberta entra como pano com abertura dominante.", [])];
     }
 
     private static IEnumerable<ResultMessage> PanelsWithoutWind(StructuralModel model)
@@ -522,7 +569,7 @@ public static class AnalysisRunner
         }
 
         model = WithShearAreas(model);
-        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
+        var messages = ModelValidator.Validate(model).Select(ToMessage).Concat(PanelsWithoutWind(model)).Concat(ExposedWithoutWindMessages(model)).Concat(UncoveredFaceMessages(model)).Concat(SlabsWithoutLiveLoadMessages(model)).Concat(StaleWind(model)).Concat(StaleArrangements(model)).Concat(PanelsOffPlane(model)).Concat(HiddenCollectors.Check(model)).ToList();
         if (messages.Any(m => m.Severity == MessageSeverity.Error))
             return (model, messages, false);
         if (model.LoadCases.Count == 0)
@@ -681,7 +728,8 @@ public static class AnalysisRunner
         var nonlinear = new HashSet<LoadCase>(ReferenceEqualityComparer.Instance);
         // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
-        var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both });
+        var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both })
+            || model.Shells.Any(s => s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both);
         // Rigidez geométrica única: as combinações saem da soma dos casos e não guardam um resultado inteiro cada.
         var summable = pDelta && model.Analysis.PDelta.SingleGeometricStiffness && !oneWay && model.Solids.Count == 0 && !model.Analysis.ConstructionSequence;
         if ((oneWay || pDelta) && !summable && model.Combinations.Count > 0 &&
@@ -900,6 +948,7 @@ public static class AnalysisRunner
         if (twist < TwistLimit)
             messages.Add(TwistWarning(twist.Value));
         messages.AddRange(PulledSlabs(model, combined));
+        messages.AddRange(SlabsAtOnce(model));
         factors.Clear();
         if (!pDelta && SwayWarning(model, combined, sway is not null, cancel) is { } warning)
             messages.Add(warning);
@@ -977,6 +1026,13 @@ public static class AnalysisRunner
         + " O γz e o B2 só olham as direções X e Y e não mostram isso. Calcule com P-Delta ou afaste do centro os pilares-parede, os núcleos e os contraventamentos"
         + " (critério do programa, com o limite do γz da NBR 6118:2023, 15.5.3).", []);
 
+    /// <summary>Laje contínua com a sobrecarga em todos os vãos ao mesmo tempo, acima do limite da dispensa (NBR 6118:2023, 14.6.6.3).</summary>
+    private static IEnumerable<ResultMessage> SlabsAtOnce(StructuralModel model) =>
+        Reacao.Codes.Concrete.LiveLoadArrangements.SlabsAtOnce(model).GroupBy(x => x.Inside).Select(g => new ResultMessage(MessageSeverity.Warning, "LAJE_SEM_ALTERNANCIA",
+            $"{(g.Count() == 1 ? "Laje contínua" : $"{g.Count()} lajes contínuas")} com sobrecarga acima de 5 kN/m² ou de metade da carga total, aplicada em todos os vãos ao mesmo tempo: o momento positivo do vão pode estar abaixo do real (NBR 6118:2023, 14.6.6.3). "
+            + (g.Key ? "Os vãos são de uma placa só, e os casos alternados não a dividem: lance uma placa por vão e gere as combinações de novo." : "Gere as combinações de novo: os casos da sobrecarga alternada saem com elas."),
+            [.. g.Select(x => new EntityRef(EntityKind.Plate, x.Plate.Id))]));
+
     /// <summary>
     /// Lajes de concreto armado puxadas no próprio plano além de fctd na combinação última: transferência entre paredes de
     /// contraventamento, laje que trabalha como viga deitada. A verificação das lajes só olha momentos e cortantes fora do
@@ -1012,7 +1068,7 @@ public static class AnalysisRunner
                     $"Laje {plate.Name ?? plate.Id.ToString(br)}: tração no próprio plano de até {worst.Force:0} kN/m na combinação \"{worst.Name}\", acima do que o concreto resiste sem fissurar. ")
                     + (plate.System is null or { Type: SlabType.Solid } or { Type: SlabType.Ribbed, TwoWay: true }
                         ? string.Create(br, $"As barras pedidas na verificação já levam essa tração ({worst.Force / 43.478:0.0} cm²/m nas duas faces juntas, N/fyd com CA-50): ancore e emende para ela junto das paredes e dos pilares que recebem a força.")
-                        : string.Create(br, $"A verificação deste tipo de laje só olha a flexão e a cortante: some à armadura, nas duas faces juntas, {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força.")),
+                        : string.Create(br, $"As barras das nervuras já levam a parte que segue a direção delas, mas a malha da capa é só a mínima: some a ela {worst.Force / 43.478:0.0} cm²/m na direção da tração (N/fyd, CA-50), junto das paredes e dos pilares que recebem a força.")),
                     [new EntityRef(EntityKind.Plate, plate.Id)]);
         }
     }
@@ -1336,9 +1392,10 @@ public static class AnalysisRunner
     /// <summary>Trechos mínimos de cada barra de pórtico nas combinações em 2ª ordem (P-Delta).</summary>
     public const int SecondOrderDivisions = 2;
 
-    private static ResultMessage ToMessage(ModelIssue i) => new(
-        i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning,
-        i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
+    private static ResultMessage ToMessage(ModelIssue i) => i.Diagnostic.Code == "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS"
+        // O modelo de análise divide esses vãos (AnalysisModel.SubdivideComposite): fica a nota, não o aviso.
+        ? new(MessageSeverity.Note, i.Diagnostic.Code, i.Message.Split(": a flecha")[0] + $": o cálculo divide cada vão em pelo menos {ModelValidator.MinimumEccentricPieces} trechos, com nós comuns.", i.Diagnostic.Entities)
+        : new(i.Severity == IssueSeverity.Error ? MessageSeverity.Error : MessageSeverity.Warning, i.Diagnostic.Code, i.Message, i.Diagnostic.Entities);
 
     internal static ResultMessage FromDiagnostic(MessageSeverity severity, Diagnostic d, string state) =>
         new(d.Code is "MAL_CONDICIONADO" or "FLAMBAGEM_FATOR_NAO_CONFIRMADO" or "PDELTA_TIRANTES_MANTIDOS" && severity == MessageSeverity.Note ? MessageSeverity.Warning : severity, d.Code, $"{state}: {d.Message}", d.Entities);

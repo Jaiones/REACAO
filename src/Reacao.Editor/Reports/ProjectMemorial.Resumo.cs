@@ -121,7 +121,7 @@ public static partial class ProjectMemorial
             var pending = g.Count(e => e.Pending);
             var codes = string.Join(" e ", done.Select(e => e.Code).OfType<string>().Distinct());
             text.Add($"{g.Key}: {done.Count} elemento(s) verificado(s){(codes.Length > 0 ? $" pela {codes}" : string.Empty)}; aproveitamento máximo {U(worst.Governing!.Utilization)} " +
-                $"({worst.Name}, {CheckName(worst.Governing!)}, {worst.Governing!.Combination}) e médio {U(done.Average(e => e.Governing!.Utilization))}; " +
+                $"({worst.Name}, {CheckName(worst.Governing!)}{(worst.Governing!.Combination.Length > 0 ? ", " + worst.Governing!.Combination : "")}) e médio {U(done.Average(e => e.Governing!.Utilization))}; " +
                 // Com pendência atende só em parte: "todos atendem" ficava ao lado de "N com pendência".
                 (fails == 0 ? (pending > 0 ? $"atendem, {pending} deles com pendência" : "todos atendem") : $"{fails} não atendem" + (pending > 0 ? $", {pending} com pendência" : string.Empty)) +
                 (g.Count() > done.Count ? $", {g.Count() - done.Count} não verificados" : string.Empty) + ".");

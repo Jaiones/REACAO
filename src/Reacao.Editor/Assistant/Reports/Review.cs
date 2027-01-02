@@ -22,7 +22,7 @@ public static partial class AssistantReports
         var messages = Messages(result);
         var lost = messages.Where(m => LostLoadCodes.Contains(m.Codigo) || IsLostByAnalysis(m)).ToList();
         var loose = messages.Where(m => LooseCodes.Contains(m.Codigo)).ToList();
-        var wind = messages.Where(m => m.Codigo == "PANO_SEM_VENTO").Select(m => m.Texto).ToList();
+        var wind = messages.Where(m => m.Codigo is "PANO_SEM_VENTO" or "VOLUME_SEM_VENTO" or "FACE_SEM_VENTO").Select(m => m.Texto).ToList();
         if (document.LoadPanels.Count > 0 && !document.LoadCases.Any(c => c.WindOrigin is not null))
             wind.Add($"{document.LoadPanels.Count} pano(s) de carga e nenhum caso de vento gerado: proponha gerar_vento ou confirme que não há vento.");
 
@@ -54,7 +54,7 @@ public static partial class AssistantReports
         var foundations = document.Foundations.IsEmpty ? []
             : Foundations(document, source).Fundacoes.Where(f => f.Situacao is null or "não verificada").Select(f => f.Fundacao).ToList();
 
-        var used = lost.Concat(loose).Select(m => m.Codigo).Append("PANO_SEM_VENTO").ToHashSet();
+        var used = lost.Concat(loose).Select(m => m.Codigo).Append("PANO_SEM_VENTO").Append("VOLUME_SEM_VENTO").Append("FACE_SEM_VENTO").ToHashSet();
         var others = messages.Where(m => !used.Contains(m.Codigo) && !IsLostByAnalysis(m)
             && m.Severidade is nameof(MessageSeverity.Error) or nameof(MessageSeverity.Warning)).ToList();
         var omitted = new ReviewChecks([.. DesignCoverage.Outside(model), .. tubeJoints], notChecked, pending, checksNotice)

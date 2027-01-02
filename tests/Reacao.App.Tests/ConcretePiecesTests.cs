@@ -2,6 +2,8 @@ using Reacao.App.Localization;
 using Reacao.App.Modules.Concreto;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 using Reacao.Codes.Concrete.Walls;
 using Xunit;
 
@@ -49,7 +51,13 @@ public sealed class ConcretePiecesTests
         Assert.StartsWith($"Tirante (com γn) {N(r.Tie)} kN", vm.CorbelResult, StringComparison.Ordinal);
         Assert.Contains("suspensão = 0 cm²", vm.CorbelResult, StringComparison.Ordinal);
         Assert.DoesNotContain("Hd = 0", vm.CorbelResult, StringComparison.Ordinal);
-        vm.CorbelHd = "0"; // sem força horizontal: o resultado diz que nenhuma foi considerada
+        var layout = CorbelLayout.Of(r, 0.25, 0.30, 0.50, 0.45, 0.15, 0.03)!;
+        Assert.Contains($"tirante {layout.Count} φ{N(layout.Diameter * 1000)}", vm.CorbelResult, StringComparison.Ordinal);
+        vm.CorbelHd = "0"; // elastômero, o padrão: 0,16·Fd com γn = 1,2
+        vm.DesignCorbelCommand.Execute(null);
+        Assert.Contains($"Hd usada, com γn: {N(0.16 * 360)} kN", vm.CorbelResult, StringComparison.Ordinal);
+        Assert.DoesNotContain("Hd = 0", vm.CorbelResult, StringComparison.Ordinal);
+        vm.CorbelSupportIndex = 0; // sem o mínimo do apoio: o resultado diz que nenhuma foi considerada
         vm.DesignCorbelCommand.Execute(null);
         Assert.Contains("Hd = 0", vm.CorbelResult, StringComparison.Ordinal);
         vm.CorbelHd = "60";
@@ -81,5 +89,25 @@ public sealed class ConcretePiecesTests
         vm.HoleCover = "3";
         vm.CheckHoleCommand.Execute(null);
         Assert.StartsWith("Furo perto demais", vm.HoleResult, StringComparison.Ordinal); // mínimo 2·3 = 6 cm
+    }
+
+    [Fact]
+    public void Socket_tab_runs_the_collar_checks()
+    {
+        var vm = new ConcreteModuleViewModel(new Localizer()) { CalcFck = "30" };
+        vm.DesignSocketCommand.Execute(null);
+        var r = SocketFoundation.Design(600, 90, 30, 0.40, 0.40, 0.80, 0.20, 0.05, SocketInterface.Smooth, new ConcreteDesignParameters(30));
+        Assert.Contains($"com γn: {N(r.Front)} kN", vm.SocketText, StringComparison.Ordinal);
+        Assert.Contains($"{N(r.VerticalSteel * 1e4)} cm² em cada canto", vm.SocketText, StringComparison.Ordinal);
+        Assert.Contains("40 cm para ancorar", vm.SocketText, StringComparison.Ordinal);
+        Assert.Contains("em cada canto", vm.SocketText.Split('\n').Single(l => l.StartsWith("Barras:", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Contains("Punção da sapata", vm.SocketText, StringComparison.Ordinal);
+        vm.SocketCover = "8"; // não cabem dois quadros e duas barras
+        vm.DesignSocketCommand.Execute(null);
+        Assert.Contains("não cabem na parede", vm.SocketText, StringComparison.Ordinal);
+        vm.SocketCover = "3";
+        vm.SocketInterfaceIndex = (int)SocketInterface.Keyed;
+        vm.DesignSocketCommand.Execute(null);
+        Assert.Contains("se emendam nos 80 cm", vm.SocketText, StringComparison.Ordinal);
     }
 }

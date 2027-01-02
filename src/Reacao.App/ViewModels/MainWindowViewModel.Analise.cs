@@ -286,6 +286,13 @@ public sealed partial class MainWindowViewModel
         if (pinned > 0)
             notes += " " + _l.Format("analysis.pinnedConcreteColumns", pinned);
 
+        if (doc.StripFootings.Count > 0 && set.Model is not null)
+        {
+            var failing = Reacao.Editor.Results.StripFootingChecks.Run(core, set).Count(c => c.Result.Status != Reacao.Codes.Design.CheckStatus.Ok);
+            if (failing > 0)
+                notes += " " + _l.Format("analysis.stripsFail", failing);
+        }
+
         if (doc.PileGroups.Count > 0 && set.Model is not null)
         {
             var failing = Reacao.Editor.Results.SlabChecks.PileGroups(Reacao.Editor.Document.ModelBridge.ToModel(doc), set)
@@ -293,6 +300,10 @@ public sealed partial class MainWindowViewModel
             if (failing > 0)
                 notes += " " + _l.Format("analysis.pilesFail", failing);
         }
+
+        var rafts = Reacao.Editor.Results.SlabChecks.RaftSoil(core, set).Count(r => !r.Ok);
+        if (rafts > 0)
+            notes += " " + _l.Format("analysis.raftsFail", rafts);
 
         return notes;
     }
@@ -374,6 +385,7 @@ public sealed partial class MainWindowViewModel
         return d with
         {
             Foundations = empty.Foundations,
+            StripFootings = empty.StripFootings,
             Reinforcements = empty.Reinforcements,
             SlabReinforcements = empty.SlabReinforcements,
             Views = empty.Views,

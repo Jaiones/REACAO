@@ -37,6 +37,9 @@ public sealed class NoForceNeverPassesTests
         yield return prestressed;
         yield return SlabChecksTests.RibbedOneWay();
         yield return WallDesignTests.Wall(0.25).Model;
+        var (wall, loaded) = WallDesignTests.Wall(0.15, top: 40, water: false);
+        wall.StripFootings = [StripFootingChecks.Size(wall, loaded, new StripFooting(1, 0.15, 6, 1, 0.3, 0.05, 25_000, 150) { Wall = 1 })!];
+        yield return wall;
 
         // Solo fraco: a sapata não passa, para o ajuste automático ter o que propor.
         var small = ProjectMemorialTests.Building();
@@ -45,6 +48,7 @@ public sealed class NoForceNeverPassesTests
 
         yield return Timber();
         yield return TubeTruss();
+        yield return SoilRaftTests.Footing();
 
         var shed = Example("galpao-20x18.reacao");
         // Uma ligação de cada tipo, com as medidas iniciais: a verificação delas é o que pesa.

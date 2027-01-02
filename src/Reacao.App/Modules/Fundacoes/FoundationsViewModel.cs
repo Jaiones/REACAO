@@ -103,12 +103,15 @@ public sealed partial class FoundationsViewModel : ObservableObject
         ];
         _kind = Kinds[0];
         PileGroups = new PileGroupsViewModel(l, _results, run);
+        Strips = new StripFootingsViewModel(l, _results, run);
         Cards = MakeCards(l);
         MarkCard();
     }
 
     /// <summary>Aba das estacas em grupo sob um radier (formato 44).</summary>
     public PileGroupsViewModel PileGroups { get; }
+
+    public StripFootingsViewModel Strips { get; }
 
     public IReadOnlyList<Choice<FoundationKind>> Kinds { get; }
 
@@ -351,7 +354,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         }
 
         // Sapata com o pilar tracionado: só onde o concreto simples não basta ou a posição já está na lista.
-        bool Topped(string position) => !IsCombined && (result.Notes.Any(n => n.Id is "TIRANTE_DE_CIMA" or "SAPATA_FACE_SUPERIOR" && n.Message.Contains($"\"{position}\"", StringComparison.Ordinal)) || Bars.Any(b => b.Position == position));
+        bool Topped(string position) => result.Notes.Any(n => n.Id is "TIRANTE_DE_CIMA" or "SAPATA_FACE_SUPERIOR" && n.Message.Contains($"\"{position}\"", StringComparison.Ordinal)) || Bars.Any(b => b.Position == position);
 
         if (result.Checks.FirstOrDefault(c => c.Id == "VIGA_ALAVANCA_SECAO") is { } lever)
         {
@@ -410,6 +413,10 @@ public sealed partial class FoundationsViewModel : ObservableObject
     partial void OnNodeChanged(string value)
     {
         ClearChecks();
+        // O segundo pilar era do nó anterior: ficava, e a divisa seguinte saía com a alavanca na diagonal (casa pela tela, 02/01/2027).
+        Node2 = "";
+        if (IsPair && int.TryParse(value.Trim(), out var node) && _document.Supports.ContainsKey(node))
+            StartPair(node);
         if (_loadsFrom is { } from && from.Node != value.Trim())
         {
             Loads.Clear();
@@ -445,6 +452,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
     {
         _document = d;
         PileGroups.Refresh(d, selection);
+        Strips.Refresh(d, selection);
         RefreshStructure();
         var saved = d.Foundations.OrderBy(f => f.Id).ToList();
         if (!saved.SequenceEqual(Saved.Select(s => s.Value)))
@@ -510,6 +518,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         SoilFriction = f.SoilFriction is { } mu ? Num(mu) : "";
         EdgeHeight = f.EdgeHeight is { } h0 ? Num(h0) : "";
         TopMargin = f.TopMargin is { } tm ? Num(tm) : "";
+        ShowSocket(f.Socket);
         (OffsetX, OffsetY) = f.Kind == FoundationKind.Footing && Reacao.Core.Preprocessing.AnalysisModel.IsOffCenter(f) ? (Num(f.OffsetX), Num(f.OffsetY)) : ("", "");
         if (f.Piles is { Count: > 0 } piles)
         {
@@ -665,6 +674,20 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             FillHeight = fill, FillUnitWeight = fill is > 0 ? fillWeight : null, SoilFriction = UsesSoil ? mu : null,
         };
+        if (ReadSocket(out var badSocket) is var socket && !badSocket)
+            f = f with { Socket = socket };
+        else
+        {
+            Error = _l["foundations.error.number"];
+            return null;
+        }
+
+        if (socket is not null && f with { SoilPressure = 100, Kind = FoundationKind.Footing } is var fits && fits.Validate() is { Count: > 0 } problems && (fits with { Socket = null }).Validate().Count < problems.Count)
+        {
+            Error = problems[^1];
+            return null;
+        }
+
         if (IsPileCap)
         {
             if (!(int.TryParse(Piles.Trim(), out var count) && count >= 1 && Read(Spacing, PileDiameter, PileCapacity) is { } p))
@@ -858,7 +881,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         {
             // Sem o nó do outro pilar não há eixo em planta: fica só o pré-dimensionamento.
             SelectedCheck = Checks.FirstOrDefault();
-            Summary = _l["foundations.pair.done"];
+            Summary = _l["foundations.pair.done"] + (IsEdge ? _leverHint : "");
             return;
         }
 
@@ -914,7 +937,7 @@ public sealed partial class FoundationsViewModel : ObservableObject
         ShowPileCapacity(record);
         var errors = result.Notes.Count(n => n.Kind == CriteriaIssueKind.Error);
         var fails = Checks.Count(c => !c.Ok);
-        Summary = errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails);
+        Summary = (errors + fails == 0 ? _l[IsPair ? "foundations.pair.done" : "foundations.ok"] : _l.Format("foundations.fail", errors + fails)) + (IsEdge ? _leverHint : "");
         ShowGoverning(result);
         if (draw)
             Detail = DetailOf(model, record);

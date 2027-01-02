@@ -179,11 +179,17 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
     /// <summary>Viga pré-moldada com capa moldada no local (NBR 9062:2017, 6.3); nula = viga concretada de uma vez.</summary>
     public PrecastPart? Precast { get; init; }
 
+    /// <summary>Consolo do pilar que recebe as pontas rotuladas da viga (NBR 9062:2017, 7.3); nulo = sem consolo.</summary>
+    public CorbelSeat? Corbel { get; init; }
+
     /// <summary>δ pedido para o momento negativo das vigas contínuas nos pilares (14.6.4.3), de 0,75 a 1; 1 = sem redistribuição.</summary>
     public double Redistribution { get; init; } = 1;
 
     /// <summary>Desconta da flecha total das barras a contraflecha necessária (<see cref="Beams.BeamDeflection.Camber"/>).</summary>
     public bool Camber { get; init; }
+
+    /// <summary>Flecha das vigas pela grelha fissurada (<see cref="ConcreteCriteriaKeys.CrackedGrid"/>).</summary>
+    public bool CrackedGrid { get; init; }
 
     /// <summary>Como <see cref="Camber"/>, nas lajes.</summary>
     public bool SlabCamber { get; init; }
@@ -387,6 +393,10 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
                     options.ContainsKey(ConcreteCriteriaKeys.ConstructionLoad) ? Within(ConcreteCriteriaKeys.ConstructionLoad, 0, 200, 0) : null,
                     options.ContainsKey(ConcreteCriteriaKeys.InterfaceWidth) ? Within(ConcreteCriteriaKeys.InterfaceWidth, 0.05, 3, 0) : null)
                 : null,
+            Corbel = options.ContainsKey(ConcreteCriteriaKeys.CorbelHeight)
+                ? new(Within(ConcreteCriteriaKeys.CorbelHeight, 0.15, 2, 0), Within(ConcreteCriteriaKeys.CorbelDistance, 0.05, 1, CorbelSeat.UsualDistance),
+                    Within(ConcreteCriteriaKeys.CorbelBearing, 0.05, 0.5, 0.10), (Corbels.CorbelSupport)((int)Within(ConcreteCriteriaKeys.CorbelSupport, 1, 6, 3) - 1))
+                : null,
             StockLength = Within(ConcreteCriteriaKeys.StockLength, 6, 15, c.StockLength),
             StirrupTwoLegWidth = options.ContainsKey(ConcreteCriteriaKeys.StirrupTwoLegWidth) ? Within(ConcreteCriteriaKeys.StirrupTwoLegWidth, 0.15, 2, 0) : null,
             PileCap = new()
@@ -444,6 +454,7 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
             SlabWallDeflection = Ratio(ConcreteCriteriaKeys.SlabWallDeflection),
             SlabCriticalSection = options.TryGetValue(ConcreteCriteriaKeys.SlabCriticalSection, out var cs) && cs == "true",
             Camber = options.TryGetValue(ConcreteCriteriaKeys.Camber, out var bc) && bc == "true",
+            CrackedGrid = options.TryGetValue(ConcreteCriteriaKeys.CrackedGrid, out var cg) && cg == "true",
             SlabCamber = options.TryGetValue(ConcreteCriteriaKeys.SlabCamber, out var sbc) && sbc == "true",
         };
         if (options.TryGetValue(ConcreteCriteriaKeys.MaxLayers, out var ly))
@@ -496,3 +507,14 @@ public sealed record ConcreteCriteria(ExposureClass Exposure, double? Cover, boo
 /// <param name="ConstructionLoad">Sobrecarga de obra, kN/m; nula = não informada.</param>
 /// <param name="InterfaceWidth">Largura do contato com a capa, m; nula = a da alma.</param>
 public sealed record PrecastPart(double Height, bool Shored, double? ConstructionLoad, double? InterfaceWidth);
+
+/// <summary>Consolo do pilar que recebe a viga, com a largura dela.</summary>
+/// <param name="Height">Altura na face do pilar, m.</param>
+/// <param name="Distance">Da face do pilar ao eixo do aparelho de apoio, m.</param>
+/// <param name="Bearing">Comprimento do aparelho na direção da viga, m.</param>
+/// <param name="Support">Tipo de apoio, para a força horizontal mínima.</param>
+public sealed record CorbelSeat(double Height, double Distance, double Bearing, Corbels.CorbelSupport Support)
+{
+    /// <summary>Distância usual do apoio à face do pilar (Elliott, Precast Concrete Structures, 2002, 6.2.3).</summary>
+    public const double UsualDistance = 0.10;
+}

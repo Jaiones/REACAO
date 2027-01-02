@@ -132,7 +132,8 @@ public static class ConnectionInterference
         foreach (var node in model.Connections.OfType<GenericConnection>().GroupBy(c => c.Node).Where(g => g.Count() > 1))
         {
             // shortcut: terça na chapa de apoio fica de fora, porque o sólido a desenha no eixo do nó e não assentada sobre o
-            // apoio (a conferência pelo sólido dos testes a sobe); medir quando a geometria a assentar.
+            // apoio (a conferência pelo sólido dos testes a sobe); medir quando a geometria a assentar. A viga de rolamento
+            // no consolo também: no modelo os dois eixos estão no mesmo nível, e ela pareceria cruzar os enrijecedores dele.
             var each = node.Select(c =>
             {
                 IReadOnlyList<PartSolid> members;
@@ -148,7 +149,7 @@ public static class ConnectionInterference
                 return (Connection: c, Plates: Plates(model, c).SelectMany(p => Bodies(p.Faces).Select(f => (p.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList(),
                     // Só as barras que essa ligação corta: a ponta delas é a dela. Apoio e barra que segue pelo nó têm a ponta
                     // em outra ligação, que pode nem existir (a viga sem ligação no pilar entra até o eixo do nó).
-                    Members: c.Template is nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) ? [] : members.Where(m => m.Part < 0 && c.Operations.Any(o => o is CutOperation cut && cut.Member == -m.Part)).SelectMany(m => Bodies(m.Faces).Select(f => (Member: -m.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList());
+                    Members: c.Template is nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(ClassicTemplates.RunwaySeat) ? [] : members.Where(m => m.Part < 0 && c.Operations.Any(o => o is CutOperation cut && cut.Member == -m.Part)).SelectMany(m => Bodies(m.Faces).Select(f => (Member: -m.Part, Faces: f, Points: f.SelectMany(x => x).ToList()))).ToList());
             }).ToList();
             foreach (var a in each)
             {
@@ -180,7 +181,6 @@ public static class ConnectionInterference
     /// </summary>
     private static bool Shared(StructuralModel model, IEnumerable<SteelConnection> node, int ca, int pa, int cb, int pb)
     {
-        static double Extended(GenericConnection c) => c.Operations.OfType<ExtendOperation>().Where(e => e.Member == c.SupportingMember).Sum(e => e.Distance);
         if (node.FirstOrDefault(c => c.Id == ca) is not GenericConnection ga || node.FirstOrDefault(c => c.Id == cb) is not GenericConnection gb
             || ga.Operations.OfType<StiffenerOperation>().FirstOrDefault(o => o.Id == pa) is not { } sa
             || gb.Operations.OfType<StiffenerOperation>().FirstOrDefault(o => o.Id == pb) is not { } sb)
@@ -188,6 +188,13 @@ public static class ConnectionInterference
             return false;
         }
 
+        return Same(ga, sa, gb, sb);
+    }
+
+    /// <summary>Enrijecedores de duas ligações do mesmo nó que são a mesma chapa: na mesma barra e na mesma altura.</summary>
+    internal static bool Same(GenericConnection ga, StiffenerOperation sa, GenericConnection gb, StiffenerOperation sb)
+    {
+        static double Extended(GenericConnection c) => c.Operations.OfType<ExtendOperation>().Where(e => e.Member == c.SupportingMember).Sum(e => e.Distance);
         return sa.Member == sb.Member && Math.Abs(sa.Position - Extended(ga) - (sb.Position - Extended(gb))) < (sa.Thickness + sb.Thickness) / 2;
     }
 

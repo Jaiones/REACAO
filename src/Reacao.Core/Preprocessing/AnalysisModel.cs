@@ -2,6 +2,7 @@ using Reacao.Core.IO;
 using Reacao.Core.Loading;
 using Reacao.Core.Meshing;
 using Reacao.Core.Model;
+using Reacao.Core.Validation;
 
 namespace Reacao.Core.Preprocessing;
 
@@ -83,7 +84,8 @@ public sealed class AnalysisModel
         || model.Members.Any(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false })
         || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PlateLineLoads.Count > 0 || c.PanelLoads.Count > 0 || c.StairLoads.Count > 0)
         || model.Analysis.MemberDivisions > 1 || model.Analysis.RigidJoints || model.Analysis.FlexibleWideColumns
-        || model.Analysis.SheetingLateralStiffness is not null;
+        || model.Analysis.SheetingLateralStiffness is not null
+        || ModelValidator.CoarseCompositePieces(model).Count > 0;
 
     /// <summary>Monta o modelo de análise.</summary>
     /// <param name="model">Modelo do usuário (não é alterado).</param>
@@ -138,6 +140,7 @@ public sealed class AnalysisModel
 
         PanelsOnPlates(copy, orphans, plateShells, Math.Max(tolerance, PanelLoadDistribution.PlaneTolerance), lost);
 
+        SubdivideComposite(copy, pieces, notes, tolerance);
         Subdivide(copy, copy.Analysis.MemberDivisions, pieces, tolerance);
         SheetingSprings(copy, notes);
 
@@ -721,6 +724,7 @@ public sealed class AnalysisModel
             var polygon = plate.Outline;
             var through = model.Nodes
                 .Select(n => new Vector3(n.X, n.Y, n.Z))
+                .Concat(MeetingPoints(model, plate, tolerance, triangles: true))
                 .Where(p => Math.Abs(Vector3.Dot(p - origin, normal)) <= tolerance && InsidePlate(plate, p, tolerance))
                 .Concat(RegionCorners(plate, tolerance))
                 .ToList();
@@ -737,6 +741,8 @@ public sealed class AnalysisModel
             var properties = new PanelProperties(membrane, plate.Material)
             {
                 BendingThickness = bending, MaterialDirection = plate.LocalAxisX,
+                FoundationModulus = plate.FoundationModulus ?? 0,
+                FoundationContact = normal.Z > 0 ? FoundationContact.BelowOnly : FoundationContact.AboveOnly,
                 Modifiers = ribs is not null && (plate.System!.Type is SlabType.HollowCore or SlabType.SteelDeck || plate.System.PinnedRibs) ? new ShellModifiers(Bending: 0.001, Shear: 0.001) { Topping = true }
                     : ribs is null && RibbedTwist(plate) is { } twist ? new ShellModifiers { Twist = twist, Ribbed = true, Direction = plate.System!.Direction ?? plate.LocalAxisX ?? polygon[1] - polygon[0] }
                     : ribs is null && plate.TwistFactor < 1 ? new ShellModifiers { Twist = plate.TwistFactor, Direction = plate.DesignAxes().X } : null,
@@ -789,6 +795,11 @@ public sealed class AnalysisModel
             if (plate.Kind == PlateKind.Wall)
             {
                 SupportWallBase(model, plate, tolerance, notes);
+            }
+
+            if (plate.FoundationModulus is { } soil)
+            {
+                HoldRaft(model, plate, shells, soil / 2, notes);
             }
 
             TendonLoads(model, plate, normal, tolerance, notes);
@@ -1014,6 +1025,7 @@ public sealed class AnalysisModel
 
         var inPlate = model.Nodes
             .Select(n => new Vector3(n.X, n.Y, n.Z))
+            .Concat(MeetingPoints(model, plate, tolerance))
             .Where(p => Math.Abs(Vector3.Dot(p - o[0], normal)) <= tolerance && Enumerable.Range(0, 4).All(i => Inward(i, To2D(p)) >= -tolerance))
             .Concat(RegionCorners(plate, tolerance))
             .ToList();
@@ -1063,11 +1075,29 @@ public sealed class AnalysisModel
 
         var through = model.Nodes
             .Select(n => new Vector3(n.X, n.Y, n.Z))
+            .Concat(MeetingPoints(model, plate, tolerance))
             .Where(p => Math.Abs(Vector3.Dot(p - o[0], normal)) <= tolerance
                 && (InsidePlate(plate, p, tolerance) || OnSides(o, p, tolerance) || openings.Any(h => OnSides(h, p, tolerance))))
             .Concat(RegionCorners(plate, tolerance))
             .ToList();
         return PanelMesher.Rectilinear(model, o, plate.MeshSize, properties, openings, through, tolerance, ColumnRefinement(model, plate, tolerance)).Shells;
+    }
+
+    /// <summary>
+    /// Atrito do solo sob o radier: mola horizontal em cada nó livre da malha, pela área dele. A base de Winkler só tem a
+    /// direção normal, e sem isto o prédio sobre o radier era um mecanismo.
+    /// </summary>
+    private static void HoldRaft(StructuralModel model, Plate plate, IReadOnlyList<ShellElement> shells, double modulus, List<string> notes)
+    {
+        var held = model.Supports.Select(s => s.Node.Id).ToHashSet();
+        foreach (var g in shells.SelectMany(s => s.Nodes.Select(n => (Node: n, Area: s.Area / s.Nodes.Count))).GroupBy(x => x.Node.Id).Where(g => !held.Contains(g.Key)))
+        {
+            var k = modulus * g.Sum(x => x.Area);
+            model.AddSupport(new Support(g.First().Node, new bool[6], [k, k, 0, 0, 0, 0]));
+        }
+
+        notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+            $"Placa {plate.Id}: radier sobre o solo, {2 * modulus:0.##} kN/m³ na vertical (só empurra) e metade na horizontal."));
     }
 
     /// <summary>
@@ -1625,7 +1655,7 @@ public sealed class AnalysisModel
     /// h/8, ... até 12,5 cm do pilar nos dois eixos da placa, somadas à grade regular sem mudá-la. Com a malha uniforme, a
     /// laje em volta do pilar leva a carga direto ao nó dele e a viga que chega ao pilar perde cortante: no teste de
     /// 12 x 12 m com vigas a cada 6 m, −43% com passo de 1 m e −12% com 0,5 m; com as linhas, menos de 5% de 0,25 a 2 m
-    /// (SlabBeamShearMeshTests). A malha de triângulos (contorno inclinado) não refina.
+    /// (SlabBeamShearMeshTests). O canto reentrante também refina, até 0,5 m. A malha de triângulos (contorno inclinado) não refina.
     /// </summary>
     private static IReadOnlyList<Vector3> ColumnRefinement(StructuralModel model, Plate plate, double tolerance, bool rings = false)
     {
@@ -1670,6 +1700,23 @@ public sealed class AnalysisModel
             foreach (var d in steps)
             {
                 points.AddRange(new[] { p + u * d, p - u * d, p + v * d, p - v * d });
+            }
+        }
+
+        // Canto reentrante (laje em L): com malha acima de 0,5 m, a meia malha até chegar a 0,5 m. Com cascas de 1 m, o negativo
+        // da nervura na linha do canto saía 40 % abaixo do da malha de 0,25 m.
+        for (var i = 0; i < o.Count; i++)
+        {
+            var (before, after) = ((o[i] - o[(i + o.Count - 1) % o.Count]).Normalized(), (o[(i + 1) % o.Count] - o[i]).Normalized());
+            if (Vector3.Dot(Vector3.Cross(before, after), normal) > -0.1)
+            {
+                continue;
+            }
+
+            for (var d = plate.MeshSize; d > 0.5 + 1e-9;)
+            {
+                d /= 2;
+                points.AddRange(new[] { o[i] + u * d, o[i] - u * d, o[i] + v * d, o[i] - v * d });
             }
         }
 
@@ -1727,6 +1774,61 @@ public sealed class AnalysisModel
                     yield return p;
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Pontos da reta em que cada outra placa encontra o plano desta (parede sob a laje, laje no meio da parede, paredes em T):
+    /// as pontas e os cruzamentos com os lados desta e, na reta inclinada em relação à grade ou nos triângulos, um ponto a cada
+    /// passo da malha. Sem eles, a placa malhada primeiro não tinha nós no encontro e a outra ficava solta dela, sem aviso.
+    /// </summary>
+    private static IEnumerable<Vector3> MeetingPoints(StructuralModel model, Plate plate, double tolerance, bool triangles = false)
+    {
+        var o = plate.Outline;
+        var normal = PlaneGeometry.Normal(o);
+        var u = (o[1] - o[0]).Normalized();
+        var sides = new[] { o }.Concat(plate.Openings ?? []).SelectMany(loop => loop.Select((p, i) => (A: p, B: loop[(i + 1) % loop.Count]))).ToList();
+        foreach (var other in model.Plates.Where(p => p.Id != plate.Id && p.Outline.Count >= 3))
+        {
+            var heights = other.Outline.Select(p => Vector3.Dot(p - o[0], normal)).ToList();
+            if (heights.All(h => Math.Abs(h) <= tolerance))
+                continue; // no mesmo plano
+            var met = other.Outline.Where((_, i) => Math.Abs(heights[i]) <= tolerance).ToList();
+            for (var i = 0; i < heights.Count; i++)
+            {
+                var j = (i + 1) % heights.Count;
+                if (Math.Min(heights[i], heights[j]) < -tolerance && Math.Max(heights[i], heights[j]) > tolerance)
+                    met.Add(other.Outline[i] + (other.Outline[j] - other.Outline[i]) * (heights[i] / (heights[i] - heights[j])));
+            }
+
+            if (met.Count < 2)
+                continue;
+            var start = met[0];
+            var far = met.MaxBy(p => (p - start).Length);
+            start = met.MaxBy(p => (p - far).Length);
+            var length = (far - start).Length;
+            if (length <= tolerance)
+                continue;
+            var dir = (far - start) * (1 / length);
+            var across = Vector3.Cross(normal, dir);
+            var stops = new List<double> { 0, length };
+            foreach (var (a, b) in sides)
+            {
+                var (da, db) = (Vector3.Dot(a - start, across), Vector3.Dot(b - start, across));
+                if (Math.Abs(da - db) > tolerance && Math.Min(da, db) <= tolerance && Math.Max(da, db) >= -tolerance
+                    && Vector3.Dot(a + (b - a) * (da / (da - db)) - start, dir) is var t && t > tolerance && t < length - tolerance)
+                    stops.Add(t);
+            }
+
+            foreach (var t in stops)
+                yield return start + dir * t;
+            var along = Math.Abs(Vector3.Dot(dir, u));
+            if (!triangles && (along < 1e-6 || along > 1 - 1e-12))
+                continue;
+            var parts = Math.Max(1, (int)Math.Ceiling(length / plate.MeshSize - 1e-9));
+            for (var k = 1; k < parts; k++)
+                if (start + dir * (length * k / parts) is var p && ToEdges(plate, p) > 0.35 * plate.MeshSize)
+                    yield return p;
         }
     }
 
@@ -2087,6 +2189,65 @@ public sealed class AnalysisModel
     private const double ShortPiece = 0.002;
 
     /// <summary>
+    /// Barras coladas em eixos diferentes (seção composta por trechos rígidos) com menos de
+    /// <see cref="ModelValidator.MinimumEccentricPieces"/> trechos no vão: o normal é constante em cada elemento e não
+    /// acompanha o momento, e a flecha sai (1 + 1/n²) vezes a da seção composta com n trechos (Cook, Malkus e Plesha, 3ª ed.,
+    /// p. 221). Cada trecho é dividido em partes iguais, com nós comuns a todas as barras dele, até o vão ter pelo menos 8.
+    /// </summary>
+    private static void SubdivideComposite(StructuralModel model, Dictionary<int, IReadOnlyList<MemberPiece>> pieces, List<string> notes, double tolerance)
+    {
+        var groups = ModelValidator.CoarseCompositePieces(model);
+        if (groups.Count == 0)
+        {
+            return;
+        }
+
+        var divided = new List<int>();
+        foreach (var (members, parts) in groups)
+        {
+            var geometry = members.ToDictionary(m => m.Id, m => (Start: At(m.Start), Length: (At(m.End) - At(m.Start)).Length));
+            var owner = members.ToDictionary(m => m.Id, m => Owner(pieces, m.Id));
+            foreach (var (id, list) in PanelMesher.SubdivideTogether(model, members, parts, tolerance))
+            {
+                Record(pieces, owner[id], geometry[id], id, list);
+                divided.Add(owner[id].Original);
+            }
+        }
+
+        if (divided.Count > 0)
+        {
+            notes.Add($"Barras coladas em eixos diferentes divididas no cálculo para ter ao menos {ModelValidator.MinimumEccentricPieces} trechos por vão, com nós comuns: {string.Join(", ", divided.Distinct().Order())}.");
+        }
+    }
+
+    private static Vector3 At(Node n) => new(n.X, n.Y, n.Z);
+
+    // Barra atual → barra do usuário e fração inicial e final nela.
+    private static (int Original, double T0, double T1) Owner(Dictionary<int, IReadOnlyList<MemberPiece>> pieces, int id)
+    {
+        foreach (var (original, list) in pieces)
+        {
+            if (list.FirstOrDefault(p => p.MemberId == id) is { } p)
+                return (original, p.Start, p.End);
+        }
+
+        return (id, 0, 1);
+    }
+
+    // Troca, nos trechos da barra do usuário, o trecho dividido pelas partes, com a fração de cada uma medida na barra do usuário.
+    private static void Record(Dictionary<int, IReadOnlyList<MemberPiece>> pieces, (int Original, double T0, double T1) owner,
+        (Vector3 Start, double Length) geometry, int id, IReadOnlyList<Member> parts)
+    {
+        var (original, t0, t1) = owner;
+        double T(Node n) => t0 + (t1 - t0) * (At(n) - geometry.Start).Length / geometry.Length;
+        var list = pieces.TryGetValue(original, out var existing) ? existing.ToList() : new List<MemberPiece> { new(original, 0, 1) };
+        var index = list.FindIndex(p => p.MemberId == id);
+        list.RemoveAt(index);
+        list.InsertRange(index, parts.Select(m => new MemberPiece(m.Id, T(m.Start), T(m.End))));
+        pieces[original] = list;
+    }
+
+    /// <summary>
     /// Divide cada barra em <paramref name="divisions"/> partes iguais e junta os trechos aos da divisão pelas placas:
     /// a fração de cada trecho novo é medida na barra do usuário.
     /// </summary>
@@ -2134,10 +2295,8 @@ public sealed class AnalysisModel
             model.AddMember(piece);
         }
 
-        foreach (var c in model.LoadCases)
-        {
-            c.ReplaceMember(old, parts);
-        }
+        // Um caso não mexe no outro, e cada troca percorre as cargas do caso inteiro.
+        Parallel.ForEach(model.LoadCases, c => c.ReplaceMember(old, parts));
     }
 
     private static Member Copy(

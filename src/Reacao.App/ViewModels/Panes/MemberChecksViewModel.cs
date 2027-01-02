@@ -267,13 +267,19 @@ public sealed partial class MemberChecksViewModel : Document
                     return;
                 FillFloor(floor);
                 _slabStatus = [.. _slabStatus, .. FloorStatus(floor)];
+                var rafts = await Task.Run(() => SlabChecks.RaftSoil(model, set));
+                if (run != _run)
+                    return;
+                FillRafts(rafts);
+                _slabStatus = [.. _slabStatus, .. RaftStatus(rafts)];
                 var (ultimate, cracking) = await Task.Run(() => (SlabChecks.PrestressedUltimate(model, set), SlabChecks.PrestressedCracking(model, set)));
                 if (run != _run)
                     return;
                 FillPrestressDesign(ultimate, cracking);
                 _slabStatus = [.. _slabStatus, .. PrestressDesignStatus(ultimate, cracking)];
             }
-            var foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set)) : [];
+            IReadOnlyList<(string, MemberCheckResult)> foundations = IsConcrete ? await Task.Run(() => FoundationChecks.Run(model, set).Select(f => ($"F{f.Foundation.Id}", f.Result))
+                .Concat(StripFootingChecks.Run(model, set).Select(f => ($"SC{f.Footing.Id}", f.Result))).ToList()) : [];
             if (run != _run)
                 return;
             _foundations = foundations;

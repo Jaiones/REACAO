@@ -25,6 +25,10 @@ public static partial class FoundationDesigner
         (double Height, bool PlateBuried) pedestal = default)
     {
         ArgumentNullException.ThrowIfNull(f);
+        // Cálice: o nó fica no topo do colarinho, e a fundação recebe os esforços pelo contorno de fora dele.
+        var (own, atCollar) = (f, loadsAt);
+        if (f.Socket is not null && f.Columns.Count == 1)
+            f = f with { Columns = [f.Outline(f.Columns[0])], Socket = null };
         if (pedestal.Height > 0 && f.Columns.Count == 1)
         {
             var (top, c) = (loadsAt, f.Columns[0]);
@@ -42,7 +46,7 @@ public static partial class FoundationDesigner
         if (f.Columns.Count > 0)
             result = WithPile(f, WithCapShape(f, result), loadsAt(f.Columns[0].Node), criteria ?? ConcreteCriteria.Default);
         if (result.Checks.Count > 0)
-            result = result with { Checks = [.. result.Checks, CoverCheck(f, criteria ?? ConcreteCriteria.Default)] };
+            result = result with { Checks = [.. result.Checks, CoverCheck(f.Cover, criteria ?? ConcreteCriteria.Default)] };
         // Sapata isolada com lado abaixo de 60 cm em planta (NBR 6122:2019, 7.7.1).
         if (result.Checks.Count > 0 && f.Kind == FoundationKind.Footing)
         {
@@ -70,8 +74,10 @@ public static partial class FoundationDesigner
                 "Altura do aterro sobre a fundação não informada: o solo e o arrancamento foram verificados só com o peso do concreto. Informe a altura (0 se não houver aterro).")] };
         if (result.Checks.Count > 0 && f.Columns.Count > 0 && WindIncrease(loadsAt(f.Columns[0].Node)) is { } wind)
             result = result with { Notes = [.. result.Notes, wind] };
-        if (f.Columns.Count > 0)
-            result = WithPedestal(f, result, pedestal, [.. centered(f.Columns[0].Node).Select(l => l with { Ma = l.Ma + oa * l.N, Mb = l.Mb + ob * l.N })]);
+        if (own.Socket is not null)
+            result = WithSocket(own, result, atCollar(own.Columns[0].Node));
+        else if (f.Columns.Count > 0)
+            result = WithPedestal(f, result, pedestal, centered(f.Columns[0].Node));
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, OnBase(f, loadsAt)) : result, criteria ?? ConcreteCriteria.Default);
     }
 
@@ -108,14 +114,14 @@ public static partial class FoundationDesigner
     /// Cobrimento gravado contra o mínimo dos elementos em contato com o solo (Tabela 7.2, que já soma Δc): sem isso, uma
     /// sapata com 2,5 cm de cobrimento passava calada. A redução de 5 mm por classe acima da mínima não é aplicada (a favor da segurança).
     /// </summary>
-    private static MemberCheck CoverCheck(Foundation f, ConcreteCriteria criteria)
+    private static MemberCheck CoverCheck(double cover, ConcreteCriteria criteria)
     {
         var need = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, criteria.Exposure, criteria.RigorousControl);
-        var u = need / f.Cover;
+        var u = need / cover;
         return new MemberCheck("COBRIMENTO", "Cobrimento em contato com o solo", Norm with { Item = "7.4.7.2 e Tabela 7.2" }, "", 0, u,
             Step("COBRIMENTO", "Cobrimento nominal da fundação", "c,nom,mín ≤ c", u,
                 Sym("c,nom,mín", need * 100, "cm", $"elementos em contato com o solo, CAA {(int)criteria.Exposure + 1}"),
-                Sym("c", f.Cover * 100, "cm", "cobrimento gravado na fundação")));
+                Sym("c", cover * 100, "cm", "cobrimento gravado na fundação")));
     }
 
     /// <summary>
@@ -482,6 +488,9 @@ public static partial class FoundationDesigner
         // junto a cada pilar (22.6.2.2, sem desconto da reação sob o pilar) e tirante transversal de cada pilar (22.6.3).
         var other2 = Square(f.Columns[1], f.Kind);
         var (side2, across1, across2) = (alongA ? other2.Ap : other2.Bp, alongA ? column.Bp : column.Ap, alongA ? other2.Bp : other2.Ap);
+        // As transversais de cima ficam por baixo das longitudinais.
+        double Laid(string position, double phi) => f.Bars?.FirstOrDefault(b => CapBars.Is(b, position))?.Diameter ?? phi;
+        var topDepth = Math.Min(d, f.H - f.Cover - Laid(CombinedPositions.Stirrups, 0.008) - Laid(CombinedPositions.Top, 0.020) - Laid(alongA ? CapBars.TopB : CapBars.TopA, 0.010) / 2);
         var ultimatePairs = loads.Where(l => l.Ultimate).Select(l => (L1: l, L2: loads2.FirstOrDefault(x => x.Ultimate && x.Combination == l.Combination)))
             .Where(p => p.L2 is not null).Select(p => (p.L1, L2: p.L2!)).ToList();
         if (ultimatePairs.Count == 0)
@@ -512,7 +521,9 @@ public static partial class FoundationDesigner
                 var (total, pressed) = (p.L1.N + p.L2.N, Math.Max(p.L1.N, 0) + Math.Max(p.L2.N, 0));
                 var uneven = Equivalent(total, Side(p.L1) + Side(p.L2) + p.L1.N * (alongA ? p1b : p1a) + p.L2.N * (alongA ? p2b : p2a)) is { } eq
                     ? pressed > 0 ? 1 + (eq - total) / pressed : 1 : (double?)null;
-                double Top(double n, double cross) => n < 0 && width > cross && SpreadFooting.Tie(-n, width, cross, d) is { } tie ? StrutAndTie.TieSteel(tie) * 1e4 : 0;
+                // As barras de cima vão iguais de ponta a ponta: a faixa do pilar, com d de cada lado, tem que levar sozinha o tirante dele.
+                double Top(double n, double cross, double along) => n < 0 && width > cross && SpreadFooting.Tie(-n, width, cross, topDepth) is { } tie
+                    ? StrutAndTie.TieSteel(tie) * 1e4 * length / Math.Min(length, along + 2 * topDepth) : 0;
                 var t1 = width > across1 && uneven is { } k1 ? SpreadFooting.Tie(Math.Max(p.L1.N, 0) * k1, width, across1, d) : null;
                 var t2 = width > across2 && uneven is { } k2 ? SpreadFooting.Tie(Math.Max(p.L2.N, 0) * k2, width, across2, d) : null;
                 var asMax = 0.04 * width * f.H;
@@ -529,7 +540,7 @@ public static partial class FoundationDesigner
                         Sym(alongA ? "As,a" : "As,b", (bottom?.As ?? double.NaN) * 1e4, "cm²", "longitudinal de baixo, na largura toda"),
                         Sym("As,sup", (top?.As ?? double.NaN) * 1e4, "cm²", "longitudinal de cima, na largura toda"),
                         Sym(alongA ? "As,b" : "As,a", transverse, "cm²", "tirantes transversais dos dois pilares, Nd·(b − b⊥)/(8d) vezes a razão da maior pressão transversal para a média"),
-                        Sym(alongA ? "As,sup,b" : "As,sup,a", Top(p.L1.N, across1) + Top(p.L2.N, across2), "cm²", "tirantes transversais de cima, dos pilares tracionados"),
+                        Sym(alongA ? "As,sup,b" : "As,sup,a", Math.Max(Top(p.L1.N, across1, side), Top(p.L2.N, across2, side2)), "cm²", "barras transversais de cima, no comprimento todo, com o tirante do pilar tracionado na faixa dele (lado + 2·d)"),
                         Sym("VSd", vd, "kN", "maior cortante"), Sym("VRd1", vrd1, "kN", "sem estribos (19.4.1), só com bw ≥ 5d"), Sym("VRd2", shear.VRd2, "kN", "bielas"),
                         Sym("Asw/s", stirrups * 1e4, "cm²/m", "estribos, com VSd > VRd1 ou, ao menos os mínimos, bw < 5d"),
                         Sym("τSd,1", tau1, "kPa", "junto ao pilar 1"), Sym("τSd,2", tau2, "kPa", "junto ao pilar 2"), Sym("τRd2", tauRd2, "kPa", "19.5.3.1")));

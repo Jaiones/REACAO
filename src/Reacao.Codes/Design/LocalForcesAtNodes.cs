@@ -18,8 +18,8 @@ internal static class LocalForcesAtNodes
 
     private static readonly double[] Plates = [0.0063, 0.008, 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025, 0.0315, 0.0375, 0.050];
 
-    /// <summary>Força numa mesa: combinação, valor, se comprime, ℓ_n, distância à ponta e de onde vem.</summary>
-    private sealed record FlangeLoad(string Combination, double Force, bool Compression, double Bearing, double EndDistance, double Station, string Source, bool Restrained);
+    /// <summary>Força numa mesa: combinação, valor, se comprime, ℓ_n, distância à ponta, de onde vem e a altura ± em torno do nó (mesas da viga; 0 no nó).</summary>
+    private sealed record FlangeLoad(string Combination, double Force, bool Compression, double Bearing, double EndDistance, double Station, string Source, bool Restrained, double Level = 0);
 
     public static (List<MemberCheck> Checks, List<CriteriaIssue> Notes) Check(
         StructuralModel model, Member b, ISection s, SteelGrade g, IDesignForces forces, IReadOnlyList<string> ultimate, double bearingLength,
@@ -32,7 +32,7 @@ internal static class LocalForcesAtNodes
         var vertical = Math.Abs(xb[2]) > 0.7;
         var loads = new List<FlangeLoad>();
         var panel = new List<(string C, double V, double N, double X)>();
-        var pairs = new List<(string C, double F, double X, double EndDistance)>();
+        var pairs = new List<(string C, double F, double X, double EndDistance, double Level)>();
 
         foreach (var (node, atStart) in new[] { (b.Start, true), (b.End, false) })
         {
@@ -95,7 +95,7 @@ internal static class LocalForcesAtNodes
 
         // Par de forças nas duas mesas: falhando, também vira o par de enrijecedores (5.7.9), como as forças numa mesa.
         foreach (var p in pairs.GroupBy(p => p.X).Select(q => q.MaxBy(p => p.F)!))
-            Evaluate(b, s, g, forces, [new(p.C, p.F, true, 0, p.EndDistance, p.X, "vigas dos dois lados", false)], checks, notes, model, pair: true);
+            Evaluate(b, s, g, forces, [new(p.C, p.F, true, 0, p.EndDistance, p.X, "vigas dos dois lados", false, p.Level)], checks, notes, model, pair: true);
 
         return (checks, notes);
     }
@@ -141,7 +141,7 @@ internal static class LocalForcesAtNodes
     /// </summary>
     private static void Knee(StructuralModel model, Member b, Node node, bool atStart, double x, double endDistance, List<Member> others, double[] wb,
         IDesignForces forces, IReadOnlyList<string> ultimate, Func<Section, ISection?> iOf, List<FlangeLoad> loads,
-        List<(string C, double V, double N, double X)> panel, List<(string C, double F, double X, double EndDistance)> pairs, List<CriteriaIssue> notes)
+        List<(string C, double V, double N, double X)> panel, List<(string C, double F, double X, double EndDistance, double Level)> pairs, List<CriteriaIssue> notes)
     {
         var beams = others.Where(a => Math.Abs(Dot(Axis(a), wb)) > 0.9 && iOf(a.Section) is not null).ToList();
         // Pilar que termina no nó com a viga alinhada dos dois lados: viga contínua apoiada no topo do pilar. Os momentos
@@ -164,8 +164,8 @@ internal static class LocalForcesAtNodes
             foreach (var t in arrived)
             {
                 var f = Math.Abs(t.F!.My) / (t.I.D - t.I.Tf);
-                loads.Add(new(c, f, true, t.I.Tf, endDistance, x, $"mesa comprimida da barra {t.Beam.Id}", true));
-                loads.Add(new(c, f, false, t.I.Tf, endDistance, x, $"mesa tracionada da barra {t.Beam.Id}", true));
+                loads.Add(new(c, f, true, t.I.Tf, endDistance, x, $"mesa comprimida da barra {t.Beam.Id}", true, (t.I.D - t.I.Tf) / 2));
+                loads.Add(new(c, f, false, t.I.Tf, endDistance, x, $"mesa tracionada da barra {t.Beam.Id}", true, (t.I.D - t.I.Tf) / 2));
             }
 
             // Momento resultante das vigas no nó, no plano da alma do pilar.
@@ -178,7 +178,7 @@ internal static class LocalForcesAtNodes
             var pair = left.SelectMany(l => right.Where(r => Math.Sign(r.F!.My) == Math.Sign(l.F!.My))
                 .Select(r => Math.Min(Math.Abs(l.F!.My) / (l.I.D - l.I.Tf), Math.Abs(r.F!.My) / (r.I.D - r.I.Tf)))).DefaultIfEmpty(0).Max();
             if (pair > 0)
-                pairs.Add((c, pair, x, endDistance));
+                pairs.Add((c, pair, x, endDistance, arm / 2));
         }
     }
 
@@ -230,6 +230,24 @@ internal static class LocalForcesAtNodes
         var atEnd = worst.EndDistance < s.D;
         CalcStep? stiffener = null;
         var chosen = 0.0;
+        // Par já modelado numa ligação do nó, na altura da força (nas duas mesas da viga, no joelho): vale ele, até as mesas.
+        var atNode = worst.Station < 1e-9 ? b.Start : worst.Station > b.Length - 1e-9 ? b.End : null;
+        var short_ = string.Join(", ", failed.Select(t => $"F_Rd = {t.Value:0.#} kN ({t.Norm!.Item})"));
+        if (atNode is not null && Modeled(model, b, atNode, worst.Level) is { } there
+            && Reacao.Catalogs.Materials.SteelGrades.Find(there.Steel) is { } own)
+        {
+            var full = (s.Bf - s.Tw) / 2;
+            var step = Nbr8800LocalForces.Stiffener(s, g with { Fy = Math.Min(own.Fy, g.Fy) }, full, there.Thickness, atEnd, worst.Force);
+            if (step.Verdict!.Ok)
+            {
+                Report(steps.Except(failed));
+                step.Title = "Enrijecedor da ligação (par, altura total da alma)";
+                step.Comment = $"{char.ToUpperInvariant(where[0])}{where[1..]} ({worst.Source}): par de chapas de {there.Thickness * 1000:0.#} mm já modelado na ligação. Sem ele, {short_}.";
+                checks.Add(new MemberCheck("nbr8800.local.enrijecedor", step.Title, step.Norm!, worst.Combination, worst.Station, step.Verdict.Utilization, step) { Forces = at });
+                return;
+            }
+        }
+
         foreach (var t in Plates.Where(t => t >= Math.Max(s.Tf / 2, width / 16) - 1e-9))
         {
             (stiffener, chosen) = (Nbr8800LocalForces.Stiffener(s, g, width, t, atEnd, worst.Force), t);
@@ -253,8 +271,30 @@ internal static class LocalForcesAtNodes
         stiffener.Title = "Enrijecedor necessário (par, altura total da alma)";
         stiffener.Comment = $"{char.ToUpperInvariant(where[0])}{where[1..]} ({worst.Source}): par de chapas {dims}, uma de cada lado da alma, soldadas às mesas e à alma.";
         checks.Add(new MemberCheck("nbr8800.local.enrijecedor", stiffener.Title, stiffener.Norm!, worst.Combination, worst.Station, stiffener.Verdict!.Utilization, stiffener) { Forces = at });
-        var short_ = string.Join(", ", failed.Select(t => $"F_Rd = {t.Value:0.#} kN ({t.Norm!.Item})"));
         notes.Add(new(CriteriaIssueKind.Note, "ENRIJECEDOR_NECESSARIO", $"Enrijecedores {dims} (par) {where}: {worst.Source}, F_Sd = {worst.Force:0.#} kN > {short_}.", Nbr8800.Ref("5.7.9")));
+    }
+
+    /// <summary>
+    /// Enrijecedor mais fino dos pares modelados nas ligações do nó, quando há um em cada altura ±<paramref name="level"/>
+    /// (tolerância de 30 mm: chapa de mesa e chapa de topo ficam um pouco fora do meio da mesa). A posição é medida da ponta
+    /// da barra, prolongada no topo do pilar; a barra alinhada do outro lado do nó conta com o sinal trocado (formato 30).
+    /// </summary>
+    private static StiffenerOperation? Modeled(StructuralModel model, Member b, Node node, double level)
+    {
+        var into = Unit(Far(b, node));
+        var found = new List<(double At, StiffenerOperation Op)>();
+        foreach (var c in model.Connections.OfType<GenericConnection>().Where(c => c.Node == node.Id))
+            foreach (var op in c.Operations.OfType<StiffenerOperation>().Where(o => o.Enabled && o.BothSides))
+                if (model.Members.FirstOrDefault(m => m.Id == op.Member) is { } m && Dot(Unit(Far(m, node)), into) is var along && Math.Abs(along) > 0.99)
+                    found.Add((Math.Sign(along) * (op.Position - c.Operations.OfType<ExtendOperation>().Where(e => e.Enabled && e.Member == m.Id).Sum(e => e.Distance)), op));
+        var needed = new[] { level, -level }.Select(l => found.Where(f => Math.Abs(f.At - l) <= 0.030).Select(f => f.Op).MaxBy(o => o.Thickness)).OfType<StiffenerOperation>().ToList();
+        return needed.Count < 2 ? null : needed.MinBy(o => o.Thickness);
+    }
+
+    private static double[] Unit(double[] v)
+    {
+        var n = Math.Sqrt(Dot(v, v));
+        return [v[0] / n, v[1] / n, v[2] / n];
     }
 
     private static MemberRole Role(StructuralModel model, Member a) => model.EffectiveDesign(a).Role;

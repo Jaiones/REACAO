@@ -224,10 +224,13 @@ public static class IfcStructureProposal
                     var pair = through.SelectMany(i => through.Where(j => j > i && Dir(i) is var a && Dir(j) is var b && a.X * b.X + a.Y * b.Y < -0.999).Select(j => new[] { i, j })).FirstOrDefault();
                     if (pair is null || pair.Contains(k))
                         continue;
+                    // as duas metades ficam com a mesma altura, a maior delas e da que se apoia: com alturas diferentes, o
+                    // detalhamento tomava a que chega de lado como apoio da metade mais alta (Esplanades, 20 × 35 e 20 × 40)
+                    var target = pair.Select(j => Size(sections[j])?.H ?? 0).Append(carried.H).Max();
                     foreach (var j in pair)
-                        if (Size(sections[j]) is { } s && s.H < carried.H - 1e-9 && carried.H <= beams[j].Clearance + 1e-9)
+                        if (Size(sections[j]) is { } s && s.H < target - 1e-9 && target <= beams[j].Clearance + 1e-9)
                         {
-                            sections[j] = Ret(s.W, carried.H);
+                            sections[j] = Ret(s.W, target);
                             changed = true;
                         }
                 }
@@ -246,8 +249,19 @@ public static class IfcStructureProposal
     /// </summary>
     internal static double AnchorHeight(IfcStructureLayout layout, IfcProposedBeam b, double fck)
     {
+        var h = AnchorHeight(layout, b, fck, [(b.X1, b.Y1), (b.X2, b.Y2)]);
+        // A verificação conta a ancoragem pela viga mais funda do nó: basta a mais longa das que chegam nele ter a altura. A
+        // curta ao lado (batente a 0,9 m do canto, no último pavimento do Esplanades) com 35 cm saía viga-parede (22.4.1);
+        // só ela desce, porque a altura também segura a torção das outras curtas (Duplex).
+        bool Longest((double X, double Y) e) => !layout.Beams.Any(o => o != b && Math.Abs(o.Z - b.Z) < Near && o.Length > b.Length + 1e-9
+            && (Math.Abs(o.X1 - e.X) < Near && Math.Abs(o.Y1 - e.Y) < Near || Math.Abs(o.X2 - e.X) < Near && Math.Abs(o.Y2 - e.Y) < Near));
+        // e só se ela deixa de ser viga-parede com a menor viga; mais curta, segue viga-parede e perde a rigidez à torção
+        return b.Length < 3 * h && b.Length >= 3 * PreDesign.MinBeamHeight - 1e-9 ? AnchorHeight(layout, b, fck, [.. new[] { (b.X1, b.Y1), (b.X2, b.Y2) }.Where(Longest)]) : h;
+    }
+
+    private static double AnchorHeight(IfcStructureLayout layout, IfcProposedBeam b, double fck, (double X, double Y)[] ends)
+    {
         bool At(IfcProposedColumn c, double x, double y) => Math.Abs(c.X - x) < Near && Math.Abs(c.Y - y) < Near;
-        var ends = new[] { (b.X1, b.Y1), (b.X2, b.Y2) };
         var topEnd = ends.Any(e => layout.Columns.Any(c => At(c, e.Item1, e.Item2) && Math.Abs(c.Top - b.Z) < Near)
             && !layout.Columns.Any(c => At(c, e.Item1, e.Item2) && Math.Abs(c.Bottom - b.Z) < Near));
         var carries = ends.Any(e => layout.Columns.Any(c => At(c, e.Item1, e.Item2) && Math.Abs(c.Bottom - b.Z) < Near)

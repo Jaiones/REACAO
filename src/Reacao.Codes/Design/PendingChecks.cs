@@ -30,6 +30,7 @@ public static class PendingChecks
         "ATERRO_NAO_INFORMADO", // fundação sem a altura do aterro: solo e arrancamento só com o peso do concreto
         "COBRIMENTO_PILAR_SOLO", // pilar enterrado no aterro: 45 mm de cobrimento nesse trecho, não conferido na barra do pilar
         "VIGA_ALAVANCA", // sapata de divisa: a viga alavanca tem os esforços, mas a seção não está na fundação
+        "TRAVESSA_REACAO", // sapata corrida de divisa: a fundação interna que segura as travessas não é verificada
         "PILAR_LANCE_MAIOR", // lance de cima que sai do contorno do de baixo: o nó não é verificado
         "CORTANTE_PILAR_CIRCULAR",
         "TORCAO_PILAR_NAO_VERIFICADA",
@@ -49,6 +50,7 @@ public static class PendingChecks
         "VIGA_PAREDE_APOIO", // viga-parede sem pilar no apoio: tensão no apoio com a espessura como largura
         "VIGA_PAREDE_APOIO_INDIRETO", // trecho curto entre vigas transversais: viga-parede se elas a apoiam
         "VIGA_ESTREITA", // viga com menos de 12 cm de largura (13.2.2)
+        "PECA_SOLTA_ESTABILIDADE", // viga pré-moldada esbelta demais para o saque e a montagem sem travamento
         "INSTABILIDADE_LATERAL", // viga sem laje no modelo e larga de menos para o critério aproximado da 15.10
         "MALHA_LAJE_GROSSA", // viga sob laje de triângulos acima de 0,5 m ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
         "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, sem as posições de cima gravadas
@@ -72,7 +74,7 @@ public static class PendingChecks
         "MADEIRA_AREA_LIQUIDA_PENDENTE", // ligação de madeira na ponta sem os dados para a área líquida
         WebOpeningsNote, // barra com furo na alma que a norma da barra ainda não verifica
         LocalForcesUnchecked, // forças localizadas (5.7) fora do que a fachada verifica
-        TorsionWarpingUnchecked, // torção de perfil aberto com empenamento (U, I monossimétrico, composta) só por Saint-Venant
+        TorsionWarpingUnchecked, // torção de perfil aberto com empenamento (composta) só por Saint-Venant
         ColdFormedInteriorCrippling, // enrugamento da alma no apoio interno de terça contínua (NBR 14762, Anexo D)
         "COMPOSTA_SOLDA_SEM_DADOS", // solda intermitente sem trecho ou perna: trecho mínimo não conferido
         PreliminaryBaseNote, // base de apoio pré-dimensionada pelo programa, não gravada no modelo

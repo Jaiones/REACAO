@@ -278,7 +278,7 @@ public static class PDeltaAnalysis
                 refinedWith = ReferenceEquals(options.Nearby, nearby) ? nearby : null;
                 start = options.Start;
                 ordering = nearby = options.Nearby;
-                var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot);
+                var nextInactive = LinearStaticAnalysis.Forbidden(limited, snapshot.Elongation);
                 nextInactive.ExceptWith(held);
                 nextInactive.ExceptWith(turns.Neutral);
                 if (!nextInactive.SetEquals(inactive))

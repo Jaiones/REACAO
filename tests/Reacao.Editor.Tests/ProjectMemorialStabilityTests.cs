@@ -16,7 +16,7 @@ namespace Reacao.Editor.Tests;
 // massa dos perfis sobre a área em planta.
 public sealed class ProjectMemorialStabilityTests
 {
-    private static (StructuralModel Model, LoadCase G, LoadCase W) Frame(double gravity = 150)
+    internal static (StructuralModel Model, LoadCase G, LoadCase W) Frame(double gravity = 150)
     {
         var m = new StructuralModel();
         var steel = new Material("A572", 2.0e8, 78.5, 7.7e7, 1.2e-5, 7.85) { Kind = MaterialKind.Steel };
@@ -163,6 +163,12 @@ public sealed class ProjectMemorialStabilityTests
         Assert.Contains("obrigatória", ProjectMemorial.Order(model, set, 1.4), StringComparison.Ordinal);
         Assert.StartsWith("Análise de 2ª ordem", ProjectMemorial.Order(model, new ResultSet(0, set.Model, [], []) { SecondOrder = true }, 1.2), StringComparison.Ordinal);
         Assert.Null(ProjectMemorial.Order(model, new ResultSet(0, set.Model, [], []), 1.2)); // outro motor: não se sabe a ordem
+
+        // Com o TRRF no critério, γz acima de 1,30 deixa a pendência do incêndio nos pilares (NBR 15200).
+        Assert.DoesNotContain("incêndio", ProjectMemorial.Order(model, set, 1.4), StringComparison.Ordinal);
+        model.SetDesignCriterion(new("Fogo", MaterialKind.CastInPlaceConcrete, MemberDesign.Default) { Options = new Dictionary<string, string> { [Reacao.Codes.Concrete.ConcreteCriteriaKeys.FireMinutes] = "60" } });
+        Assert.Contains("incêndio", ProjectMemorial.Order(model, set, 1.31), StringComparison.Ordinal);
+        Assert.DoesNotContain("incêndio", ProjectMemorial.Order(model, set, 1.3), StringComparison.Ordinal);
 
         // Rigidez de 15.7.3 desligada no modelo: o texto avisa; ligada (0,8 pilar, 0,4 viga, 0,3 laje), não.
         Assert.Contains("15.7.3 está desligada", ProjectMemorial.Order(model, set, 1.08), StringComparison.Ordinal);

@@ -555,6 +555,22 @@ public class ConcreteMemberDesignerTests
         Assert.DoesNotContain(r.Notes, n => n.Id == "TORCAO");
     }
 
+    [Fact]
+    public void Viga_reprovada_pela_torcao_aponta_a_opcao_dos_15_por_cento()
+    {
+        // Viga 20 × 50, C30, TSd = 40 kN·m: bem acima de TRd2 (17.7.2.2), e a opção 14.6.6.2 desligada.
+        var forces = new Forces([new(0, 0, 0, 80, 40, 0, 0), new(2.5, 0, 0, 0, 40, 50, 0), new(5, 0, 0, -80, 40, 0, 0)]);
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model, forces));
+        Assert.True(r.Checks.Single(k => k.Id == "TORCAO").Utilization > 1);
+        Assert.Contains(r.Notes, n => n.Id == "TORCAO_COMPATIBILIDADE" && n.Message.Contains("14.6.6.2") && n.Message.Contains("Configurações do concreto"));
+        // Com a rigidez já em 15 %, o aviso some (a torção que sobra é de equilíbrio ou precisa de seção maior).
+        var beam = model.Members.Single();
+        model.RemoveMember(beam.Id);
+        model.AddMember(new Member(beam.Id, beam.Start, beam.End, beam.Section, beam.Material) { Design = beam.Design, Modifiers = new StiffnessModifiers(Torsion: 0.15) });
+        Assert.DoesNotContain(Assert.Single(new ConcreteMemberDesigner().Check(model, forces)).Notes, n => n.Id == "TORCAO_COMPATIBILIDADE");
+    }
+
     [Theory]
     [InlineData(MemberRole.Beam, 1.0, true)]
     [InlineData(MemberRole.Beam, 1.01, false)]
@@ -1288,6 +1304,18 @@ public class ConcreteMemberDesignerTests
         Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha"));
     }
 
+    [Fact]
+    public void MissingServiceWithHandWrittenCombinationsSaysTheyDoNotCount()
+    {
+        // Projeto só com combinações escritas à mão ("SERV ..." sem tipo): a flecha fica pendente e a nota diz por quê.
+        var model = Model(0.20, 0.50, MemberRole.Beam);
+        model.AddCombination(new LoadCombination("SERV G+Q", []));
+        var r = Assert.Single(new ConcreteMemberDesigner().Check(model,
+            new Frequent([new(0, 0, 0, 90, 0, 0, 0), new(2.5, 0, 0, 0, 0, 120, 0), new(5, 0, 0, -90, 0, 0, 0)], [])));
+        Assert.Contains(r.Pending(), n => n.Id == "SEM_SERVICO" && n.Message.Contains("flecha") && n.Message.Contains("escritas à mão"));
+        Assert.DoesNotContain(r.Checks, k => k.Id == "FLECHA");
+    }
+
     private sealed class TwoFrequent(SectionForces[] ultimate, SectionForces[] first, SectionForces[] second) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU", true), new("FREQ 1", false), new("FREQ 2", false)];
@@ -1361,6 +1389,15 @@ public class ConcreteMemberDesignerTests
         // mínima com 2ª ordem (15.3.2) mantém os 64,93 do momento mínimo nas duas pontas.
         var reversed = new Forces([new(0, -2400, 0, 0, 0, 80, 300), new(3, -2400, 0, 0, 0, -80, 300)]);
         Assert.Equal(Get("Md,tot,i"), new ConcreteMemberDesigner().Check(Model(1.20, 0.20, MemberRole.Column, 3), reversed).Single().Checks
+            .Single(k => k.Id == "PILAR_PAREDE").Trail.Symbols.Single(x => x.Name == "Md,tot,i").Value, 9);
+        // Sem momento no plano vale o mínimo (11.3.3.4.3): 2400·(0,015 + 0,03·1,20) = 122,4 kN·m, e a faixa de x = 0,30 leva
+        // (2400/1,2 + 12·122,4·0,30/1,2³)·0,60 = 1353 kN em vez de 1200.
+        var centered = new Forces([new(0, -2400, 0, 0, 0, 20, 0), new(3, -2400, 0, 0, 0, 20, 0)]);
+        Assert.Equal(1353, new ConcreteMemberDesigner().Check(Model(1.20, 0.20, MemberRole.Column, 3), centered).Single().Checks
+            .Single(k => k.Id == "PILAR_PAREDE").Trail.Symbols.Single(x => x.Name == "Nd,i").Value, 9);
+        // Momento fora do plano só no meio do lance (100 kN·m, 50 na faixa): αb = 1 (15.8.2 b) e soma-se à 2ª ordem inteira, 50 + 31,86.
+        var middle = new Forces([new(0, -2400, 0, 0, 0, 0, 300), new(1.5, -2400, 0, 0, 0, 100, 300), new(3, -2400, 0, 0, 0, 0, 300)]);
+        Assert.Equal(50 + 1575 * 9 / 10.0 * 0.005 / (0.2 * (nu + 0.5)), new ConcreteMemberDesigner().Check(Model(1.20, 0.20, MemberRole.Column, 3), middle).Single().Checks
             .Single(k => k.Id == "PILAR_PAREDE").Trail.Symbols.Single(x => x.Name == "Md,tot,i").Value, 9);
         // A faixa fica no limite com a armadura achada (8 barras iguais na seção 0,60 × 0,20).
         var edge = ConcreteCriteria.Default.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015;
@@ -1447,9 +1484,49 @@ public class ConcreteMemberDesignerTests
             where y >= b - 1e-9 && z >= h - 1e-9 && Math.Max(y, z) < 5 * Math.Min(y, z) - 1e-9 && Check(y, z).Status == CheckStatus.Ok
             select (y, z)).ToList();
         var area = passing.Min(x => x.y * x.z);
-        Assert.Contains(passing.Where(x => x.y * x.z <= area + 1e-9), x => note.Contains($"5 em 5 cm: {100 * Math.Min(x.y, x.z):0} × {100 * Math.Max(x.y, x.z):0} cm"));
+        Assert.Contains(passing.Where(x => x.y * x.z <= area + 1e-9), x => note.Contains($"(estimado): {100 * Math.Min(x.y, x.z):0} × {100 * Math.Max(x.y, x.z):0} cm"));
         // A seção que passa não leva a nota.
         Assert.DoesNotContain(Check(passing[^1].y, passing[^1].z).Notes, x => x.Id == "PILAR_SECAO_MINIMA");
+    }
+
+    [Theory]
+    [InlineData(0.15, 0.35)]
+    [InlineData(0.20, 0.30)]
+    [InlineData(0.20, 0.45)]
+    public void LargerColumnAttractsTheMomentOfTheClosedSolution(double b, double h)
+    {
+        // Um nó só (processo de Cross; Süssekind, Curso de Análise Estrutural, v. 3): viga de 5 m engastada na outra ponta, q = 20 kN/m, M = q·ℓ²/12,
+        // que se reparte por 4EI/L entre a viga e o pilar; metade do momento do pilar vai ao pé engastado, com o sinal trocado no diagrama.
+        StructuralModel Frame(double y, double z)
+        {
+            var m = Model(y, z, MemberRole.Column, 3);
+            m.AddNode(3, 5, 0, 3);
+            m.AddMember(new Member(2, m.GetNode(2), m.GetNode(3), new RectangleSection(0.15, 0.40).ToCoreSection(), m.Members.First().Material) { Modifiers = StiffnessModifiers.Bending(0.4) });
+            m.AddSupport(Support.Fixed(m.GetNode(1)));
+            m.AddSupport(Support.Fixed(m.GetNode(3)));
+            return m;
+        }
+
+        double Top(double y, double z)
+        {
+            var (column, beam) = (Frame(y, z).GetMember(1).Section, 0.4 * 0.15 * Math.Pow(0.40, 3) / 12 / 5);
+            var k = (Math.Abs(Frame(y, z).GetMember(1).LocalAxes()[1, 1]) > 0.999 ? column.InertiaY : column.InertiaZ) / 3;
+            return 20 * 25 / 12.0 * k / (k + beam);
+        }
+
+        var model = Frame(0.15, 0.30);
+        var aboutY = Math.Abs(model.GetMember(1).LocalAxes()[1, 1]) > 0.999;
+        SectionForces At(double x, double m, double v) => new(x, -300, aboutY ? 0 : v, aboutY ? v : 0, 0, aboutY ? m : 0, aboutY ? 0 : m);
+        var now = Top(0.15, 0.30);
+        var grown = new StifferColumnForces(model, model.GetMember(1), new RectangleSection(b, h).ToCoreSection(),
+            new Forces([At(0, -now / 2, now / 2), At(1.5, now / 4, now / 2), At(3, now, now / 2)])).Stations(1, "ELU");
+        var then = Top(b, h);
+        double Moment(SectionForces f) => aboutY ? f.My : f.Mz;
+        Assert.Equal(-then / 2, Moment(grown[0]), 9);
+        Assert.Equal(then / 4, Moment(grown[1]), 9);
+        Assert.Equal(then, Moment(grown[2]), 9);
+        Assert.Equal(then / 2, aboutY ? grown[2].Vz : grown[2].Vy, 9);
+        Assert.Equal(-300, grown[2].N);
     }
 
     [Fact]

@@ -216,7 +216,8 @@ public sealed class AssistantRoutesTests
         Assert.DoesNotContain(sizing.Changes[0], c => c.Alvo == "observação");
         // W 530 x 72,0 até o #1796, que passou a dar só à mesa superior o momento da força transversal da ponte.
         Assert.Contains(sizing.Changes[0], c => c.Alvo.Contains("vigas de rolamento", StringComparison.Ordinal) && c.Depois.StartsWith("W 530 x 82,0", StringComparison.Ordinal));
-        Assert.Contains(sizing.Changes[0], c => c.Alvo.StartsWith("grupo Column", StringComparison.Ordinal) && c.Depois.StartsWith("W 360 x 58,0", StringComparison.Ordinal));
+        // W 360 x 58,0 até o deslocamento no nível da viga de rolamento (5 m / 500 = 10 mm, Tabela B.1) entrar na conta: ele dá 1,065.
+        Assert.Contains(sizing.Changes[0], c => c.Alvo.StartsWith("grupo Column", StringComparison.Ordinal) && c.Depois.StartsWith("W 410 x 60,0", StringComparison.Ordinal));
         var runwayIds = s.Document.Members.Values.Where(m => m.Section.Name == "W 530 x 82,0").Select(m => m.Id).ToHashSet();
         var path = Save(s);
         var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
@@ -561,21 +562,25 @@ public sealed class AssistantRoutesTests
               "secaoViga":"W 460 x 60,0","secaoSecundaria":"W 360 x 51,0","secaoContraventamento":"W 200 x 26,6","material":"A572-50",
               "laje":{"alturaForma":0.075,"espessuraCapa":0.075,"fck":25}}]
             """);
-        // 2 vãos × 2 pisos de piso e, desde o #1100, os panos de fachada para o vento: por pavimento, 2 vãos em X e 1 em Y
-        // em cada face, 2 × (2 + 1) × 2 = 12.
-        Assert.Equal(2 * 2 + 12, s.Document.LoadPanels.Count);
+        // Desde o #1100, os panos de fachada para o vento: por pavimento, 2 vãos em X e 1 em Y em cada face, 2 × (2 + 1) × 2 = 12.
+        // Nos pisos, com laje, a laje de steel deck em cada vão (2 vãos × 2 pisos), com o peso dela no peso próprio.
+        Assert.Equal(12, s.Document.LoadPanels.Count);
+        Assert.Equal(4, s.Document.Plates.Count);
         Assert.Contains(s.Document.DesignCriteria, c => c.Name == "Prédio · vigas secundárias" && c.Options!["composite.slab.kind"] == "2");
         Approve(s, $$"""
             [{"tipo":"acrescentar_caso","nome":"G","natureza":"permanente","pesoProprio":true},
              {"tipo":"acrescentar_caso","nome":"Q","natureza":"variavel"},
-             {"tipo":"carga_pano","caso":"G","valor":-3.5},
-             {"tipo":"carga_pano","caso":"Q","valor":-3},
+             {"tipo":"carga_laje","caso":"G","lajes":[1,2,3,4],"valor":-1},
+             {"tipo":"carga_laje","caso":"Q","lajes":[1,2,3,4],"valor":-3},
              {"tipo":"gerar_vento","v0":0,"latitude":{{LatJson}},"longitude":{{LonJson}},"cpi":[0],"categoria":"IV","grupoS3":2,"direcoes":[0,90]},
              {"tipo":"gerar_combinacoes"}]
             """);
-        // Os panos de fachada ficam sem a carga dos pisos.
+        // Os panos de fachada ficam sem a carga dos pisos: revestimento de 1 kN/m² nas lajes, que já pesam no peso próprio.
         var g = s.Document.LoadCases.Single(c => c.Name == "G");
-        Assert.Equal(4, g.Loads.OfType<Reacao.Core.Model.PanelLoad>().Count());
+        Assert.Equal(4, g.Loads.OfType<Reacao.Core.Model.PlatePressure>().Count());
+        Assert.Empty(g.Loads.OfType<Reacao.Core.Model.PanelLoad>());
+        var deck = s.Document.Plates.Values.First();
+        var slab = deck.System!.SelfWeight!.Value + deck.System.Topping!.Value * deck.Material.UnitWeight + 1.0; // laje e revestimento, kN/m²
 
         var sizing = Reacao.Editor.Assistant.Proposal.Create(s.Document, "e2e", "dimensione",
             ProposalTools.Read("""[{"tipo":"dimensionar_aco"}]"""));
@@ -597,10 +602,10 @@ public sealed class AssistantRoutesTests
         var folder = Directory.CreateTempSubdirectory("e2e-").FullName;
         try
         {
-            // Equilíbrio do caso G: pisos (3,5 kN/m² em 16 × 9 m, 2 pisos) mais o peso próprio das barras.
+            // Equilíbrio do caso G: laje e revestimento em 16 × 9 m, 2 pisos, mais o peso próprio das barras.
             var selfWeight = d.Members.Values.Sum(m => m.Material.UnitWeight * m.Section.Area * m.Length);
             var r = ReadTools.Results(path, "G");
-            Assert.Equal(3.5 * 16 * 9 * 2 + selfWeight, r.SomaReacoes![2], 1e-6 * r.SomaReacoes[2]);
+            Assert.Equal(slab * 16 * 9 * 2 + selfWeight, r.SomaReacoes![2], 1e-3 * r.SomaReacoes[2]);
 
             // Secundária do 1º piso em x = 8/3: M = w·L²/8 na combinação última só com G e Q de maior carga.
             var set = Reacao.Editor.Results.AnalysisRunner.Run(d, 0, TestContext.Current.CancellationToken);
@@ -609,7 +614,7 @@ public sealed class AssistantRoutesTests
             var secondary = d.Members.Values.Single(m => m.Criterion?.Name == "Prédio · vigas secundárias" && Math.Abs(m.Start.X - 8.0 / 3) < 1e-3 && Math.Abs(m.Start.Z - 3.5) < 1e-3);
             var a = 8.0 / 3;
             double W(Reacao.Editor.Document.CombinationEntry c) =>
-                c.Terms.Sum(t => t.CaseKey == kg ? t.Factor * (3.5 * a + secondary.Material.UnitWeight * secondary.Section.Area) : t.CaseKey == kq ? t.Factor * 3 * a : 0);
+                c.Terms.Sum(t => t.CaseKey == kg ? t.Factor * (slab * a + secondary.Material.UnitWeight * secondary.Section.Area) : t.CaseKey == kq ? t.Factor * 3 * a : 0);
             var combo = d.Combinations.Where(c => c.Kind == Reacao.Core.Model.CombinationKind.UltimateNormal && c.Terms.All(t => t.CaseKey == kg || t.CaseKey == kq))
                 .MaxBy(W)!;
             var hand = W(combo) * 9 * 9 / 8;

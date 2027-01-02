@@ -1,0 +1,1 @@
+- [x] Prédio de aço gerado com steel deck: a laje mista é lançada em cada vão (faixas do Anexo Q), com o peso no peso próprio e a sobrecarga na laje; antes o peso da laje não entrava em caso nenhum (correção contra a segurança, #1831). Torção na viga mista pela interação da NBR 8800:2024, 5.5.2.2, com a seção mista. Perfis padrão: pilar W 360 x 64,0 e diagonal Redondo 25,40.

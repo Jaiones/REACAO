@@ -411,8 +411,8 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
     }
 
     /// <summary>
-    /// Laje de contorno torto, toda em triângulos, com pressão, peso próprio e força concentrada. O triângulo do Reação e o
-    /// ASDShellT3 não são iguais elemento a elemento (a membrana do Reação é de deformação constante): a diferença cai com a malha.
+    /// Laje de contorno torto, toda em triângulos, com pressão, peso próprio e força concentrada: com o cortante estabilizado, o
+    /// triângulo do Reação e o ASDShellT3 dão o mesmo resultado com qualquer malha.
     /// </summary>
     [Fact]
     public async Task Laje_de_contorno_torto_em_triangulos()
@@ -445,14 +445,14 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
         var (coarse, fine) = (await Differences(0.5), await Differences(0.25));
         Assert.All(new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation, ComparedQuantity.Period }, q =>
         {
-            Assert.True(fine[q] < 0.012, $"{q}: {fine[q]:E2}");
-            Assert.True(fine[q] < 0.6 * coarse[q], $"{q}: {coarse[q]:E2} → {fine[q]:E2}");
+            // O mesmo elemento nos dois motores: MITC3 com o cortante estabilizado.
+            Assert.True(coarse[q] < 2e-4, $"{q}: {coarse[q]:E2}");
+            Assert.True(fine[q] < 2e-4, $"{q}: {fine[q]:E2}");
         });
     }
 
     /// <summary>
-    /// Parede esbelta em triângulos perto da flambagem: os elementos são diferentes (como na 1ª ordem) e a distância entre os
-    /// motores cai com a malha. As reações nó a nó do engaste ficam fora: cada elemento divide a resultante de um jeito.
+    /// Parede esbelta em triângulos perto da flambagem: a distância entre os motores é pequena já na malha grossa. As reações nó a nó do engaste ficam fora: cada elemento divide a resultante de um jeito.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -498,8 +498,9 @@ public class PlatesBridgeTests(ITestOutputHelper output) : BridgeTestBase(output
         var (coarse, fine) = (await Differences(2), await Differences(4));
         Assert.All(new[] { ComparedQuantity.Translation, ComparedQuantity.Rotation }, q =>
         {
+            // O elemento é o mesmo na 1ª ordem: o que resta é da 2ª ordem de cada motor e não depende da malha.
+            Assert.True(coarse[q] < 0.015, $"{q}: {coarse[q]:E2}");
             Assert.True(fine[q] < 0.015, $"{q}: {fine[q]:E2}");
-            Assert.True(fine[q] < 0.6 * coarse[q], $"{q}: {coarse[q]:E2} → {fine[q]:E2}");
         });
     }
 

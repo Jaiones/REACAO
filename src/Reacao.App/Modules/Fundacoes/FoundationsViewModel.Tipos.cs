@@ -237,11 +237,70 @@ public sealed partial class FoundationsViewModel
             return false;
         }
 
+        _leverHint = "";
         if (!int.TryParse(Node2.Trim(), out var other) || !others.Contains(other))
-            other = others.MinBy(Far);
+            other = IsEdge && LeverTarget(node, others) is { } inward ? inward : others.MinBy(Far);
+        _aimingLever = true;
         (Node2, Span) = (other.ToString(CultureInfo.InvariantCulture), Num(Far(other)));
+        _aimingLever = false;
         return true;
     }
+
+    /// <summary>
+    /// Pilar da viga alavanca da sapata de divisa: para dentro da planta, perpendicular à borda dos apoios em que o pilar está
+    /// (pilar no x mínimo: divisa a −x, alavanca para +x). Casa lançada pela tela (02/01/2027): o mais perto ficava ao longo da
+    /// divisa, e a sapata saía excêntrica na direção errada, ainda passando da divisa. No canto, o lado que outra sapata de
+    /// divisa da mesma borda já usa, senão o mais perto dos dois; nulo fora da borda (fica o mais perto).
+    /// </summary>
+    private int? LeverTarget(int node, IReadOnlyList<int> others)
+    {
+        const double tol = 1e-3;
+        var nodes = _document.Supports.Keys.Select(n => _document.Nodes[n]).ToList();
+        var at = _document.Nodes[node];
+        var (x0, x1, y0, y1) = (nodes.Min(n => n.X), nodes.Max(n => n.X), nodes.Min(n => n.Y), nodes.Max(n => n.Y));
+        var inward = new List<(double Dx, double Dy)>();
+        if (at.X < x0 + tol) inward.Add((1, 0));
+        if (at.X > x1 - tol) inward.Add((-1, 0));
+        if (at.Y < y0 + tol) inward.Add((0, 1));
+        if (at.Y > y1 - tol) inward.Add((0, -1));
+        // O alvo fica no eixo da direção: desvio lateral até um quarto da distância.
+        int? Along((double Dx, double Dy) u) => others.Select(n => _document.Nodes[n])
+            .Select(n => (n.Id, Ahead: (n.X - at.X) * u.Dx + (n.Y - at.Y) * u.Dy, Side: Math.Abs((n.X - at.X) * u.Dy - (n.Y - at.Y) * u.Dx)))
+            .Where(c => c.Ahead > tol && c.Side <= 0.25 * c.Ahead).OrderBy(c => c.Ahead).Select(c => (int?)c.Id).FirstOrDefault();
+        var found = inward.Select(u => (U: u, Node: Along(u))).Where(c => c.Node is not null).ToList();
+        if (found.Count <= 1)
+            return found.FirstOrDefault().Node;
+        var chosen = Corner();
+        var alternative = found.First(c => c.Node != chosen).Node!.Value;
+        _leverHint = " " + _l.Format("foundations.edge.corner", chosen, alternative);
+        return chosen;
+
+        int Corner()
+        {
+        // Canto: a direção das sapatas de divisa já gravadas na mesma borda.
+        foreach (var f in _document.Foundations.Where(f => f.Kind == FoundationKind.EdgeFooting && f.LeverNode is { } && f.Columns.Count > 0))
+        {
+            var (c, l) = (_document.Nodes[f.Columns[0].Node], _document.Nodes[f.LeverNode!.Value]);
+            var (dx, dy) = (Math.Sign(Math.Round(l.X - c.X, 3)), Math.Sign(Math.Round(l.Y - c.Y, 3)));
+            var sameEdge = (dx != 0 && Math.Abs(c.X - at.X) < tol) || (dy != 0 && Math.Abs(c.Y - at.Y) < tol);
+            if (sameEdge && found.FirstOrDefault(x => x.U == (dx, dy)) is { Node: { } same })
+                return same;
+        }
+
+        return found.MinBy(c => { var n = _document.Nodes[c.Node!.Value]; return Math.Abs(n.X - at.X) + Math.Abs(n.Y - at.Y); }).Node!.Value;
+        }
+    }
+
+    // Aviso do canto (as duas faces podem ser a divisa): vai no resumo até o nó do segundo pilar mudar.
+    private string _leverHint = "";
+
+    partial void OnNode2Changed(string value)
+    {
+        if (!_aimingLever)
+            _leverHint = "";
+    }
+
+    private bool _aimingLever;
 
     /// <summary>
     /// Comprimento de partida pela carga de serviço do pilar 1. Associada, com o centro na resultante: cobre os dois pilares
@@ -311,9 +370,10 @@ public sealed partial class FoundationsViewModel
         {
             var n = model.GetNode(c.Node);
             var (dx, dy) = (n.X - center.X, n.Y - center.Y);
-            return (dx * cos + dy * sin, -dx * sin + dy * cos, c.Ap, c.Bp);
+            var outline = f.Outline(c);
+            return (dx * cos + dy * sin, -dx * sin + dy * cos, outline.Ap, outline.Bp);
         }).ToList();
-        var marks = rebars.Bars.Select(b => b.Mark).Distinct().Select((m, i) => (m, i)).ToDictionary(x => x.m, x => x.i + 1);
+        var marks = rebars.Bars.Select(b => b.Mark).Concat(rebars.Listed.Select(b => b.Mark)).Distinct().Select((m, i) => (m, i)).ToDictionary(x => x.m, x => x.i + 1);
         var spacing = rebars.Bars.Where(b => b.Count > 1 && (f.Kind != FoundationKind.PileCap || b.Kind == RebarKind.Stirrup) && (b.Kind == RebarKind.Stirrup || !ConcreteMemberDesigner.IsLeverMark(b.Mark))).GroupBy(b => b.Mark).ToDictionary(g => g.Key, g => g.First().Spacing);
         var lines = ConcreteMemberDesigner.ScheduleOf(rebars).Select(m => (m.Mark, m.Quantity, m.Diameter, m.Length, Text: string.Format(_l.Culture, "N{0}   {1} φ {2:0.#}{3}   C = {4:0} cm",
             marks[m.Mark], m.Quantity, m.Diameter * 1000,
@@ -336,6 +396,8 @@ public sealed partial class FoundationsViewModel
         "P" => _l["foundations.bars.pedestal"], "PE" => _l["foundations.bars.pedestalTies"], "E" => _l["foundations.bars.starters"],
         "AS" => _l["foundations.bars.leverTop"], "AC" => _l["foundations.bars.leverTopShort"], "AI" => _l["foundations.bars.leverBottom"], "AP" => _l["foundations.bars.leverSkin"],
         "AE1" => _l["foundations.bars.leverEdge"], "AE2" => _l["foundations.bars.leverSpan"],
+        "C1" or "C2" => _l["foundations.bars.socketTop"], "C3" or "C4" => _l["foundations.bars.socketRings"],
+        "C5" => _l["foundations.bars.socketCorner"], "C6" => _l["foundations.bars.socketWall"],
         "T" or "T1" or "T2" => _l["foundations.bars.starterTies"],
         var n => int.TryParse(n, out var i) && i <= (Bars.Count) ? Bars[i - 1].Position switch
         {

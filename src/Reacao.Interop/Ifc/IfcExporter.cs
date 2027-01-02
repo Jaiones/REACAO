@@ -147,6 +147,8 @@ public static class IfcExporter
             if (p.StiffnessFactor != 1) { lost.Add("fator de rigidez"); own.Add(new IfcPropertySingleValue(db, IfcNames.Stiffness, new IfcReal(p.StiffnessFactor))); }
             if (p.TwistFactor != 1) { lost.Add("fator de torção"); own.Add(new IfcPropertySingleValue(db, IfcNames.Twist, new IfcReal(p.TwistFactor))); }
             if (p.Hinged) { lost.Add("apoio sem continuidade"); own.Add(new IfcPropertySingleValue(db, IfcNames.Hinged, new IfcBoolean(true))); }
+            if (p.FoundationModulus is { } soil) { lost.Add("base elástica de solo"); own.Add(new IfcPropertySingleValue(db, IfcNames.FoundationModulus, new IfcReal(soil))); }
+            if (p.SoilPressure is { } allowable) { lost.Add("tensão admissível do solo"); own.Add(new IfcPropertySingleValue(db, IfcNames.SoilPressure, new IfcReal(allowable))); }
             // Sem perda para os outros programas (desenho e malha), mas o Reação quer de volta.
             if (p.Alignment != PlateAlignment.Middle) own.Add(new IfcPropertySingleValue(db, IfcNames.Alignment, new IfcLabel(p.Alignment.ToString())));
             own.Add(new IfcPropertySingleValue(db, IfcNames.MeshSize, new IfcReal(p.MeshSize)));
@@ -548,6 +550,8 @@ internal static class IfcNames
     public const string Stiffness = "StiffnessFactor";
     public const string Twist = "TwistFactor";
     public const string Hinged = "Hinged";
+    public const string FoundationModulus = "FoundationModulus";
+    public const string SoilPressure = "SoilPressure";
     public const string Alignment = "Alignment";
     public const string MeshSize = "MeshSize";
     public const string Modifiers = "Modifiers";

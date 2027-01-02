@@ -171,6 +171,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (floor)
             result = result with { Notes = [.. result.Notes, new CriteriaIssue(CriteriaIssueKind.Note, "MOMENTO_POSITIVO_MINIMO",
                 "Momento positivo do vão aumentado para o que ele teria com engastamento perfeito nos apoios internos, porque a viga contínua está sobre apoios simples, sem pilares no modelo (NBR 6118, 14.6.6.1).")] };
+        if (design.Role != MemberRole.Column && criteria.Corbel is { } seat)
+        {
+            var (corbel, notes) = CorbelCheck(model, m, forces, combinations, seat, b);
+            result = result with { Checks = corbel is null ? result.Checks : [.. result.Checks, corbel], Notes = [.. result.Notes, .. notes] };
+        }
+
         return WithAdopted(model, m, result, flexures);
     }
 
@@ -276,13 +282,21 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         // ELS de flecha e de fissuras: sem a combinação de serviço, pendência declarada em vez de sumir.
         if (BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { Count: > 0 } deflection)
+        {
             checks.AddRange(deflection);
+            // A correção viga a viga tira a fissuração de cada viga sozinha; a viga apoiada noutra ganha momento quando a de
+            // apoio fissura e desce (na grelha fissurada de uma casa de cliente, a flecha subiu até 1,75 vez).
+            if (deflection.FirstOrDefault(c => c.Id == "FLECHA") is { Utilization: >= NearDeflectionLimit } near
+                && near.Trail.Symbols.FirstOrDefault(y => y.Name == "nv") is { Value: var node } && double.IsFinite(node))
+                notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FLECHA_APOIO_EM_VIGA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+                    $"A viga se apoia noutra viga no nó {node:0} e a flecha usa {near.Utilization:P0} do limite: a correção viga a viga não conta a descida da viga de apoio fissurada, que pode levar a flecha até 1,75 vez. Ligue a grelha fissurada (concrete.crackedGrid) no critério do concreto para conferir.")));
+        }
         else
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação quase permanente calculada: a flecha (17.3.2) não foi verificada."));
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação quase permanente calculada: a flecha (17.3.2) não foi verificada." + UserCombinationsHint(model)));
         if (BeamCrackCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { } crack)
             checks.Add(crack);
         else
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada."));
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada." + UserCombinationsHint(model)));
 
         if (criteria.FireMinutes is { } burning && AboveFireScope(concrete))
             notes.Add(FirePending(burning, StrongConcrete));
@@ -294,6 +308,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         notes.AddRange(CoarseSlabMesh(model, m));
         notes.AddRange(BesidePinnedRibs(model, m));
         notes.AddRange(BeamProportions(model, m, b, h, flange));
+        notes.AddRange(LoosePieceStability(model, m, criteria, b, h, flange));
         if (DeepBeam(model, m, h, d).Issue is { } deep)
             notes.Add(deep);
         checks.AddRange(WebHoles(m, b, h, concrete, criteria, stations, forces, notes, () => SavedBeamDetail(model, m.Id, forces)?.Openings ?? []));
@@ -336,6 +351,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 // Asl repartida pelo perímetro ue: a face de cima e a de baixo levam cada uma a parte do lado horizontal de Ae.
                 Sym("Asl,face", steel.Face * 1e4, "cm²", "parte de Asl na face de cima e na de baixo"),
                 Sym("Asl,lado", steel.Side * 1e4, "cm²", "parte de Asl em cada lateral"))) { Forces = twistAt.F });
+        // A opção dos 15 % existe mas vem desligada: quem vê a viga reprovar precisa saber dela (não a ligamos sozinhos).
+        if (uTorsion > 1 && !(m.Modifiers?.Torsion <= 0.15 + 1e-9))
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "TORCAO_COMPATIBILIDADE",
+                "Se esta torção vem só da laje ou da viga que se apoia nesta (torção de compatibilidade), a NBR 6118 permite reduzir a rigidez à torção das vigas a 15 % (14.6.6.2) ou desprezá-la (17.5.1.2). A opção fica na janela Concreto, em Configurações do concreto…, aba Modelo de cálculo: \"Rigidez à torção das vigas em 15 % da elástica\". A torção necessária ao equilíbrio, como a de uma marquise engastada na viga, continua inteira."));
         return steel.A90PerS;
     }
 
@@ -414,6 +433,26 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             $"A sobrecarga ({(q > g * (1 + 1e-6) ? $"{q / (g + q):0 %} da carga desta viga" : $"até {area:0.##} kN/m² nas lajes desta viga")}) passa do limite em que a norma dispensa a alternância entre vãos, e foi aplicada em todos ao mesmo tempo: o momento positivo do vão pode estar abaixo do real, e pode haver negativo onde não há barra."),
             Norm with { Item = "14.6.6.3" });
     }
+
+    /// <summary>Aproveitamento da flecha a partir do qual a viga apoiada noutra ganha o aviso FLECHA_APOIO_EM_VIGA (1/1,75).</summary>
+    private const double NearDeflectionLimit = 0.57;
+
+    /// <summary>Nó de ponta do vão sem pilar nem apoio (a viga se apoia noutra viga), ou nulo.</summary>
+    private static int? HangingEnd(StructuralModel model, IReadOnlyList<(int Member, double Length, bool Along)> span)
+    {
+        var (first, last) = (model.GetMember(span[0].Member), model.GetMember(span[^1].Member));
+        var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
+        bool Held(Node n) => supported.Contains(n.Id) || model.Members.Any(o => IsRole(model, o, MemberRole.Column) && (o.Start.Id == n.Id || o.End.Id == n.Id) && Holds(model, o, n));
+        return new[] { span[0].Along ? first.Start : first.End, span[^1].Along ? last.End : last.Start }.FirstOrDefault(n => !Held(n))?.Id;
+    }
+
+    /// <summary>
+    /// Combinação escrita à mão não tem tipo de serviço (quase permanente ou frequente), mesmo com nome "SERV" ou "ELS": a
+    /// flecha e a fissura não a usam. Frase para somar à pendência SEM_SERVICO quando o projeto tem alguma.
+    /// </summary>
+    public static string UserCombinationsHint(StructuralModel model) => model.Combinations.Any(c => c.Kind == CombinationKind.User)
+        ? " As combinações escritas à mão não contam como quase permanente nem como frequente: gere as da NBR 8681 em Carregamentos > Combinações."
+        : "";
 
     // Flecha total da viga retangular, T ou L (17.3.2.1): elástica do cálculo na quase permanente, corrigida pela rigidez de
     // Branson (ponderada na contínua, Figura 17.3) e pela fluência; As de cada trecho é a das barras adotadas (sem
@@ -497,6 +536,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             catch (ArgumentException) { return (0, 1, criteria.Creep); } // vizinha com seção insuficiente: já reprova nela
         }
 
+        // Grelha fissurada: a análise já tem a rigidez de Branson de cada viga (e a do vão vizinho no giro do balanço), então
+        // a flecha dela entra com fator 1 e só leva a fluência.
+        var grid = criteria.CrackedGrid ? forces.CrackedDeflection(model, m.Id, qp) : null;
+        // δel fica a elástica com a rigidez integral: δ/δel é o fator que as lajes aplicam à parte da viga na flecha delas.
+        var integral = whole;
+        if (grid is not null)
+            (whole, turn, factor, support) = (Math.Abs(grid.Value), 0, 1, (0, 1, criteria.Creep));
         var immediate = (whole - turn) * factor + turn * support.Factor;
         var total = (whole - turn) * factor * (1 + own.Creep) + turn * support.Factor * (1 + support.Creep);
         // Viga com capa sem escora: o que a peça sozinha desce a mais, antes da parede.
@@ -512,9 +558,12 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         var camber = criteria.Camber ? BeamDeflection.Camber(total, allowed, spanL) : 0;
         var u = (total - camber) / allowed;
         List<MemberCheck> checks = [new MemberCheck("FLECHA", camber > 0 ? $"Flecha total, com contraflecha de {(camber * 1000).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"))} mm" : "Flecha total", Norm with { Item = "17.3.2.1 e Tabela 13.3" }, qp, m.Length / 2, u,
-            Step("FLECHA", "Flecha total com fissuração e fluência", (turn > 0 ? "δ = [(δel − δg)·Ecs·Ic/(EI)eq + δg·kv]·(1 + αf)" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf)") + (erected > 0 ? " + δ1" : "") + (camber > 0 ? "; δ − δc ≤ δlim" : " ≤ δlim"), u,
-                Sym("δel", whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
+            Step("FLECHA", "Flecha total com fissuração e fluência", (grid is not null ? "δ = δfiss·(1 + αf)" : turn > 0 ? "δ = [(δel − δg)·Ecs·Ic/(EI)eq + δg·kv]·(1 + αf)" : "δ = δel·Ecs·Ic/(EI)eq·(1 + αf)") + (erected > 0 ? " + δ1" : "") + (camber > 0 ? "; δ − δc ≤ δlim" : " ≤ δlim"), u,
+                Sym("δfiss", grid is not null ? whole : double.NaN, "m", grid is null ? "" : $"flecha imediata da grelha recalculada com a rigidez de Branson de cada viga ({grid.Iterations} volta(s), "
+                    + (grid.Converged ? "convergiu" : $"sem convergir: mudança de {grid.Change:P1} na última") + ")"),
+                Sym("δel", grid is not null ? integral : whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
                 Sym("δg", turn > 0 ? turn : double.NaN, "m", "parte da flecha elástica que vem do giro do apoio do balanço"),
+                Sym("nv", !overhang && grid is null && HangingEnd(model, span) is { } hanging ? hanging : double.NaN, "", "nó da ponta do vão apoiada em outra viga, sem pilar"),
                 Sym("kv", turn > 0 ? support.Factor : double.NaN, "", support.Member > 0 ? $"Ecs·Ic/(EI)eq do vão vizinho, barra {support.Member}" : "giro do apoio sem viga que continue o balanço"),
                 Sym("M1", m1, "kN·m", "momento no apoio inicial"), Sym("M0", m0, "kN·m", "maior momento positivo"), Sym("M2", m2, "kN·m", "momento no apoio final"),
                 Sym("Mr", middle.Mr, "kN·m", "momento de fissuração"),
@@ -581,6 +630,33 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         return checks;
     }
 
+    /// <summary>
+    /// Ecs·Ic/(EI)eq da viga de concreto na combinação de serviço, a mesma conta da verificação de flecha (Branson ponderado da
+    /// Figura 17.3, NBR 6118:2023, 17.3.2.1.1), sem as outras verificações: para a grelha fissurada. A armadura (a adotada, ou a
+    /// do ELU) sai de <paramref name="forces"/>; os momentos de serviço, de <paramref name="service"/>, quando dado. Nulo se a barra
+    /// não é viga de concreto retangular, T ou L com fck de 20 a 90 MPa, ou se a conta recusa a seção.
+    /// </summary>
+    public static double? CrackedFactor(StructuralModel model, int memberId, IDesignForces forces, string combination, IDesignForces? service = null)
+    {
+        var m = model.GetMember(memberId);
+        if (model.EffectiveDesign(m).Role == MemberRole.Column || WebOf(m) is not var (b, h) || Fck(m.Material) is not (>= 20 and <= 90 and var fck))
+            return null;
+        ConcreteCriteria rules;
+        try { rules = ConcreteCriteria.For(model, m); }
+        catch (FormatException) { return null; }
+        var (low, up) = CrossOffsets(model, m, forces);
+        var edge = rules.NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn) + 0.015 + Math.Max(low, up);
+        if (h <= 2 * edge + 1e-9)
+            return null;
+        try
+        {
+            var ultimate = UltimateStations(model, m, forces, forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name), rules).Lists.SelectMany(l => l.Stations).Select(s => s.My);
+            return BeamStiffness(m, b, h, FlangeOf(m), h - edge, edge, new ConcreteDesignParameters(fck), ultimate, model, forces, rules, combination, serviceForces: service) is { } own
+                && own.Equivalent([.. own.Service.Select(s => s.My)]) is var e ? own.Ecs * e.Span.Ic / e.EI : null;
+        }
+        catch (ArgumentException) { return null; }
+    }
+
     // Vão de uma viga em serviço: momentos da combinação ao longo dele, armadura, fluência e a rigidez equivalente para um diagrama.
     private sealed record BeamServiceSpan(IReadOnlyList<(int Member, double Length, bool Along)> Span, List<(int Member, double X, double My)> Service, double Length, double Ecs, bool Overhang,
         double RhoCompression, double Creep)
@@ -593,13 +669,13 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     }
 
     private static BeamServiceSpan? BeamStiffness(Member m, double b, double h, Flange? flange, double d, double edge, ConcreteDesignParameters concrete,
-        IEnumerable<double> ultimateMy, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, string qp)
+        IEnumerable<double> ultimateMy, StructuralModel model, IDesignForces forces, ConcreteCriteria criteria, string qp, IDesignForces? serviceForces = null)
     {
         // O vão da flecha pode ter várias barras (viga dividida por um pilar que nasce nela ou por viga que se apoia nela): o
         // limite, os momentos e a armadura são os do vão inteiro, como a flecha medida.
         var span = forces.DeflectionSpan(m.Id) ?? [(m.Id, m.Length, true)];
         List<T> InSpan<T>(Func<int, IEnumerable<T>> of) => [.. span.SelectMany(p => p.Along ? of(p.Member) : of(p.Member).Reverse())];
-        var service = InSpan(id => forces.Stations(id, qp).Select(s => (Member: id, s.X, s.My)));
+        var service = InSpan(id => (serviceForces ?? forces).Stations(id, qp).Select(s => (Member: id, s.X, s.My)));
         if (service.Count == 0)
             return null;
         var (L, ecs) = (span.Sum(p => p.Length), m.Material.ElasticModulus);
@@ -1123,7 +1199,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     private static Vector3 Along(Member o, Node from)
     {
         var (a, b) = o.Start.Id == from.Id ? (o.Start, o.End) : (o.End, o.Start);
-        return new Vector3((b.X - a.X) / o.Length, (b.Y - a.Y) / o.Length, (b.Z - a.Z) / o.Length);
+        return new Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z).Normalized(); // de nó a nó: com trecho rígido, maior que o.Length
     }
 
     /// <summary>
@@ -1390,8 +1466,10 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 var (dy, dz) = (Math.Abs(Vector3.Dot(into, y)), Math.Abs(Vector3.Dot(into, z)));
                 var face = circle ? b / 2 : Math.Min(dy > 1e-6 ? b / 2 / dy : double.PositiveInfinity, dz > 1e-6 ? h / 2 / dz : double.PositiveInfinity);
                 var given = Vector3.Dot(o.Start.Id == n.Id ? o.OffsetAtStart : o.OffsetAtEnd, into);
-                if (given < face - 0.01)
-                    beams.Add((o, into * (face + (Precast(o) ? 0.10 : 0) - given)));
+                // Com o consolo no critério, a distância é a dele; sem ele, a ponta levada até a face já basta.
+                var seat = ConcreteCriteria.For(model, o).Corbel?.Distance;
+                if (given < face + (seat ?? 0) - 0.01)
+                    beams.Add((o, into * (face + (seat ?? (Precast(o) ? CorbelSeat.UsualDistance : 0)) - given)));
             }
 
             (string Combination, double Moment, double Share)? worst = null;
@@ -1414,7 +1492,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var pt = CultureInfo.GetCultureInfo("pt-BR");
             var ids = beams.Select(x => x.Beam.Id).Order().ToList();
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "VIGA_ROTULADA_NO_EIXO", string.Create(pt,
-                $"{(ids.Count == 1 ? $"A viga {ids[0]} chega rotulada" : $"As vigas {string.Join(", ", ids)} chegam rotuladas")} ao eixo do pilar no nó {n.Id}, e a reação não dá momento no pilar. Com o apoio {(beams.Any(x => Precast(x.Beam)) ? "a 10 cm da face" : "na face")} são {w.Moment:0.0} kN·m no nó ({w.Combination}), {w.Share:0.0} kN·m neste lance, que não entraram na conta."),
+                $"{(ids.Count == 1 ? $"A viga {ids[0]} chega rotulada" : $"As vigas {string.Join(", ", ids)} chegam rotuladas")} ao eixo do pilar no nó {n.Id}, e a reação não dá momento no pilar. Com o apoio {(beams.Any(x => ConcreteCriteria.For(model, x.Beam).Corbel is not null) ? "no consolo do critério" : beams.Any(x => Precast(x.Beam)) ? "a 10 cm da face" : "na face")} são {w.Moment:0.0} kN·m no nó ({w.Combination}), {w.Share:0.0} kN·m neste lance, que não entraram na conta."),
                 Norm with { Item = "11.3.3.4.3 e 14.6.6.1" });
         }
     }
@@ -1786,7 +1864,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             checks.Add(ProjectSteelRatio(calculated, ac, ratio, worst.Combination, worst.X, worst.Forces));
         if (!circle && Math.Max(b, h) >= 5 * Math.Min(b, h) - 1e-9)
         {
-            if (WallStrip(m, b, h, leY, leZ, edge, gammaN, concrete, ordered.Select(c => (c.Name, c.S)).ToList()) is not { } wall)
+            if (WallStrip(b, h, (leY, freeY), (leZ, freeZ), edge, gammaN, concrete, ordered.Select(c => (c.Name, c.S)).ToList()) is not { } wall)
                 return Refuse(m, "PILAR_PAREDE_ESBELTO", "Lâmina de pilar-parede com λ ≥ 90: o processo aproximado de 15.9.3 não vale; aumente a espessura ou trave a lâmina.");
             checks.Add(wall);
         }
@@ -1862,14 +1940,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// Pilar-parede (maior lado ≥ 5 vezes o menor, 15.9.1): efeito localizado de 2ª ordem pelo processo aproximado de
     /// 15.9.3. A lâmina se divide em faixas de até 3t ≤ 1 m (<see cref="WallColumn.Strips"/>); a faixa mais comprimida,
     /// com Ni de Nd e do momento no plano e o momento fora do plano por metro vezes a largura, vira pilar isolado de
-    /// espessura t com o ℓe fora do plano. null quando λ da lâmina passa de 90 (limite do processo).
+    /// espessura t com o ℓe fora do plano. O momento no plano é o da análise ou o mínimo de 11.3.3.4.3, que vale também para
+    /// pilares-parede, com a 2ª ordem. null quando λ da lâmina passa de 90 (limite do processo).
     /// </summary>
-    private static MemberCheck? WallStrip(Member m, double b, double h, double leY, double leZ, double edge, double gammaN,
+    private static MemberCheck? WallStrip(double b, double h, (double Le, bool Free) aboutY, (double Le, bool Free) aboutZ, double edge, double gammaN,
         ConcreteDesignParameters concrete, IReadOnlyList<(string Name, IReadOnlyList<SectionForces> S)> combinations)
     {
         // b no eixo y e h no z: com b comprido a lâmina fica no plano y, o momento fora do plano é My (usa h) e ℓe é o de y.
         var alongY = b >= h;
-        var (length, t, le) = alongY ? (b, h, leY) : (h, b, leZ);
+        var (length, t, (le, free), (leIn, freeIn)) = alongY ? (b, h, aboutY, aboutZ) : (h, b, aboutZ, aboutY);
         if (le * Math.Sqrt(12) / t >= 90)
             return null;
         MemberCheck? worst = null;
@@ -1881,13 +1960,23 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             if (!(nd > 0))
                 continue;
             Func<SectionForces, double> outOf = alongY ? f => f.My : f => f.Mz, inPlane = alongY ? f => f.Mz : f => f.My;
-            var strips = WallColumn.Strips(length, t, nd, s.Max(f => Math.Abs(inPlane(f))), 0);
+            // αb = 1 com o topo livre (15.8.2 c) ou o maior momento no meio do lance (15.8.2 b), com ele nas duas pontas.
+            double Total(Func<SectionForces, double> of, double side, double other, double length, bool top, double n, double share, out ColumnMoment moment)
+            {
+                var (start, end, most) = (of(s[0]) * share, of(s[^1]) * share, s.Max(f => Math.Abs(of(f))) * share);
+                var one = top || most > Math.Max(Math.Abs(start), Math.Abs(end)) + 1e-9;
+                moment = ColumnSecondOrder.Design(other, side, length, n, one ? most : end, one ? most : start, concrete, alphaBIsOne: one);
+                return Math.Max(moment.MdTotal, most);
+            }
+
+            var along = leIn * Math.Sqrt(12) / length <= 90 ? Total(inPlane, length, t, leIn, freeIn, nd, 1, out _)
+                : Math.Max(s.Max(f => Math.Abs(inPlane(f))), nd * (0.015 + 0.03 * length));
+            var strips = WallColumn.Strips(length, t, nd, along, 0);
             var strip = strips.MaxBy(x => x.Nd)!;
             if (!(strip.Nd > 0))
                 continue;
             var share = strip.Width / length;
-            var moment = ColumnSecondOrder.Design(strip.Width, t, le, strip.Nd, outOf(s[^1]) * share, outOf(s[0]) * share, concrete);
-            var total = Math.Max(moment.MdTotal, s.Max(f => Math.Abs(outOf(f))) * share);
+            var total = Total(outOf, t, strip.Width, le, free, strip.Nd, share, out var moment);
             var steel = RequiredSteel(strip.Width, t, edge, strip.Nd, (_, _) => [(total, 0)], concrete, out var reached);
             var asMin = ColumnDetailing.MinimumSteel(strip.Nd, strip.Width * t);
             var asReq = Math.Max(steel, asMin);
@@ -1902,7 +1991,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     Sym("faixas", strips.Count, "", "número de faixas de largura até 3t ≤ 1 m"),
                     Sym("a", strip.Width, "m", "largura da faixa"), Sym("t", t, "m", "espessura da lâmina"),
                     Sym("ℓe", le, "m", "comprimento de flambagem fora do plano"), Sym("λ", moment.Lambda, "", "esbeltez da faixa"),
-                    Sym("Nd,i", strip.Nd, "kN", "compressão da faixa (Nd e momento no plano)"),
+                    Sym("Nd,i", strip.Nd, "kN", "compressão da faixa (Nd e momento no plano)"), Sym("Md,plano", along, "kN·m", "momento no plano da lâmina (da análise ou o mínimo, 11.3.3.4.3)"),
                     Sym("M1d,i", moment.M1dA, "kN·m", "momento de 1ª ordem fora do plano na faixa (com o mínimo)"),
                     Sym("Md,tot,i", total, "kN·m", "momento total fora do plano na faixa"),
                     Sym("As,faixa", reached ? asReq * 1e4 : double.NaN, "cm²", reached ? "armadura da faixa" : "não passa nem com 8 % da faixa"),

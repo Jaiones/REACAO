@@ -66,7 +66,7 @@ public static partial class FoundationDesigner
         ArgumentNullException.ThrowIfNull(f);
         if (f.Kind != FoundationKind.Footing || f.Columns.Count != 1 || !(step > 0))
             throw new ArgumentException("Redimensiona só sapata isolada de um pilar, com passo maior que zero.");
-        var column = f.Columns[0];
+        var column = f.Outline(f.Columns[0]);
         // Cobrimento abaixo do mínimo sobe para ele: crescer a sapata não o resolve, e ela ia até o maior lado.
         var cover = Nbr6118.NominalCover(ConcreteKind.Reinforced, CoverElement.SoilContact, (criteria ?? ConcreteCriteria.Default).Exposure, (criteria ?? ConcreteCriteria.Default).RigorousControl);
         cover = Math.Max(f.Cover, cover);
@@ -140,14 +140,14 @@ public static partial class FoundationDesigner
         static FoundationBars Spread(FoundationBars bar, Foundation g) => bar.Spacing is null || bar.Count < 2 ? bar
             : bar with { Spacing = Math.Floor(((bar.Position.Trim() == "a" ? g.B : g.A) - 2 * g.Cover) / (bar.Count - 1) * 100) / 100 };
 
-        // A malha gravada não se resolve crescendo a sapata: ela é refeita no fim.
-        static bool Short(MemberCheckResult c) => c.Checks.Any(k => k.Id != "ARMADURA_ADOTADA" && k.Utilization > 1);
+        // A malha gravada não se resolve crescendo a sapata (ela é refeita no fim), nem a seção do pilarete, que fica reprovada.
+        static bool Short(MemberCheckResult c) => c.Checks.Any(k => k.Id is not ("ARMADURA_ADOTADA" or "PILARETE" or "FLEXAO_PILARETE" or "CORTANTE_PILARETE") && k.Utilization > 1);
 
         double Scratch(double v) => Side(office.FootingSideStep > 0 ? v : Up(v), office);
 
         double Lowest(double a, double b)
         {
-            var h = Math.Max(trim ? MinimumHeight : f.H, office.FootingMinHeight);
+            var h = Math.Max(Math.Max(trim ? MinimumHeight : f.H, office.FootingMinHeight), f.Socket is null ? 0 : 0.20);
             while (h < cover + starters - 1e-9 || !SpreadFooting.IsRigid(a, b, column.Ap, column.Bp, h))
                 h = Math.Round(h + 0.05, 6);
             return h;

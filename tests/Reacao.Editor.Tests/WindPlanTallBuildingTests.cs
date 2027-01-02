@@ -29,8 +29,9 @@ public sealed class WindPlanTallBuildingTests
         var plans = ProjectMemorial.WindFigures(model).Where(f => !f.Contains("corte no plano", StringComparison.Ordinal)).ToList();
 
         Assert.NotEmpty(plans);
-        // pilha das paredes de 8 pavimentos: os panos e, embaixo, a faixa de valores, com uma cor por sinal
-        Assert.Contains(plans, svg => Regex.IsMatch(svg, @"fill=""#c0392b"">P\d+…P\d+ \(\d+ panos\):</text><text [^>]*fill=""#c0392b"">0,\d\d…\d,\d\d · "));
+        // pilha das paredes de 8 pavimentos: os panos e, embaixo, Ce (ou a faixa de Ce) e a faixa de Ce·q, com uma cor por sinal
+        // (as lajes dos andares são piso interno; antes as paredes de cima viravam platibanda, com Ce variando de 1,14 a 1,18)
+        Assert.Contains(plans, svg => Regex.IsMatch(svg, @"fill=""#c0392b"">P\d+…P\d+ \(\d+ panos\):</text><text [^>]*fill=""#c0392b"">\d,\d\d(?:…\d,\d\d)? · \d,\d\d…\d,\d\d<"));
         foreach (var svg in plans)
         {
             var labels = Regex.Matches(svg, "<text x=\"([^\"]*)\" y=\"([^\"]*)\" text-anchor=\"middle\"[^>]*>([^<]*)<")

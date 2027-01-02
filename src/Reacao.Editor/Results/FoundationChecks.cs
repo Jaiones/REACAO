@@ -239,7 +239,7 @@ public static class FoundationChecks
 
             FootingResize Best(Foundation shape) => FoundationDesigner.Resize(shape, loads, XY(model), pedestal: f.Pedestal(model), criteria: criteria, seismic: seismic, starters: starters, trim: true);
             FootingResize best;
-            if (sloped && ConcreteColumn(model, f))
+            if (sloped && f.Socket is null && ConcreteColumn(model, f))
             {
                 best = Best(f with { EdgeHeight = null, TopMargin = null });
                 var ramp = Best(f with { EdgeHeight = f.EdgeHeight ?? f.H });
@@ -274,7 +274,8 @@ public static class FoundationChecks
         {
             var here = members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && ConcreteMemberDesigner.IsConcrete(m.Material)).ToList();
             var lift = here.FirstOrDefault(m => (m.Start.Id == c.Node ? m.End.Z - m.Start.Z : m.Start.Z - m.End.Z) > 0.7 * m.Length);
-            var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support };
+            var known = c with { Round = false, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support,
+                Fck = here.Count == 0 ? null : here.Min(m => ConcreteMemberDesigner.FckOf(m.Material) ?? double.PositiveInfinity) is var fck && double.IsFinite(fck) ? 1000 * fck : null };
             return Math.Abs(c.Ap - c.Bp) < 1e-6 && here.Select(ConcreteMemberDesigner.CircleOf).FirstOrDefault(d => d > 0 && c.Ap >= d - 1e-6 && c.Ap <= Math.Sqrt(2) * d + 1e-6) is { } diameter
                 ? known with { Ap = diameter, Bp = diameter, Round = true } : known;
         }).ToList();
@@ -360,13 +361,15 @@ public static class FoundationChecks
     /// <exception cref="KeyNotFoundException">O nó não tem apoio.</exception>
     public static SupportReaction Reaction(ResultSet set, IResultState state, string combination, int node) => LeverFrames.Of(set).Reaction(state, combination, node);
 
-    private static Func<int, IReadOnlyList<FoundationLoad>> Loads(StructuralModel model, Foundation f, ResultSet set, ResultDesignForces forces)
+    internal static Func<int, IReadOnlyList<FoundationLoad>> Loads(StructuralModel model, Foundation f, ResultSet set, ResultDesignForces forces)
     {
         var increase = Criteria(model.DesignCriteria).WindSoilIncrease;
         var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
         // Os esforços do nó nos eixos do modelo, para as sapatas de divisa que se apoiam nesta fundação.
         IReadOnlyList<FoundationLoad> Raw(int node) => At(node, (_, n, ma, mb) => (ma, mb), 1, 0);
-        return node => WithLevers(model, f, node, At(node, (at, n, ma, mb) => AtCenter(f, node, at, set.Model, n, ma, mb), cos, sin), Raw);
+        // O dimensionamento verifica dezenas de tamanhos com os mesmos esforços: cada nó é lido uma vez.
+        var known = new System.Collections.Concurrent.ConcurrentDictionary<int, IReadOnlyList<FoundationLoad>>();
+        return node => known.GetOrAdd(node, _ => WithLevers(model, f, node, At(node, (at, n, ma, mb) => AtCenter(f, node, at, set.Model, n, ma, mb), cos, sin), Raw));
 
         IReadOnlyList<FoundationLoad> At(int node, Func<(double X, double Y), double, double, double, (double Ma, double Mb)> center, double cos, double sin)
         {

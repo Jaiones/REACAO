@@ -272,8 +272,24 @@ public static partial class DrawEdits
             }
         }
 
-        return panels == after.LoadPanels && plates == after.Plates ? after
-            : ShiftLines(after with { LoadPanels = panels, Plates = plates }, shifts.ContainsKey, id => shifts[id]);
+        // A escada acompanha a viga ou o nó onde cada ponta apoia: subir o pé-direito deixava o lance chegando na cota antiga, sem aviso
+        // (passeio de revisão da casa, 02/01). Em planta ela só anda inteira. O número de espelhos fica; o inspetor avisa se o degrau sair da NBR 9050.
+        var stairs = after.Stairs;
+        foreach (var st in after.Stairs)
+        {
+            var (a, b) = (DeltaOf(st.Start) ?? Vec3.Zero, DeltaOf(st.End) ?? Vec3.Zero);
+            if (alreadyMoved?.Stairs.Contains(st.Id) == true || a.Length == 0 && b.Length == 0)
+                continue;
+            if ((a - b).Length > 1e-9) // só uma ponta andou em planta (pilar movido ao longo da viga): a escada não entorta, só sobe ou desce
+                (a, b) = (new Vec3(0, 0, a.Z), new Vec3(0, 0, b.Z));
+            var next = st with { Start = new Vector3(Exact(st.Start.X + a.X), Exact(st.Start.Y + a.Y), Exact(st.Start.Z + a.Z)),
+                End = new Vector3(Exact(st.End.X + b.X), Exact(st.End.Y + b.Y), Exact(st.End.Z + b.Z)) };
+            if (next.Validate() is not { Count: > 0 })
+                stairs = stairs.Replace(st, next);
+        }
+
+        return panels == after.LoadPanels && plates == after.Plates && stairs == after.Stairs ? after
+            : ShiftLines(after with { LoadPanels = panels, Plates = plates, Stairs = stairs }, shifts.ContainsKey, id => shifts[id]);
     }
 
     /// <summary>As cargas em linha das lajes que andaram inteiras vão junto, e o nível do empuxo também.</summary>

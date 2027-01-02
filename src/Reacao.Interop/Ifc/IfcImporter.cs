@@ -815,6 +815,8 @@ public static class IfcImporter
                 Tendons = IfcNames.FromJson<List<SlabTendon>>(Text(own, IfcNames.PlateSet, IfcNames.Tendons)),
                 StiffnessFactor = Factor(IfcNames.Stiffness),
                 TwistFactor = Factor(IfcNames.Twist),
+                FoundationModulus = Positive(IfcNames.FoundationModulus),
+                SoilPressure = Positive(IfcNames.SoilPressure),
                 Hinged = own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
                     .Any(p => p.Name == IfcNames.Hinged && p.NominalValue?.Value is true),
                 Alignment = Enum.TryParse<PlateAlignment>(Text(own, IfcNames.PlateSet, IfcNames.Alignment), out var alignment) ? alignment : PlateAlignment.Middle,
@@ -822,6 +824,8 @@ public static class IfcImporter
             if (own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
                 .FirstOrDefault(p => p.Name == IfcNames.MeshSize)?.NominalValue?.Value is double mesh && mesh > 0 && double.IsFinite(mesh))
                 plate = plate with { MeshSize = mesh }; // em m, como o Reação grava
+            double? Positive(string name) => own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
+                .FirstOrDefault(p => p.Name == name)?.NominalValue?.Value is double v && v > 0 && double.IsFinite(v) ? v : null;
             double Factor(string name) => own.Where(x => IfcNames.Is(x.Item1, IfcNames.PlateSet)).SelectMany(x => x.Item2).OfType<IfcPropertySingleValue>()
                 .FirstOrDefault(p => p.Name == name)?.NominalValue?.Value is double f && f is > 0 and <= 1 ? f : 1;
         }

@@ -178,8 +178,9 @@ public sealed class IfcToPdfConversationTests
             else
             {
                 var gen = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"gerar_ligacoes"}]"""));
-                // O cartão já avisa as articuladas em ponta contínua, antes de aprovar (achado: 23 reprovavam caladas).
-                Assert.Contains(gen.Changes.Single(), c => c.Depois.Contains("articulada(s) em ponta contínua", StringComparison.Ordinal));
+                // A viga contínua na alma do pilar recebe a ligação rígida das chapas de continuidade (antes saía articulada, com aviso).
+                Assert.DoesNotContain(gen.Changes.Single(), c => c.Depois.Contains("articulada(s) em ponta contínua", StringComparison.Ordinal));
+                Assert.Contains(gen.Changes.Single(), c => c.Depois.Contains("WebContinuity", StringComparison.Ordinal));
                 Assert.True(gen.Apply(s.History, [0]));
                 var l = Read(p => ConnectionTools.Connections(path: p));
                 // Cada reprovada diz o motivo e as duas saídas, para o assistente explicar e propor.
@@ -194,16 +195,14 @@ public sealed class IfcToPdfConversationTests
                 try
                 {
                     var redo = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"ligacoes_projeto","modo":"refazer"}]"""));
-                    // Desde o #1371 da frente Ligações, o refazer diz por que fica sem ligação: não há modelo rígido pronto na alma do pilar.
-                    Assert.Contains(redo.Changes.Single(), c => c.Depois.Contains("não há modelo pronto rígido", StringComparison.Ordinal));
+                    Assert.DoesNotContain(redo.Changes.Single(), c => c.Depois.Contains("não há modelo pronto rígido", StringComparison.Ordinal));
                     log.Add($"refazer: {redo.Changes.Single().Count(c => c.Depois.StartsWith("fica sem ligação", StringComparison.Ordinal))} encontros sem tipo (ponta contínua no cálculo, ligação articulada)");
                 }
                 catch (ProposalException e)
                 {
                     Assert.Fail(e.Message);
                 }
-                // O refazer diz por que não troca: a ponta da viga é contínua no cálculo e o tipo é articulado (viga na alma do
-                // pilar não tem ligação rígida clássica). A decisão é do usuário: "as vigas são articuladas nos pilares".
+                // O usuário decide: "as vigas são articuladas nos pilares".
                 var hinged = s.Document.Members.Values.Where(m => m.Start.Z == m.End.Z).Select(m => m.Id).ToList();
                 Approve(s, $$"""[{"tipo":"alterar_barras","barras":[{{string.Join(",", hinged)}}],"rotulas":"ambas"}]""");
                 var redo2 = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"ligacoes_projeto","modo":"refazer"}]"""));

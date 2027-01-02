@@ -656,7 +656,7 @@ public sealed partial class ConcreteMemberDesigner
         var seen = new Dictionary<string, List<(double Phi, double Length)>>();
         return [.. bars.Select(b =>
         {
-            var key = (b.Diameter, Math.Round(b.Points.Zip(b.Points.Skip(1), (u, v) => (v - u).Length).Sum(), 2));
+            var key = (b.Diameter, Math.Round(Math.Round(b.Points.Zip(b.Points.Skip(1), (u, v) => (v - u).Length).Sum(), 6), 2)); // o resto da conta não separa iguais
             var kinds = seen.TryGetValue(b.Mark, out var l) ? l : seen[b.Mark] = [];
             var k = kinds.IndexOf(key);
             if (k < 0) { kinds.Add(key); k = kinds.Count - 1; }

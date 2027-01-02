@@ -36,7 +36,7 @@ public class CoreShapeGuardTests
     public void Model_has_known_collections() =>
         // BracingPairs (pares de contraventamento, issue #101): ainda NÃO passam pela ponte nem pelo arquivo; entram
         // com o formato (Normas) e a tela (Interface). Views (formato 9, ADR 0039) passam inteiras.
-        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,Foundations,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,MemberGroups,Members,NeighborBuildings,Nodes,Pieces,PileGroups,Plates,ProfileDefinitions,Project,Reinforcements,RigidBodies,SavedFixLevel,SeismicCases,Shells,SlabReinforcements,Solids,Space,Stairs,Supports,TimberBuiltUps,TimberJoints,Underlays,Views,Wind,WindTunnel",
+        Assert.Equal("Analysis,AssistantLog,BracingPairs,Combinations,Connections,Criteria,DeflectionGroups,DesignCriteria,Diaphragms,EqualConstraints,Foundations,GridAxes,HasConstraints,LayerAssignments,Layers,Levels,LoadCases,LoadGroups,LoadPanels,LoadReductionFloors,MemberGroups,Members,NeighborBuildings,Nodes,Pieces,PileGroups,Plates,ProfileDefinitions,Project,Reinforcements,RigidBodies,SavedFixLevel,SeismicCases,Shells,SlabReinforcements,Solids,Space,Stairs,StripFootings,Supports,TimberBuiltUps,TimberJoints,Underlays,Views,Wind,WindTunnel",
             Shape(typeof(StructuralModel)));
 
     [Fact]
@@ -94,7 +94,7 @@ public class CoreShapeGuardTests
         Assert.Equal("BucklingY,BucklingZ,CheckOnly,Deflection,ExcludeFromDesign,IsDefault,LateralBuckling,Pretensioned,Role,SkipBuckling", Shape(typeof(MemberDesign)));
         Assert.Equal("AffectsAnalysis,GlobalOffsetAtEnd,GlobalOffsetAtStart,IsNeutral,LocalOffsetAtEnd,LocalOffsetAtStart,Point", Shape(typeof(SectionPlacement)));
         // PlankThickness e PlanksAlongX são calculados da laje (pré-laje): não vão para o arquivo.
-        Assert.Equal("Alignment,Hinged,Id,Kind,LocalAxisX,Material,MeshSize,MidPlaneOffset,Name,Openings,Outline,PlankThickness,PlanksAlongX,Regions,StiffnessFactor,System,Tendons,Thickness,TwistFactor", Shape(typeof(Plate)));
+        Assert.Equal("Alignment,FoundationModulus,Hinged,Id,Kind,LocalAxisX,Material,MeshSize,MidPlaneOffset,Name,Openings,Outline,PlankThickness,PlanksAlongX,Regions,SoilPressure,StiffnessFactor,System,Tendons,Thickness,TwistFactor", Shape(typeof(Plate)));
         Assert.Equal("Distribution,Id,Members,Name,Outline,SpanDirection", Shape(typeof(LoadPanel)));
         Assert.Equal("Limits,Members,Name", Shape(typeof(DeflectionGroup)));
         Assert.Equal("Gravity,Mass,MassFromLoads,MaterialMass,Modes,RotaryInertia,StiffnessCase", Shape(typeof(ModalSettings)));

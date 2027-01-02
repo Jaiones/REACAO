@@ -254,4 +254,138 @@ public class WindEdgeCaseTests
         Assert.Equal(0.4 * q, Math.Abs(Load(at90, 6)), 3);
         Assert.Equal(1.2 * q, Math.Abs(Load(at90, 5)), 3);
     }
+
+    /// <summary>
+    /// Platibanda da mesma casa de 40 × 20 × 6 m dividida em 50 panos de 0,8 m × 1 m na face de barlavento. O ℓ da
+    /// Tabela 23 é o da platibanda inteira (ℓ/ha = 40: Cf = 1,2), não o do pano (ℓ/ha = 0,8, fora da tabela): cada pano
+    /// recebe 1,2·q com q no topo (7 m, q = 0,4344 kN/m², conta do teste acima). Antes cada pano ficava sem vento.
+    /// </summary>
+    [Fact]
+    public void Platibanda_em_panos_curtos_usa_o_comprimento_inteiro()
+    {
+        var m = new StructuralModel();
+        m.SetLoadPanel(new LoadPanel(1, [P(0, 0, 0), P(40, 0, 0), P(40, 0, 6), P(0, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(2, [P(0, 20, 0), P(0, 20, 6), P(40, 20, 6), P(40, 20, 0)]));
+        m.SetLoadPanel(new LoadPanel(3, [P(0, 0, 0), P(0, 0, 6), P(0, 20, 6), P(0, 20, 0)]));
+        m.SetLoadPanel(new LoadPanel(4, [P(40, 0, 0), P(40, 20, 0), P(40, 20, 6), P(40, 0, 6)]));
+        m.SetLoadPanel(new LoadPanel(5, [P(0, 0, 6), P(40, 0, 6), P(40, 20, 6), P(0, 20, 6)]));
+        for (var k = 0; k < 50; k++)
+            m.SetLoadPanel(new LoadPanel(10 + k, [P(0.8 * k, 0, 6), P(0.8 * (k + 1), 0, 6), P(0.8 * (k + 1), 0, 7), P(0.8 * k, 0, 7)]));
+        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.B, 3, [-0.3], directions: [90]);
+        var q7 = 0.613 * Math.Pow(30 * 0.94 * 0.98 * Math.Pow(0.7, 0.105), 2) / 1000;
+        var c = g.Cases.Single();
+        for (var k = 0; k < 50; k++) Assert.Equal(-1.2 * q7, Load(c, 10 + k), 4);
+        Assert.DoesNotContain(g.Warnings, w => w.Contains("sem vento"));
+    }
+
+    /// <summary>
+    /// Caixa d'água de 4 × 2 × 3 m (x de 8 a 12, y de 4 a 6, z de 6 a 9) sobre a laje plana de uma casa de 20 × 10 × 6 m.
+    /// A norma não cobre alturas diferentes; a caixa leva a Tabela 6 dela mesma (ADR 0120, decisão 25): h/b = 3/2 = 1,5 e
+    /// a/b = 2, linha 1/2 &lt; h/b ≤ 3/2 e 2 ≤ a/b ≤ 4. Vento em +Y (α = 90°, na face de 4 m): A = +0,7, B = −0,6 e, nas
+    /// faces de 2 m, C1/D1 = −0,9 até min(2h; b/2) = 1 m e C2/D2 = −0,5 no resto, média −0,7. Vento em +X (α = 0°): C = +0,7,
+    /// D = −0,3 e, nas faces de 4 m, A1/B1 = −0,9 até x = min(max(b/3; a/4); 2h) = 1 m, A2/B2 = −0,4 até a/2 = 2 m e
+    /// A3/B3 = −0,2 no resto (Nota 3, a/b ≥ 2), média (1·0,9 + 1·0,4 + 2·0,2)/4 = −0,425. q na cota (classe A, S3 = 1): média de 0,613·(30·0,94·(z/10)^0,10)² de 6 a 9 m ≈ 0,4598
+    /// kN/m². Cpi = 0. Antes a caixa era lanternim: sucção da cobertura nas duas faces e força nula.
+    /// </summary>
+    [Fact]
+    public void Caixa_dagua_sobre_a_laje_leva_a_Tabela_6_dela_mesma()
+    {
+        var m = new StructuralModel();
+        var id = 1;
+        void S(params Vector3[] v) => m.SetLoadPanel(new LoadPanel(id++, v));
+        S(P(0, 0, 0), P(20, 0, 0), P(20, 0, 6), P(0, 0, 6));
+        S(P(0, 10, 0), P(0, 10, 6), P(20, 10, 6), P(20, 10, 0));
+        S(P(0, 0, 0), P(0, 0, 6), P(0, 10, 6), P(0, 10, 0));
+        S(P(20, 0, 0), P(20, 10, 0), P(20, 10, 6), P(20, 0, 6));
+        S(P(0, 0, 6), P(20, 0, 6), P(20, 10, 6), P(0, 10, 6));           // 5: laje
+        S(P(8, 4, 6), P(12, 4, 6), P(12, 4, 9), P(8, 4, 9));             // 6: caixa, normal −Y
+        S(P(8, 6, 6), P(8, 6, 9), P(12, 6, 9), P(12, 6, 6));             // 7: +Y
+        S(P(8, 4, 6), P(8, 4, 9), P(8, 6, 9), P(8, 6, 6));               // 8: −X
+        S(P(12, 4, 6), P(12, 6, 6), P(12, 6, 9), P(12, 4, 9));           // 9: +X
+        var g = WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.A, 3, [0], directions: [90, 0]);
+        Assert.Contains(g.Warnings, w => w.StartsWith("Volume elevado de 4 × 2 m, 3 m acima"));
+        Assert.DoesNotContain(g.Warnings, w => w.StartsWith("Lanternim") || w.StartsWith("Platibanda"));
+        var qBar = Enumerable.Range(0, 300).Average(k => 0.613 * Math.Pow(30 * 0.94 * Math.Pow((6 + (k + 0.5) * 0.01) / 10, 0.10), 2) / 1000);
+        Assert.Equal(0.4598, qBar, 3);
+        var y = g.Cases.Single(c => c.Direction == 90);   // normais para fora: carga na normal = −Ce·q
+        Assert.Equal(-0.7 * qBar, Load(y, 6), 3);
+        Assert.Equal(0.6 * qBar, Load(y, 7), 3);
+        Assert.Equal(0.7 * qBar, Load(y, 8), 3);
+        Assert.Equal(0.7 * qBar, Load(y, 9), 3);
+        var x = g.Cases.Single(c => c.Direction == 0);
+        Assert.Equal(-0.7 * qBar, Load(x, 8), 3);
+        Assert.Equal(0.3 * qBar, Load(x, 9), 3);
+        Assert.Equal(0.425 * qBar, Load(x, 6), 3);
+        Assert.Equal(0.425 * qBar, Load(x, 7), 3);
+    }
+
+    /// <summary>
+    /// Sobrado de 20 × 10 m com um pano de parede por andar (0 a 3 m e 3 a 6 m), laje plana em 6 m e a laje do piso em 3 m
+    /// também como pano, todos no vento. A laje do piso tem cobertura em cima: não é cobertura e não pega vento, e as paredes
+    /// do 2º andar seguem a Tabela 6 (antes viravam platibanda, com a força de muro nas duas faces, e a laje do piso levava a
+    /// sucção do telhado). As cargas têm de ser as mesmas do sobrado sem o pano do piso.
+    /// </summary>
+    [Fact]
+    public void Laje_de_piso_no_vento_nao_vira_cobertura()
+    {
+        StructuralModel House(bool floor)
+        {
+            var m = new StructuralModel();
+            var id = 1;
+            void S(params Vector3[] v) => m.SetLoadPanel(new LoadPanel(id++, v));
+            foreach (var (z0, z1) in new[] { (0.0, 3.0), (3.0, 6.0) })
+            {
+                S(P(0, 0, z0), P(20, 0, z0), P(20, 0, z1), P(0, 0, z1));
+                S(P(0, 10, z0), P(0, 10, z1), P(20, 10, z1), P(20, 10, z0));
+                S(P(0, 0, z0), P(0, 0, z1), P(0, 10, z1), P(0, 10, z0));
+                S(P(20, 0, z0), P(20, 10, z0), P(20, 10, z1), P(20, 0, z1));
+            }
+            S(P(0, 0, 6), P(20, 0, 6), P(20, 10, 6), P(0, 10, 6));   // 9: cobertura
+            if (floor) S(P(0, 0, 3), P(20, 0, 3), P(20, 10, 3), P(0, 10, 3));   // 10: piso
+            return m;
+        }
+        WindGeneration Run(bool floor) => WindCaseGenerator.Generate(House(floor), Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.A, 3, [0.2, -0.3], directions: [0, 90]);
+        var with = Run(true);
+        var without = Run(false);
+        Assert.Contains(with.Warnings, w => w.StartsWith("Piso interno: 1 pano") && w.Contains("P10"));
+        Assert.DoesNotContain(with.Warnings, w => w.StartsWith("Platibanda"));
+        Assert.Equal(without.Cases.Count, with.Cases.Count);
+        foreach (var (a, b) in with.Cases.Zip(without.Cases))
+        {
+            Assert.DoesNotContain(a.Case.PanelLoads, l => l.Panel == 10);
+            for (var panel = 1; panel <= 9; panel++) Assert.Equal(Load(b, panel), Load(a, panel), 9);
+        }
+    }
+
+    /// <summary>
+    /// Casa de 20 × 10 × 6 m com as duas fachadas de 20 m (±Y) esquecidas: o vento a 90°, contra a face maior, só tinha as
+    /// sucções das laterais e da laje, sem aviso. Agora o gerador acusa as fachadas; com elas lançadas, some. Com a fachada
+    /// +Y lançada só até 3 m (um andar), acusa o topo abaixo da laje em 6 m.
+    /// </summary>
+    [Fact]
+    public void Fachada_sem_pano_e_acusada()
+    {
+        WindGeneration Run(params Vector3[][] extra)
+        {
+            var m = new StructuralModel();
+            var id = 1;
+            foreach (var o in new[]
+            {
+                new[] { P(0, 0, 0), P(0, 0, 6), P(0, 10, 6), P(0, 10, 0) },
+                new[] { P(20, 0, 0), P(20, 10, 0), P(20, 10, 6), P(20, 0, 6) },
+                new[] { P(0, 0, 6), P(20, 0, 6), P(20, 10, 6), P(0, 10, 6) },
+            }.Concat(extra))
+                m.SetLoadPanel(new LoadPanel(id++, o));
+            return WindCaseGenerator.Generate(m, Nbr6123.Edition2023, 30, 1, TerrainCategory.III, BuildingClass.A, 3, [0], directions: [0, 90]);
+        }
+        var front = new[] { P(0, 0, 0), P(20, 0, 0), P(20, 0, 6), P(0, 0, 6) };
+        var back = new[] { P(0, 10, 0), P(0, 10, 6), P(20, 10, 6), P(20, 10, 0) };
+        var missing = Run().Warnings.Where(w => w.StartsWith("Fachada")).ToList();
+        Assert.Equal(2, missing.Count);
+        Assert.Contains(missing, w => w.StartsWith("Fachada +Y sem pano de parede"));
+        Assert.Contains(missing, w => w.StartsWith("Fachada −Y sem pano de parede"));
+        Assert.DoesNotContain(Run(front, back).Warnings, w => w.StartsWith("Fachada"));
+        var low = new[] { P(0, 10, 0), P(0, 10, 3), P(20, 10, 3), P(20, 10, 0) };
+        Assert.Equal(["Fachada +Y com panos só até 3 m, abaixo da cobertura (6 m)"], Run(front, low).Warnings.Where(w => w.StartsWith("Fachada")).Select(w => w[..w.IndexOf(':')]));
+    }
 }
