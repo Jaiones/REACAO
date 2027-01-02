@@ -122,9 +122,12 @@ public static class ConnectionChoices
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(forces);
-        var taken = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
+        var taken = model.Connections.SelectMany(ConnectionGenerator.Joined).ToHashSet();
         var unresolved = new List<UnresolvedJunction>();
         var junctions = ConnectionGenerator.Junctions(model, unresolved.Add).Where(j => !taken.Contains((j.Node, j.Supported))).ToList();
+        // Viga que segue através da principal: uma ligação só para os dois lados, proposta no primeiro.
+        junctions = [.. junctions.Where((j, i) => j.Face != SupportFace.GirderWeb || Across(model, j.Node, model.Members.First(m => m.Id == j.Supported)) is not { } other
+            || !junctions.Take(i).Any(x => x.Node == j.Node && x.Supported == other.Id))];
         var chosen = new List<SteelConnection>();
         // A escolha rápida aprova chapa estendida, joelho e cumeeira só pela conta fechada; os elementos finitos podem dar
         // mais (galpão com cargas ×4: joelho 0,77 na conta e 0,82 na malha), então o tipo escolhido passa pela verificação
@@ -506,12 +509,40 @@ public static class ConnectionChoices
             ClassicTemplates.WebContinuity(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, r.Thickness, r.Diameter))],
         nameof(ClassicTemplates.SkewedClipAngle) => [.. ClassicTemplates.SkewedRungs.Select(r =>
             ClassicTemplates.SkewedClipAngle(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, r.Thickness, diameter: r.Diameter))],
+        nameof(ClassicTemplates.MomentBeamToBeam) => [.. ThroughRungs.Select(r =>
+            ClassicTemplates.MomentBeamToBeam(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.OtherMembers![0], r.Thickness, r.Diameter))],
         _ => null,
     };
+
+    /// <summary>Degraus da rígida viga–viga: espessura das chapas das mesas e diâmetro (m). Começa em 16 mm, que cabe na mesa de 100 mm.</summary>
+    private static readonly (double Thickness, double Diameter)[] ThroughRungs = [(0.0095, 0.016), (0.0125, 0.016), (0.0125, 0.020), (0.016, 0.020), (0.019, 0.022), (0.025, 0.024)];
+
+    /// <summary>A viga alinhada do outro lado da principal, também contínua no nó; nula se não houver.</summary>
+    internal static Member? Across(StructuralModel model, int node, Member beam) =>
+        !ConnectionGenerator.Rigid(beam, node, false) ? null : model.Members.FirstOrDefault(m => m != beam && (m.Start.Id == node || m.End.Id == node)
+            && ConnectionChecks.Dimension(m, "d") is not null && ConnectionGenerator.Rigid(m, node, false)
+            && Vector3.Dot(Model.BracingTemplates.Direction(m, node), Model.BracingTemplates.Direction(beam, node)) < -0.999);
+
+    /// <summary>A ligação rígida da viga que segue através da alma da principal (<see cref="ClassicTemplates.MomentBeamToBeam"/>); nula se não segue ou não cabe.</summary>
+    internal static GenericConnection? ThroughGirder(StructuralModel model, int id, int node, int girder, Member beam)
+    {
+        if (Across(model, node, beam) is not { } other)
+            return null;
+        try
+        {
+            return ClassicTemplates.MomentBeamToBeam(model, id, node, girder, beam.Id, other.Id, ThroughRungs[0].Thickness, ThroughRungs[0].Diameter);
+        }
+        catch (ArgumentException)
+        {
+            // Alturas diferentes, ou a viga com as chapas não passa entre as mesas da principal.
+            return null;
+        }
+    }
 
     /// <summary>Mesma espessura de chapa e mesmo diâmetro de parafuso.</summary>
     private static bool SameRung(GenericConnection a, SteelConnection b) => b is GenericConnection g
         && a.Operations.OfType<PlateOperation>().First().Thickness == g.Operations.OfType<PlateOperation>().First().Thickness
+        && a.Operations.OfType<PlateOperation>().Max(o => o.Thickness) == g.Operations.OfType<PlateOperation>().Max(o => o.Thickness)
         && a.Operations.OfType<StiffenerOperation>().Select(o => o.Thickness).DefaultIfEmpty(0).Max() == g.Operations.OfType<StiffenerOperation>().Select(o => o.Thickness).DefaultIfEmpty(0).Max()
         && a.Operations.OfType<BoltOperation>().First().Layout.Diameter == g.Operations.OfType<BoltOperation>().First().Layout.Diameter;
 
@@ -546,7 +577,7 @@ public static class ConnectionChoices
         string Key(Junction x) =>
             $"{model.Members.First(m => m.Id == x.Supporting).Section.Name}|{model.Members.First(m => m.Id == x.Supported).Section.Name}|{x.Face}";
         var key = Key(j);
-        var taken = model.Connections.Select(c => (c.Node, c.SupportedMember)).ToHashSet();
+        var taken = model.Connections.SelectMany(ConnectionGenerator.Joined).ToHashSet();
         return [.. ConnectionGenerator.Generate(model).Connections
             .Where(c => c.SupportingMember != 0 && c is not ColumnBaseConnection and not SpliceConnection)
             .Select(c => new Junction(c.Node, c.SupportingMember, c.SupportedMember, c.Face))
@@ -560,11 +591,14 @@ public static class ConnectionChoices
         ArgumentNullException.ThrowIfNull(targets);
         var id = model.Connections.Select(c => c.Id).DefaultIfEmpty(0).Max() + 1;
         var made = new List<SteelConnection>();
-        foreach (var t in targets)
+        // A rígida viga–viga já prende a viga do outro lado: o encontro dela não ganha outra.
+        var taken = model.Connections.SelectMany(ConnectionGenerator.Joined).ToHashSet();
+        foreach (var t in targets.Where(t => !taken.Contains((t.Node, t.Supported))))
         {
             if (Candidates(model, id, t).FirstOrDefault(x => x.Name == name && x.Reason is null) is { } c)
             {
                 made.Add(c.Connection);
+                taken.UnionWith(ConnectionGenerator.Joined(c.Connection));
                 id++;
             }
         }
@@ -585,5 +619,7 @@ public static class ConnectionChoices
             yield return (o.Kind.ToString(), o.Connection!, false, o.Fits ? null : o.Reason);
         foreach (var o in ClassicTemplates.Options(model, id, j.Node, j.Supporting, j.Supported, j.Face))
             yield return (o.Kind.ToString(), o.Connection, o.Rigid, null);
+        if (j.Face == SupportFace.GirderWeb && ThroughGirder(model, id, j.Node, j.Supporting, model.Members.First(m => m.Id == j.Supported)) is { } through)
+            yield return (nameof(ClassicTemplates.MomentBeamToBeam), through, true, null);
     }
 }

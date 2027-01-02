@@ -252,7 +252,8 @@ public static class ConnectionSizing
         ArgumentNullException.ThrowIfNull(forces);
         ArgumentNullException.ThrowIfNull(c);
         var ends = ConnectionForces.At(model, forces, c, ForceFilter.All);
-        var mine = ends.Where(e => e.Member == c.SupportedMember).ToList();
+        // Na rígida viga–viga, a do outro lado também governa.
+        var mine = ends.Where(e => e.Member == c.SupportedMember || c is GenericConnection { Template: nameof(ClassicTemplates.MomentBeamToBeam) } g && g.OtherMembers!.Contains(e.Member)).ToList();
         if (mine.Count == 0)
         {
             return [];

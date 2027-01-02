@@ -88,6 +88,7 @@
   "connections.classic.MomentFlangePlates": "Flange plates",
   "connections.classic.MomentFlangeTees": "Flange tees",
   "connections.classic.SeatedAngle": "Seated angle",
+  "connections.classic.MomentBeamToBeam": "Beam-to-beam moment connection (plates through the web)",
   "connections.classic.SkewedClipAngle": "Bent clip angle (skewed beam)",
   "connections.classic.StiffenedSeat": "Stiffened seat",
   "connections.classic.SeatTee": "Seat tee",

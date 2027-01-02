@@ -113,6 +113,14 @@ public static class ConnectionTemplates
                 .Select((x, i) => new CopeOperation(next + i, b, notch.Length, x.Depth, x.Top))];
         }
 
+        if (c.Face == SupportFace.GirderWeb && !model.Members.Any(m => m != support && (m.Start.Id == c.Node || m.End.Id == c.Node)
+            && Vector3.Dot(BracingTemplates.Direction(m, c.Node), BracingTemplates.Direction(support, c.Node)) < -0.99))
+        {
+            // Viga de borda na ponta do balanço: a alma segue até cobrir a mesa da viga e as cantoneiras.
+            var reach = Math.Max((ConnectionChecks.Dimension(beam, "bf") ?? 0) / 2, c is DoubleAngleConnection l ? tw / 2 + l.Angles.LegOnSupport : 0);
+            ops = [.. ops, new ExtendOperation(ops.Max(o => o.Id) + 1, s, reach + Gap)];
+        }
+
         return CoverColumnTop(model, new GenericConnection(c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face, ops));
     }
 
