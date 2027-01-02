@@ -1,5 +1,6 @@
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 using Xunit;
 
 namespace Reacao.Codes.Tests.Concrete;
@@ -84,6 +85,47 @@ public sealed class SocketFoundationTests
         Assert.Equal((327.5 / 0.608 - 200) / Fyd, r.VerticalSteel, 9);
         Assert.Equal(1.6 * H, r.MinimumEmbedment, 9); // Md/(Nd·h) = 2,46
         Assert.True(r.WallOk);
+    }
+
+    [Fact]
+    public void Bars_cover_the_steel_and_fit_the_wall()
+    {
+        // Pilar de 40 × 40 em 80 cm, parede de 20, folga de 5, C30: 5,0 cm² no terço de cima (a mínima) e 2,6 cm² em cada canto.
+        var concrete = new ConcreteDesignParameters(30);
+        foreach (var kind in Enum.GetValues<SocketInterface>())
+        {
+            var r = SocketFoundation.Design(600, 90, 30, 0.40, 0.40, 0.80, 0.20, 0.05, kind, concrete);
+            var bars = SocketBars.Of(r, 0.40, 0.40, 0.80, 0.20, 0.05, 0.03, kind)!;
+            static double Area(double phi) => Math.PI * phi * phi / 4;
+            Assert.True(2 * bars.TopPairs * Area(bars.TopDiameter) >= r.HorizontalSteel);
+            Assert.True(2 * bars.LowPairs * Area(bars.LowDiameter) >= r.HorizontalStirrups);
+            Assert.True(bars.MainPerCorner * Area(bars.MainDiameter) >= r.VerticalSteel / (kind == SocketInterface.Keyed ? 2 : 1));
+            Assert.True(bars.WallBars * Area(bars.WallDiameter) >= r.VerticalStirrups);
+            Assert.True(Math.Max(bars.LowSpacing, bars.WallSpacing) <= 0.20 + 1e-9);
+        }
+
+        // Parede de 15 cm com 5 de cobrimento: 9 cm de cobrimentos, dois quadros e duas barras não cabem com φ 16 ou mais.
+        var heavy = SocketFoundation.Design(600, 900, 60, 0.40, 0.40, 0.80, 0.15, 0.05, SocketInterface.Rough, concrete);
+        Assert.Null(SocketBars.Of(heavy, 0.40, 0.40, 0.80, 0.15, 0.05, 0.05, SocketInterface.Rough));
+    }
+
+    [Fact]
+    public void Punching_below_the_column_takes_the_base_force()
+    {
+        // À mão: 1000 kN centrados, lisa e sem momento, chegam inteiros à base; fundo de 40 cm, d = 35 cm, sapata de 2 × 2 m, ρ = 0,2 %.
+        var concrete = new ConcreteDesignParameters(30);
+        var r = SocketFoundation.Design(1000, 0, 0, 0.40, 0.40, 0.80, 0.20, 0.05, SocketInterface.Smooth, concrete);
+        var p = SocketFoundation.Punching(r, 1000, 0, 0, 0.40, 0.40, 0.80, 0.20, 0.05, SocketInterface.Smooth, 2, 2, 0.40, 0.04, 0.002, concrete);
+        var (s, d) = (p.Distance, 0.35);
+        var inside = 0.16 + 1.6 * s + Math.PI * s * s;
+        Assert.Equal(1000 * (1 - inside / 4), p.Force, 6);
+        Assert.Equal(p.Force / ((1.6 + 2 * Math.PI * s) * d), p.TauSd, 6);
+        // τRd1 = 0,13·(1 + √(20/35))·(100·ρ·fck)^⅓ = 0,415 MPa (19.5.3.2), vezes 2d/s perto do pilar.
+        Assert.Equal(0.13 * (1 + Math.Sqrt(20 / 35.0)) * Math.Pow(100 * 0.002 * 30, 1.0 / 3) * 1000 * 2 * d / s, p.TauRd, 0.5);
+        // Com chaves a área é a de fora do colarinho (90 × 90): o aproveitamento cai.
+        var keyed = SocketFoundation.Design(1000, 0, 0, 0.40, 0.40, 0.80, 0.20, 0.05, SocketInterface.Keyed, concrete);
+        Assert.True(SocketFoundation.Punching(keyed, 1000, 0, 0, 0.40, 0.40, 0.80, 0.20, 0.05, SocketInterface.Keyed, 2, 2, 0.40, 0.04, 0.002, concrete).Utilization < p.Utilization);
+        Assert.Throws<ArgumentException>(() => SocketFoundation.Punching(r, 1000, 0, 0, 0.40, 0.40, 0.80, 0.20, 0.05, SocketInterface.Smooth, 2, 2, 0.15, 0.04, 0.002, concrete));
     }
 
     [Fact]
