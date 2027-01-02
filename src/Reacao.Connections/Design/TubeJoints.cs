@@ -179,7 +179,7 @@ public static class TubeJoints
         var (found, failed) = (new List<string>(), new List<string>());
         if (round)
         {
-            failed.Add("a EN 1993-1-8 não tem chapa de reforço para a parede de tubo circular");
+            failed.Add("a EN 1993-1-8 não tem chapa de reforço para a parede de tubo circular, e a cartela passante que o gerador tenta também reprova ou não cabe");
         }
         else
         {
@@ -206,7 +206,7 @@ public static class TubeJoints
             last = (p, step);
             if (step is { Verdict.Ok: true })
             {
-                found.Add($"tubo {p.Designation} na barra {tube.Id} (mesm{(round ? "o diâmetro" : "as faces")}, parede de {s.Thickness * 1000:0.##} mm em vez de "
+                found.Add($"tubo {p.Designation.Replace("Tubo ", "", StringComparison.Ordinal)} na barra {tube.Id} (mesm{(round ? "o diâmetro" : "as faces")}, parede de {s.Thickness * 1000:0.##} mm em vez de "
                     + $"{cs.Thickness * 1000:0.##} mm): aproveitamento {step.Verdict!.Utilization:0.00}. A resistência da parede cresce com t₀²; a troca vale para a "
                     + "barra inteira e passa pela verificação dela.");
                 break;
@@ -218,7 +218,7 @@ public static class TubeJoints
             failed.Add(last.Profile is null ? "não há tubo de parede mais grossa no catálogo" : $"o tubo {last.Profile.Designation} ainda reprova ({last.Step?.Verdict?.Utilization:0.00})");
         }
 
-        var why = $"A cartela tem {h1 * 1000:0} mm ao longo do tubo; o gerador já a alonga até 4 vezes a face ou metade da barra. Chapa passante não é proposta: a EN 1993-1-8:2005 não tem regra para ela.";
+        var why = $"A cartela tem {h1 * 1000:0} mm ao longo do tubo; o gerador já a alonga até 4 vezes a face ou metade da barra.{(round ? "" : " Chapa passante não é proposta: a EN 1993-1-8:2005 não tem regra para ela.")}";
         return new CalcStep
         {
             Id = "ligacao.contraventamento.parede-saida",

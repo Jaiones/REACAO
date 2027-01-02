@@ -527,7 +527,7 @@ public static class AnalysisRunner
     /// Perfis de catálogo com a deformação por cortante (viga de Timoshenko, decisão do João em 26/12): a seção que aponta
     /// para um perfil simples e não tem área de cisalhamento ganha a do catálogo (<see cref="Reacao.Catalogs.Sections.ShearAreas"/>,
     /// pela energia do fluxo de cisalhamento), e o produto de inércia da cantoneira e do Z, que não vai ao arquivo. Perfil
-    /// composto, seção variável e seção sem catálogo (concreto) ficam como estão.
+    /// composto, seção variável e seção sem catálogo ficam como estão; o L de concreto só ganha o produto de inércia.
     /// </summary>
     private static StructuralModel WithShearAreas(StructuralModel model)
     {
@@ -549,6 +549,10 @@ public static class AnalysisRunner
         {
             // O CSV renomeia "W 310 x 38,7 (2)" a seção que repete o nome de outra; a área e a inércia ainda conferem no link.
             var bare = s with { Name = System.Text.RegularExpressions.Regex.Replace(s.Name ?? "", @" \(\d+\)$", "") };
+            // O L de concreto é paramétrico, sem ligação com o catálogo: o produto de inércia sai da designação.
+            if (ConcreteSections.TryParse(bare.Name, out var concrete) && concrete is { Shape: ProfileShape.ConcreteL })
+                return Math.Abs(s.Area - concrete.Properties.Area) > 0.02 * s.Area ? s
+                    : s with { ProductOfInertia = concrete.ToCoreSection(s.AxisOnLocalY == SectionAxis.Y ? BendingAxis.Y : BendingAxis.X).ProductOfInertia };
             if ((s.Profile is null ? CatalogLink.Linked(bare)?.Profile : s.Profile) is not { Arrangement: null } r
                 || ProfileCatalogs.WithUser.FirstOrDefault(c => c.Name == r.Catalog) is not { } catalog || !catalog.TryFind(r.Designation, out var profile))
                 return s;

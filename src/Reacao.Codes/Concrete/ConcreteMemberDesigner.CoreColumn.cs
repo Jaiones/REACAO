@@ -427,8 +427,6 @@ public sealed partial class ConcreteMemberDesigner
             notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "EMPENAMENTO_NAO_VERIFICADO", core.Kind == ProfileShape.ConcreteU
                 ? $"O centro de cisalhamento do U fica fora da seção: a cortante pelo centroide torce o núcleo com até {Pt(shear.Eccentric)} kN·m. Essa torção entrou na cortante das mesas, mas a flexão delas no próprio plano, que se soma de andar em andar (bimomento), não entra na conta. Confira à parte se o núcleo é o que resiste ao vento."
                 : $"A cortante pelo centroide passa fora do centro de cisalhamento e torce a seção com até {Pt(shear.Eccentric)} kN·m, já somados à torção da análise."));
-        if (core.Skew)
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "EIXOS_PRINCIPAIS", "A análise usa as inércias do L nos eixos locais, sem o produto de inércia: o acoplamento entre as duas flexões não entra nos esforços. A resistência da seção e a tensão nas lâminas consideram a seção real."));
         notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "PILAR_COMPOSTO_PREMISSAS", "Pilar em L, T ou U: a seção mantém a forma pelas lajes de cada pavimento (15.9.1), e as lâminas não têm aberturas. Aberturas, lintéis, punção da laje e nó com as vigas ficam de fora."));
         if (criteria.FireMinutes is { } required)
             notes.Add(FirePending(required, "pilar em L, T ou U"));

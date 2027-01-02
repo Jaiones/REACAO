@@ -561,7 +561,7 @@ public sealed partial class ConcreteMemberDesigner
     }
 
     /// <summary>
-    /// Esperas do pilar que nasce em viga: Upper é a face de cima da viga mais funda; Rest, o nível em que elas pousam (sobre as barras de
+    /// Esperas do pilar que nasce em viga: Upper é a face de cima da viga mais funda que recebe as barras na largura dela; Rest, o nível em que elas pousam (sobre as barras de
     /// baixo dela); Place leva a barra do pilar, em planta, ao lugar da espera e dá o sentido do gancho, ao longo da viga; Far, a que
     /// fica fora da largura da viga por mais de <see cref="MaxColumnBarOffset"/>.
     /// shortcut: estribo da viga de 5 mm e uma camada de barras de baixo de até 25 mm; vigas com o z local vertical.
@@ -578,10 +578,20 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
         double AxisZ(Member o) => (o.Start == foot ? o.StartPoint + AxisOffsets(o).Start : o.EndPoint + AxisOffsets(o).End).Z;
-        var deep = beams.MinBy(o => (AxisZ(o) + o.Section.Bounds!.ZMin, o.Id))!;
-        var (upper, lower) = (AxisZ(deep) + deep.Section.Bounds!.ZMax, AxisZ(deep) + deep.Section.Bounds.ZMin);
-        // Só as vigas que descem até lá recebem a espera inteira.
-        var strips = BarStrips(beams.Where(o => AxisZ(o) + o.Section.Bounds!.ZMin <= lower + 0.01), foot, cover, phi);
+        double Bottom(Member o) => AxisZ(o) + o.Section.Bounds!.ZMin;
+        // Só as vigas que descem até o nível recebem a espera inteira.
+        List<(Vector3 Origin, Vector3 Normal, Vector3 Span, double Half)> Strips(Member deepest) => BarStrips(beams.Where(o => Bottom(o) <= Bottom(deepest) + 0.01), foot, cover, phi);
+        // Viga funda que cruza o pilar de lado deixa barras fora da largura dela: vale a mais funda cuja largura, com a das que
+        // descem mais, recebe as quatro barras de canto; sem nenhuma, a mais funda de todas.
+        var order = beams.OrderBy(Bottom).ThenBy(o => o.Id).ToList();
+        var (offS, offE) = AxisOffsets(m);
+        var (centre, axes, box) = (foot == m.Start ? m.StartPoint + offS : m.EndPoint + offE, m.LocalAxes(), m.Section.Bounds);
+        var inset = cover + 0.005 + phi / 2;
+        var corners = box is null ? [] : new[] { box.YMin + inset, box.YMax - inset }.SelectMany(y => new[] { box.ZMin + inset, box.ZMax - inset }
+            .Select(z => centre + new Vector3(axes[1, 0], axes[1, 1], axes[1, 2]) * y + new Vector3(axes[2, 0], axes[2, 1], axes[2, 2]) * z)).ToList();
+        var deep = order.FirstOrDefault(o => Strips(o) is { Count: > 0 } x && corners.All(c => IntoStrips(x, c).Length <= MaxColumnBarOffset)) ?? order[0];
+        var (upper, lower) = (AxisZ(deep) + deep.Section.Bounds!.ZMax, Bottom(deep));
+        var strips = Strips(deep);
         var axis = new Vector3(foot.X, foot.Y, 0);
         (Vector3, Vector3) Place(Vector3 bar)
         {

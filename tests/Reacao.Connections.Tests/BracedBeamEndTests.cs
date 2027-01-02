@@ -20,14 +20,14 @@ public class BracedBeamEndTests
     private static readonly double Length = Math.Sqrt(6 * 6 + 3.2 * 3.2);
 
     /// <summary>Diagonal tracionada com 200 kN; a viga traz 20 kN de cortante e equilibra a componente horizontal da diagonal.</summary>
-    private sealed class Forces : IDesignForces
+    private sealed class Forces(double moment = 0, double own = Own, double pull = Pull) : IDesignForces
     {
         public IReadOnlyList<DesignCombination> Combinations { get; } = [new DesignCombination("ELU", true)];
 
         public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => memberId switch
         {
-            3 => [new(0, -Pull * 6 / Length, 0, Own, 0, 0, 0), new(6, 0, 0, -Own, 0, 0, 0)],
-            5 => [new(0, Pull, 0, 0, 0, 0, 0), new(Length, Pull, 0, 0, 0, 0, 0)],
+            3 => [new(0, -pull * 6 / Length, 0, own, 0, -moment, 0), new(6, 0, 0, -own, 0, -moment, 0)],
+            5 => [new(0, pull, 0, 0, 0, 0, 0), new(Length, pull, 0, 0, 0, 0, 0)],
             _ => [new(0, 0, 0, 0, 0, 0, 0), new(1, 0, 0, 0, 0, 0, 0)],
         };
     }
@@ -35,7 +35,7 @@ public class BracedBeamEndTests
     private static Section S(string name) => ProfileCatalogs.All.SelectMany(c => c.Profiles).First(p => p.Designation == name).ToCoreSection();
 
     /// <summary>Pilar contínuo no nó 2, viga na parede (3) e viga do pórtico perpendicular a ela (4), e a diagonal (5) descendo no vão da viga 3.</summary>
-    private static StructuralModel Model(string beam)
+    private static StructuralModel Model(string beam, bool rigid = false)
     {
         var (a572, mr250) = (SteelGrades.AR350.ToCoreMaterial(), SteelGrades.MR250.ToCoreMaterial());
         var model = new StructuralModel();
@@ -45,7 +45,7 @@ public class BracedBeamEndTests
         [
             new(1, n[0], n[1], S("W 200 x 41,7"), a572) { Design = new MemberDesign { Role = MemberRole.Column } },
             new(2, n[1], n[2], S("W 200 x 41,7"), a572) { Design = new MemberDesign { Role = MemberRole.Column } },
-            new Member(3, n[1], n[3], S(beam), a572) { Design = new MemberDesign { Role = MemberRole.Beam } }.WithConnections(pin, pin),
+            new Member(3, n[1], n[3], S(beam), a572) { Design = new MemberDesign { Role = MemberRole.Beam } }.WithConnections(rigid ? EndConnection.Rigid : pin, rigid ? EndConnection.Rigid : pin),
             new Member(4, n[1], n[4], S("W 360 x 44,6"), a572) { Design = new MemberDesign { Role = MemberRole.Beam } }.WithConnections(pin, pin),
             new(5, n[1], n[5], S("Redondo 38,10"), mr250) { Design = new MemberDesign { Role = MemberRole.Brace } },
         ];
@@ -98,5 +98,19 @@ public class BracedBeamEndTests
         var option = ConnectionLibrary.Options(Model("W 150 x 29,8"), 1, 2, 1, 3, SupportFace.ColumnWeb).Single(o => o.Kind == ConnectionKind.ShearPlate);
         Assert.True(option.Fits, option.Reason);
         Assert.Equal((2, 0.050), (((ShearPlateConnection)option.Connection!).Bolts.Rows, ((ShearPlateConnection)option.Connection).Bolts.Pitch));
+    }
+
+    /// <summary>
+    /// Viga rígida nas chapas de continuidade: dimensionada só com os esforços da viga, não atendia com a diagonal de 800 kN
+    /// (1,21); agora o gerador sobe a escada com a força das duas.
+    /// </summary>
+    [Fact]
+    public void Viga_rigida_com_a_diagonal_e_dimensionada_de_novo()
+    {
+        var (model, forces) = (Model("W 360 x 44,6", rigid: true), new Forces(70, 30, 800));
+        var made = ConnectionGenerator.GeneratePreferred(model, new ConnectionPreference(), forces, nodes: new HashSet<int> { 2 }).Connections;
+        var beam = ConnectionChecks.Run(model.WithConnections(made), forces).Single(r => r.Connection.SupportedMember == 3);
+        Assert.Equal(nameof(ClassicTemplates.WebContinuity), (beam.Connection as GenericConnection)?.Template);
+        Assert.True(beam.Trail?.Verdict?.Ok, beam.Problem);
     }
 }

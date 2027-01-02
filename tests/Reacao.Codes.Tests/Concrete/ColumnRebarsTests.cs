@@ -538,6 +538,14 @@ public class ColumnRebarsTests
         // E entram na lista de ferros.
         Assert.Equal(6, ConcreteMemberDesigner.ScheduleOf(ConcreteMemberDesigner.ColumnRebars(model, 1, new Forces())!).Where(x => x.Mark == "N5").Sum(x => x.Quantity));
 
+        // Viga mais funda (20 × 70) cruzando no lado de 20 cm: as barras de canto ficam 9 cm fora dela, e ancoram na de 20 × 50, que as recebe.
+        var crossed = Of(0.20, 0.50, new BarSet(6, 0.0125));
+        crossed.AddNode(5, 2, 9, 0);
+        crossed.AddMember(new Member(4, crossed.GetNode(1), crossed.GetNode(5), new RectangleSection(0.20, 0.70).ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial())
+            { Design = new MemberDesign { Role = MemberRole.Beam }, Placement = new() { Point = InsertionPoint.TopCenter } });
+        var across = Check(ConcreteMemberDesigner.DetailColumn(crossed, 1, new Forces(), new(6, 0.0125), new(0.005, 0.15))!);
+        Assert.Equal((Math.Round(room, 9), true), (Math.Round(across.Provided, 9), across.Ok));
+
         // Numa viga de 25 cm φ20 (ℓb,mín = 10φ) não ancora: a gravada reprova, e a automática é a que cabe.
         var shallow = ConcreteMemberDesigner.DetailColumn(Of(0.20, 0.25), 1, new Forces(), new(6, 0.020), new(0.005, 0.15))!;
         Assert.False(Check(shallow).Ok);
