@@ -2234,10 +2234,8 @@ public sealed class AnalysisModel
             model.AddMember(piece);
         }
 
-        foreach (var c in model.LoadCases)
-        {
-            c.ReplaceMember(old, parts);
-        }
+        // Um caso não mexe no outro, e cada troca percorre as cargas do caso inteiro.
+        Parallel.ForEach(model.LoadCases, c => c.ReplaceMember(old, parts));
     }
 
     private static Member Copy(
