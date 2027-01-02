@@ -32,6 +32,8 @@ namespace Reacao.Codes.Design;
 /// </summary>
 public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMemberDesigner
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Lazy<Reacao.Core.Preprocessing.AnalysisModel?>> Loaded = new();
+
     /// <inheritdoc />
     public IReadOnlyList<MemberCheckResult> Check(
         StructuralModel model,
@@ -44,7 +46,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         ArgumentNullException.ThrowIfNull(forces);
         var ultimate = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         // Cargas dos panos levadas às barras, para a massa do piso da vibração; montado só se alguma viga precisar.
-        var loaded = new Lazy<Reacao.Core.Preprocessing.AnalysisModel?>(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null);
+        // O mesmo cálculo serve a todas as verificações: a troca pelo perfil mais leve verifica dezenas de modelos que só mudam
+        // de perfil, e refazia a divisão dos panos em cada um (minutos num prédio de 6 pavimentos).
+        var loaded = Loaded.GetValue(forces.Analysis, _ => new(() => Reacao.Core.Preprocessing.AnalysisModel.IsNeeded(model) ? Reacao.Core.Preprocessing.AnalysisModel.Build(model) : null));
         var columns = new Lazy<ColumnDrift.Lines>(() => new ColumnDrift.Lines(model));
         var net = netSections is null ? null : new ContinuousEnds(model, netSections);
         // A contenção é da NBR 8800: a peça travada em perfil formado a frio fica fora.
@@ -1996,8 +2000,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         // Furos das ligações das pontas (9.6.2): com as duas no modelo vale a pior; com uma só, o critério dá a outra.
         var (netRatio, netCt) = (Ratio(TensionKeys.NetRatio), Ratio(TensionKeys.Ct));
         string? netSource = null;
-        var ends = net is null || TwinChannels(m.Section) ? []
-            : new[] { net.At(m.Id, true), net.At(m.Id, false) }.OfType<NetSectionData>()
+        NetSectionData?[] data = net is null || TwinChannels(m.Section) ? [null, null] : [net.At(m.Id, true), net.At(m.Id, false)];
+        var ends = data.OfType<NetSectionData>()
                 .Select(d => d.ColdFormed(profile.Properties.Area, shape.T, shape.Name == "cantoneira dobrada")).ToList();
         if (ends.Count == 2 || ends.Count == 1 && (netRatio ?? netCt) is not null)
         {
@@ -2026,7 +2030,9 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 netRatio,
                 netCt,
                 netSource,
-                UpsideDown(m));
+                UpsideDown(m),
+                // Ponta sem furo nem solda (a barra segue reta pelo nó); a desconhecida conta como ligada.
+                (data[0] is not { Plain: true }, data[1] is not { Plain: true }));
         }
         catch (ArgumentOutOfRangeException e)
         {

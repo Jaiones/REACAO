@@ -14,6 +14,8 @@ public sealed class CachedDesignForces(IDesignForces source) : IDesignForces
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string), (double Z, double Y)?> _local = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int, string, double), SectionForces?> _case = new();
 
+    public object Analysis => source.Analysis;
+
     public IReadOnlyList<DesignCombination> Combinations => source.Combinations;
 
     public IReadOnlyList<SectionForces> Stations(int memberId, string combination) =>

@@ -199,6 +199,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 185. #1730: Vigas-parede com torção: verifique de novo (as bielas não somavam a compressão da torção, NBR 6118:2023, 17.7.2.2, e a viga saía como atendida).
 186. #1785: Apoios em nó ligado a corpo rígido, diafragma ou igualdade de graus: calcule e verifique de novo as fundações (a força que os nós dependentes passam ao nó apoiado ficava fora da reação).
 187. #1778: Pilares de concreto com menos de 360 cm² de seção: aumente a seção e verifique de novo (a área mínima da norma não era cobrada).
+187. #1772: Barras de perfil formado a frio em peça de mais de um trecho, com ligação na ponta: verifique de novo (na flexo-tração, a ponta ligada do trecho levava a seção bruta, sem os furos nem o C_t, quando o trecho é mais curto que a peça).
+188. #1772: Nós soldados K e N de tubo retangular e nós X de tubo retangular com a diagonal deitada (cos θ maior que h₁/h₀): verifique de novo (faltavam a normal do banzo no afastamento, com a cortante que ele leva de uma diagonal à outra, e o cisalhamento do banzo entre os pés do nó X; EN 1993-1-8, tabelas 7.10 e 7.11).
 
 ### Aço e estabilidade (v0.4)
 
@@ -308,6 +310,15 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Bases de pilar geradas passam também na verificação por elementos finitos: o gerador dimensiona a solda do pilar na placa (campo novo na base, de 6 a 16 mm, formato 66), o chumbador ou a placa, conforme a peça que reprova. No prédio de aço, 10 das 15 bases reprovavam e agora nenhuma; nos galpões de 20 m, de uma água e de duas naves e no mezanino também não. Na malha, a força da diagonal entra no pilar na altura em que ela chega, e o dente de cisalhamento leva a cortante.
 - Gerar as ligações do galpão de uma água e do mezanino não trava mais: 11 e 18 s, contra mais de 8 minutos.
 - Chumbador de 25 mm deixa de dar erro na verificação por elementos finitos da base.
+- Contraventamento em X de barra redonda no prédio de aço gerado (padrão Redondo 25,40), com a ponta soldada na cartela; o pé fica 5 cm acima da placa de base, como no galpão.
+- As pontas de tubo do contraventamento que se cruzam fora do plano da treliça, e as diagonais em U enrijecido, ganham ligação dimensionada.
+- Cantoneira dupla e chapa de extremidade mais largas que o vão entre as mesas do pilar saem da escolha, com o motivo; na alma fina do pilar, a chapa de cisalhamento desce a 8 e 6,3 mm para não puncionar a alma. No prédio de aço, trocar todas as ligações pela mais leve deixava 52 reprovadas e 20 encontros sem tipo; agora, nenhum.
+- Terças em peça de mais de um trecho deixam de reprovar no meio do vão com a seção da ponta ligada (1,30 e 1,45 em galpões da galeria). A terça padrão do galpão de duas naves passa a Ue 300 x 100 x 25 x 3,35.
+- Viga inclinada no pilar (pórtico de galpão): a proposta do projeto deixa de escolher a chapa estendida, que fica no esquadro da viga, entra no pilar e não monta; vai o joelho com mísula, e a estendida já gravada reprova com o motivo. No galpão de 3 naves, os encontros sem tipo somem.
+- Nó de tubo retangular com a diagonal quase da largura do banzo (β acima de 0,85) passa a ser verificado pela parede lateral (EN 1993-1-8, tabela 7.11); antes reprovava pelo domínio.
+- Troca pelo perfil mais leve em treliça de tubo: ao acertar um nó soldado, a diagonal nova não pode mais tirar outro nó que atendia.
+- Terça de tubo soldada sobre viga I: a mesa da viga é verificada à flexão local (NBR 8800:2024, 5.7.2).
+- O gerador de ligações dimensiona com 3 % de folga nos esforços, porque a rigidez da própria ligação desloca o momento da base em 1 a 2 % no cálculo seguinte.
 - Gerar as ligações do prédio de aço em 9 s, com o mesmo resultado: a conferência da solda do pilar na placa de base tinha levado de 13 para 29 s, porque procurava o perfil em todos os catálogos a cada combinação; e as bases são dimensionadas em paralelo.
 - Verificar as barras de aço de um galpão com ponte rolante (12 mil combinações) caiu de 76 para 44 s, e calcular, de 56 para 49 s, com os mesmos aproveitamentos: os pavimentos e pórticos são achados uma vez para todas as combinações, a trilha de cálculo é montada só para a pior seção e o engastamento das cargas é somado do de cada caso.
 - Verificar as ligações do galpão gerado (20 × 30 m, 366 barras) caiu de 18 para 11 s, e o PDF do memorial dele, com 743 páginas, de 8,5 para 6,5 s, com o mesmo conteúdo.

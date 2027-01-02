@@ -346,7 +346,8 @@ public static class ConnectionChoices
     internal static string Why(IReadOnlyList<RankedConnection> ranked, Junction j)
     {
         const string continuous = "a ponta da viga é contínua no cálculo; esta ligação é articulada";
-        var tested = ranked.Where(r => !r.Reason?.StartsWith("só pelos elementos finitos", StringComparison.Ordinal) ?? true).ToList();
+        var tested = ranked.Where(r => r.Reason is not { } why || !why.StartsWith("só pelos elementos finitos", StringComparison.Ordinal)
+            && !why.StartsWith("não cabe entre as mesas do pilar", StringComparison.Ordinal)).ToList();
         if (tested.Count > 0 && tested.All(r => r.Reason == continuous))
         {
             var face = j.Face switch { SupportFace.ColumnWeb => "na alma do pilar", SupportFace.GirderWeb => "na alma da viga de apoio", _ => "na mesa do pilar" };

@@ -294,8 +294,8 @@ public sealed partial class GeneratorsViewModel : Document
 
     // Galpão geminado da galeria (2 naves, vento de 30 m/s): o X da fila do meio em Redondo 15,88 reprovava a 138 % na tração
     // rosqueada (achado dos Contraventamentos, 26/12), e em 19,05 ainda a 100 %; as terças do vale (Ue 300 x 100 x 25 x 2,65)
-    // a 111 % na interação.
-    private const string TwinBrace = "Redondo 22,22", TwinPurlin = "Ue 300 x 100 x 25 x 3,00";
+    // a 111 % na interação, e na de 3,00 a 100,2 % depois de geradas as ligações, com a rigidez delas.
+    private const string TwinBrace = "Redondo 22,22", TwinPurlin = "Ue 300 x 100 x 25 x 3,35";
 
     partial void OnShedNavesTextChanged(string value)
     {
@@ -855,7 +855,7 @@ public sealed partial class GeneratorsViewModel : Document
     // Prédio de aço com laje mista: perfis que atendem com os valores da galeria (vãos 3×6 8 por 2×5, pavimentos 4,5 e 3,5,
     // sobrecarga de escritório e vento V0 30 m/s), achados pela troca pelo mais leve (GalleryBuildingDefaultsTests). A
     // secundária é I (a viga mista pede I; o U laminado reprovava a 424 %) e o X é de barra redonda só de tração.
-    private const string SteelColumn = "W 360 x 32,9", SteelGirder = "W 360 x 44,6", SteelSecondary = "W 200 x 15,0", SteelBrace = "Redondo 22,22";
+    private const string SteelColumn = "W 360 x 32,9", SteelGirder = "W 360 x 44,6", SteelSecondary = "W 200 x 15,0", SteelBrace = "Redondo 25,40";
     private bool _steelDefaults;
 
     /// <summary>Troca só os padrões (nunca a escolha do usuário) ao entrar no prédio de aço ou sair dele.</summary>

@@ -412,6 +412,13 @@ public static class ClassicTemplates
             face == SupportFace.ColumnFlange ? D(support, "d") / 2 : D(support, "tw") / 2);
     }
 
+    /// <summary>Seno do desvio entre a viga e o plano normal ao pilar até o qual a chapa estendida ainda encosta nele (1°).</summary>
+    internal const double MaxSkew = 0.01746;
+
+    /// <summary>Seno do desvio entre a viga e o plano normal ao apoio (0 no esquadro).</summary>
+    internal static double Skew(Member beam, Member support) =>
+        Math.Abs(Vector3.Dot(BracingTemplates.Direction(beam, beam.Start.Id), BracingTemplates.Direction(support, support.Start.Id)));
+
     /// <summary>
     /// Os modelos prontos clássicos que servem na face, para a janela de Ligações oferecer (nomes de tela pela chave
     /// <see cref="ClassicKind"/>). Só na mesa do pilar, menos o tê, que também vai na alma; a viga soldada só no pilar
@@ -447,8 +454,15 @@ public static class ClassicTemplates
         Add(ClassicKind.SeatedAngle, false, false, () => SeatedAngle(model, id, node, supportingMember, supportedMember));
         Add(ClassicKind.StiffenedSeat, false, true, () => StiffenedSeat(model, id, node, supportingMember, supportedMember));
         Add(ClassicKind.SeatTee, false, false, () => SeatTee(model, id, node, supportingMember, supportedMember));
-        Add(ClassicKind.ExtendedEndPlate, true, false, () => ExtendedEndPlate(model, id, node, supportingMember, supportedMember, face));
-        if (support is not null && !ConnectionTemplates.ColumnTop(model, node, support))
+        // Viga fora do esquadro com o pilar (pórtico de galpão): a chapa estendida e o corte da viga soldada seguem o eixo da
+        // viga e entrariam no pilar; fica o joelho, com a chapa na face dele.
+        var square = support is null || model.Members.FirstOrDefault(m => m.Id == supportedMember) is not { } beam || Skew(beam, support) <= MaxSkew;
+        if (square)
+        {
+            Add(ClassicKind.ExtendedEndPlate, true, false, () => ExtendedEndPlate(model, id, node, supportingMember, supportedMember, face));
+        }
+
+        if (square && support is not null && !ConnectionTemplates.ColumnTop(model, node, support))
         {
             Add(ClassicKind.WeldedBeam, true, true, () => WeldedBeam(model, id, node, supportingMember, supportedMember));
         }
