@@ -90,6 +90,23 @@ public sealed class LoadLibraryProposalTests
         Assert.Contains(reason, e.Message);
     }
 
+    /// <summary>Todo tipo de linha da conferência tem nome (o vento entrou depois, pelo PR 1930), e caso que não é de vento ou sismo é recusado.</summary>
+    [Fact]
+    public void Conferencia_nomeia_toda_linha_e_recusa_caso_que_nao_e_de_vento()
+    {
+        Assert.All(Enum.GetValues<Reacao.Editor.Editing.LoadAuditKind>(), k => Assert.True(LoadTools.Kinds.ContainsKey(k), k.ToString()));
+        var path = Path.Combine(Path.GetTempPath(), $"biblioteca-{Guid.NewGuid():N}.reacao");
+        try
+        {
+            Floor().Save(path);
+            Assert.Contains("vento ou de sismo", Assert.Throws<ArgumentException>(() => LoadTools.Audit(path, caso: "G")).Message);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void Busca_acha_pelo_nome_sem_acento_e_pela_familia()
     {

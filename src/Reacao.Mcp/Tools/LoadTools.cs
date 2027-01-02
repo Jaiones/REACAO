@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Reacao.Core.Model;
 using Reacao.Editor.Assistant;
 using Reacao.Editor.Catalog;
+using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
 using ModelContextProtocol.Server;
 
@@ -38,12 +39,21 @@ public sealed class LoadTools
     }
 
     [McpServerTool(Name = "reacao_conferir_cargas", ReadOnly = true, Idempotent = true)]
-    [Description("Conferência das cargas lançadas, como Cargas > Conferir cargas: cada linha junta as lajes, panos ou vigas com o mesmo conjunto de cargas, com o item da biblioteca de cada uma (ou \"digitada\"), o valor, a área ou comprimento e a resultante. Diz as lajes e panos sem carga, as cargas digitadas sem item e as que mudaram do valor da tabela. natureza: permanente (padrão) ou variavel. Peso próprio, vento, temperatura, sismo e imperfeições ficam de fora.")]
+    [Description("Conferência das cargas lançadas, como Cargas > Conferir cargas: cada linha junta as lajes, panos ou vigas com o mesmo conjunto de cargas, com o item da biblioteca de cada uma (ou \"digitada\"), o valor, a área ou comprimento e a resultante. Diz as lajes e panos sem carga, as cargas digitadas sem item e as que mudaram do valor da tabela. natureza: permanente (padrão) ou variavel; vento e sismo se conferem um caso por vez, pelo nome em caso (pressão normal de cada pano). Peso próprio e imperfeições ficam de fora.")]
     public static LoadAuditReport Audit(
         [Description(ReadTools.PathHelp)] string? path = null,
-        [Description("permanente (padrão) ou variavel")] string? natureza = null)
+        [Description("permanente (padrão) ou variavel")] string? natureza = null,
+        [Description("Nome de um caso de vento ou de sismo, conferido sozinho (no lugar da natureza)")] string? caso = null)
     {
         var (document, source) = ReadTools.Open(path);
+        if (!string.IsNullOrWhiteSpace(caso))
+        {
+            var single = LoadAudit.SingleCases(document);
+            var one = single.FirstOrDefault(c => string.Equals(c.Name, caso.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? throw new ArgumentException($"\"{caso}\" não é caso de vento ou de sismo com cargas. Casos: {string.Join(", ", single.Select(c => c.Name).DefaultIfEmpty("nenhum"))}.");
+            return Report(source, [one], LoadAudit.Of(document, [one.Key], missing: false));
+        }
+
         var nature = ProposalNames.Plain(natureza ?? "permanente") switch
         {
             "permanente" or "" => LoadNature.Permanent,
@@ -51,13 +61,15 @@ public sealed class LoadTools
             _ => throw new ArgumentException($"Natureza \"{natureza}\" desconhecida: use permanente ou variavel."),
         };
         var cases = LoadAudit.CasesOf(document, nature);
-        var rows = LoadAudit.Of(document, [.. cases.Select(c => c.Key)], missing: true);
-        return new LoadAuditReport(source, [.. cases.Select(c => c.Name)], [.. rows.Select(r => new LoadAuditLine(
-            Kinds[r.Kind], r.Count, Math.Round(r.Amount, 2), r.Kind is LoadAuditKind.Area ? "m²" : r.Kind is LoadAuditKind.Line ? "m" : "",
+        return Report(source, cases, LoadAudit.Of(document, [.. cases.Select(c => c.Key)], missing: true));
+    }
+
+    private static LoadAuditReport Report(string source, IReadOnlyList<LoadCaseEntry> cases, IReadOnlyList<LoadAuditRow> rows) =>
+        new(source, [.. cases.Select(c => c.Name)], [.. rows.Select(r => new LoadAuditLine(
+            Kinds[r.Kind], r.Count, Math.Round(r.Amount, 2), r.Kind is LoadAuditKind.Area or LoadAuditKind.Pressure ? "m²" : r.Kind is LoadAuditKind.Line ? "m" : "",
             Math.Round(r.Total, 1),
             [.. r.Parts.Select(p => new LoadAuditPartInfo(p.Source?.Name ?? "digitada", p.Source?.Item, Math.Round(p.Min, 3), Math.Round(p.Max, 3), p.Case))],
             r.Untagged, r.Changed, [.. r.Elements.Members], [.. r.Elements.Plates], [.. r.Elements.Panels]))]);
-    }
 
     private static readonly Dictionary<string, LoadFamily> Families = new()
     {
@@ -73,13 +85,14 @@ public sealed class LoadTools
         ["usuario"] = LoadFamily.Custom,
     };
 
-    private static readonly Dictionary<LoadAuditKind, string> Kinds = new()
+    internal static readonly Dictionary<LoadAuditKind, string> Kinds = new()
     {
         [LoadAuditKind.Area] = "por área",
         [LoadAuditKind.Line] = "em linha",
         [LoadAuditKind.Stair] = "escada",
         [LoadAuditKind.Missing] = "sem carga",
         [LoadAuditKind.Other] = "outras (nodais, concentradas, momentos)",
+        [LoadAuditKind.Pressure] = "pressão normal no pano (vento)",
     };
 }
 
@@ -97,5 +110,5 @@ public sealed record LoadAuditReport(string Arquivo, IReadOnlyList<string> Casos
 public sealed record LoadAuditLine(string Tipo, int Elementos, double Quantidade, string Unidade, double ResultanteKn,
     IReadOnlyList<LoadAuditPartInfo> Cargas, bool Digitada, bool DiferenteDaTabela, IReadOnlyList<int> Barras, IReadOnlyList<int> Lajes, IReadOnlyList<int> Panos);
 
-/// <param name="Min">Menor valor, positivo para baixo (kN/m² por área, kN/m em linha).</param>
+/// <param name="Min">Menor valor, positivo para baixo (kN/m² por área, kN/m em linha; no vento, positivo no eixo z local do pano).</param>
 public sealed record LoadAuditPartInfo(string Item, string? Id, double Min, double Max, string Caso);
