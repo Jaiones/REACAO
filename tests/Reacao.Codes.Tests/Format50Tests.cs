@@ -11,7 +11,7 @@ public class Format50Tests
     {
         var m = new StructuralModel();
         m.AddNode(1, 0, 0, 0);
-        m.SavedFixLevel = level;
+        m.SavedFixLevel = level is { } n ? new(n) : null;
         return m;
     }
 
@@ -19,9 +19,9 @@ public class Format50Tests
     public void FixLevelRoundTrip()
     {
         Assert.Equal(SafetyFixLevel.Current, new StructuralModel().SavedFixLevel);
-        var json = ModelFile.ToJson(Model(SafetyFixLevel.Current));
-        Assert.Contains($"\"fixLevel\": {SafetyFixLevel.Current}", json);
-        Assert.Equal(SafetyFixLevel.Current, ModelFile.FromJson(json, out var migration).SavedFixLevel);
+        var json = ModelFile.ToJson(Model(SafetyFixLevel.Numbered));
+        Assert.Contains($"\"fixLevel\": {SafetyFixLevel.Numbered}", json);
+        Assert.Equal(new SafetyFixLevel(SafetyFixLevel.Numbered), ModelFile.FromJson(json, out var migration).SavedFixLevel);
         Assert.Null(migration);
     }
 
@@ -40,7 +40,7 @@ public class Format50Tests
     [Fact]
     public void NegativeLevelIsRefused()
     {
-        var bad = JsonNode.Parse(ModelFile.ToJson(Model(SafetyFixLevel.Current)))!.AsObject();
+        var bad = JsonNode.Parse(ModelFile.ToJson(Model(SafetyFixLevel.Numbered)))!.AsObject();
         bad["fixLevel"] = -1;
         Assert.Throws<InvalidDataException>(() => ModelFile.FromJson(bad.ToJsonString()));
     }
