@@ -41,6 +41,24 @@ public sealed record PrestressedUltimateRow(int Plate, string Name, string Combi
 
     /// <summary>Direção sem nenhum cabo: a faixa trabalha como concreto armado, com a mínima da Tabela 19.1.</summary>
     public bool Reinforced { get; init; }
+
+    /// <summary>γn da laje em balanço (Tabela 13.2), já no Md.</summary>
+    public double GammaN { get; init; } = 1;
+}
+
+/// <summary>
+/// Cortante sem estribos (19.4.1) de uma faixa da laje protendida, por metro (kN/m), na pior estação e combinação última. <paramref name="Vsd"/> é a líquida,
+/// com o alívio do cabo inclinado; <paramref name="SigmaCp"/>, a compressão média da faixa (kN/m²).
+/// </summary>
+public sealed record PrestressedShearRow(int Plate, string Name, string Combination, char Direction, double Station, string Strip, double From, double To,
+    double Vsd, double SigmaCp, double Vrd1)
+{
+    /// <summary>Espessura da laje e a mínima: 15 cm sobre vigas (13.2.4.1 f), 16 na lisa e 14 com capitel, m.</summary>
+    public (double H, double Minimum) Thickness { get; init; }
+
+    public double Utilization => Vrd1 > 0 ? Vsd / Vrd1 : double.PositiveInfinity;
+    public bool ThicknessOk => Thickness.H >= Thickness.Minimum - 1e-9;
+    public bool Ok => Utilization <= 1 + 1e-9 && ThicknessOk;
 }
 
 /// <summary>
@@ -200,6 +218,7 @@ public static partial class SlabChecks
             var shells = ShellsOf(set.Plumb, plate);
             if (shells.Count == 0)
                 continue; // laje fora do resultado: sem linha, e o memorial avisa
+            var gammaN = OverhangFactor(document, plate, shells);
             foreach (var direction in new[] { 'x', 'y' })
             {
                 var strips = new StripCuts(document, plate, shells, direction);
@@ -218,36 +237,44 @@ public static partial class SlabChecks
                         .Where(t => t.State is not null).ToList();
                     foreach (var cutAt in strips.Cuts)
                     {
-                        var (station, bandIndex, band, _, width) = cutAt;
+                        var (station, bandIndex, band, _, width, _) = cutAt;
                         // Cabo na divisa de duas faixas: metade para cada uma (inteiro numa só, faixas simétricas saíam diferentes).
                         double Share(double v) => v < band.From - 1e-6 || v > band.To + 1e-6 ? 0
                             : (bandIndex > 0 && v < band.From + 1e-6) || (bandIndex < strips.LastBand && v > band.To - 1e-6) ? 0.5 : 1;
                         var total = strips.Sum(cutAt, state).M;
                         var caseTotal = tendonTerms.Sum(t => t.Factor * strips.Sum(cutAt, t.State!).M);
                         // Cabos que cortam a estação: força e excentricidade interpoladas no trecho.
-                        var cut = new List<(double P, double E, SlabTendon T, double Ap, double Factor)>();
-                        foreach (var t in tendons)
+                        List<(double P, double E, SlabTendon T, double Ap, double Factor)> At(double at)
                         {
-                            for (var i = 0; i + 1 < t.Path.Count; i++)
+                            var cut = new List<(double P, double E, SlabTendon T, double Ap, double Factor)>();
+                            foreach (var t in tendons)
                             {
-                                var (s0, s1) = (strips.Along(t.Path[i]), strips.Along(t.Path[i + 1]));
-                                if ((station - s0) * (station - s1) > 0 || s0 == s1)
-                                    continue;
-                                var k = (station - s0) / (s1 - s0);
-                                var share = Share(strips.Across(t.Path[i]) + k * (strips.Across(t.Path[i + 1]) - strips.Across(t.Path[i])))
-                                    * Math.Abs(s1 - s0) / (t.Path[i + 1] - t.Path[i]).Length;
-                                if (share == 0)
+                                for (var i = 0; i + 1 < t.Path.Count; i++)
+                                {
+                                    var (s0, s1) = (strips.Along(t.Path[i]), strips.Along(t.Path[i + 1]));
+                                    if ((at - s0) * (at - s1) > 0 || s0 == s1)
+                                        continue;
+                                    var k = (at - s0) / (s1 - s0);
+                                    var share = Share(strips.Across(t.Path[i]) + k * (strips.Across(t.Path[i + 1]) - strips.Across(t.Path[i])))
+                                        * Math.Abs(s1 - s0) / (t.Path[i + 1] - t.Path[i]).Length;
+                                    if (share == 0)
+                                        break;
+                                    var factor = tendonTerms.Where(x => x.Name == t.LoadCase).Sum(x => x.Factor);
+                                    cut.Add((share * forces[t][i], t.Eccentricities[i] + k * (t.Eccentricities[i + 1] - t.Eccentricities[i]), t, share * t.Area!.Value, factor));
                                     break;
-                                var factor = tendonTerms.Where(x => x.Name == t.LoadCase).Sum(x => x.Factor);
-                                cut.Add((share * forces[t][i], t.Eccentricities[i] + k * (t.Eccentricities[i + 1] - t.Eccentricities[i]), t, share * t.Area!.Value, factor));
-                                break;
+                                }
                             }
+
+                            return cut;
                         }
 
+                        var cut = At(station);
                         // O caso dos cabos vem com as perdas imediatas: hiperestático = caso − isostático imediato, reduzido pelas
                         // progressivas (também na faixa por onde nenhum cabo passa); o isostático sai do momento e vai para o lado resistente com P∞.
-                        var hyperstatic = caseTotal - cut.Sum(c => c.Factor * c.P * c.E);
-                        var md = total - caseTotal + hyperstatic * (1 - plate.Tendons!.Max(t => t.LongTermLosses));
+                        // Na face do apoio as duas parcelas seguem a mesma reta: a diferença delas não vê a curva do cabo.
+                        var hyperstatic = caseTotal - cutAt.Line.Sum(l => l.Weight * At(l.Station).Sum(c => c.Factor * c.P * c.E));
+                        var factor1 = gammaN(cutAt);
+                        var md = factor1 * (total - caseTotal + hyperstatic * (1 - plate.Tendons!.Max(t => t.LongTermLosses)));
                         foreach (var i in Enumerable.Range(0, cut.Count))
                             cut[i] = cut[i] with { P = cut[i].P * (1 - cut[i].T.LongTermLosses) };
                         var miso = cut.Sum(c => c.P * c.E);
@@ -280,6 +307,7 @@ public static partial class SlabChecks
                                 Span = span,
                                 Dp = dp,
                                 Reinforced = reinforced,
+                                GammaN = factor1,
                                 AdoptedAs = (direction, top) switch
                                 {
                                     ('x', false) => saved.BottomX, ('y', false) => saved.BottomY, ('x', true) => saved.TopX, _ => saved.TopY,
@@ -293,6 +321,79 @@ public static partial class SlabChecks
                                 rows[same] = row;
                         }
                     }
+                }
+            }
+        }
+
+        return rows;
+    }
+
+    // γn da laje em balanço (Tabela 13.2) em cada corte: a média das cascas dele, com o fator nas que estão no trecho em balanço.
+    private static Func<StripCut, double> OverhangFactor(StructuralModel document, Plate plate, IReadOnlyList<ShellElement> shells)
+    {
+        var gammaN = SlabGeometry.CantileverGammaN(Math.Max(plate.Thickness, 0.10));
+        var overhangs = gammaN > 1 ? Overhangs(document, plate) : [];
+        if (overhangs.Count == 0)
+            return _ => 1;
+        var normal = PlaneGeometry.Normal(plate.Outline);
+        var beyond = shells.Where(s => overhangs.Any(o => Inside(o, s.LocalAxes().Item4, normal))).Select(s => s.Id).ToHashSet();
+        return cut => 1 + (gammaN - 1) * cut.Shells.Where(x => beyond.Contains(x.Shell.Id)).Sum(x => x.Width) / cut.Width;
+    }
+
+    /// <summary>
+    /// Força cortante sem armadura transversal (19.4.1) das lajes com cabos, na mesma divisão em faixas do ELU de flexão: a pior seção de cada faixa, a partir de d da
+    /// face do apoio, entre as combinações últimas. VSd vem do equilíbrio da faixa (<see cref="StripCuts.Shear"/>) com a protensão depois de todas as perdas, que já
+    /// traz o alívio do cabo inclinado; em VRd1 entram o σcp médio da faixa e nenhuma armadura (ρ1 = 0, a favor da segurança). A punção (19.5) é à parte.
+    /// shortcut: cabo ancorado no meio da laje com excentricidade dá um degrau de momento que entra como cortante; tratar se aparecer.
+    /// </summary>
+    public static IReadOnlyList<PrestressedShearRow> PrestressedShear(StructuralModel document, ResultSet set)
+    {
+        var rows = new List<PrestressedShearRow>();
+        if (set.Plumb is null)
+            return rows;
+        var ultimate = new ResultDesignForces(set).Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
+        foreach (var plate in document.Plates.Where(p => p.Kind == PlateKind.Slab && p.Tendons is { Count: > 0 } && ConcreteMemberDesigner.IsConcrete(p.Material)))
+        {
+            var shells = ShellsOf(set.Plumb, plate);
+            if (Fck(plate.Material) is not { } fck || shells.Count == 0)
+                continue;
+            var (concrete, h, cover) = (new ConcreteDesignParameters(fck), plate.Thickness, Criteria(document, plate).NominalCover(ConcreteKind.Reinforced, CoverElement.Slab));
+            var gammaN = OverhangFactor(document, plate, shells);
+            var use = FlatUse(document, plate, ColumnsOn(document, plate));
+            var thickness = (h, use == SolidSlabUse.Roof ? 0.15 : SlabGeometry.MinimumThickness(use));
+            foreach (var direction in new[] { 'x', 'y' })
+            {
+                var strips = new StripCuts(document, plate, shells, direction);
+                var d = h - cover - Bar / 2 - (direction == 'y' ? Bar : 0);
+                for (var band = 0; band <= strips.LastBand; band++)
+                {
+                    PrestressedShearRow? worst = null;
+                    var panels = strips.ShearPanels(band, d).ToList();
+                    foreach (var combination in ultimate)
+                    {
+                        if (set.States.FirstOrDefault(s => s.Name == combination && s.Kind == ResultKind.Combination)?.State is not { } state)
+                            continue;
+                        List<(Reacao.Solver.IResultState State, double Factor)> terms = [(state, 1), .. (document.Combinations.FirstOrDefault(c => c.Name == combination)?.Terms ?? [])
+                            .Where(t => plate.Tendons!.Any(k => k.LoadCase == t.Case.Name))
+                            .Select(t => (set.States.FirstOrDefault(s => s.Name == t.Case.Name && s.Kind == ResultKind.Case)?.State,
+                                -t.Factor * plate.Tendons!.Where(k => k.LoadCase == t.Case.Name).Max(k => k.LongTermLosses))).Where(t => t.State is not null).Select(t => (t.State!, t.Item2))];
+                        double V(StripCut a, StripCut b) => terms.Sum(t => t.Factor * strips.Shear(a, b, t.State));
+                        foreach (var (a, b, at, next) in panels)
+                        {
+                            var v = V(a, b);
+                            if (next is var (a2, b2))
+                                v += (V(a2, b2) - v) * (2 * at - a.Station - b.Station) / (a2.Station + b2.Station - a.Station - b.Station);
+                            var sigma = -terms.Sum(t => t.Factor * (strips.Sum(a, t.State).N / a.Width + strips.Sum(b, t.State).N / b.Width)) / 2 / h;
+                            var row = new PrestressedShearRow(plate.Id, string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : NameOf(document, plate), combination, direction, at,
+                                strips.Cuts.First(c => c.BandIndex == band).Band is var strip ? strip.Kind : "", strip.From, strip.To,
+                                Math.Max(gammaN(a), gammaN(b)) * Math.Abs(v) / a.Width, sigma, Math.Max(0, SlabShear.VRd1(1, d, 0, concrete, sigma))) { Thickness = thickness };
+                            if (worst is null || row.Utilization > worst.Utilization)
+                                worst = row;
+                        }
+                    }
+
+                    if (worst is not null)
+                        rows.Add(worst);
                 }
             }
         }
@@ -424,7 +525,7 @@ public static partial class SlabChecks
 
                     foreach (var cut in strips.Cuts)
                     {
-                        var (station, _, band, _, width) = cut;
+                        var (station, _, band, _, width, _) = cut;
                         double n = 0, m = 0;
                         foreach (var (st, k) in terms)
                         {

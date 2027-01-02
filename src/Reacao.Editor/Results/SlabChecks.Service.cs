@@ -732,7 +732,7 @@ public static partial class SlabChecks
     private static double? CantileverLength(StructuralModel document, Plate plate) => CantileverRoot(document, plate)?.Length;
 
     // Bordas do contorno com viga em cima, sem ponta livre.
-    private static List<(Vector3 P, Vector3 Q)> SupportedEdges(StructuralModel document, Plate plate)
+    internal static List<(Vector3 P, Vector3 Q)> SupportedEdges(StructuralModel document, Plate plate)
     {
         var o = plate.Outline;
         var beams = document.Members.Where(m => Math.Abs(m.End.Z - m.Start.Z) < 0.01 && Math.Abs(m.Start.Z - o[0].Z) < 0.01).ToList();
@@ -762,18 +762,22 @@ public static partial class SlabChecks
     private static double OffLine(Vector3 a, Vector3 b, Vector3 v) => Math.Abs((b.X - a.X) * (v.Y - a.Y) - (b.Y - a.Y) * (v.X - a.X)) / Distance2(a, b);
 
     /// <summary>
-    /// Laje em balanço para o γn da Tabela 13.2: uma borda só com viga e nenhum outro apoio fora da linha dela, seja um nó
+    /// Laje em balanço para o γn da Tabela 13.2: uma borda só com viga, ou a faixa estreita que também tem viga nas pontas curtas
+    /// (<see cref="CantileverRoot"/>, como na flecha), e nenhum outro apoio fora da linha dessas vigas, seja um nó
     /// apoiado, um pilar ou tirante, uma viga que sai da borda de apoio (mesmo em balanço) ou uma laje vizinha, encostada noutra
     /// borda, que se apoia noutro lugar. Sem viga em borda nenhuma, a raiz é a borda em comum com a laje ou a parede que a segura.
     /// </summary>
     internal static bool IsOverhang(StructuralModel document, Plate plate)
     {
         var supported = SupportedEdges(document, plate);
-        if ((supported.Count == 0 ? SlabRoot(document, plate) : supported is [var only] ? only : null) is not var (a, b))
+        if ((supported.Count == 0 ? SlabRoot(document, plate) : CantileverRoot(document, plate) is var (p0, q0, _) ? (p0, q0) : null) is not var (a, b))
             return false;
-        bool OnRoot(Vector3 v) => OffLine(a, b, v) < 0.01;
+        // As vigas das pontas curtas não seguram a faixa: ela trabalha para a borda longa.
+        List<(Vector3 P, Vector3 Q)> lines = [(a, b), .. supported];
+        bool OnRoot(Vector3 v) => lines.Any(l => OffLine(l.P, l.Q, v) < 0.01);
+        bool Along(Vector3 p, Vector3 q) => lines.Any(l => OffLine(l.P, l.Q, p) < 0.01 && OffLine(l.P, l.Q, q) < 0.01);
         bool Away(Node n) => !OnRoot(new(n.X, n.Y, n.Z)) && OnPlane(plate, n);
-        if (document.Supports.Any(s => Away(s.Node)) || WallsUnder(document, plate).Any(w => SharesEdge(plate.Outline, w.Outline, (p, q) => OnRoot(p) && OnRoot(q))
+        if (document.Supports.Any(s => Away(s.Node)) || WallsUnder(document, plate).Any(w => SharesEdge(plate.Outline, w.Outline, Along)
                 || w.Outline.Any(v => Away(new Node(0, v.X, v.Y, v.Z)))))
             return false;
         // Barra fora da linha de apoio que toca ou cruza a laje e chega ao chão pelas outras barras. O pilarete que só sobe da
@@ -797,7 +801,7 @@ public static partial class SlabChecks
 
         foreach (var other in document.Plates.Where(p => p.Id != plate.Id && p.Kind == PlateKind.Slab))
         {
-            if (!SharesEdge(plate.Outline, other.Outline, (p, q) => OnRoot(p) && OnRoot(q)))
+            if (!SharesEdge(plate.Outline, other.Outline, Along))
                 continue;
             // Sacada ao lado de sacada, na mesma viga ou em volta do canto, e o pedaço de canto sem viga seguem em balanço.
             var edges = SupportedEdges(document, other);
