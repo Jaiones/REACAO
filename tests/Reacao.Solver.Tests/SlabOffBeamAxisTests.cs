@@ -105,6 +105,43 @@ public class SlabOffBeamAxisTests
         Assert.Equal(1, SlabOffBeamAxisTests.At(close, 4, 3) / SlabOffBeamAxisTests.At(exact, 4, 3), 0.005);
     }
 
+    private static (AnalysisModel Analysis, AnalysisResult Result) TwoRows(double off)
+    {
+        // Laje de 12 × 8 m com um pilar na viga de x = 4 e outro na de x = 8, a off m de ficarem na mesma linha.
+        var m = Frame(12, 8, Rect(0.2, 0.5));
+        foreach (var (x, y, id) in new[] { (4.0, 3.0, 20), (8.0, 3.0 + off, 30) })
+        {
+            var (bottom, top, middle, foot) = (m.AddNode(id, x, 0, 0), m.AddNode(id + 1, x, 8, 0), m.AddNode(id + 2, x, y, 0), m.AddNode(id + 3, x, y, -3));
+            m.AddSupport(Support.Fixed(foot));
+            m.AddMember(new Member(id, foot, middle, Rect(0.2, 0.3), C40));
+            m.AddMember(new Member(id + 1, bottom, middle, Rect(0.15, 0.5), C40));
+            m.AddMember(new Member(id + 2, middle, top, Rect(0.15, 0.5), C40));
+        }
+
+        m.SetPlate(new Plate(1, [new(0, 0, 0), new(12, 0, 0), new(12, 8, 0), new(0, 8, 0)], 0.12, C40, 0.8));
+        return Run(m);
+    }
+
+    /// <summary>Pilares de 1 a 5 cm fora de alinhamento punham na laje inteira uma tira dessa largura, e com ela uma cortante falsa na viga. Os nós ficam onde estão.</summary>
+    [Theory]
+    [InlineData(0.01)]
+    [InlineData(-0.02)]
+    [InlineData(0.05)]
+    public void Columns_almost_in_line_do_not_leave_a_strip_in_the_slab(double off)
+    {
+        static double Side((AnalysisModel Analysis, AnalysisResult Result) r) => r.Analysis.Model.Shells.Min(s => Enumerable.Range(0, s.Nodes.Count)
+            .Min(i => Math.Sqrt(Math.Pow(s.Nodes[i].X - s.Nodes[(i + 1) % s.Nodes.Count].X, 2) + Math.Pow(s.Nodes[i].Y - s.Nodes[(i + 1) % s.Nodes.Count].Y, 2))));
+        static double Column((AnalysisModel Analysis, AnalysisResult Result) r, int id) => r.Result.Reaction(id + 3).Fz;
+        var (exact, near) = (TwoRows(0), TwoRows(off));
+        Assert.Equal(Side(exact), Side(near), Math.Abs(off) + 0.001);
+        Assert.Equal(exact.Analysis.Model.Shells.Count, near.Analysis.Model.Shells.Count);
+        Assert.Contains(near.Analysis.Model.Shells.SelectMany(s => s.Nodes), n => n.Id == 32);
+        foreach (var id in new[] { 20, 30 })
+            Assert.Equal(1, Column(near, id) / Column(exact, id), 0.02);
+        foreach (var (x, y) in new[] { (2.0, 4.0), (6.0, 4.0), (10.0, 4.0) })
+            Assert.Equal(1, At(near, x, y) / At(exact, x, y), 0.02);
+    }
+
     [Fact]
     public void Mechanism_message_names_the_very_short_bar()
     {
