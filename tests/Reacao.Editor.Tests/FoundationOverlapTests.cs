@@ -65,31 +65,13 @@ public sealed class FoundationOverlapTests
         Assert.Contains("87 cm", note.Message);
     }
 
-    private static MemberCheckResult UnderColumn(string name, Foundation change, double rotation = 0)
+    private static MemberCheckResult UnderColumn(string name, Foundation foundation)
     {
         Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse(name, out var profile));
         var m = Two(5);
         m.AddNode(3, 0, 0, 3);
         m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), profile!.ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()));
-        return FoundationChecks.Check(m, change with { Rotation = rotation }, _ => [new("1", true, 500), new("s", false, 350)]);
-    }
-
-    private static double Symbol(MemberCheckResult r, string check, string name) => r.Checks.First(c => c.Id == check).Trail.Symbols.First(s => s.Name == name).Value;
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(Math.PI / 2)]
-    public void A_footing_under_an_L_column_uses_the_polygon_around_the_section_at_the_face(double rotation)
-    {
-        // L de 60 × 60 com lâminas de 20: área 0,20 m²; centroide a (0,20·0,60·0,10 + 0,40·0,20·0,40)/0,20 = 0,22 m da face de fora, nas duas
-        // direções. Retângulo centrado: 0,44 × 0,44, perímetro 1,76 m, menor que o do polígono circunscrito, 2·0,60 + 2·0,20 + 0,40·√2 = 2,166 m.
-        // τSd = N·(1 − ap·bp/(a·b))/(2·(ap + bp)·d).
-        var f = Two(5).Foundations[0] with { Columns = [new(1, 0.6, 0.6)], SoilPressure = 300, H = 0.7 };
-        var r = UnderColumn("L 20x60 mesa 60x20", f, rotation);
-        var (u, full) = (Symbol(r, "BIELA_PILAR", "τSd"), Symbol(UnderColumn("Ret 60x60", f, rotation), "BIELA_PILAR", "τSd"));
-        Assert.Equal((1 - 0.44 * 0.44 / 3) / 1.76 / ((1 - 0.36 / 3) / 2.40), u / full, 6);
-        Assert.Contains(r.Notes, n => n.Id == "PILAR_COMPOSTO_EQUIVALENTE");
-        Assert.DoesNotContain(r.Notes, n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
+        return FoundationChecks.Check(m, foundation, _ => [new("1", true, 500), new("s", false, 350)]);
     }
 
     [Fact]
@@ -121,6 +103,12 @@ public sealed class FoundationOverlapTests
         Assert.Equal(inner, all.Take(2));
         Assert.Equal([1000 - 800 * 0.85 / 4.15, 1000 + 30 * 0.85 / 4.15], all.Skip(2).Select(l => Math.Round(l.N, 9)), (a, b) => Math.Abs(a - b) < 1e-6);
         Assert.Same(edge, FoundationChecks.WithLevers(m, m.Foundations[0], 1, edge, _ => []));
+
+        // Com a viga de 25 × 40, metade dos 3 m livres pesa 25·0,25·0,4·3/2 = 3,75 kN no interno: entra só onde passa do alívio.
+        var beam = m.Foundations[0] with { LeverBeam = new(0.25, 0.4) };
+        m.Foundations = [beam, m.Foundations[1]];
+        Assert.Equal([1000, 1000 + 1.4 * 3.75], FoundationChecks.WithLevers(m, m.Foundations[1], 2, inner, n => n == 1 ? edge : []).Take(2).Select(l => Math.Round(l.N, 9)));
+        m.Foundations = [beam with { LeverBeam = null }, m.Foundations[1]];
 
         // A ancoragem da viga no pilar interno conta o menor lado dele.
         m.Foundations = [m.Foundations[0], m.Foundations[1] with { Columns = [new(2, 0.4, 0.14)] }];

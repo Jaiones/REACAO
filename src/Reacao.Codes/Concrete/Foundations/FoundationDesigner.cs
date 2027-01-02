@@ -122,8 +122,8 @@ public sealed record PileCapData(int Piles, double Radius, double StartAngle, do
     /// <summary>Peso do bloco e do aterro, kN, somado à força do pilar nas estacas em serviço (0 quando não se sabe a planta).</summary>
     public double Weight { get; init; }
 
-    /// <summary>Área da biela junto à estaca alargada até a armadura (<see cref="ConcreteCriteria.PileStrutSpread"/>).</summary>
-    public bool StrutSpread { get; init; }
+    /// <summary>Quanto a biela junto à estaca se alarga para cada lado até a armadura, m (<see cref="ConcreteCriteria.PileStrutSpread"/>); zero = nada.</summary>
+    public double StrutSpread { get; init; }
 
     /// <summary>Limites do projeto para o bloco; nulo = só os da norma.</summary>
     public PileCapSettings? Settings { get; init; }
@@ -498,7 +498,7 @@ public static partial class FoundationDesigner
             {
                 var (ma, mb) = l.AtBase(c.H);
                 PileCapResult? cap = null;
-                try { cap = PileCap.DesignWithMoments(c.Piles, c.Radius, offset, l.N, mb, ma, c.D, columnArea, pileArea, concrete, c.StartAngle, spread: c.StrutSpread ? c.H - c.D : 0).Cap; }
+                try { cap = PileCap.DesignWithMoments(c.Piles, c.Radius, offset, l.N, mb, ma, c.D, columnArea, pileArea, concrete, c.StartAngle, spread: c.StrutSpread).Cap; }
                 catch (ArgumentException) { notes.RemoveAll(n => n.Id == "ESTACAS_EM_LINHA"); notes.Add(InLine); }
                 return (Load: l, Cap: cap);
             }).ToList();

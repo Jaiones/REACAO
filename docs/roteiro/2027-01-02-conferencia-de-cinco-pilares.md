@@ -1,7 +1,6 @@
 - [x] Pilar: cinco lances de uma casa refeitos por fora do programa, dos esforços à emenda, aos estribos e à ancoragem. Bateram, menos num ponto: onde o aço tracionado manda, a seção de menor normal do lance (o topo, sem o peso dele) pede mais aço que a do pé, e passa a entrar com os momentos dela. Na casa, até 1 ponto no aproveitamento de sete lances, sem trocar barra.
 - [x] Fissuração do pilar retangular e do circular (NBR 6118:2023, 17.3.3.2), que não era conferida: com momento alto e pouca normal, como na cobertura, as barras tracionam. As automáticas já saem dentro do limite.
 - [x] Pilar em L, T ou U: abertura de fissuras na combinação frequente (NBR 6118:2023, 17.3.3.2), com a seção real no estádio II; as barras automáticas já saem atendendo ao limite.
-- [x] Sapata e bloco sob pilar em L, T ou U usam um retângulo equivalente, com no máximo o perímetro do polígono circunscrito (19.5.2.6) ou a área da seção, em vez da caixa da seção.
 - [x] Bloco com as estacas dentro do apoio do pilar sai como não verificado, com o motivo, em vez de parar a verificação.
 - [ ] Pilar em L, T ou U: armadura de cima da sapata entre as mesas do U largo e biela da estaca sob o vazio: pendência `PILAR_COMPOSTO_NA_FUNDACAO`.
 - [ ] Pilar em L, T ou U: emenda entre lances de seções diferentes: pendência `EMENDA_PILAR_COMPOSTO`.

@@ -23,13 +23,6 @@ public sealed record FoundationColumn(int Node, double Ap, double Bp)
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Round { get; init; }
 
-    /// <summary>
-    /// Pilar em L, T ou U: lados em a e b do retângulo centrado no nó (o centroide) que não passa de nenhuma face, perímetro do polígono
-    /// circunscrito à seção e área dela. Nulo nos outros. Também não vai para o arquivo.
-    /// </summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public (double A, double B, double Perimeter, double Area)? Contour { get; init; }
-
     /// <summary>Módulo do concreto (kN/m²) e comprimento (m) do lance que nasce na fundação; nulo fora do pilar de concreto. Também não vai para o arquivo.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public (double Modulus, double Length)? Lift { get; init; }
@@ -41,6 +34,13 @@ public sealed record FoundationColumn(int Node, double Ap, double Bp)
     /// <summary>Na divisa, menor lado do pilar interno da viga alavanca (m), lido da fundação dele; nulo sem ela. Também não vai para o arquivo.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public double? LeverSupport { get; init; }
+
+    /// <summary>
+    /// Pilar em L, T ou U: lados do retângulo equivalente nas bielas e no tirante, a área da seção (m²) e o quanto o pilar se afasta do nó em a e em b (m);
+    /// Ap e Bp seguem os da caixa. Também não vai para o arquivo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public (double Ap, double Bp, double Area, double ReachA, double ReachB)? Equal { get; init; }
 }
 
 /// <summary>Superfície do pilar e de dentro do cálice (NBR 9062:2017, 7.7.1.3).</summary>
@@ -224,7 +224,7 @@ public sealed record Foundation(int Id, FoundationKind Kind, IReadOnlyList<Found
     public FoundationColumn Outline(FoundationColumn column)
     {
         ArgumentNullException.ThrowIfNull(column);
-        return Socket is { } s ? column with { Ap = column.Ap + 2 * (s.Wall + s.Gap), Bp = column.Bp + 2 * (s.Wall + s.Gap) } : column;
+        return Socket is { } s ? column with { Ap = column.Ap + 2 * (s.Wall + s.Gap), Bp = column.Bp + 2 * (s.Wall + s.Gap), Equal = null } : column;
     }
 
     /// <summary>

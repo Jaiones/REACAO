@@ -1,0 +1,1 @@
+- [x] Pilarete que reprova cresce em "Otimizar as sapatas" (02/01/2027): de 5 em 5 cm em cada lado, até 30 cm a mais, antes de dimensionar a sapata.

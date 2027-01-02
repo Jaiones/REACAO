@@ -1,0 +1,2 @@
+- [x] Sapata isolada e bloco sob pilar em L, T ou U (02/01/2027): bielas e tirantes com o retângulo que dá o mesmo momento do contorno do pilar, no lugar do retângulo em volta, que deixava aço a menos; a sapata que não cobre o pilar é recusada e cresce em "Otimizar as sapatas".
+- [x] Força horizontal em estacas a menos de 3 diâmetros (02/01/2027): a perda de apoio do solo segue caindo abaixo de 3 diâmetros, em vez de parar nos fatores de 3.

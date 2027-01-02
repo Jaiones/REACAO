@@ -67,6 +67,11 @@ public static partial class FoundationDesigner
             result = result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "COBRIMENTO_PILAR_SOLO",
                 $"Pilar em contato com o aterro ({f.FillHeight.Value * 100:0} cm acima da fundação): nesse trecho a armadura do pilar pede cobrimento nominal de pelo menos 4,5 cm. Confira o cobrimento do pilar ou aumente a seção no trecho enterrado.",
                 Norm with { Item = "7.4.7.2 e Tabela 7.2" })] };
+        if (result.Checks.Count > 0 && f.Columns.FirstOrDefault(c => c.Equal is not null) is { } shaped)
+            result = result with { Notes = [.. result.Notes, f.Kind is FoundationKind.Footing or FoundationKind.PileCap
+                ? new(CriteriaIssueKind.Note, "PILAR_COMPOSTO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
+                    $"Pilar em L, T ou U: bielas e tirantes com o retângulo de {Square(shaped, f.Kind).Ap * 100:0} × {Square(shaped, f.Kind).Bp * 100:0} cm, que dá o mesmo momento na fundação, e não com o de {shaped.Ap * 100:0} × {shaped.Bp * 100:0} cm em volta dele."), Norm with { Item = "22.6.2.2" })
+                : new(CriteriaIssueKind.Note, "PILAR_COMPOSTO_CAIXA", "Pilar em L, T ou U: a sapata foi verificada com o retângulo em volta dele, e o aço dos tirantes pode sair a menos.", Norm with { Item = "22.6.2.2" })] };
         // Sem altura de aterro (nula, não zero) o peso sobre a sapata é só o dela: a tensão no solo sai menor e o
         // arrancamento maior do que com o aterro que quase sempre existe. Pendência visível em vez de silêncio.
         if (f.FillHeight is null && result.Checks.Count > 0)
@@ -210,6 +215,17 @@ public static partial class FoundationDesigner
         static double? Ratio(double need, double have) => have > 0 ? need / have : null;
     }
 
+    // A 45° até a armadura, sem sair do bloco nem invadir o alargamento da estaca vizinha; zero com o critério desligado.
+    private static double StrutSpread(Foundation f, ConcreteCriteria criteria)
+    {
+        if (!criteria.PileStrutSpread)
+            return 0;
+        var (piles, radius) = (f.Piles!, f.PileDiameter!.Value / 2);
+        var edge = piles.Min(p => Math.Min(f.A / 2 - Math.Abs(p.X), f.B / 2 - Math.Abs(p.Y))) - radius;
+        var gap = piles.SelectMany((p, i) => piles.Skip(i + 1).Select(q => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)))).DefaultIfEmpty(double.PositiveInfinity).Min() / 2 - radius;
+        return Math.Max(Math.Min(f.Cover + 0.01, Math.Min(edge, gap)), 1e-6);
+    }
+
     // Deslocamento do centro em relação ao primeiro pilar, nos eixos a e b.
     private static (double A, double B) OffsetAxes(Foundation f)
     {
@@ -233,10 +249,11 @@ public static partial class FoundationDesigner
         switch (f.Kind)
         {
             case FoundationKind.Footing:
-                if (Math.Abs(oa) + real.Ap / 2 > f.A / 2 + 1e-6 || Math.Abs(ob) + real.Bp / 2 > f.B / 2 + 1e-6)
+                var (reachA, reachB) = real.Equal is { } q ? (q.ReachA, q.ReachB) : (real.Ap / 2, real.Bp / 2);
+                if (Math.Abs(oa) + reachA > f.A / 2 + 1e-6 || Math.Abs(ob) + reachB > f.B / 2 + 1e-6)
                     return new(node, null, [], [new(CriteriaIssueKind.Error, "SAPATA_DESLOCADA", "O pilar sai da sapata isolada: diminua o deslocamento do centro ou aumente a sapata.")]);
                 var footing = Footing(node, new FootingData(f.A, f.B, f.H, column.Ap, column.Bp, f.Cover, fck, f.SoilPressure!.Value) { Weight = WeightOf(f) + Pedestal(loads), SoilFriction = f.SoilFriction, PlainConcreteAllowed = !seismic, Sloped = f.IsSloped, ColumnA = -oa, ColumnB = -ob,
-                    Faces = (real.Contour?.A ?? real.Ap, real.Contour?.B ?? real.Bp), Ramp = (f.EdgeHeight ?? f.H, real.Ap + 2 * (f.TopMargin ?? DefaultTopMargin), real.Bp + 2 * (f.TopMargin ?? DefaultTopMargin)) }, loads);
+                    Faces = real.Equal is null ? (real.Ap, real.Bp) : (column.Ap, column.Bp), Ramp = (f.EdgeHeight ?? f.H, real.Ap + 2 * (f.TopMargin ?? DefaultTopMargin), real.Bp + 2 * (f.TopMargin ?? DefaultTopMargin)) }, loads);
                 if (Math.Abs(oa) + Math.Abs(ob) <= 1e-6 || loads.Count == 0)
                     return footing;
                 // O que o pilar recebe: o momento no eixo dele é o do centro da sapata mais N·e.
@@ -249,7 +266,7 @@ public static partial class FoundationDesigner
                 var piles = f.Piles!.Select(p => (X: p.X + oa, Y: p.Y + ob)).ToArray();
                 return Regular(piles) is { } polygon
                     ? PileCapCheck(node, new PileCapData(piles.Length, polygon.Radius, polygon.Start, f.H, column.Ap, column.Bp, f.PileDiameter!.Value,
-                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads), StrutSpread = criteria.PileStrutSpread, Settings = criteria.PileCap }, loads)
+                        f.PileCapacity!.Value, f.Cover, fck) { Weight = WeightOf(f) + Pedestal(loads), StrutSpread = StrutSpread(f, criteria), Settings = criteria.PileCap }, loads)
                     : PileCapAnyLayout(node, f, piles, column, fck, loads, criteria);
         }
 
@@ -568,15 +585,16 @@ public static partial class FoundationDesigner
 
     // Pilar circular como quadrado: na sapata, o de mesmo perímetro (πD/4), que é o que conta na tensão junto ao pilar e na
     // punção; no bloco, o de mesma área (D·√π/2), a da biela junto ao pilar. O D × D gravado tem 27 % a mais dos dois.
-    // Em L, T ou U: o retângulo centrado que não passa de nenhuma face, diminuído até o perímetro do polígono circunscrito (19.5.2.6) ou, no
-    // bloco, até a área da seção. Com os lados menores que os reais, os tirantes saem a favor da segurança.
-    private static FoundationColumn Square(FoundationColumn c, FoundationKind kind) => c.Contour is { } s
-        ? Math.Min(1, kind == FoundationKind.PileCap ? Math.Sqrt(s.Area / (s.A * s.B)) : s.Perimeter / (2 * (s.A + s.B))) is var k ? c with { Ap = k * s.A, Bp = k * s.B } : c
+    // Pilar em L, T ou U: o retângulo equivalente, na isolada e no bloco; na divisa e na associada, o da caixa, com a pendência.
+    // No bloco, com a área do pilar no máximo, a da biela junto a ele.
+    private static FoundationColumn Square(FoundationColumn c, FoundationKind kind) =>
+        c.Equal is { } q && kind == FoundationKind.Footing ? c with { Ap = q.Ap, Bp = q.Bp }
+        : c.Equal is { } p && kind == FoundationKind.PileCap && Math.Min(1, Math.Sqrt(p.Area / (p.Ap * p.Bp))) is var k ? c with { Ap = p.Ap * k, Bp = p.Bp * k }
         : !c.Round ? c
         : kind == FoundationKind.PileCap ? c with { Ap = c.Ap * Math.Sqrt(Math.PI) / 2, Bp = c.Bp * Math.Sqrt(Math.PI) / 2 }
         : c with { Ap = c.Ap * Math.PI / 4, Bp = c.Bp * Math.PI / 4 };
 
-    private static double AcrossSide(Foundation f, bool alongA) => f.Columns.Min(c => alongA ? c.Contour?.B ?? c.Bp : c.Contour?.A ?? c.Ap);
+    private static double AcrossSide(Foundation f, bool alongA) => f.Columns.Min(c => alongA ? c.Bp : c.Ap);
 
     /// <summary>
     /// Sapata de divisa ou associada que pode ser flexível na largura, para o aviso de arquivo antigo: sem os nós à mão, a associada segue
@@ -671,7 +689,7 @@ public static partial class FoundationDesigner
             // A estaca tracionada fica com o modelo espelhado de TensionPiles; aqui, só as comprimidas.
             var r = Reactions(l, 0)?.Select(x => Math.Max(x, 0)).ToArray();
             if (r is not null)
-                try { g = PileCapGeneral.Design(piles, r, column.Ap, column.Bp, d, pileArea, concrete, criteria.PileStrutSpread ? f.H - d : 0); }
+                try { g = PileCapGeneral.Design(piles, r, column.Ap, column.Bp, d, pileArea, concrete, StrutSpread(f, criteria)); }
                 catch (ArgumentException) { }
             return (Load: l, G: g, Max: r?.Max() ?? 0);
         }).ToList();

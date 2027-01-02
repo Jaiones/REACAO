@@ -191,7 +191,7 @@ public static partial class Punching
     }
 
     // Polígono circunscrito (19.5.2.6), anti-horário.
-    internal static List<(double X, double Y)> Hull(IReadOnlyList<(double X, double Y)> points)
+    private static List<(double X, double Y)> Hull(IReadOnlyList<(double X, double Y)> points)
     {
         var sorted = points.OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
         List<(double X, double Y)> Half(IEnumerable<(double X, double Y)> order)

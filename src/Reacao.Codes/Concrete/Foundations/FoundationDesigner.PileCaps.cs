@@ -145,7 +145,7 @@ public static partial class FoundationDesigner
         var ptBr = CultureInfo.GetCultureInfo("pt-BR");
         var notes = result.Notes.ToList();
         var (oa, ob) = OffsetAxes(f);
-        var rigid = Math.Max(f.A + 2 * Math.Abs(oa) - (f.Columns[0].Contour?.A ?? f.Columns[0].Ap), f.B + 2 * Math.Abs(ob) - (f.Columns[0].Contour?.B ?? f.Columns[0].Bp)) / 3;
+        var rigid = Math.Max(f.A + 2 * Math.Abs(oa) - f.Columns[0].Ap, f.B + 2 * Math.Abs(ob) - f.Columns[0].Bp) / 3;
         // Com uma estaca a carga desce direto do pilar a ela: não há aba que trabalhe.
         if (piles.Count > 1 && f.H < rigid - 1e-6)
             notes.Add(new(CriteriaIssueKind.Error, "BLOCO_FLEXIVEL", string.Format(ptBr,
