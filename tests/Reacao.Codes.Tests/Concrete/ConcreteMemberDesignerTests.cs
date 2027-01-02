@@ -225,13 +225,13 @@ public class ConcreteMemberDesignerTests
     {
         // Viga de 6 m na borda de uma laje: com malha grossa a viga fica com esforço a menos (prédio de 16 pavimentos da
         // UFRJ, frente de memoriais). A laje em esquadro sai em quadriláteros refinados junto aos pilares e não precisa de
-        // aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests); a de lado torto sai em triângulos sem refino, e as cascas
-        // lançadas à mão também não refinam: pendência acima de 0,25 m.
+        // aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests); a de lado torto sai em triângulos com nós a mais junto aos
+        // pilares, com pendência acima de 0,5 m; as cascas lançadas à mão não refinam: pendência acima de 0,25 m.
         var forces = new Forces([new(0, 0, 0, 100, 0, -60, 0), new(3, 0, 0, 0, 0, 60, 0), new(6, 0, 0, -100, 0, -60, 0)]);
         bool Pending(StructuralModel model) => new ConcreteMemberDesigner().Check(model, forces).Single().Notes.Any(n => n.Id == "MALHA_LAJE_GROSSA" && PendingChecks.IsPending(n));
         var concrete = Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial();
         Assert.False(Pending(Model(0.20, 0.50, MemberRole.Beam, 6)));
-        foreach (var (mesh, skewed, expected) in new[] { (1.0, false, false), (1.0, true, true), (0.25, true, false) })
+        foreach (var (mesh, skewed, expected) in new[] { (1.0, false, false), (1.0, true, true), (0.5, true, false), (0.25, true, false) })
         {
             var model = Model(0.20, 0.50, MemberRole.Beam, 6);
             model.SetPlate(new Plate(1, [new(0, 0, 0), new(6, 0, 0), new(skewed ? 7 : 6, 4, 0), new(0, 4, 0)], 0.12, concrete, mesh));
@@ -1411,6 +1411,55 @@ public class ConcreteMemberDesignerTests
         var expected = BeamShear.ModelI(0.15, 0.40 - edge, 1.2 * 40, new ConcreteDesignParameters(30));
         Assert.Equal(1.2 * 40 / expected.VRd2, shear.Utilization, 9);
         Assert.Equal(1.2 * 300, r.Checks.Single(k => k.Id == "FLEXO_COMPRESSAO").Trail.Symbols.Single(x => x.Name == "Nd").Value, 9);
+        Assert.Equal(1.2, r.Checks.Single(k => k.Id == "FLEXO_COMPRESSAO").Trail.Symbols.Single(x => x.Name == "γn").Value, 9);
+    }
+
+    [Fact]
+    public void ColumnBelowTheMinimumAreaFailsAndGetsTheSmallestSectionThatPasses()
+    {
+        // NBR 6118:2023, 13.2.3: Ac ≥ 360 cm² com qualquer lado. 14 × 20 tem 280 cm²: 360/280 = 1,286.
+        var forces = new Forces([new(0, -60, 0, 0, 0, 0, 0), new(2.8, -60, 0, 0, 0, 0, 0)]);
+        MemberCheckResult Check(double b, double h) => Model(b, h, MemberRole.Column, 2.8) is var m
+            ? ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []).Single() : null!;
+        var r = Check(0.14, 0.20);
+        Assert.Equal(CheckStatus.Fails, r.Status);
+        Assert.Equal(360.0 / 280, r.Checks.Single(k => k.Id == "AREA_MINIMA_PILAR").Utilization, 9);
+        // De 5 em 5 cm com pelo menos 360 cm²: 15 × 25 (375), 20 × 20 (400), 14 × 30 (420).
+        var note = r.Notes.Single(n => n.Id == "PILAR_SECAO_MINIMA").Message;
+        Assert.Contains("15 × 25 cm", note);
+        Assert.Contains("14 × 30 cm", note);
+        Assert.Contains("20 × 20 cm", note);
+        Assert.Equal(CheckStatus.Ok, Check(0.15, 0.25).Status);
+        Assert.DoesNotContain(Check(0.14, 0.26).Checks, k => k.Id == "AREA_MINIMA_PILAR");
+    }
+
+    [Theory]
+    [InlineData(0.15, 0.30, -500, 12)]
+    [InlineData(0.20, 0.20, -1100, 20)]
+    public void TheSuggestedColumnSectionIsTheSmallestOfTheGridThatPasses(double b, double h, double n, double my)
+    {
+        var forces = new Forces([new(0, n, 0, 0, 0, my, 0), new(2.8, n, 0, 0, 0, -my, 0)]);
+        MemberCheckResult Check(double y, double z) => Model(y, z, MemberRole.Column, 2.8) is var m
+            ? ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []).Single() : null!;
+        var note = Check(b, h).Notes.Single(x => x.Id == "PILAR_SECAO_MINIMA").Message;
+        // Força bruta: todas as seções da malha, e a de menor área que atende.
+        var passing = (from y in Enumerable.Range(3, 10).Select(i => i * 0.05) from z in Enumerable.Range(3, 10).Select(i => i * 0.05)
+            where y >= b - 1e-9 && z >= h - 1e-9 && Math.Max(y, z) < 5 * Math.Min(y, z) - 1e-9 && Check(y, z).Status == CheckStatus.Ok
+            select (y, z)).ToList();
+        var area = passing.Min(x => x.y * x.z);
+        Assert.Contains(passing.Where(x => x.y * x.z <= area + 1e-9), x => note.Contains($"5 em 5 cm: {100 * Math.Min(x.y, x.z):0} × {100 * Math.Max(x.y, x.z):0} cm"));
+        // A seção que passa não leva a nota.
+        Assert.DoesNotContain(Check(passing[^1].y, passing[^1].z).Notes, x => x.Id == "PILAR_SECAO_MINIMA");
+    }
+
+    [Fact]
+    public void SavedBarsThatFailInASectionThatPassesAreNamedAsTheProblem()
+    {
+        var forces = new Forces([new(0, -900, 0, 0, 0, 30, 0), new(2.8, -900, 0, 0, 0, -30, 0)]);
+        var m = Model(0.20, 0.40, MemberRole.Column, 2.8);
+        m.Reinforcements = [new MemberReinforcement(1) { Longitudinal = new BarSet(4, 0.010) }];
+        var r = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(m, forces), m, forces, []).Single();
+        Assert.Contains("barras gravadas", r.Notes.Single(x => x.Id == "PILAR_SECAO_MINIMA").Message);
     }
 
     [Theory]

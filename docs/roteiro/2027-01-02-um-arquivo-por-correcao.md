@@ -1,0 +1,1 @@
+- [x] Correção contra a segurança e item do roteiro num arquivo próprio cada (ADR 0291, formato 68): dois PRs deixam de disputar o mesmo número e a mesma linha; os projetos gravados com nível seguem avisando o mesmo que antes.

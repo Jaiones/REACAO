@@ -74,7 +74,7 @@ public static class MemberSheet
     {
         if (model.Plates.FirstOrDefault(p => p.Id == plateId) is not { } plate)
             return null;
-        var label = string.IsNullOrEmpty(plate.Name) ? $"L{plate.Id}" : plate.Name;
+        var label = SlabChecks.NameOf(model, plate) is { Length: > 0 } named ? named : $"L{plate.Id}";
         var h = new StringBuilder(Head($"Laje {label} — folha de esforços"));
         h.Append("<h1>").Append(E($"Laje {label} ({(plate.Thickness * 100).ToString("0.#", PtBr)} cm, {plate.Material.Name})")).Append("</h1>");
 

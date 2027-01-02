@@ -19,7 +19,20 @@ public class SlabBeamShearMeshTests(ITestOutputHelper output)
     [InlineData(1.0)]
     [InlineData(0.5)]
     [InlineData(0.25)]
-    public void Viga_sob_laje_fecha_a_cortante_em_qualquer_malha(double mesh)
+    public void Viga_sob_laje_fecha_a_cortante_em_qualquer_malha(double mesh) => Check(mesh, false);
+
+    /// <summary>
+    /// A mesma laje com uma abertura triangular pequena (0,3 m de lado, longe da viga medida): a malha sai em triângulos,
+    /// com anéis de nós em volta dos pilares e nós ao longo das vigas. Sem eles, a malha de 0,5 m dava 27,8 kN no pilar
+    /// central (−13%) e a de 1 m, 15,1 kN no de borda (−45%); com eles, 29,6 / 32,6 / −44,7 com 0,5 m (cortante até 7% acima). Com 1 m o pilar
+    /// central ainda fica 18% abaixo, e a viga tem a pendência MALHA_LAJE_GROSSA acima de 0,5 m.
+    /// </summary>
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.25)]
+    public void Viga_sob_laje_de_triangulos_fecha_a_cortante(double mesh) => Check(mesh, true);
+
+    private void Check(double mesh, bool triangles)
     {
         var c = new Material("C30", 26072e3, 0, 26072e3 / 2.4);
         var beam = new Section("V", 0.12, 0.2 * 0.216 / 12, 0.6 * 0.008 / 12, 1e-9);
@@ -46,7 +59,10 @@ public class SlabBeamShearMeshTests(ITestOutputHelper output)
                 if (line == 6 && k == 6) probe2 = a;
             }
 
-        model.SetPlate(new Plate(1, new[] { new Vector3(0, 0, 3), new Vector3(12, 0, 3), new Vector3(12, 12, 3), new Vector3(0, 12, 3) }, 0.10, c, mesh));
+        model.SetPlate(new Plate(1, new[] { new Vector3(0, 0, 3), new Vector3(12, 0, 3), new Vector3(12, 12, 3), new Vector3(0, 12, 3) }, 0.10, c, mesh)
+        {
+            Openings = triangles ? [[new Vector3(3, 9, 3), new Vector3(3.3, 9, 3), new Vector3(3, 9.3, 3)]] : null,
+        });
         model.AddLoadCase(new LoadCase("PP").Add(new PlatePressure(1, -2.5, ShellLoadDirection.GlobalZ)));
 
         var analysis = AnalysisModel.Build(model);
@@ -54,12 +70,15 @@ public class SlabBeamShearMeshTests(ITestOutputHelper output)
         var pieces = analysis.MemberPieces[probe!.Id].OrderBy(p => p.Start).ToList();
         var first = result.MemberEnd(pieces[0].MemberId);
         var last = result.MemberEnd(pieces[^1].MemberId);
+        Assert.Equal(triangles, analysis.Model.Shells.Any(x => x.IsTriangle));
         output.WriteLine($"malha {mesh}: {analysis.Model.Shells.Count} cascas, V(0) {first.FzI:F2}, V(6) {last.FzJ:F2}, M(6) {last.MyJ:F2}");
 
-        Assert.Equal(27.65, Math.Abs(first.FzI), 27.65 * 0.05);
-        Assert.Equal(31.87, Math.Abs(last.FzJ), 31.87 * 0.05);
+        // Nos triângulos a cortante pode sair até 10 % acima (a favor da segurança), nunca mais de 5 % abaixo.
+        var above = triangles ? 0.10 : 0.05;
+        Assert.InRange(Math.Abs(first.FzI), 27.65 * 0.95, 27.65 * (1 + above));
+        Assert.InRange(Math.Abs(last.FzJ), 31.87 * 0.95, 31.87 * (1 + above));
         // O momento no apoio converge mais devagar: com 3 elementos por vão (2 m) fica 7% abaixo.
         Assert.Equal(44.73, Math.Abs(last.MyJ), 44.73 * (mesh > 1 ? 0.08 : 0.03));
-        Assert.Equal(2.5 * 144, analysis.Model.Supports.Sum(s => result.Reaction(s.Node.Id).Fz), 1e-6);
+        Assert.Equal(2.5 * (144 - (triangles ? 0.045 : 0)), analysis.Model.Supports.Sum(s => result.Reaction(s.Node.Id).Fz), 1e-6);
     }
 }

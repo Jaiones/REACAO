@@ -45,4 +45,32 @@ public sealed class WindTunnelMemorialTests
         Assert.Contains(chapter.Paragraphs, p => p.Contains("Seção 1, Nota 4"));
         Assert.Contains(chapter.Paragraphs, p => p.Contains("diferença média por face foi de 0,16")); // margem contra ensaio real
     }
+
+    /// <summary>
+    /// Pano solto (mensagem "Panos soltos" gravada pela ponte): o Cp guardado é o líquido contra a normal do contorno.
+    /// Desenhado nas duas ordens, o capítulo mostra o mesmo valor no sentido da tabela e não destaca a parede de barlavento.
+    /// </summary>
+    [Fact]
+    public void Free_panel_reads_in_the_table_sign_whatever_the_outline_order()
+    {
+        var rows = new List<IReadOnlyList<string>>();
+        foreach (var reversed in new[] { false, true })
+        {
+            var m = Prism();
+            if (reversed) m.SetLoadPanel(new LoadPanel(4, m.FindLoadPanel(4)!.Outline.Reverse().ToList()));
+            var net = reversed ? -1.28 : 1.28; // contorno original para fora: o líquido já está no sentido da tabela
+            m.WindTunnel = [new WindTunnelDirection(0, "OpenCfd v2506", 29.2, new WindTunnelMesh(1.5, 80, 30, 20, 2),
+                [new(1, -0.5, 0.01), new(2, -0.3, 0.02), new(3, -0.5, 0.01), new(4, net, 0.0), new(5, -0.6, 0.02)])
+            {
+                Messages = ["Panos soltos (ar dos dois lados: platibanda, marquise ou edificação aberta): 4. Na malha ganham 0.75 m de espessura."],
+            }];
+            var chapter = ProjectMemorial.WindTunnel(m)!;
+            rows.Add(chapter.Tables[1].Rows[3]);
+            Assert.DoesNotContain(3, chapter.Tables[1].Failing);
+            Assert.Contains(chapter.Paragraphs, p => p.StartsWith("Pano solto", StringComparison.Ordinal));
+        }
+
+        Assert.Equal(rows[0], rows[1]);
+        Assert.Equal(["0°", "4 (solto)", "+1,28", "0,00", "+0,70"], rows[0]);
+    }
 }

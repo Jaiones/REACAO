@@ -61,7 +61,10 @@ public class LatticeShoringTests
         var girder = (LatticeGirder)SlabCatalog.Embedded.Find("TR 08645")!;
         var light = LatticeShoring.Design(girder, system, 3.0);
         var heavy = LatticeShoring.Design(girder, system with { Filler = "Lajota H8 30x20" }, 3.0);
-        Assert.Equal(12 * 0.32 * 0.08 / 0.42, heavy.Weight - light.Weight, 6);
+        // Lajota cerâmica de laje: 750 kg/m³ (Gerdau, Gibi de Lajes Treliçadas, p. 7).
+        Assert.Equal(7.5 * 0.32 * 0.08 / 0.42, heavy.Weight - light.Weight, 6);
+        Assert.Equal(0, SlabTypeDesign.FillerWeight(system with { Filler = "EPS H8 30x100" }));
+        Assert.Null(SlabTypeDesign.FillerWeight(system));
         Assert.True(heavy.Lines >= light.Lines);
 
         var plate = new Plate(1, [new(0, 0, 0), new(4, 0, 0), new(4, 3, 0), new(0, 3, 0)], 0.12, Reacao.Catalogs.Materials.Concrete.FromFck(25).ToCoreMaterial(), 0.5) { System = system };

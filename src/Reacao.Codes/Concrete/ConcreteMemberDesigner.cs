@@ -1130,14 +1130,15 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
     /// Laje apoiada na viga com malha grossa: a carga da casca junto ao pilar desce direto no nó, e a viga perde esforço
     /// (prédio de 16 pavimentos da UFRJ, contra a malha de 0,25 m: malha de 0,5 m, −3 % no momento e −9 % na cortante da
     /// ponta; 1 m, −20 % e −39 %). A malha de quadriláteros da laje-objeto refina sozinha junto aos pilares e não precisa
-    /// de aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests); a de triângulos (contorno torto) e as cascas lançadas à mão
+    /// de aviso (Reacao.Solver.Tests.SlabBeamShearMeshTests). A de triângulos (contorno torto) ganha anéis de nós em volta dos
+    /// pilares e nós ao longo das vigas, e fecha a 5 % da cortante até 0,5 m: pendência acima disso. As cascas lançadas à mão
     /// não refinam: pendência quando o elemento ao longo da viga passa de 0,25 m, que fica a 3 % da cortante. shortcut: a
     /// laje-objeto só conta com uma borda colinear à viga; trocar por uma medida pela reação da casca se aparecer viga
     /// dentro de laje de contorno torto.
     /// </summary>
     internal static IEnumerable<CriteriaIssue> CoarseSlabMesh(StructuralModel model, Member m)
     {
-        const double fine = 0.25;
+        const double fine = 0.25, triangles = 0.5;
         var (a, b) = (m.StartPoint, m.EndPoint);
         var dir = (b - a).Normalized();
         static double ToSegment(Vector3 x, Vector3 p, Vector3 q)
@@ -1147,7 +1148,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             return (x - (p + pq * t)).Length;
         }
 
-        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > fine + 1e-9 && !Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(p)
+        var coarse = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.MeshSize > triangles + 1e-9 && !Reacao.Core.Preprocessing.AnalysisModel.RefinesAtColumns(p)
             // Faixas sem capa (alveolar, steel deck) não viram cascas: a carga vai às vigas pelas faixas.
             && !(p.System is { Type: SlabType.HollowCore or SlabType.SteelDeck } strips && !(strips.Topping > 0))).FirstOrDefault(p =>
             Enumerable.Range(0, p.Outline.Count).Any(e =>
@@ -1158,7 +1159,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (coarse is not null)
         {
             yield return new CriteriaIssue(CriteriaIssueKind.Note, "MALHA_LAJE_GROSSA",
-                $"A laje {coarse.Id} apoiada nesta viga tem malha de triângulos de {coarse.MeshSize:0.##} m, acima de {fine:0.##} m, que não refina junto aos pilares: parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje ou deixe o contorno em esquadro.");
+                $"A laje {coarse.Id} apoiada nesta viga tem malha de triângulos de {coarse.MeshSize:0.##} m, acima de {triangles:0.##} m: mesmo com os nós a mais junto aos pilares, parte da carga da laje desce direto no pilar, e o momento e a cortante da viga podem estar abaixo do real. Refine a malha da laje ou deixe o contorno em esquadro.");
             yield break;
         }
 
@@ -1181,14 +1182,21 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
     /// <summary>
     /// Viga paralela às vigotas biapoiadas (<see cref="SlabSystem.PinnedRibs"/>, ADR 00200): a capa do cálculo não tem flexão e leva a
-    /// ela só a faixa vizinha. Carvalho e Figueiredo Filho (3. ed., cap. 2) dão às duas paralelas (42 − 17λ) % da carga da laje, com
-    /// λ = largura/vão das vigotas até 2: a nota diz a faixa de laje que cabe a esta viga.
+    /// ela só a faixa vizinha. O cálculo soma a ela a faixa de <see cref="Reacao.Core.Preprocessing.JoistEdgeShare"/>, com a nota FAIXA_DA_VIGOTA; na laje em que
+    /// isso não é feito (fora do retângulo, sem viga na ponta das vigotas), a pendência diz a faixa a somar.
     /// </summary>
     private static IEnumerable<CriteriaIssue> BesidePinnedRibs(StructuralModel model, Member m)
     {
         var (dir, middle) = ((m.EndPoint - m.StartPoint).Normalized(), (m.StartPoint + m.EndPoint) * 0.5);
         var strips = new List<(int Plate, double Width)>();
-        foreach (var p in model.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { PinnedRibs: true, TwoWay: false }))
+        var pinned = model.Plates.Where(p => p.Kind == PlateKind.Slab && p.System is { PinnedRibs: true, TwoWay: false }).ToList();
+        if (pinned.Count == 0)
+            yield break;
+        var carried = Reacao.Core.Preprocessing.JoistEdgeShare.Of(model).Where(s => s.Member == m.Id && s.Width > 0).ToList();
+        if (carried.Count > 0)
+            yield return new CriteriaIssue(CriteriaIssueKind.Note, "FAIXA_DA_VIGOTA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+                $"As vigotas da laje {string.Join(" e da ", carried.Select(s => s.Plate).Distinct())} correm paralelas a esta viga. O cálculo já soma a ela a carga de uma faixa de {carried.GroupBy(s => s.Plate).Sum(g => g.Max(s => s.Width)):0.00} m, que a capa leva, e a tira das vigas em que as vigotas se apoiam."));
+        foreach (var p in pinned.Where(p => carried.All(s => s.Plate != p.Id)))
         {
             var ribs = (p.System!.Direction ?? (p.Outline[1] - p.Outline[0])).Normalized();
             if (Math.Abs(Vector3.Dot(ribs, dir)) < 0.999 || !p.Outline.Select((a, i) => (A: a, B: p.Outline[(i + 1) % p.Outline.Count]))
@@ -1196,7 +1204,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                 continue;
             double Extent(Vector3 axis) => p.Outline.Max(o => Vector3.Dot(o, axis)) - p.Outline.Min(o => Vector3.Dot(o, axis));
             var (span, width) = (Extent(ribs), Extent(Vector3.Cross(PlaneGeometry.Normal(p.Outline), ribs)));
-            strips.Add((p.Id, width * (0.42 - 0.17 * Math.Min(width / span, 2)) / 2));
+            strips.Add((p.Id, Reacao.Core.Preprocessing.JoistEdgeShare.Width(width, span)));
         }
 
         if (strips.Count == 0)
@@ -1411,6 +1419,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         }
     }
 
+    // Área mínima da seção do pilar, com qualquer lado (13.2.3).
+    private const double MinColumnArea = 0.036;
+
     private static MemberCheckResult Column(StructuralModel model, Member m, MemberDesign design, double b, double h, double edge,
         ConcreteDesignParameters concrete, ConcreteCriteria criteria, IReadOnlyList<string> combinations, IDesignForces forces, bool circle = false)
     {
@@ -1490,7 +1501,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         try { gammaN = ColumnSecondOrder.GammaN(circle ? b : Math.Min(b, h)); }
         catch (ArgumentOutOfRangeException) { return Refuse(m, "PILAR_FINO", "Pilar com menor dimensão abaixo de 14 cm, fora do que a norma permite (13.2.3)."); }
         if (gammaN > 1)
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "GAMA_N", $"Menor dimensão abaixo de 19 cm: esforços majorados por γn = {gammaN.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} (13.2.3, Tabela 13.1)."));
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "GAMA_N", $"Pilar com lado de {(Math.Min(b, h) * 100).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"))} cm, entre 14 e 19 cm: todos os esforços de cálculo entram multiplicados por γn = {gammaN.ToString("0.00", CultureInfo.GetCultureInfo("pt-BR"))} (13.2.3, Tabela 13.1)."));
         foreach (var (combination, raw) in ordered)
         {
             var s = gammaN > 1 ? raw.Select(f => f with { N = gammaN * f.N, Vy = gammaN * f.Vy, Vz = gammaN * f.Vz, My = gammaN * f.My, Mz = gammaN * f.Mz }).ToList() : raw;
@@ -1565,7 +1576,8 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             var final = reached && moments(asReq, null) is { } fc ? (Y: fc.Max(c => c.Y), Z: fc.Max(c => c.Z)) : ((double Y, double Z)?)null;
             worst = new MemberCheck("FLEXO_COMPRESSAO", "Flexo-compressão oblíqua", Norm with { Item = "17.2.5, 15.8.3 e 17.3.5.3" }, combination, 0, u,
                 Step("FLEXO_COMPRESSAO", "Armadura longitudinal (8 barras iguais)", "As ≤ 0,04·Ac e (Nd, Md,tot) dentro da resistência com As", u,
-                    Sym("Nd", nd, "kN", "compressão de cálculo"),
+                    Sym("Nd", nd, "kN", gammaN > 1 ? "compressão de cálculo, já com γn" : "compressão de cálculo"),
+                    Sym("γn", gammaN, "", "majora os esforços do pilar com lado entre 14 e 19 cm (13.2.3, Tabela 13.1)"),
                     Sym("λy", lambdaY, "", "esbeltez em torno de y"), Sym("λz", lambdaZ, "", "esbeltez em torno de z"),
                     Sym("Md,tot,y", final?.Y ?? double.NaN, "kN·m", $"momento total em torno de y ({method})"),
                     Sym("Md,tot,z", final?.Z ?? double.NaN, "kN·m", $"momento total em torno de z ({method})"),
@@ -1749,6 +1761,9 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         ColumnDemands.AddOrUpdate(worst.Trail, demands);
         List<MemberCheck> checks = [worst];
+        if (ac < MinColumnArea - 1e-9)
+            checks.Add(new MemberCheck("AREA_MINIMA_PILAR", "Área mínima da seção do pilar", Norm with { Item = "13.2.3" }, worst.Combination, worst.X, MinColumnArea / ac,
+                Step("AREA_MINIMA_PILAR", "Área da seção transversal", "Ac ≥ 360 cm²", MinColumnArea / ac, Sym("Ac", ac * 1e4, "cm²", "área da seção"), Sym("Ac,mín", MinColumnArea * 1e4, "cm²", "13.2.3"))) { Forces = worst.Forces });
         if (onSmaller is not null)
             checks.Add(onSmaller);
         if (criteria.FireMinutes is { } minutes && worstSteel is { } fireSteel && fireSteel <= 0.04 * ac * (1 + 1e-9))

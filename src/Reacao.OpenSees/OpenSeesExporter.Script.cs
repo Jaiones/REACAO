@@ -83,8 +83,8 @@ public static partial class OpenSeesExporter
 
         private static readonly Arg Corotational = new("transformacao == 'Corotational'", "$transformacao eq \"Corotational\"");
         private static readonly Arg NotCorotational = new("transformacao != 'Corotational'", "$transformacao ne \"Corotational\"");
+        private static readonly Arg SecondOrder = new("transformacao not in ('Linear', 'Corotational')", "$transformacao ni {Linear Corotational}");
         private static readonly Arg FirstOrder = new("transformacao == 'Linear'", "$transformacao eq \"Linear\"");
-        private static readonly Arg SecondOrder = new("transformacao != 'Linear'", "$transformacao ne \"Linear\"");
 
         // ------------------------------------------------------------------------------------------------------------
         // Corpo do modelo, dos casos de carga e das massas: os mesmos comandos para as duas linguagens.

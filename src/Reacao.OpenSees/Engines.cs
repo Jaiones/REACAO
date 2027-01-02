@@ -163,7 +163,8 @@ public static class ReacaoEngine
                         diagnostics.AddRange(r.Diagnostics);
                         break;
                     case LargeDisplacementRequest ld:
-                        var last = LargeDisplacementAnalysis.Run(model, ld.LoadCase, ld.Steps, cables: ld.Cables)[^1];
+                        // Com cascas, o arredondamento da membrana para o resíduo perto de 1e-8 da escala das forças.
+                        var last = LargeDisplacementAnalysis.Run(model, ld.LoadCase, ld.Steps, tolerance: model.Shells.Count > 0 ? 1e-7 : 1e-9, cables: ld.Cables)[^1];
                         statics.Add(new EngineStaticResult(
                             ld.Name,
                             last.Displacements,

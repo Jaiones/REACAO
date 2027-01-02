@@ -27,6 +27,25 @@ public sealed class SteelBuildingTests(ITestOutputHelper output)
 {
     private static Section S(string d) => (ProfileCatalogs.FindAll(d).FirstOrDefault(p => p.Designation == d) ?? ProfileCatalogs.FindAll(d).First()).ToCoreSection();
 
+    /// <summary>
+    /// X de barra redonda: nas fachadas em Y ela fura a alma do pilar, e o pé sobe 5 cm para a porca não bater na placa de base;
+    /// nas em X ela vai soldada na cartela da mesa, no nível da base. Com perfil aberto nada é partido.
+    /// </summary>
+    [Theory]
+    [InlineData("Redondo 25,40", 4)]
+    [InlineData("W 200 x 26,6", 0)]
+    public void Pe_do_X_de_barra_redonda_acima_da_placa_de_base(string brace, int split)
+    {
+        var d = GeneratorEdits.SteelBuilding(new Vec3(0, 0, 0), [6, 6, 6], [8], [3.5, 3.5], S("HP 310 x 110,0"), S("W 460 x 60,0"), S("W 360 x 51,0"),
+            S(brace), SteelGrades.A572Grade50.ToCoreMaterial(), SupportType.Pinned).Apply(ModelDocument.Empty());
+        var stubs = d.Members.Values.Where(m => m.Criterion?.Name == "Prédio · pilares" && Math.Abs(m.End.Z - 0.05) < 1e-9).ToList();
+        Assert.Equal(split, stubs.Count);
+        Assert.Equal(split, d.Pieces.Count(p => stubs.Any(s => p.Members.Contains(s.Id))));
+        var braces = d.Members.Values.Where(m => m.Design?.Role == MemberRole.Brace && Math.Min(m.Start.Z, m.End.Z) < 0.1).ToList();
+        Assert.NotEmpty(braces);
+        Assert.All(braces, m => Assert.Equal(split > 0 && Math.Abs(m.Start.X - m.End.X) < 1e-9 ? 0.05 : 0, Math.Min(m.Start.Z, m.End.Z), 9));
+    }
+
     public static readonly double[] SpansX = [8, 8, 8], SpansY = [9, 9], Heights = [3.5, 3.5, 3.5, 3.5, 3.5];
 
     /// <summary>O prédio com cargas e combinações, pronto para calcular (reaproveitado pela frente de testes).</summary>
@@ -108,6 +127,10 @@ public sealed class SteelBuildingTests(ITestOutputHelper output)
         Assert.Equal(350, crit.Design.Deflection!.Total!.Ratio);
         Assert.Equal("15", s.Criterion!.Options!["composite.stud.count"]); // 4,5 m / 0,3 m
         Assert.Equal("3", d.DesignCriteria.Single(c => c.Name == "Prédio · vigas principais").Options!["composite.slab.kind"]);
+        // Armadura que cruza a viga (L.5.3.4 a L.5.3.6) e contraflecha do concreto fresco (Tabela B.1, δ_0) já no critério.
+        Assert.Equal("1.38", crit.Options[CompositeBeamKeys.TransverseSteel]);
+        Assert.Equal("3.35", d.DesignCriteria.Single(c => c.Name == "Prédio · vigas principais").Options![CompositeBeamKeys.TransverseSteel]);
+        Assert.Equal("true", crit.Options[CompositeBeamKeys.CamberFresh]);
         // Principal travada nas secundárias, continua entre as partes.
         var main = d.Members.Values.Where(m => C(m) == "Prédio · vigas principais" && m.Start.Y == 0 && m.Start.Z == 3.5 && m.Start.X < 8).OrderBy(m => m.Start.X).ToList();
         Assert.Equal(3, main.Count);

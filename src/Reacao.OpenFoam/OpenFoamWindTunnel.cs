@@ -26,10 +26,47 @@ public static class OpenFoamWindTunnel
             run.Coefficients.Select(c => new WindTunnelPanel(c.Panel, c.Cp, c.StandardDeviation)).ToList())
         {
             Stable = run.Stable,
-            Messages = foamCase.ClosedGaps is { } closed ? [closed, .. run.Messages] : run.Messages,
+            // Frestas fechadas e panos soltos mudam o que o Cp quer dizer: ficam com o resultado, não só nos avisos do caso.
+            Messages = [.. foamCase.ClosedGaps is { } closed ? [closed] : Array.Empty<string>(),
+                .. foamCase.Warnings.Where(w => w.StartsWith(OpenFoamCase.FreePanelsNote, StringComparison.Ordinal)), .. run.Messages],
             Horizontal = field is null ? null : Plane(field.Horizontal, maxPoints),
             Vertical = field is null ? null : Plane(field.Vertical, maxPoints),
             Building = field is null ? null : new WindTunnelSurface(Thin(field.Building.Points, maxPoints), Thin(field.Building.Cp, maxPoints)),
+        };
+    }
+
+    /// <summary>Início da mensagem da rodada sem os vizinhos.</summary>
+    public const string WithoutNeighborsNote = "Rodada também sem os vizinhos";
+
+    /// <summary>
+    /// Junta à direção rodada com os vizinhos a rodada sem eles: cada pano fica com o Cp que dá a maior carga,
+    /// |Cp − Cpi| no pior Cpi da lista, porque o abrigo do vizinho pode sumir (demolição) e a NBR 6123 só soma o efeito
+    /// dele quando aumenta a carga (6.4.4). Os campos do escoamento ficam os da rodada com os vizinhos.
+    /// shortcut: envoltória pano a pano, não um caso alternativo; caso "sem vizinho" à parte pede formato novo no arquivo.
+    /// </summary>
+    /// <param name="free">Panos soltos: o Cp já é o líquido, sem Cpi, e vale o maior |Cp|.</param>
+    public static WindTunnelDirection WithoutNeighbors(WindTunnelDirection with, OpenFoamRun bare, IReadOnlyList<double> cpi, IReadOnlyCollection<int>? free = null)
+    {
+        ArgumentNullException.ThrowIfNull(with);
+        ArgumentNullException.ThrowIfNull(bare);
+        IReadOnlyList<double> cs = cpi is { Count: > 0 } ? cpi : [0.0];
+        double Load(int panel, double cp) => free?.Contains(panel) == true ? Math.Abs(cp) : cs.Max(c => Math.Abs(cp - c));
+        var other = bare.Coefficients.ToDictionary(k => k.Panel);
+        var taken = new List<int>();
+        var panels = with.Panels.Select(p =>
+        {
+            if (!other.TryGetValue(p.Panel, out var b) || Load(p.Panel, b.Cp) <= Load(p.Panel, p.Cp)) return p;
+            taken.Add(p.Panel);
+            return new WindTunnelPanel(p.Panel, b.Cp, b.StandardDeviation);
+        }).ToList();
+        var note = WithoutNeighborsNote + (taken.Count == 0
+            ? ": com os vizinhos a carga já era a maior em todos os panos."
+            : $": sem eles a carga foi maior nos panos {string.Join(", ", taken)}, que ficam com o Cp dessa rodada (o abrigo do vizinho pode sumir).");
+        return with with
+        {
+            Panels = panels,
+            Stable = with.Stable && bare.Stable,
+            Messages = [.. with.Messages ?? [], note, .. bare.Messages.Select(m => "Sem os vizinhos: " + m)],
         };
     }
 

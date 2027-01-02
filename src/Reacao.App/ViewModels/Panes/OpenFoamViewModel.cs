@@ -139,6 +139,40 @@ public sealed partial class OpenFoamViewModel : Document
     [ObservableProperty]
     private string _outdated = "";
 
+    /// <summary>
+    /// Panos que o túnel vai ver com ar dos dois lados, avisados antes de rodar: a comparação com a tabela (edificação
+    /// fechada) só vale para os panos da casca fechada. Casa com só paredes nos panos de vento dá todos soltos.
+    /// </summary>
+    [ObservableProperty]
+    private string _freeWarning = "";
+
+    private const string BareSuffix = "_sem";
+
+    /// <summary>O projeto tem edificações vizinhas (formato 41): a tela oferece rodar também sem elas.</summary>
+    public bool HasNeighbors => _document.NeighborBuildings.Count > 0;
+
+    /// <summary>Rodar cada direção também sem os vizinhos e ficar com a maior carga por pano (ligado por padrão).</summary>
+    [ObservableProperty]
+    private bool _withoutNeighbors = true;
+
+    partial void OnCloseGapsChanged(bool value) => FreeWarning = FreeText(_document);
+
+    private string FreeText(ModelDocument d)
+    {
+        if (d.LoadPanels.Count == 0 || d.Wind is null) return "";
+        try
+        {
+            var c = OpenFoamCaseBuilder.Build(ModelBridge.ToModel(d), 0, OpenFoamLine.OpenCfd, MeshLevel.Coarse, closeGaps: CloseGaps);
+            if (c.FreePanels.Count == 0) return "";
+            var list = string.Join(", ", c.FreePanels);
+            return c.FreePanels.Count == c.Panels.Count ? _l.Format("openfoam.free.all", list) : _l.Format("openfoam.free.some", list);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return "";
+        }
+    }
+
     /// <summary>Frestas entre os panos, avisadas antes de rodar; vazio sem frestas.</summary>
     [ObservableProperty]
     private string _gapWarning = "";
@@ -156,16 +190,28 @@ public sealed partial class OpenFoamViewModel : Document
         var first = Directions.Count == 0 || !Equals(d.Wind?.Directions, _document.Wind?.Directions);
         var tunnel = Results.Count == 0 && d.WindTunnel.Count > 0 || !ReferenceEquals(d.WindTunnel, _document.WindTunnel);
         var panels = !ReferenceEquals(d.LoadPanels, _document.LoadPanels) || Directions.Count == 0;
-        var changed = panels || tunnel || !Equals(d.Wind, _document.Wind);
+        var wind = !Equals(d.Wind, _document.Wind);
+        var changed = panels || tunnel || wind;
         _document = d;
+        // Outro arquivo ou outros panos e vento: o erro da tentativa anterior não vale mais (no galpão aberto depois do
+        // Superleste a tela ainda dizia "OpenFOAM não encontrado" antes de qualquer clique).
+        if (panels || wind)
+            Error = "";
         if (changed)
             Outdated = d.WindTunnel.Count == 0 ? "" : string.Join(Environment.NewLine, Stale(d));
         if (panels)
-            GapWarning = OpenFoamCaseBuilder.Gaps(d.LoadPanels.Values.ToList(), close: false) is { Count: > 0 } g ? OpenFoamCaseBuilder.GapText(g.List) : "";
+        {
+            var gaps = OpenFoamCaseBuilder.Gaps(d.LoadPanels.Values.ToList(), close: false);
+            GapWarning = gaps.Count > 0 ? OpenFoamCaseBuilder.GapText(gaps.List) : "";
+            // Fresta até 0,5 m é quase sempre desenho (água que começa na terça): aberta, o túnel vê outro prédio.
+            CloseGaps = gaps.Count > 0;
+            FreeWarning = FreeText(d);
+        }
         if (tunnel)
             ShowTunnel();
         OnPropertyChanged(nameof(CanApply));
         OnPropertyChanged(nameof(IsReady));
+        OnPropertyChanged(nameof(HasNeighbors));
         if (first)
         {
             Directions.Clear();
@@ -208,6 +254,13 @@ public sealed partial class OpenFoamViewModel : Document
     [RelayCommand(IncludeCancelCommand = true)]
     private async Task Run(CancellationToken token)
     {
+        // Projeto sem panos ou sem vento: diz isso antes de procurar o OpenFOAM, que o usuário talvez nem precise instalar ainda.
+        if (!IsReady)
+        {
+            Error = _l["openfoam.error.notReady"];
+            return;
+        }
+
         if (Installation is null)
             await Locate();
         if (Installation is not { } installation || Cases(installation.Line) is not { } cases)
@@ -249,7 +302,8 @@ public sealed partial class OpenFoamViewModel : Document
             for (var i = 0; i < cases.Count; i++)
             {
                 var (folder, c) = cases[i];
-                var running = _l.Format("openfoam.running", i + 1, cases.Count, Angle(c.Direction), folder);
+                var bareRun = folder.EndsWith(BareSuffix, StringComparison.Ordinal);
+                var running = _l.Format("openfoam.running", i + 1, cases.Count, Angle(c.Direction) + (bareRun ? " " + _l["openfoam.running.bare"] : ""), folder);
                 Status = running;
                 var done = i;
                 var end = OpenFoamRunner.EndTime(c);
@@ -270,6 +324,16 @@ public sealed partial class OpenFoamViewModel : Document
                 });
                 var run = await solve(c, folder, step);
                 live = false;
+                if (bareRun)
+                {
+                    // Rodada sem os vizinhos: junta à da mesma direção, já gravada, e regrava.
+                    var with = _document.WindTunnel.Single(t => t.Direction == c.Direction);
+                    var merged = OpenFoamWindTunnel.WithoutNeighbors(with, run, _document.Wind?.Cpi ?? [], c.FreePanels);
+                    notes.AddRange((merged.Messages ?? []).Skip(with.Messages?.Count ?? 0).Select(m => $"{Angle(c.Direction)}: {m}"));
+                    _edit(WindEdits.SetTunnel([merged]));
+                    continue;
+                }
+
                 var direction = OpenFoamWindTunnel.ToDirection(installation, c, run, ReadFlow(c, folder));
                 notes.AddRange((direction.Messages ?? []).Select(m => $"{Angle(c.Direction)}: {m}")); // com as frestas fechadas, se houve
                 _edit(WindEdits.SetTunnel([direction]));
@@ -277,7 +341,7 @@ public sealed partial class OpenFoamViewModel : Document
             }
 
             Percent = 100;
-            Status = _l.Format("openfoam.done", cases.Count);
+            Status = _l.Format("openfoam.done", cases.Select(x => x.Case.Direction).Distinct().Count());
         }
         catch (OperationCanceledException)
         {
@@ -340,15 +404,20 @@ public sealed partial class OpenFoamViewModel : Document
             // Pano a pano pelas mensagens; arquivo sem elas marca a direção inteira.
             var unconverged = OpenFoamRunner.UnconvergedPanels(t.Messages);
             var table = NormCe(model, t);
+            var foamCase = table is null ? null : SavedCase(model!, t);
             foreach (var cp in t.Panels)
             {
                 var ce = double.NaN;
                 var hasCe = table?.TryGetValue(cp.Panel, out ce) == true;
-                Results.Add(new OpenFoamCpRow(cp.Panel, Angle(t.Direction), cp.Cp.ToString("+0.00;-0.00;0.00", _l.Culture),
+                // Pano solto mostra o líquido no sentido da tabela, para a comparação com o Ce fazer sentido.
+                var value = foamCase is null ? cp.Cp : OpenFoamWindCases.AsTable(model!, foamCase, cp.Panel, cp.Cp);
+                var free = foamCase?.FreePanels.Contains(cp.Panel) == true;
+                Results.Add(new OpenFoamCpRow(cp.Panel, Angle(t.Direction), value.ToString("+0.00;-0.00;0.00", _l.Culture),
                     cp.StandardDeviation.ToString("0.000", _l.Culture),
                     t.Stable || (unconverged.Count > 0 && !unconverged.Contains(cp.Panel)),
                     hasCe ? ce.ToString("+0.00;-0.00;0.00", _l.Culture) : "—",
-                    hasCe && Math.Abs(cp.Cp) < Math.Abs(ce) - OpenFoamWindCases.TableTolerance, where(cp.Panel)));
+                    hasCe && OpenFoamWindCases.BelowTable(value, ce),
+                    free ? where(cp.Panel) + " · " + _l["openfoam.freePanel"] : where(cp.Panel)));
             }
         }
         ShowFlowDirections();
@@ -425,9 +494,25 @@ public sealed partial class OpenFoamViewModel : Document
     /// malha da tela) e o Cp vem do arquivo, então gerar os casos não pede rodar de novo.
     /// </summary>
     private OpenFoamWindCases.Direction Saved(StructuralModel model, OpenFoamLine line, WindTunnelDirection t) => new(
-        OpenFoamCaseBuilder.Build(model, t.Direction, line, Mesh.Value, closeGaps: CloseGaps),
+        OpenFoamCaseBuilder.Build(model, t.Direction, line, Mesh.Value, closeGaps: GapsClosed(t)),
         new OpenFoamRun(t.Panels.Select(p => new PanelPressureCoefficient(p.Panel, t.Direction, p.Cp, p.StandardDeviation)).ToList(), t.Stable, t.Messages ?? []),
         "");
+
+    // Fresta fechada ou não como na rodada guardada: muda quais panos são soltos, e com eles o sentido do Cp.
+    private static bool GapsClosed(WindTunnelDirection t) =>
+        t.Messages?.Any(m => m.StartsWith(OpenFoamCase.ClosedGapsNote, StringComparison.Ordinal)) == true;
+
+    private OpenFoamCase? SavedCase(StructuralModel model, WindTunnelDirection t)
+    {
+        try
+        {
+            return OpenFoamCaseBuilder.Build(model, t.Direction, OpenFoamLine.OpenCfd, Mesh.Value, closeGaps: GapsClosed(t));
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     // Uma linha por mudança, com as direções a que vale.
     private IEnumerable<string> Stale(ModelDocument d)
@@ -452,8 +537,11 @@ public sealed partial class OpenFoamViewModel : Document
         try
         {
             var model = ModelBridge.ToModel(_document);
+            // Com vizinhos, cada direção roda também sem eles logo depois (pasta dir_XXX_sem), e o pano fica com a maior carga.
+            var bare = HasNeighbors && WithoutNeighbors ? ModelBridge.ToModel(_document with { NeighborBuildings = [] }) : null;
             var list = directions
-                .Select(a => (System.IO.Path.Combine(CaseFolder.Trim(), $"dir_{a:000}"), OpenFoamCaseBuilder.Build(model, a, line, Mesh.Value, Iterations.Value, CloseGaps)))
+                .SelectMany(a => new[] { (Model: model, Suffix: "") }.Concat(bare is null ? [] : [(bare, BareSuffix)])
+                    .Select(m => (System.IO.Path.Combine(CaseFolder.Trim(), $"dir_{a:000}{m.Suffix}"), OpenFoamCaseBuilder.Build(m.Model, a, line, Mesh.Value, Iterations.Value, CloseGaps))))
                 .ToList();
             Messages = string.Join(Environment.NewLine, list[0].Item2.Warnings);
             return list;

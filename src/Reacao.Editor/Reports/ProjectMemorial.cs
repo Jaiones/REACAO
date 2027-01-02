@@ -199,7 +199,7 @@ public static partial class ProjectMemorial
         // Laje protendida fora do resultado (lançada depois do cálculo) não gera linha nenhuma nas tabelas dela.
         noUltimate = noUltimate.Concat(document.Plates.Where(p => p.Tendons is { Count: > 0 }
                 && set.Model?.Shells.Any(s => (s.Id - 1) / AnalysisModel.PlateShellBlock == p.Id) != true)
-            .Select(p => $"Laje {Slab(p.Id, p.Name)} (com cabos) sem resultado no último cálculo: não foi verificada. Calcule de novo."));
+            .Select(p => $"Laje {Slab(p.Id, SlabChecks.NameOf(document, p))} (com cabos) sem resultado no último cálculo: não foi verificada. Calcule de novo."));
         var outside = noUltimate.Concat(loadsOutside).Concat(DesignCoverage.Outside(document, slabsChecked: ultimate).Select(WithoutTools)).Concat(set.Messages
             .Where(m => m.Severity is MessageSeverity.Error or MessageSeverity.Warning && m.Code != AnalysisRunner.CombinationsMissingCode && m.Code != memoryShort)
             .Select(m => $"Cálculo: {m.Text}").Distinct()).ToList();
@@ -258,6 +258,10 @@ public static partial class ProjectMemorial
     private static string OptionLabel(string value) => OptionLabels.GetValueOrDefault(value, value);
 
     // Laje sem nome saía com a coluna vazia no memorial: vale o id, como na tela.
+    /// <summary>Momentos da nervurada em serviço: o da frequente em valor absoluto, com o lugar da fissura que governa (que diz a face e a unidade).</summary>
+    internal static string RibbedMoments(SlabServiceRow r) =>
+        $"{N(r.MaQuasiPermanent)} / {N(Math.Abs(r.MaFrequent))}{(r.CrackAt is { } at ? $" ({at})" : "")}";
+
     private static string Slab(int plate, string? name) => string.IsNullOrEmpty(name) ? $"L{plate}" : name;
 
     private static string N(double v, string format = "0.##")
@@ -579,6 +583,30 @@ public static partial class ProjectMemorial
     /// Túnel virtual (OpenFOAM, ADR 0230): o que ficou gravado no arquivo (versão, malha, Vk(h), Cp e σ por pano) e o Ce
     /// da NBR 6123 no mesmo pano, pelo gerador de casos com Cpi 0 e 1, para comparar. O Cp é do OpenFOAM, não do Reação.
     /// </summary>
+    // Panos soltos pela mensagem que a ponte OpenFOAM grava com a direção ("Panos soltos (...): 4, 5. ..."); o Editor não
+    // enxerga Reacao.OpenFoam. shortcut: lê o texto; quando a lista virar campo do arquivo (formato novo), ler o campo.
+    private static HashSet<int> FreeTunnelPanels(WindTunnelDirection t)
+    {
+        var line = t.Messages?.FirstOrDefault(m => m.StartsWith("Panos soltos", StringComparison.Ordinal));
+        var i = line?.IndexOf("): ", StringComparison.Ordinal) ?? -1;
+        if (line is null || i < 0) return [];
+        var list = line[(i + 3)..].Split('.')[0];
+        return list.Split(',').Select(x => int.TryParse(x.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : -1).Where(n => n > 0).ToHashSet();
+    }
+
+    // Líquido do pano solto vem contra a normal do contorno (OpenFoamWindCases.AsTable): troca o sinal quando ela aponta
+    // para dentro. Parede (normal quase horizontal): fora é longe do centro dos panos rodados; cobertura: fora é para cima.
+    private static double TableSignCp(StructuralModel model, WindTunnelDirection t, int id, double cp)
+    {
+        if (model.FindLoadPanel(id) is not { } panel) return cp;
+        var pts = t.Panels.Select(p => model.FindLoadPanel(p.Panel)).OfType<LoadPanel>().SelectMany(p => p.Outline).ToList();
+        var center = new Vector3((pts.Min(p => p.X) + pts.Max(p => p.X)) / 2, (pts.Min(p => p.Y) + pts.Max(p => p.Y)) / 2, (pts.Min(p => p.Z) + pts.Max(p => p.Z)) / 2);
+        var normal = PlaneGeometry.Normal(panel.Outline);
+        if (Math.Abs(normal.Z) >= 0.05) return normal.Z >= 0 ? cp : -cp;
+        var c = panel.Outline.Aggregate(Vector3.Zero, (s, v) => s + v) * (1.0 / panel.Outline.Count);
+        return Vector3.Dot(normal, c - center) >= 0 ? cp : -cp;
+    }
+
     internal static MemorialChapter? WindTunnel(StructuralModel model)
     {
         var runs = model.WindTunnel.Where(t => t.Validate().Count == 0).OrderBy(t => t.Direction).ToList();
@@ -610,15 +638,19 @@ public static partial class ProjectMemorial
         var ce = NormCe(model, runs.Select(t => t.Direction).ToList());
         var rows = new List<IReadOnlyList<string>>();
         var failing = new HashSet<int>();
+        var anyFree = false;
         foreach (var t in runs)
         {
+            var free = FreeTunnelPanels(t);
+            anyFree |= free.Count > 0;
             foreach (var p in t.Panels.OrderBy(p => p.Panel))
             {
                 var norm = ce?.GetValueOrDefault((t.Direction, p.Panel));
+                var cp = free.Contains(p.Panel) ? TableSignCp(model, t, p.Panel, p.Cp) : p.Cp;
                 // Pressão do túnel menor que a da norma (sucção menor em módulo ou sinal oposto): fica destacada.
-                if (norm is { } e && (Math.Sign(p.Cp) != Math.Sign(e) || Math.Abs(p.Cp) < Math.Abs(e) - 0.1))
+                if (norm is { } e && (Math.Sign(cp) != Math.Sign(e) || Math.Abs(cp) < Math.Abs(e) - 0.1))
                     failing.Add(rows.Count);
-                rows.Add([N(t.Direction, "0") + "°", p.Panel.ToString(PtBr), N(p.Cp, "+0.00;−0.00"), N(p.StandardDeviation, "0.00"),
+                rows.Add([N(t.Direction, "0") + "°", p.Panel.ToString(PtBr) + (free.Contains(p.Panel) ? " (solto)" : ""), N(cp, "+0.00;−0.00"), N(p.StandardDeviation, "0.00"),
                     norm is { } v ? N(v, "+0.00;−0.00") : "—"]);
             }
         }
@@ -627,6 +659,9 @@ public static partial class ProjectMemorial
         if (failing.Count > 0)
             paragraphs.Add("Em destaque, os panos em que o túnel dá carga menor que a da norma (sinal oposto ou módulo menor por mais de 0,1). " +
                            "Para esses panos, confira qual valor adotar.");
+        if (anyFree)
+            paragraphs.Add("Pano solto (ar dos dois lados: platibanda, marquise ou parede de edificação aberta) traz o Cp líquido, fora menos dentro, " +
+                           "no sentido da tabela: positivo empurra para dentro da edificação.");
         if (ce is null)
             paragraphs.Add("Sem Ce da norma para comparar: faltam os dados de vento do projeto ou o gerador não trata esta geometria.");
         var messages = runs.SelectMany(t => (t.Messages ?? []).Select(m => $"{N(t.Direction, "0")}°: {m}")).ToList();
@@ -833,12 +868,12 @@ public static partial class ProjectMemorial
         if (ribbedService.Count > 0)
         {
             tables.Add(new MemorialTable("Lajes nervuradas, treliçadas e de vigota: flecha (17.3.2.1, Tabela 13.3) e fissuras (17.3.3.2) da nervura como viga T",
-                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Fissuração", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m por nervura)", "φ (mm)", "wk / limite (mm)", "Situação"],
+                ["Laje", "ℓx (m)", "Flecha elástica (mm)", "Fissuração", "Fluência", "Flecha total / limite (mm)", "Ma quase perm. / freq. (kN·m por nervura; na região maciça, kN·m/m)", "φ (mm)", "wk / limite (mm)", "Situação"],
                 ribbedService.Select(r => (IReadOnlyList<string>)(r.Error is { } e
                     ? [Slab(r.Plate, r.Name), "", "", "", "", "", "", "", "", e]
                     : [Slab(r.Plate, r.Name), N(r.Lx), N(r.ElasticDeflection * 1000, "0.0"), N(r.StiffnessFactor),
                         N(r.CreepFactor), DeflectionText(r),
-                        $"{N(r.MaQuasiPermanent)} / {N(r.MaFrequent)}", N(r.Diameter * 1000, "0.#"),
+                        RibbedMoments(r), N(r.Diameter * 1000, "0.#"),
                         $"{N(r.Wk * 1000, "0.00")} / {N(r.WkLimit * 1000, "0.0")}", r.Ok ? "atende" : "NÃO ATENDE"])).ToList())
             {
                 Failing = ribbedService.Select((r, i) => (r, i)).Where(t => t.r.Error is null && !t.r.Ok).Select(t => t.i).ToHashSet(),
@@ -871,9 +906,9 @@ public static partial class ProjectMemorial
                     + $"{N(LatticeShoring.ConstructionLoad, "0.0")} kN/m² na vigota ou na placa; carga na linha de escoras com 2,0 kN/m² e total de ao menos 4,0 kN/m², NBR 15696). Vale também o limite do fabricante da treliça, se for menor",
                 ["Laje", "Vão (m)", "Peso da laje fresca (kN/m²)", "Linhas de escoras", "Distância entre linhas (m)", "O que limita", "Aproveitamento", "Flecha entre linhas (mm)", "Carga por linha (kN/m)"],
                 shoring.Select(x => (IReadOnlyList<string>)(x.Plan is { } e
-                    ? [Slab(x.Plate.Id, x.Plate.Name ?? ""), N(e.Span), N(e.Weight), e.Lines == 0 ? "dispensa" : e.Lines.ToString(PtBr), e.Lines == 0 ? "" : N(e.Spacing), e.Governing, N(e.Utilization, "0.00"),
+                    ? [Slab(x.Plate.Id, SlabChecks.NameOf(model, x.Plate)), N(e.Span), N(e.Weight), e.Lines == 0 ? "dispensa" : e.Lines.ToString(PtBr), e.Lines == 0 ? "" : N(e.Spacing), e.Governing, N(e.Utilization, "0.00"),
                         N(e.Deflection * 1000, "0.0"), e.Lines == 0 ? "" : N(e.LineLoad, "0.0")]
-                    : [Slab(x.Plate.Id, x.Plate.Name ?? ""), "", "", "não calculado: a treliça não está no catálogo ou falta medida da laje", "", "", "", "", ""])).ToList()));
+                    : [Slab(x.Plate.Id, SlabChecks.NameOf(model, x.Plate)), "", "", "não calculado: a treliça não está no catálogo ou falta medida da laje", "", "", "", "", ""])).ToList()));
         }
 
         if (punching.Count > 0)
@@ -911,9 +946,9 @@ public static partial class ProjectMemorial
         return new MemorialChapter("Lajes e punção",
             ["Lajes de concreto pela NBR 6118:2023: maciças pelos esforços das cascas da malha, nervuradas pela nervura em T e punção nos pilares que apoiam a laje direto.",
                 .. model.Plates.Where(p => p.Kind == PlateKind.Slab && p.TwistFactor < 1).GroupBy(p => p.TwistFactor).OrderBy(g => g.Key)
-                    .Select(g => $"Rigidez à torção reduzida no cálculo, fator {N(g.Key)}: {string.Join(", ", g.Select(p => Slab(p.Id, p.Name)))}."),
+                    .Select(g => $"Rigidez à torção reduzida no cálculo, fator {N(g.Key)}: {string.Join(", ", g.Select(p => Slab(p.Id, SlabChecks.NameOf(model, p))))}."),
                 .. model.Plates.Where(p => p.Hinged).ToList() is { Count: > 0 } hinged
-                    ? (string[])[$"Apoiadas nas vigas e paredes sem continuidade no cálculo (a borda gira livre; a armadura negativa ali é a mínima): {string.Join(", ", hinged.Select(p => Slab(p.Id, p.Name)))}."] : []],
+                    ? (string[])[$"Apoiadas nas vigas e paredes sem continuidade no cálculo (a borda gira livre; a armadura negativa ali é a mínima): {string.Join(", ", hinged.Select(p => Slab(p.Id, SlabChecks.NameOf(model, p))))}."] : []],
             tables)
         {
             Norms = [new NormReference("ABNT NBR 6118", "2023", "19.3.3.2"), new NormReference("ABNT NBR 6118", "2023", "19.5"),

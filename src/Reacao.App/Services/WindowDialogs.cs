@@ -197,6 +197,31 @@ public sealed class WindowDialogs(Window owner, Localizer l) : IDialogs, IFileDi
         return ok;
     }
 
+    public async Task<bool> ConfirmSectionReviewAsync(ViewModels.Panes.SectionReviewViewModel review)
+    {
+        var ok = false;
+        var view = new Views.Panes.SectionReviewView { DataContext = review };
+        var window = new Window
+        {
+            Title = Localization.Localizer.Instance["secreview.title"],
+            Width = 860,
+            Height = 520,
+            MinWidth = 560,
+            MinHeight = 320,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = view,
+        };
+        view.Accepted += (_, _) =>
+        {
+            ok = true;
+            window.Close();
+        };
+        view.Cancelled += (_, _) => window.Close();
+        await Escapable(window).ShowDialog(owner);
+        return ok;
+    }
+
     public async Task ShowRunComparisonAsync(string title, IReadOnlyList<ViewModels.RunComparisonRow> rows)
     {
         var l = Localizer.Instance;
