@@ -57,7 +57,7 @@ public static class ConnectionChoices
             // Chapa estendida e joelho sobem os degraus de chapa e parafuso do gerador pela conta fechada (rápida); a
             // proposta confirma pela malha e sobe mais se ela pedir.
             var top = false;
-            if (x.Reason is null && ConnectionGenerator.Rigid(beam, j.Node, x.Rigid) == x.Rigid && Rungs(model, x.Connection) is { } rungs)
+            if (x.Reason is null && (withMesh || !meshOnly.Contains(x.Name)) && ConnectionGenerator.Rigid(beam, j.Node, x.Rigid) == x.Rigid && Rungs(model, x.Connection) is { } rungs)
             {
                 var first = rungs.FirstOrDefault(r => ConnectionChecks.Alone(model, r, forces, closedFormFirst: true).Trail?.Verdict is { Ok: true });
                 (x, top) = (x with { Connection = first ?? rungs[^1] }, first is null);
@@ -430,12 +430,15 @@ public static class ConnectionChoices
             ClassicTemplates.ExtendedEndPlate(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, g.Face, r.Thickness, r.Diameter))],
         nameof(ClassicTemplates.HaunchedKnee) => [.. ConnectionSizing.PlateRungs.Select(r =>
             ClassicTemplates.HaunchedKnee(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, r.Thickness, r.Diameter, face: g.Face))],
+        nameof(ClassicTemplates.WebContinuity) when model.Members.FirstOrDefault(m => m.Id == g.SupportedMember) is { } beam => [.. ClassicTemplates.ContinuityRungs(beam).Select(r =>
+            ClassicTemplates.WebContinuity(model, g.Id, g.Node, g.SupportingMember, g.SupportedMember, r.Thickness, r.Diameter))],
         _ => null,
     };
 
     /// <summary>Mesma espessura de chapa e mesmo diâmetro de parafuso.</summary>
     private static bool SameRung(GenericConnection a, SteelConnection b) => b is GenericConnection g
         && a.Operations.OfType<PlateOperation>().First().Thickness == g.Operations.OfType<PlateOperation>().First().Thickness
+        && a.Operations.OfType<StiffenerOperation>().Select(o => o.Thickness).DefaultIfEmpty(0).Max() == g.Operations.OfType<StiffenerOperation>().Select(o => o.Thickness).DefaultIfEmpty(0).Max()
         && a.Operations.OfType<BoltOperation>().First().Layout.Diameter == g.Operations.OfType<BoltOperation>().First().Layout.Diameter;
 
     /// <summary>O detalhe da ligação (peças, parafusos e soldas), sem o encontro; nulo na ligação genérica.</summary>

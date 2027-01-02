@@ -58,15 +58,28 @@ public static class TubePurlinDesign
     /// <summary>
     /// Terça de tubo retangular soldada direto na mesa de viga I: os dois filetes ao longo da largura da mesa, com a
     /// resultante de reação, axial e cortante lateral, e a mesa à flexão local (NBR 8800:2024, 5.7.2), que a sucção puxa na
-    /// largura toda. <paramref name="end"/>: distância da terça à ponta da viga.
+    /// largura toda. <paramref name="end"/>: distância da terça à ponta da viga; <paramref name="wall"/>: espessura e f_y da
+    /// parede da terça, para a largura efetiva da solda (<see cref="FlangeContact"/>).
     /// </summary>
     // shortcut: a reação entra em módulo, também quando empurra a mesa (a favor da segurança); separar o sinal se reprovar à toa.
-    public static CalcStep CheckOnFlange(TubePurlinLayout l, double reaction, double axial, double lateral, int id = 0, ISection? chord = null, SteelGrade? steel = null, double end = double.PositiveInfinity)
+    public static CalcStep CheckOnFlange(TubePurlinLayout l, double reaction, double axial, double lateral, int id = 0, ISection? chord = null, SteelGrade? steel = null, double end = double.PositiveInfinity,
+        (double Thickness, double Fy)? wall = null)
     {
         ArgumentNullException.ThrowIfNull(l);
         var root = new CalcStep { Id = "ligacao.terca-tubo", Title = $"Ligação {id}: terça de tubo sobre a mesa da viga" };
         var force = Math.Sqrt(reaction * reaction + axial * axial + lateral * lateral);
-        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, 2 * l.Contact, BracingDesign.Fw, force: force).Trail.Titled("Solda da terça na mesa"));
+        var width = chord is not null && steel is not null && wall is { } w ? FlangeContact(l.Contact, chord.Tw, chord.Tf, steel.Fy, w.Thickness, w.Fy) : l.Contact;
+        if (width < l.Contact)
+        {
+            root.Add(new CalcStep
+            {
+                Id = "ligacao.terca-tubo.largura", Title = "Largura efetiva da solda na mesa sem enrijecedor", Formula = "b_eff = t_w + 7·k·t_f ≤ b_f; k = (t_f/t_p)·(f_y,f/f_y,p) ≤ 1",
+                Value = width, Unit = "m", Norm = new("EN 1993-1-8", "2005", "4.10(2)"),
+                Comment = "A mesa só é rígida perto da alma: fora dessa largura a solda quase não leva força.",
+            });
+        }
+
+        root.Add(Nbr8800Connections.FilletWeld(l.WeldLeg, 2 * width, BracingDesign.Fw, force: force).Trail.Titled("Solda da terça na mesa"));
         if (chord is not null && steel is not null)
         {
             root.Add(Nbr8800LocalForces.FlangeBending(chord, steel, l.Contact, end, Math.Abs(reaction)).Titled("Flexão local da mesa da viga sob a terça"));
@@ -74,6 +87,10 @@ public static class TubePurlinDesign
 
         return Parts.Close(root);
     }
+
+    /// <summary>Largura da mesa do I que leva a solda transversal da parede da terça, sem enrijecedor: EN 1993-1-8:2005, 4.10(2), com s = 0 (sem o raio de laminação, a favor da segurança).</summary>
+    internal static double FlangeContact(double contact, double tw, double tf, double chordFy, double wall, double wallFy) =>
+        Math.Min(contact, tw + 7 * Math.Min(1, tf / wall * chordFy / wallFy) * tf);
 
     /// <summary>Filete de 4 a 8 mm, até 1,5 vez a parede da terça: o menor que passa, senão o maior.</summary>
     public static double WeldLeg(double contact, double thickness, double force)

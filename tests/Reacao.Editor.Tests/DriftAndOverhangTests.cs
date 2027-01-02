@@ -63,6 +63,42 @@ public class DriftAndOverhangTests
     }
 
     /// <summary>
+    /// Nível da viga de rolamento, a 22 m num pilar engastado de 25 m com P no topo (NBR 8800:2024, Tabela B.1): H_p/500, e no
+    /// regime severo (L/750 na horizontal) também 40 mm. Balanço: δ(z) = P·z²·(3·h − z)/(6·E·I) + P·z/(G·Av).
+    /// </summary>
+    [Theory]
+    [InlineData("500")]
+    [InlineData("750")]
+    public void Pilar_no_nivel_da_viga_de_rolamento(string horizontal)
+    {
+        const double h = 25, z = 22, p = 10; // alto o bastante para H_p/500 = 44 mm passar dos 40 mm
+        var m = new StructuralModel();
+        var (a, mid, b, tip, far) = (m.AddNode(1, 0, 0, 0), m.AddNode(2, 0, 0, z), m.AddNode(3, 0, 0, h), m.AddNode(4, 0.5, 0, z), m.AddNode(5, 0.5, 6, z));
+        var column = new MemberDesign { Role = MemberRole.Column };
+        var beam = new MemberDesign { Role = MemberRole.Beam };
+        m.SetDesignCriterion(new DesignCriterion("Rolamento", MaterialKind.Steel, beam) { Options = new Dictionary<string, string> { [DeflectionKeys.HorizontalRatio] = horizontal } });
+        m.AddMember(new Member(1, a, mid, W, Steel) { Design = column });
+        m.AddMember(new Member(2, mid, b, W, Steel) { Design = column });
+        m.AddMember(new Member(3, mid, tip, W, Steel));
+        m.AddMember(new Member(4, tip, far, W, Steel) { Design = beam, Criterion = new CriterionLink("Rolamento"), ConnectionAtStart = new EndConnection(My: 0, Mz: 0), ConnectionAtEnd = EndConnection.Pinned });
+        m.AddSupport(Support.Fixed(a));
+        m.AddSupport(Support.Pinned(far));
+        var load = new LoadCase("vento").Add(new NodalLoad(b, Fx: p));
+        m.AddLoadCase(load);
+        m.AddCombination(new LoadCombination("ELS", [(load, 1.0)]));
+        m.AddCombination(new LoadCombination("ELU", [(load, 1.4)]));
+
+        var checks = Checks(m, 1);
+        var level = checks.Single(c => c.Id == "nbr8800.pilar.ponte");
+        var axis = m.Members.First().LocalAxes();
+        var (i, av) = Math.Abs(axis[2, 0]) > 0.5 ? (W.InertiaY, W.ShearAreaZ) : (W.InertiaZ, W.ShearAreaY);
+        var exact = p * z * z * (3 * h - z) / (6 * Steel.ElasticModulus * i) + p * z / (Steel.ShearModulus * av);
+        Assert.Equal(exact, Symbol(level, "δ"), exact * 5e-3);
+        var limit = horizontal == "750" ? 0.040 : z / 500;
+        Assert.Equal(exact / limit, level.Utilization, 5e-3 * exact / limit);
+    }
+
+    /// <summary>
     /// NBR 8800:2024, B.2.3 e B.2.4: com fechamento não sujeito à fissuração vale a combinação frequente (vento com ψ1 = 0,3);
     /// a rara só quando o critério pede. Deslocamento linear: o da frequente é 0,3 vez o da rara.
     /// </summary>

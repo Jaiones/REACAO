@@ -55,9 +55,9 @@ public sealed class SteelBuildingTests
         model.Connections = made.Connections;
         Assert.Equal(72, made.Connections.Count);
         Assert.Equal(36, made.Connections.Count(c => c is GenericConnection { Template: nameof(ClassicTemplates.ExtendedEndPlate) }));
-        Assert.Equal(36, made.Connections.Count(c => c is ShearPlateConnection { Face: SupportFace.ColumnWeb }));
+        // A viga da alma: chapa de cisalhamento na articulada e chapas de continuidade na contínua.
+        Assert.Equal(36, made.Connections.Count(c => rigidY ? c is GenericConnection { Template: nameof(ClassicTemplates.WebContinuity) } : c is ShearPlateConnection { Face: SupportFace.ColumnWeb }));
         Assert.Empty(ConnectionInterference.Find(model));
-        // A viga da alma contínua sai articulada (não há rígida na alma do pilar) e o gerador diz isso.
-        Assert.Equal(rigidY ? 36 : 0, ConnectionGenerator.Mismatches(model, made.Connections).Count(m => m.Kind == ConnectionMismatchKind.PinnedOnContinuousEnd));
+        Assert.DoesNotContain(ConnectionGenerator.Mismatches(model, made.Connections), m => m.Kind == ConnectionMismatchKind.PinnedOnContinuousEnd);
     }
 }

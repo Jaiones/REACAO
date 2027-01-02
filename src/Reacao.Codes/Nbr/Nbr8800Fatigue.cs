@@ -108,7 +108,9 @@ public static class Nbr8800Fatigue
     public static CalcStep Check(double range, FatigueCategory category, double cycles, SteelGrade steel, double? maxStress = null, bool shear = false)
     {
         var (_, th) = Parameters(category);
-        var limitOk = maxStress is not { } s || Math.Abs(s) <= (shear ? 0.40 : 0.66) * steel.Fy;
+        var limit = Math.Abs(maxStress ?? 0) / ((shear ? 0.40 : 0.66) * steel.Fy);
+        var limitOk = limit <= 1;
+        var comment = limitOk ? null : $"Tensão máxima acima do limite de H.6.2 ({(shear ? "0,40" : "0,66")}·f_y).";
         if (cycles < 20000 || Math.Abs(range) < th * 1000)
         {
             return new CalcStep
@@ -119,8 +121,8 @@ public static class Nbr8800Fatigue
                 Value = Math.Abs(range),
                 Unit = "kN/m²",
                 Norm = Nbr8800.Ref(cycles < 20000 ? "H.6.6" : "H.6.5"),
-                Verdict = new TrailVerdict(limitOk, limitOk ? 0 : double.PositiveInfinity),
-                Comment = limitOk ? null : "Tensão acima do limite de H.6.2.",
+                Verdict = new TrailVerdict(limitOk, limit),
+                Comment = comment,
             };
         }
 
@@ -135,8 +137,8 @@ public static class Nbr8800Fatigue
             Value = Math.Abs(range),
             Unit = "kN/m²",
             Norm = Nbr8800.Ref("H.8", "Tabela H.1"),
-            Verdict = new TrailVerdict(ok, Math.Abs(range) / allowable),
-            Comment = limitOk ? null : "Tensão acima do limite de H.6.2.",
+            Verdict = new TrailVerdict(ok, Math.Max(Math.Abs(range) / allowable, limit)),
+            Comment = comment,
         };
     }
 }
