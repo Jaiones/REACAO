@@ -1998,6 +1998,13 @@ public static class BracingDesign
         return (y * f.Vy + z * f.Vz, y * f.My + z * f.Mz);
     }
 
+    /// <summary>Esforços da ponta além da normal, no plano da cartela e fora dele, para o dimensionamento (<see cref="Size"/>).</summary>
+    internal static (double Shear, double Moment, double OutShear, double OutMoment, double Torsion) EndForces(IDesignForces forces, Member m, int node, Vector3 normal)
+    {
+        var ((v, mo), (vn, mn, t)) = (InPlane(forces, m, node, normal), OutPlane(forces, m, node, normal));
+        return (v, mo, vn, mn, t);
+    }
+
     /// <summary>Maiores cortante e momento fletor na ponta da barra no nó, no plano da cartela de normal <paramref name="normal"/>, nas combinações últimas.</summary>
     internal static (double Shear, double Moment) InPlane(IDesignForces forces, Member m, int node, Vector3 normal)
     {
@@ -2130,7 +2137,8 @@ public static class BracingDesign
     /// e cartela de 8 a 19 mm (no tubo, também o rasgo de 1,3·D a 1,3·D + 100 mm); soldada, cartela de 8 a 19 mm, cordões de 100 a 400 mm e pernas de 5 a 8 mm (até a perna
     /// máxima da borda). Fica o primeiro degrau que passa; se nenhum passar, o de menor aproveitamento.
     /// </summary>
-    public static BraceLayout Size(BraceSection s, Func<BraceLayout, BraceGeometry> geometry, ConnectionSteel braceSteel, double tension, double compression, bool welded)
+    public static BraceLayout Size(BraceSection s, Func<BraceLayout, BraceGeometry> geometry, ConnectionSteel braceSteel, double tension, double compression, bool welded,
+        (double Shear, double Moment, double OutShear, double OutMoment, double Torsion) end = default)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(geometry);
@@ -2141,7 +2149,7 @@ public static class BracingDesign
             CalcStep trail;
             try
             {
-                trail = Check(s, l, geometry(l), braceSteel, tension, compression);
+                trail = Check(s, l, geometry(l), braceSteel, tension, compression, 0, end.Shear, end.Moment, end.OutShear, end.OutMoment, end.Torsion);
             }
             catch (ArgumentException)
             {

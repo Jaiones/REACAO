@@ -2361,7 +2361,7 @@ public static partial class BracingTemplates
             // Banzo de cantoneira emendado no nó: as duas pontas vão para a chapa de nó, como as diagonais.
             var braces = here.Where(m => IsBrace(m, node.Id, model) || (IsStrut(m, node.Id, here) && !continuous.Contains(m.Id))
                 || (chordSplices.TryGetValue(node.Id, out var cut) && (m.Id == cut.A || m.Id == cut.B) && BracingDesign.Section(m) is { Tube: false })).ToList();
-            BraceLayout SizeAt(Member brace, GussetPlane plane)
+            BraceLayout SizeAt(Member brace, GussetPlane plane, Member? support = null)
             {
                 var s = BracingDesign.Section(brace)!;
                 if (forces is null)
@@ -2370,7 +2370,8 @@ public static partial class BracingTemplates
                 }
 
                 var (_, tension, compression) = level(brace);
-                return BracingDesign.Size(s, l => Geometry(plane, s, l), brace.Material, tension, compression, preference.Welded);
+                return BracingDesign.Size(s, l => Geometry(plane, s, l), brace.Material, tension, compression, preference.Welded,
+                    support is null ? default : BracingDesign.EndForces(forces, brace, node.Id, GussetNormal(model, node.Id, brace, support)));
             }
 
             // Cruzamento em X: só quatro diagonais no nó, em duas retas, no mesmo plano.
@@ -2459,7 +2460,7 @@ public static partial class BracingTemplates
                     }
                 }
 
-                sized.Add((brace, choice.Member, SizeAt(brace, choice.Plane!)));
+                sized.Add((brace, choice.Member, SizeAt(brace, choice.Plane!, choice.Member)));
             }
 
             // Diagonais no mesmo apoio, no mesmo plano e do mesmo lado dele dividem uma cartela (o sinal da normal diz o lado).
