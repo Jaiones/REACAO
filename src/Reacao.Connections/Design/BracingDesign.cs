@@ -1992,16 +1992,36 @@ public static class BracingDesign
             return tube.Thickness;
         }
 
-        var axes = column.LocalAxes();
-        var row = column.Section.AxisOnLocalY == SectionAxis.Y ? 2 : 1;
-        return Shape(column) is not null && Math.Abs(Vector3.Dot(BracingTemplates.Away(beam, node), new Vector3(axes[row, 0], axes[row, 1], axes[row, 2]))) >= 0.5
-            ? ConnectionChecks.Dimension(column, "tw") : null;
+        return Shape(column) is not null && Math.Abs(Vector3.Dot(BracingTemplates.Away(beam, node), WebNormal(column))) >= 0.5 ? ConnectionChecks.Dimension(column, "tw") : null;
+    }
+
+    private static Vector3 WebNormal(Member support)
+    {
+        var axes = support.LocalAxes();
+        var row = support.Section.AxisOnLocalY == SectionAxis.Y ? 2 : 1;
+        return new Vector3(axes[row, 0], axes[row, 1], axes[row, 2]);
     }
 
     /// <summary>A cartela mais grossa que não punciona a parede do pilar sob a viga de tubo; sem limite nas outras.</summary>
     internal static double MaxGusset(StructuralModel model, Member brace, Member? support, int node) =>
         support is not null && BracingTemplates.TubeBeam(brace, node, model) && BeamWallThickness(support, brace, node) is { } wall
             ? ShearPlateDesign.MaxThickness(wall, ConnectionMaterials.Steel(support.Material), ConnectionMaterials.Steel(Steel)) : double.PositiveInfinity;
+
+    /// <summary>
+    /// Alma do perfil I de apoio com a cartela das diagonais soldada no meio dela: o escoamento fora do plano pela força que sobra no nó, como na
+    /// chapa de cisalhamento (<see cref="ConnectionChecks.WebPull(StructuralModel, IDesignForces, Member, int, double, double, double)"/>). Nulo no nó
+    /// apoiado, onde a placa de base escora a alma, e na viga de tubo, que tem a conta dela.
+    /// </summary>
+    private static CalcStep? OnWeb(StructuralModel model, IDesignForces forces, GenericConnection c, IReadOnlyList<BraceRead> braces) =>
+        model.Members.FirstOrDefault(m => m.Id == c.SupportingMember) is { } support && Shape(support) is not null && !braces.Any(b => b.Brace.Id == support.Id || BracingTemplates.TubeBeam(b.Brace, c.Node, model))
+        && braces.Any(b => BeamWallThickness(support, b.Brace, c.Node) is not null) && !model.Supports.Any(s => s.Node.Id == c.Node)
+        && c.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.Enabled && w.TargetIsMember && w.Target == support.Id) is { } weld
+            ? ConnectionChecks.WebPull(model, forces, support, c.Node, braces.Max(b => b.Layout.Gusset), weld.Weld.Length,
+                // A força mínima só vale quando as barras desta cartela chegam sozinhas: com outra do outro lado (a escora que segue), o que dobra a alma é a
+                // diferença entre as duas, e crescer a diferença não tem sentido.
+                model.Members.Any(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && !braces.Any(b => b.Brace.Id == m.Id)
+                    && Math.Abs(Vector3.Dot(BracingTemplates.Away(m, c.Node), WebNormal(support))) > 0.05)
+                    ? 1 : braces.Max(b => MinimumForce.EndScale(model, forces, b.Brace, c.Node))) : null;
 
     /// <summary>f_b = χ·f_y0 da parede lateral do tubo retangular (EN 1993-1-8, tabela 7.11, β = 1): flambagem na altura da face reta, curva c.</summary>
     internal static double SideWall(double h0, double t0, Material material)
@@ -2699,6 +2719,7 @@ public static class BracingDesign
                 var wall = ChordWall(model, forces, c, braces.Select(b => b.Brace).ToList());
                 var wallFix = wall is { Verdict.Ok: false } ? TubeJoints.WallProposal(model, forces, c, braces.Select(b => b.Brace).ToList()) : null;
                 wall ??= SupportWeb(model, forces, c, braces.Select(b => b.Brace).ToList());
+                wall ??= OnWeb(model, forces, c, braces);
                 if (supportMember is not null && braces.FirstOrDefault(b => BracingTemplates.TubeBeam(b.Brace, c.Node, model)) is { } tubeBeam
                     && BeamWall(model, forces, c, supportMember, tubeBeam.Brace, tubeBeam.Layout.Gusset) is { } beamWall)
                 {

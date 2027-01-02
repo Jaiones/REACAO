@@ -1,0 +1,1 @@
+- [x] Cartela de contraventamento na alma do pilar ou da viga: a alma é verificada à força fora do plano que sobra no nó (linhas de escoamento, como na chapa de cisalhamento); antes essa força não era verificada.

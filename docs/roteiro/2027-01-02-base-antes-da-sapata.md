@@ -1,0 +1,1 @@
+- [x] Base de pilar dimensionada antes da sapata: a placa já sai para o concreto com e sem a folga da fundação (A₂/A₁ de 1 a 4); antes, lançar as sapatas reprovava bases que atendiam, em até 8 % na galeria.

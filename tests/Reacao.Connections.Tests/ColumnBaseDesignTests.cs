@@ -852,4 +852,35 @@ public class ColumnBaseDesignTests
         Assert.Equal((0.019, 2.0, 2.0, 0.2), (v["anchor.diameter"], v["anchor.rows"], v["anchor.columns"], v["anchor.gauge"]));
         Assert.Equal((0.33, 0.04), (Math.Round(v["anchor.pitch"], 9), Math.Round(v["anchor.end"], 9)));
     }
+
+    // Base de galpão com vento: 47 kN de compressão e momento (caso C3).
+    private sealed class Uplifted(double m) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = [new("ELU1", true)];
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => [new(0, -47, 0, 5, 0, m, 0), new(4, -47, 0, 5, 0, 0, 0)];
+    }
+
+    /// <summary>
+    /// A sapata lançada depois da base folga o concreto (A₂/A₁ até 4, NBR 8800:2024, 6.6.5), encurta a faixa comprimida do caso C3 e pede mais
+    /// placa: a base dimensionada antes dela tem de servir aos dois extremos.
+    /// </summary>
+    [Fact]
+    public void Base_dimensionada_antes_da_sapata_atende_depois_dela()
+    {
+        var (model, c) = Model();
+        static ColumnBaseConnection With(ColumnBaseConnection b, double ratio) => new(b.Id, b.Node, b.Column, b.Type, b.Anchors, b.AnchorDiameter, b.A1, b.A2, b.PlateThickness, b.PlateSteel, b.AnchorSteel, b.Fck, ratio) { ShearLug = b.ShearLug, WeldLeg = b.WeldLeg };
+        var failed = 0;
+        for (var m = 20.0; m <= 90; m += 10)
+        {
+            var forces = new Uplifted(m);
+            bool Ok(ColumnBaseConnection b) => ColumnBaseDesign.Governing(model, forces, b).Check!.Result.Ok;
+            var sized = SpliceBaseSizing.Size(model, new Reserve(forces), c);
+            Assert.All(new[] { 1.0, 2, 4 }, ratio => Assert.True(Ok(With(sized, ratio)), $"M = {m}, A₂/A₁ = {ratio}"));
+            // A placa que só olha o concreto sem folga às vezes não serve depois.
+            failed += Ok(With(SpliceBaseSizing.Size(model, forces, c), 4)) ? 0 : 1;
+        }
+
+        Assert.True(failed > 0);
+    }
 }
