@@ -226,7 +226,7 @@ public static class ConnectionSizing
             : 0;
 
     /// <summary>
-    /// As cargas da combinação última de maior momento na ponta da barra apoiada (<see cref="ConnectionForces.At"/>,
+    /// As cargas da combinação última de maior momento na ponta das barras apoiadas (<see cref="ConnectionForces.At"/>,
     /// <see cref="ConnectionFem.LoadsFrom"/>), com a força mínima (<see cref="MinimumForce.Raise"/>); nulo sem combinação.
     /// </summary>
     /// <param name="byShear">Pela maior cortante (articuladas), no lugar do maior momento.</param>
@@ -236,14 +236,14 @@ public static class ConnectionSizing
         ArgumentNullException.ThrowIfNull(forces);
         ArgumentNullException.ThrowIfNull(c);
         var ends = ConnectionForces.At(model, forces, c, ForceFilter.All);
-        var governing = ends.Where(e => e.Member == c.SupportedMember)
+        var governing = ends.Where(e => e.Member != c.SupportingMember)
             .MaxBy(e => byShear ? Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz)
                 : Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz));
         return governing is null ? null : MinimumForce.Raise(model, forces, c, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == governing.Combination)));
     }
 
     /// <summary>
-    /// As cargas das combinações últimas de maior momento, maior cortante e maior normal na ponta da barra apoiada, sem
+    /// As cargas das combinações últimas de maior momento, maior cortante e maior normal na ponta de cada barra apoiada, sem
     /// repetir combinação; vazio sem combinação.
     /// </summary>
     public static IReadOnlyList<(string Combination, IReadOnlyList<MemberLoad> Loads)> GoverningLoadSets(StructuralModel model, Codes.Design.IDesignForces forces, SteelConnection c)
@@ -252,19 +252,20 @@ public static class ConnectionSizing
         ArgumentNullException.ThrowIfNull(forces);
         ArgumentNullException.ThrowIfNull(c);
         var ends = ConnectionForces.At(model, forces, c, ForceFilter.All);
-        // Na rígida viga–viga, a do outro lado também governa.
-        var mine = ends.Where(e => e.Member == c.SupportedMember || c is GenericConnection { Template: nameof(ClassicTemplates.MomentBeamToBeam) } g && g.OtherMembers!.Contains(e.Member)).ToList();
+        // Com vigas dos dois lados (formato 31), a do outro lado também governa.
+        var mine = ends.Where(e => e.Member != c.SupportingMember).ToList();
         if (mine.Count == 0)
         {
             return [];
         }
 
-        var picks = new[]
+        // Cada viga com as piores combinações dela: a de um lado pode governar numa, e a do outro, em outra.
+        var picks = mine.GroupBy(e => e.Member).SelectMany(own => new[]
         {
-            mine.MaxBy(e => Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz))!,
-            mine.MaxBy(e => Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz))!,
-            mine.MaxBy(e => Math.Abs(e.Forces.N))!,
-        };
+            own.MaxBy(e => Math.Sqrt(e.Forces.My * e.Forces.My + e.Forces.Mz * e.Forces.Mz) + 1e-6 * Math.Abs(e.Forces.Vz))!,
+            own.MaxBy(e => Math.Sqrt(e.Forces.Vy * e.Forces.Vy + e.Forces.Vz * e.Forces.Vz))!,
+            own.MaxBy(e => Math.Abs(e.Forces.N))!,
+        });
         return [.. picks.Select(p => p.Combination).Distinct()
             .Select(name => (name, MinimumForce.Raise(model, forces, c, ConnectionFem.LoadsFrom(model, c, ends.Where(e => e.Combination == name)))))];
     }

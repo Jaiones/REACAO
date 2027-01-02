@@ -519,8 +519,8 @@ public static class ConnectionChecks
         var byShear = g.Template is not { } t || !ConnectionGenerator.RigidTemplates.Contains(t);
         try
         {
-            // Rígidas: as combinações de maior momento, maior cortante e maior normal (sem repetir); articuladas: a de maior cortante.
-            IReadOnlyList<(string? Combination, IReadOnlyList<MemberLoad> Loads)> sets = byShear
+            // Rígidas e vigas dos dois lados: as combinações de maior momento, maior cortante e maior normal (sem repetir); articuladas: a de maior cortante.
+            IReadOnlyList<(string? Combination, IReadOnlyList<MemberLoad> Loads)> sets = byShear && !ConnectionForces.Others(model, g).Any()
                 ? ConnectionSizing.GoverningLoads(model, forces, g, byShear) is { } one ? [(null, one)] : []
                 : [.. ConnectionSizing.GoverningLoadSets(model, forces, g).Select(x => ((string?)x.Combination, x.Loads))];
             if (sets.Count == 0)

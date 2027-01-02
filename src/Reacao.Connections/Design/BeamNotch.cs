@@ -35,7 +35,8 @@ public sealed record BeamNotch(double Top, double Bottom, double Length)
         return top + bottom > 0 ? new(top, bottom, ((bfg - twg) / 2 + Clearance - ConnectionTemplates.Gap) / along) : null;
     }
 
-    private static double Level(Member m, int node)
+    /// <summary>Altura do centro da seção em relação ao nó, pela excentricidade e pela disposição da seção (m).</summary>
+    internal static double Level(Member m, int node)
     {
         var atStart = m.Start.Id == node;
         var z = (atStart ? m.OffsetAtStart : m.OffsetAtEnd).Z;
