@@ -1,6 +1,7 @@
 [
   { "id": "pfeil-2009", "authors": "PFEIL, W.; PFEIL, M.", "title": "Estruturas de aço: dimensionamento prático", "edition": "8. ed.", "publisher": "LTC", "year": 2009 },
   { "id": "fisher-dg7", "authors": "FISHER, J. M.", "title": "Industrial Buildings: Roofs to Anchor Rods, Steel Design Guide 7", "edition": "2nd ed.", "publisher": "AISC", "year": 2004 },
+  { "id": "packer-sti-2015", "authors": "PACKER, J. A.", "title": "Through-Plate to Round HSS Connections", "edition": "HSS Article, com os ensaios de Voth e Packer, J. Struct. Eng., 2012", "publisher": "Steel Tube Institute", "year": 2015 },
   { "id": "darwin-dg2", "authors": "DARWIN, D.", "title": "Steel and Composite Beams with Web Openings, Steel Design Guide 2", "edition": "rev. 2015", "publisher": "AISC", "year": 1990 },
   { "id": "sci-p355", "authors": "LAWSON, R. M.; HICKS, S. J.", "title": "Design of Composite Beams with Large Web Openings, SCI P355", "edition": null, "publisher": "The Steel Construction Institute", "year": 2011 },
   { "id": "verissimo-2006", "authors": "VERÍSSIMO, G. S.; FAKURY, R. H.; RIBEIRO, J. C. L.", "title": "Design Aids for Unreinforced Web Openings in Steel and Composite Beams with W-Shapes", "edition": "AISC Engineering Journal, 3rd quarter", "publisher": "AISC", "year": 2006 },

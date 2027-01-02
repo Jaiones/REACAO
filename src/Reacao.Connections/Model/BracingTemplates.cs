@@ -481,9 +481,17 @@ public static partial class BracingTemplates
     /// Comprimento mínimo da cartela ao longo da face do apoio (m): a borda soldada cresce para os dois lados, centrada no
     /// trecho de agora. Serve para espalhar a força na parede de um tubo (<see cref="BracingDesign.ChordWall"/>).
     /// </param>
+    /// <param name="through">
+    /// Cartela passante: atravessa o tubo circular de apoio por dois rasgos e é soldada também na face de trás
+    /// (<see cref="Through"/>). Só no tubo que continua no nó, com a cartela no plano do eixo dele; senão, sai a cartela comum.
+    /// </param>
     public static GenericConnection Gusset(StructuralModel model, int id, int node, int support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces,
-        BoltGroup? legBolts = null, double minFace = 0) =>
-        Build(model, id, node, support, braces, nameof(Gusset), legBolts, minFace);
+        BoltGroup? legBolts = null, double minFace = 0, bool through = false) =>
+        Build(model, id, node, support, braces, nameof(Gusset), legBolts, minFace, through: through);
+
+    /// <summary>A cartela <paramref name="c"/> atravessa o tubo <paramref name="support"/>: a mesma chapa tem duas soldas nele, uma em cada face.</summary>
+    internal static bool Through(GenericConnection c, int support) =>
+        c.Operations.OfType<WeldOperation>().Where(w => w.Enabled && w.TargetIsMember && w.Target == support).GroupBy(w => w.Part).Any(g => g.Count() == 2);
 
     /// <summary>
     /// Cruzamento em X: as diagonais que chegam ao nó (todas contraventamento) parafusadas ou soldadas numa chapa central,
@@ -553,7 +561,7 @@ public static partial class BracingTemplates
     }
 
     private static GenericConnection Build(StructuralModel model, int id, int node, int? support, IReadOnlyList<(int Brace, BraceLayout Layout)> braces, string template,
-        BoltGroup? legBolts = null, double minFace = 0, CleatLayout? cleat = null, FlangeAngleLayout? angles = null)
+        BoltGroup? legBolts = null, double minFace = 0, CleatLayout? cleat = null, FlangeAngleLayout? angles = null, bool through = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(braces);
@@ -703,6 +711,22 @@ public static partial class BracingTemplates
         var weld = along.Count > 1 ? along.Max() - along.Min() : 0;
         weld = first.Plane.Under ? Math.Min(weld, 2 * first.Plane.Slot) : weld;
 
+        // Cartela passante: a borda da face desce, na mesma largura, até passar da face de trás pelo cordão mais 10 mm.
+        through = through && weld > 0 && baseUp is null && legBolts is null && cleat is null && Math.Abs(o0 + t / 2) < 0.001
+            && model.Members.First(m => m.Id == support) is var pierced && BracingDesign.Section(pierced) is { Shape: BraceShape.CircularTube } && Continues(pierced, node, model);
+        if (through)
+        {
+            var far = -first.Plane.Face - leg - 0.010;
+            (double U, double V) Behind(double at) => (far * first.Plane.Nu + at * fu, far * first.Plane.Nv + at * fv);
+            // Os dois cantos de trás entram entre os dois da face, na ordem em que o contorno percorre a borda.
+            var ring = outline.ToList();
+            bool OnFace((double U, double V) c) => Math.Abs(c.U * first.Plane.Nu + c.V * first.Plane.Nv - first.Plane.Face) < 0.002;
+            var start = Enumerable.Range(0, ring.Count).First(i => OnFace(ring[i]) && !OnFace(ring[(i + ring.Count - 1) % ring.Count]));
+            var ascending = ring[start].U * fu + ring[start].V * fv < along.Average();
+            ring.InsertRange(start + 1, ascending ? [Behind(along.Min()), Behind(along.Max())] : [Behind(along.Max()), Behind(along.Min())]);
+            outline = ring;
+        }
+
         var ops = new List<ConnectionOperation>();
         int Next() => ops.Count + 1;
         foreach (var x in items)
@@ -720,7 +744,7 @@ public static partial class BracingTemplates
             ops.Add(new CutOperation(Next(), brace, tabbed ? g.TubeEnd : g.Start) { Name = items.Count == 1 ? "Corte da diagonal" : $"Corte da diagonal {brace}" });
             if (ops.Count == 1)
             {
-                ops.Add(new PlateOperation(2, outline, t, BracingDesign.Steel, Place(p, brace, 0, 0, o0)) { Name = support is null ? "Chapa central" : cleat is null ? "Cartela" : "Aba da cantoneira na diagonal" });
+                ops.Add(new PlateOperation(2, outline, t, BracingDesign.Steel, Place(p, brace, 0, 0, o0)) { Name = support is null ? "Chapa central" : through ? "Cartela passante" : cleat is null ? "Cartela" : "Aba da cantoneira na diagonal" });
                 if (support is { } on && lap is { } at)
                 {
                     ops.Add(new BoltOperation(3, legBolts!, Place(p, brace, at.U, at.V, o0) with { Rotation = at.Rotation }, new[] { 2, -on }) { Name = "Parafusos da chapa na perna" });
@@ -826,6 +850,12 @@ public static partial class BracingTemplates
                     Place(p, brace, center, tabbed ? 0 : LegLine(model.Members.First(m => m.Id == brace), p.Kind, s), Off(0, 0)),
                     sandwich ? new[] { parts[0], 2, parts[1] } : new[] { 2, tabbed ? parts[0] : -brace }) { Name = "Parafusos" });
             }
+        }
+
+        if (through)
+        {
+            // Por último: a primeira solda no apoio continua a ser a da face da diagonal, que a leitura usa.
+            ops.Add(new WeldOperation(Next(), 2, support!.Value, true, new FilletWeld(leg, weld, BracingDesign.Fw)) { Name = "Solda da cartela na face de trás" });
         }
 
         var (supporting, rest) = support is { } a ? (a, items) : (items[0].Id, items.Skip(1).ToList());
@@ -2085,8 +2115,10 @@ public static partial class BracingTemplates
                 }
                 else
                 {
-                    var f = purlins.Select(p => PurlinDesign.Governing(forces, p, node.Id)).ToList();
-                    var moment = purlins.SelectMany(p => PurlinDesign.SpliceForces(forces, p, node.Id)).Select(x => Math.Abs(x.M)).DefaultIfEmpty(0).Max();
+                    // Folga para a rigidez das ligações no cálculo seguinte, como nas bases.
+                    var spare = new Reserve(forces);
+                    var f = purlins.Select(p => PurlinDesign.Governing(spare, p, node.Id)).ToList();
+                    var moment = purlins.SelectMany(p => PurlinDesign.SpliceForces(spare, p, node.Id)).Select(x => Math.Abs(x.M)).DefaultIfEmpty(0).Max();
                     // Terças contínuas no modelo (momento no apoio): transpasse, para manter a continuidade.
                     // shortcut: o transpasse sai sempre parafusado, mesmo com preferência por solda; soldar o transpasse se pedirem.
                     if (purlins.Count == 2 && moment > 1e-6)
@@ -2098,7 +2130,8 @@ public static partial class BracingTemplates
                     }
 
                     layout = PurlinDesign.Size(ps, purlins[0].Material, f.Max(x => x.N), f.Max(x => x.VWeb), f.Max(x => x.VLat), preference.Welded,
-                        width: PurlinTemplates.SeatWidth(model, node.Id, purlins[0], model.Members.First(m => m.Id == support)));
+                        width: PurlinTemplates.SeatWidth(model, node.Id, purlins[0], model.Members.First(m => m.Id == support)),
+                        tension: purlins.Max(p => PurlinDesign.Tension(spare, p, node.Id)));
                 }
 
                 created.Add(PurlinTemplates.Cleat(model, next, node.Id, support, purlins.Select(p => p.Id).ToList(), layout));
@@ -2479,6 +2512,16 @@ public static partial class BracingTemplates
                 }
             }
 
+            // Um rasgo só por nó, e sem cartela do outro lado do banzo, onde a ponta da passante ficaria.
+            bool CanPierce(List<(Member Brace, Member Support, BraceLayout Layout)> g) =>
+                !created.OfType<GenericConnection>().Any(c => c.Node == node.Id && Through(c, c.SupportingMember))
+                && !shared.Any(o => o != g && Vector3.Dot(Outward(o[0]), Outward(g[0])) < -0.9);
+            Vector3 Outward((Member Brace, Member Support, BraceLayout Layout) x)
+            {
+                var (d, axis) = (Direction(x.Brace, node.Id), Direction(x.Support, node.Id));
+                return (d - axis * Vector3.Dot(d, axis)).Normalized();
+            }
+
             foreach (var g in gussets ? shared : [])
             {
                 // Perna de cantoneira (torre): chapa aparafusada na aba da perna, pela resultante das barras.
@@ -2499,7 +2542,7 @@ public static partial class BracingTemplates
 
                 if (forces is not null && legBolts is null && BracingDesign.Section(g[0].Support) is { Tube: true })
                 {
-                    gusset = LongerOnTube(model, forces, gusset, next, node.Id, g[0].Support.Id);
+                    gusset = LongerOnTube(model, forces, gusset, next, node.Id, g[0].Support.Id, pierce: CanPierce(g));
                 }
 
                 if (forces is not null && legBolts is null)
@@ -2508,7 +2551,7 @@ public static partial class BracingTemplates
                 }
 
                 created.Add(gusset);
-                keys[next++] = $"cartela|{g[0].Support.Section.Name}|{legBolts}|{string.Join("|", g.Select(x => $"{x.Brace.Section.Name}|{x.Layout}"))}";
+                keys[next++] = $"cartela{(Through(gusset, g[0].Support.Id) ? " passante" : "")}|{g[0].Support.Section.Name}|{legBolts}|{string.Join("|", g.Select(x => $"{x.Brace.Section.Name}|{x.Layout}"))}";
             }
         }
 
@@ -2600,10 +2643,11 @@ public static partial class BracingTemplates
     /// <summary>
     /// Cartela soldada na face de um tubo (banzo ou pilar): se a parede dele não aguenta a cartela
     /// (<see cref="BracingDesign.ChordWall"/>), a cartela cresce ao longo do tubo, de 25 em 25 mm, até a parede passar ou
-    /// até 4 vezes a face (o limite de η da tabela 7.5) e metade da barra. Fica a primeira que passa; senão, a mais longa, e a verificação
+    /// até 4 vezes a face (o limite de η da tabela 7.5) e metade da barra; no tubo circular, depois disso, a cartela atravessa
+    /// o tubo. Fica a primeira que passa; senão, a mais longa, e a verificação
     /// propõe a saída (<see cref="TubeJoints.WallProposal"/>).
     /// </summary>
-    private static GenericConnection LongerOnTube(StructuralModel model, IDesignForces forces, GenericConnection gusset, int id, int node, int support)
+    private static GenericConnection LongerOnTube(StructuralModel model, IDesignForces forces, GenericConnection gusset, int id, int node, int support, bool pierce)
     {
         var reads = ReadAll(model, gusset);
         var braces = reads.Select(r => r.Brace).ToList();
@@ -2623,6 +2667,17 @@ public static partial class BracingTemplates
             if (BracingDesign.ChordWall(model, forces, longest, braces) is { Verdict.Ok: true })
             {
                 return longest;
+            }
+        }
+
+        // Tubo circular: a cartela passante, que mobiliza as duas paredes, da menor para a maior.
+        for (var h = start; pierce && cs.Shape == BraceShape.CircularTube && h <= Math.Max(start, Math.Min(2.5 * face, tube.Length / 2)) + 1e-9; h += 0.025)
+        {
+            // Parafusada, a cartela de chapa simples no rasgo sai do eixo do banzo; com uma chapa de cada lado, fica nele.
+            var pierced = Gusset(model, id, node, support, reads.Select(r => (r.Brace.Id, r.Layout with { Sandwich = !r.Layout.Welded })).ToList(), minFace: h, through: true);
+            if (BracingDesign.ChordWall(model, forces, pierced, braces) is { Verdict.Ok: true })
+            {
+                return pierced;
             }
         }
 
@@ -2670,9 +2725,14 @@ public static partial class BracingTemplates
 
         var reads = ReadAll(model, gusset);
         var t0 = reads.Max(r => r.Layout.Gusset);
+        // No tubo, a cartela já cresceu (ou atravessou) pela parede dele: engrossar não pode desfazer isso.
+        var support = g[0].Support;
+        var face = BracingDesign.Section(support) is { Tube: true } && gusset.Operations.OfType<WeldOperation>().FirstOrDefault(w => w.TargetIsMember && w.Target == support.Id) is { } edge
+            ? edge.Weld.Length : 0;
         foreach (var t in new[] { 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025 }.Where(t => t > t0 + 1e-9))
         {
-            var trial = Gusset(model, id, node, g[0].Support.Id, reads.Select(r => (r.Brace.Id, r.Layout with { Gusset = t })).ToList());
+            var trial = Gusset(model, id, node, g[0].Support.Id, reads.Select(r => (r.Brace.Id, r.Layout with { Gusset = t })).ToList(),
+                minFace: face, through: Through(gusset, support.Id));
             if (Ok(BracingDesign.Governing(model, forces, trial)?.Trail))
             {
                 return trial;

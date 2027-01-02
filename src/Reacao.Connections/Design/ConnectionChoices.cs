@@ -203,8 +203,12 @@ public static class ConnectionChoices
             var refused = unresolved.Select(u => (u.Node, u.Member)).ToHashSet();
             var others = ConnectionGenerator.GeneratePreferred(so, new ConnectionPreference(), forces).Connections
                 .Where(c => c is not ColumnBaseConnection && !refused.Contains((c.Node, c.SupportedMember))).ToList();
+            // O nó soldado de tubo depois das outras: ele só conta com a cartela do contraventamento que passou.
+            static bool Tube(SteelConnection c) => c is GenericConnection { Template: nameof(Model.BracingTemplates.TubeJoint) };
             var whole = so.WithConnections([.. so.Connections, .. others]);
-            foreach (var (c, check) in others.AsParallel().AsOrdered().WithCancellation(cancel).Select(c => (c, ConnectionChecks.Alone(whole, c, forces))).ToList())
+            var plain = others.Where(c => !Tube(c)).AsParallel().AsOrdered().WithCancellation(cancel).Select(c => (c, Check: ConnectionChecks.Alone(whole, c, forces))).ToList();
+            var passed = so.WithConnections([.. so.Connections, .. plain.Where(x => x.Check is { Problem: null, Trail.Verdict.Ok: true }).Select(x => x.c)]);
+            foreach (var (c, check) in plain.Concat(others.Where(Tube).AsParallel().AsOrdered().WithCancellation(cancel).Select(c => (c, Check: ConnectionChecks.Alone(passed, c, forces)))).ToList())
             {
                 if (check is { Problem: null, Trail.Verdict.Ok: true })
                     chosen.Add(c);
@@ -253,7 +257,10 @@ public static class ConnectionChoices
     {
         var worst = trail.All().Where(s => s.Verdict is { Ok: false } && !s.Steps.Any(x => x.Verdict is { Ok: false })).MaxBy(s => s.Verdict!.Utilization) ?? trail;
         var u = worst.Verdict?.Utilization ?? 0;
-        return new(c.Node, c.SupportedMember, $"não atende: {worst.Title}{(u < 50 ? $" ({u:0.00})" : "")}{(string.IsNullOrWhiteSpace(worst.Comment) ? "" : ". " + worst.Comment)}") { Kind = worst.Title };
+        // A saída que a verificação já achou (tubo de parede mais grossa, chapa de reforço): a primeira frase, sem o porquê.
+        var fix = trail.All().FirstOrDefault(s => s.Title == "Saída proposta")?.Comment is { } text && text.StartsWith("Recomendado: ", StringComparison.Ordinal)
+            ? $". {text.Split(". ")[0]}" : "";
+        return new(c.Node, c.SupportedMember, $"não atende: {worst.Title}{(u < 50 ? $" ({u:0.00})" : "")}{(string.IsNullOrWhiteSpace(worst.Comment) ? "" : ". " + worst.Comment.TrimEnd('.'))}{fix}") { Kind = worst.Title };
     }
 
     /// <summary>A ligação cruza peças das outras do mesmo nó (<see cref="ConnectionInterference"/>).</summary>

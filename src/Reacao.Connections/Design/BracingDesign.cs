@@ -1842,6 +1842,10 @@ public static class BracingDesign
     /// cartela, cada uma com N_Rd de h₁/2. Em cada combinação, N_⊥ é a soma com sinal das componentes das diagonais
     /// perpendiculares ao banzo (no nó K elas se descontam) e o momento na face é a soma das componentes ao longo do banzo
     /// vezes meia altura dele (as diagonais se encontram no eixo). Nulo se o apoio não for tubo.
+    /// Cartela passante no tubo circular (<see cref="BracingTemplates.Through"/>): as duas paredes trabalham, uma tracionada e a outra
+    /// comprimida; ensaios de Voth e Packer (2012), na formulação de Packer (Steel Tube Institute, 2015): φ·R_n =
+    /// 0,85·f_y0·t₀²·[7,2·(1 + 0,7·η) + 10,2·(1 + 0,6·η)]·Q_f, para 20 ≤ d₀/t₀ ≤ 46 e 0,2 ≤ η ≤ 2,5. η sem os cordões e o momento
+    /// como binário em h₁/2, a favor da segurança; Q_f tem a mesma expressão de k_p.
     /// </summary>
     /// <param name="tubeAs">O tubo de apoio conferido com esta seção (mesmo aço e esforços): a saída "tubo de parede mais grossa".</param>
     /// <param name="plate">
@@ -1871,8 +1875,16 @@ public static class BracingDesign
         var (tf, bf, fyf) = reinforced
             ? (plate, Math.Max(cs.Width, BracingTemplates.Breadth(cs)) - 2 * t0, ConnectionMaterials.Steel(Steel).Fy)
             : (t0, Math.Max(cs.Width, BracingTemplates.Breadth(cs)), fy0);
+        // Fora do domínio dos ensaios, a passante vale como a cartela numa face só.
+        var through = circular && BracingTemplates.Through(c, chord.Id) && cs.Width / t0 is >= 20 and <= 46 && h1 / cs.Width >= 0.2;
         double Resistance(double length)
         {
+            if (through)
+            {
+                var eta = Math.Min(length / cs.Width, 2.5);
+                return 0.85 * fy0 * t0 * t0 * (7.2 * (1 + 0.7 * eta) + 10.2 * (1 + 0.6 * eta)) * TubeJointDesign.Kp(n);
+            }
+
             if (circular)
             {
                 return 5 * TubeJointDesign.Kp(n) * fy0 * t0 * t0 * (1 + 0.25 * Math.Min(length / cs.Width, 4)) / Nbr8800.GammaA1;
@@ -1882,7 +1894,7 @@ public static class BracingDesign
         }
 
         var nRd = Resistance(h1);
-        var mRd = circular ? h1 * nRd : h1 / 2 * Resistance(h1 / 2);
+        var mRd = circular && !through ? h1 * nRd : h1 / 2 * Resistance(h1 / 2);
         // Com reforço, as paredes laterais do tubo cedem antes da face (conferido no OpenSees: acima de 12,5 mm a 7.12 cresce
         // com t_p² e passa do colapso). Linha das paredes laterais de β = 1 da tabela 7.11 (N) e da 7.14 (M_ip), com o
         // comprimento da chapa no lugar de h₁ e f_b = χ·f_y0 (curva c) também na tração, a favor da segurança.
@@ -1926,19 +1938,20 @@ public static class BracingDesign
         return new CalcStep
         {
             Id = Prefix + ".parede-banzo",
-            Title = $"Parede do tubo sob a cartela (barra {chord.Id})" + (reinforced ? $", com chapa de reforço de {plate * 1000:0.#} mm" : ""),
-            Formula = (circular ? "N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1; M_ip,Rd = h₁·N_Rd" : "N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1")
+            Title = $"Parede do tubo sob a cartela{(through ? " passante" : "")} (barra {chord.Id})" + (reinforced ? $", com chapa de reforço de {plate * 1000:0.#} mm" : ""),
+            Formula = (through ? "N_Rd = 0,85·f_y0·t₀²·[7,2·(1 + 0,7·η) + 10,2·(1 + 0,6·η)]·Q_f; M_Rd = h₁/2·N_Rd(h₁/2)" : circular ? "N_Rd = 5·k_p·f_y0·t₀²·(1 + 0,25·η)/γ_a1; M_ip,Rd = h₁·N_Rd" : "N_Rd = k_m·f_y0·t₀²/(1 − t₁/b₀)·(2·h₁/b₀ + 4·√(1 − t₁/b₀))/γ_a1")
                 + "; N_⊥/N_Rd + M/M_Rd ≤ 1",
             Symbols = new[]
             {
                 new TrailSymbol("h₁", h1, "m", "cartela ao longo do banzo"), new TrailSymbol(circular ? "d₀/t₀" : reinforced ? "b_p/t_p" : "b₀/t₀", slender, "", $"até {limit:0}"),
                 new TrailSymbol("N_⊥", nSd, "kN", combination), new TrailSymbol("N_Rd", nRd, "kN", ""),
-                new TrailSymbol("M", mSd, "kN·m", "componentes ao longo do banzo × meia altura"), new TrailSymbol("M_Rd", mRd, "kN·m", circular ? "h₁·N_Rd" : "binário em h₁/2"),
+                new TrailSymbol("M", mSd, "kN·m", "componentes ao longo do banzo × meia altura"), new TrailSymbol("M_Rd", mRd, "kN·m", circular && !through ? "h₁·N_Rd" : "binário em h₁/2"),
             }.Concat(reinforced
                 ? new[] { new TrailSymbol("N_paredes", sideN, "kN", "paredes laterais: f_b·t₀·(2·ℓ_p + 10·t₀)/γ_a1"), new TrailSymbol("M_paredes", sideM, "kN·m", "paredes laterais: 0,5·f_b·t₀·(ℓ_p + 5·t₀)²/γ_a1") }
                 : []).ToArray(),
             Value = u,
-            Norm = new NormReference("EN 1993-1-8", "2005", circular ? "7.4.2" : "7.5.2", circular ? "Tabela 7.5" : reinforced ? "Tabelas 7.11, 7.12 e 7.14" : "Tabela 7.12"),
+            Books = through ? [new BookReference("packer-sti-2015", "chapa longitudinal passante em tubo circular, carga a 90°")] : [],
+            Norm = through ? null : new NormReference("EN 1993-1-8", "2005", circular ? "7.4.2" : "7.5.2", circular ? "Tabela 7.5" : reinforced ? "Tabelas 7.11, 7.12 e 7.14" : "Tabela 7.12"),
             Comment = slender > limit ? "Banzo esbelto demais para receber chapa: fora do domínio da tabela." : null,
             Verdict = new TrailVerdict(u <= 1, u),
         };
@@ -2531,7 +2544,8 @@ public static class BracingDesign
                 {
                     var f = PurlinDesign.Governing(forces, p.Purlin, c.Node);
                     var trail = PurlinDesign.Check(p.Section, p.Layout, p.Purlin.Material, f.N, f.VWeb, f.VLat, c.Id,
-                        PurlinTemplates.SeatWidth(model, c.Node, p.Purlin, model.Members.First(m => m.Id == c.SupportingMember)));
+                        PurlinTemplates.SeatWidth(model, c.Node, p.Purlin, model.Members.First(m => m.Id == c.SupportingMember)),
+                        PurlinDesign.Tension(forces, p.Purlin, c.Node));
                     return (f.Combination, Trail: trail);
                 }).ToList();
                 var top = each.MaxBy(x => x.Trail.Verdict?.Utilization ?? 0);

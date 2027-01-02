@@ -416,6 +416,53 @@ public class TubeTrussTests
         Assert.Equal(thick.Symbols!.Single(x => x.Name == "N_paredes").Value, thick.Symbols!.Single(x => x.Name == "N_Rd").Value, 9);
     }
 
+    /// <summary>
+    /// Banzo de tubo fino com o travamento em outro plano: nem a cartela de 4·d₀ passa numa parede só, e o gerador atravessa o
+    /// tubo. À mão: d₀ = 114,3, t₀ = 3,35 (d₀/t₀ = 34,1), f_y = 250 MPa; φ·R_n = 0,85·f_y·t₀²·[7,2·(1 + 0,7·η) + 10,2·(1 +
+    /// 0,6·η)] (Packer, Steel Tube Institute, 2015): 2,385·(12,24 + 16,32) = 68,1 kN com η = 1.
+    /// </summary>
+    [Fact]
+    public void Cartela_passante_no_tubo_circular()
+    {
+        const double f = 45;
+        var model = new StructuralModel();
+        var (steel, chord) = (SteelGrades.MR250.ToCoreMaterial(), P("Tubo Ø 114,30 x 3,35"));
+        var n = new[] { model.AddNode(1, -3, 0, 5), model.AddNode(2, 0, 0, 5), model.AddNode(3, 3, 0, 5), model.AddNode(4, 0, 6, 2.667), model.AddNode(5, 0, 0, 2.667) };
+        model.AddMember(new Member(1, n[0], n[1], chord, steel));
+        model.AddMember(new Member(2, n[1], n[2], chord, steel));
+        model.AddMember(new Member(3, n[1], n[3], P("Tubo Ø 114,30 x 3,00"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddMember(new Member(4, n[1], n[4], P("Tubo Ø 101,60 x 2,25"), steel) { Design = new MemberDesign { Role = MemberRole.Brace } });
+        model.AddSupport(Support.Pinned(n[0]));
+        var forces = new Axial(m => m == 3 ? f : m == 4 ? -5 : 0);
+        model.Connections = BracingTemplates.Generate(model, new ConnectionPreference(Welded: true), forces, nodes: new HashSet<int> { 2 }).Connections;
+        var c = Assert.Single(model.Connections.OfType<GenericConnection>(), x => x.Template == nameof(BracingTemplates.Gusset));
+        var plate = c.Operations.OfType<PlateOperation>().Single(o => o.Name == "Cartela passante");
+        var welds = c.Operations.OfType<WeldOperation>().Where(w => w.Part == plate.Id && w.Target == c.SupportingMember).ToList();
+        Assert.Equal(2, welds.Count);
+        Assert.Equal(welds[0].Weld, welds[1].Weld);
+
+        var wall = BracingDesign.Governing(model, forces, c)!.Value.Trail!.All().Single(x => x.Title.StartsWith("Parede do tubo sob a cartela passante", StringComparison.Ordinal));
+        var eta = Math.Min(welds[0].Weld.Length / 0.1143, 2.5);
+        double Rd(double e) => 0.85 * 250e3 * 0.00335 * 0.00335 * (7.2 * (1 + 0.7 * e) + 10.2 * (1 + 0.6 * e));
+        Assert.Equal(68.1, Rd(1), 1);
+        var rd = Rd(eta);
+        Assert.Equal(rd, wall.Symbols!.Single(x => x.Name == "N_Rd").Value, 6);
+        Assert.Equal(f / rd, wall.Verdict!.Utilization, 6);
+        Assert.True(wall.Verdict.Ok);
+        Assert.DoesNotContain(BracingDesign.Governing(model, forces, c)!.Value.Trail!.All(), x => x.Verdict is { Ok: false });
+
+        // A proposta do projeto conta com a cartela: o montante soldado não fica pendente por "nó em vários planos".
+        var proposal = ConnectionChoices.Propose(model.WithConnections([]), forces, cancel: TestContext.Current.CancellationToken);
+        Assert.Contains(proposal.Connections.OfType<GenericConnection>(), x => x.Template == nameof(BracingTemplates.TubeJoint));
+        Assert.Contains(proposal.Connections.OfType<GenericConnection>(), x => x.Template == nameof(BracingTemplates.Gusset));
+        Assert.DoesNotContain(proposal.Unresolved, u => u.Node == 2);
+
+        // A chapa sai do outro lado do banzo, com sobra para o cordão.
+        var behind = ConnectionGeometry.Plates(model, c).Single(x => x.Part == plate.Id).Faces.SelectMany(x => x);
+        var away = BracingTemplates.Away(model.Members.First(m => m.Id == 3), 2);
+        Assert.True(behind.Min(q => Vector3.Dot(q - new Vector3(0, 0, 5), away)) < -0.05715 - welds[0].Weld.Leg);
+    }
+
     /// <summary>Nó K isolado: banzo 1–2 contínuo no nó 2, diagonais 3 (tracionada, +f) e 4 (comprimida, −f) a 53,13°, banzo comprimido a 2·f.</summary>
     internal static (StructuralModel Model, Axial Forces) KNode(string chordName, string webName, double f)
     {
