@@ -84,7 +84,7 @@ public sealed class ColumnStackView : Control
             if (bar.Points.Max(p => p.Z) < low || bar.Points.Min(p => p.Z) > high)
                 continue;
             for (var i = 1; i < bar.Points.Count; i++)
-                context.DrawLine(bar.Mark is "N4" or "N5" ? starter : main, P(bar.Points[i - 1]), P(bar.Points[i]));
+                context.DrawLine(bar.Mark == "N1" ? main : starter, P(bar.Points[i - 1]), P(bar.Points[i]));
         }
 
         if (index >= 0 && stack.Lifts[index] is { Detail: not null } shown)
