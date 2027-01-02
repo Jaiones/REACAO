@@ -77,7 +77,7 @@ public static partial class FoundationDesigner
         if (own.Socket is not null)
             result = WithSocket(own, result, atCollar(own.Columns[0].Node));
         else if (f.Columns.Count > 0)
-            result = WithPedestal(f, result, pedestal, [.. centered(f.Columns[0].Node).Select(l => l with { Ma = l.Ma + oa * l.N, Mb = l.Mb + ob * l.N })]);
+            result = WithPedestal(f, result, pedestal, centered(f.Columns[0].Node));
         return WithBars(f, f.Columns.Count > 0 ? WithSliding(result, OnBase(f, loadsAt)) : result, criteria ?? ConcreteCriteria.Default);
     }
 

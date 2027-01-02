@@ -140,8 +140,8 @@ public static partial class FoundationDesigner
         static FoundationBars Spread(FoundationBars bar, Foundation g) => bar.Spacing is null || bar.Count < 2 ? bar
             : bar with { Spacing = Math.Floor(((bar.Position.Trim() == "a" ? g.B : g.A) - 2 * g.Cover) / (bar.Count - 1) * 100) / 100 };
 
-        // A malha gravada não se resolve crescendo a sapata: ela é refeita no fim.
-        static bool Short(MemberCheckResult c) => c.Checks.Any(k => k.Id != "ARMADURA_ADOTADA" && k.Utilization > 1);
+        // A malha gravada não se resolve crescendo a sapata (ela é refeita no fim), nem a seção do pilarete, que fica reprovada.
+        static bool Short(MemberCheckResult c) => c.Checks.Any(k => k.Id is not ("ARMADURA_ADOTADA" or "PILARETE" or "FLEXAO_PILARETE" or "CORTANTE_PILARETE") && k.Utilization > 1);
 
         double Scratch(double v) => Side(office.FootingSideStep > 0 ? v : Up(v), office);
 

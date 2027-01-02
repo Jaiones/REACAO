@@ -1493,14 +1493,15 @@ public sealed partial class ConcreteMemberDesigner
     /// Sapata associada: "superior" são as barras de cima ao longo dos pilares, com ganchos para baixo, e "estribo", os estribos fechados
     /// na largura toda (a quantidade é a de ramos), que abraçam as malhas.
     /// Com pilarete (<see cref="Foundation.Pedestal"/>), a fundação fica hp abaixo do nó e entram as barras verticais
-    /// ("F{id}.P") e os estribos ("F{id}.PE") do pilarete, pela armadura de <see cref="Foundations.FoundationDesigner.PedestalBars"/>.
+    /// ("F{id}.P") e os estribos ("F{id}.PE") do pilarete, com a armadura da verificação PILARETE quando há esforços, e a mínima sem eles.
     /// shortcut: quantidades de prática (lateral φ8 c/20; superior φ10 com 1/5 do tirante), não gravadas no registro;
     /// entram quando a tela de Fundações as gravar.
     /// Malha de distribuição do bloco (22.7.4.1.2): 20 % dos tirantes em cada direção, "F{id}.Ma" e "F{id}.Mb", por igual entre as
     /// faixas, nas camadas dos tirantes. Onde a faixa já toma a largura toda, os 20 % entram nela. No bloco em linha, a direção
     /// transversal é a dos estribos verticais, com o passo que dá os 20 %.
     /// </summary>
-    public static MemberRebars? FoundationRebars(StructuralModel model, int foundationId, IDesignForces? forces = null)
+    /// <param name="starters">Falso deixa de fora as esperas do pilar, que o quantitativo conta com ele.</param>
+    public static MemberRebars? FoundationRebars(StructuralModel model, int foundationId, IDesignForces? forces = null, bool starters = true)
     {
         if (model.Foundations.FirstOrDefault(f => f.Id == foundationId) is not { Columns: [var first, ..] } f)
             return null;
@@ -1794,12 +1795,10 @@ public sealed partial class ConcreteMemberDesigner
         {
             // Pilarete: barras verticais do topo da malha até o topo menos o cobrimento, pé com gancho de 90° para fora
             // (como as esperas), e estribos do topo da fundação até o topo do pilarete.
-            // shortcut: o desenho leva a armadura mínima (sem os esforços); a verificação PILARETE confere a tração dos
-            // chumbadores e diz se pede mais. Ler os esforços aqui quando o arranjo pela tração passar a ser comum.
-            var col = first;
-            var p = Foundations.FoundationDesigner.PedestalBars(col.Ap, col.Bp, c, []).Bars;
+            // Sem os esforços, a armadura mínima.
+            var p = Foundations.FoundationDesigner.PedestalBars(f, hp, forces?.FoundationLoads(model, f) ?? []);
             var mesh = c + phiA + phiB;
-            var (ea, eb) = (col.Ap / 2 - c - p.StirrupDiameter - p.Diameter / 2, col.Bp / 2 - c - p.StirrupDiameter - p.Diameter / 2);
+            var (ea, eb) = (first.Ap / 2 - c - p.StirrupDiameter - p.Diameter / 2, first.Bp / 2 - c - p.StirrupDiameter - p.Diameter / 2);
             var leg = BeamDetailing.MandrelDiameter(p.Diameter) / 2 + p.Diameter / 2 + 8 * p.Diameter;
             var foot = center.Z + mesh + p.Diameter / 2;
             var head = node.Z - c;
@@ -1819,7 +1818,7 @@ public sealed partial class ConcreteMemberDesigner
             }
 
             var es = c + p.StirrupDiameter / 2;
-            var (sa2, sb2) = (col.Ap / 2 - es, col.Bp / 2 - es);
+            var (sa2, sb2) = (first.Ap / 2 - es, first.Bp / 2 - es);
             var from = node.Z - hp + 0.05;
             var count = Math.Max(2, (int)Math.Floor((head - from) / p.StirrupSpacing + 1e-9) + 1);
             var pitch = Math.Min(p.StirrupSpacing, (head - from) / (count - 1));
@@ -1829,7 +1828,7 @@ public sealed partial class ConcreteMemberDesigner
                 135, Math.Max(5 * p.StirrupDiameter, 0.05), BeamDetailing.StirrupMandrel(p.StirrupDiameter), count, pitch, up));
         }
 
-        if (forces is not null && f.Socket is null)
+        if (forces is not null && starters && f.Socket is null)
         {
             var mesh = c + wrap + sideRise + (sideTies is not null ? 2 * Math.Max(meshA, Math.Max(phiA, phiB)) : phiA + phiB) + liftA + liftB;
             foreach (var column in f.Columns)
