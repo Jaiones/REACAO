@@ -17,12 +17,13 @@ public sealed partial class ConcreteMemberDesigner
     {
         static bool Anchors(string id) => id.StartsWith("ANCORAGEM_", StringComparison.Ordinal);
         var failing = r.Checks.Where(c => c.Utilization > 1 && Anchors(c.Id)).Select(c => c.Id).ToHashSet();
-        if (failing.Count == 0 || m.Section.Bounds is null || CoreOf(m) is not null)
+        if (failing.Count == 0 || m.Section.Bounds is null)
             return null;
         var combinations = forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name).ToList();
         bool Passes(StructuralModel trial, IDesignForces with) =>
             CheckMember(trial, trial.GetMember(m.Id), with, combinations).Checks.All(c => c.Utilization <= 1 || c.Id.StartsWith("DESLOCAMENTO_", StringComparison.Ordinal))
-            && ColumnFrame(trial, m.Id, with)?.Detail is { } d && d.Checks.All(c => c.Ok);
+            // No pilar em L, T ou U a ancoragem já está entre as verificações da peça.
+            && (CoreOf(m) is not null || ColumnFrame(trial, m.Id, with)?.Detail is { } d && d.Checks.All(c => c.Ok));
         static string Cm(double v) => (100 * v).ToString("0.#", CultureInfo.GetCultureInfo("pt-BR"));
         // De 5 em 5 cm acima da altura de hoje, até o dobro dela (1,50 m no mínimo), a primeira em que passa.
         static double? Least(double today, double top, Func<double, bool> passes)
@@ -49,7 +50,7 @@ public sealed partial class ConcreteMemberDesigner
         CriteriaIssue Note(string text) => new(CriteriaIssueKind.Note, "PILAR_ANCORAGEM", $"As barras deste pilar não ancoram {ends}. {text}");
 
         var others = r.Checks.Any(c => c.Utilization > 1 && !Anchors(c.Id) && BySection(c.Id));
-        if (model.Reinforcements.Any(x => x.Member == m.Id && x.Longitudinal is not null))
+        if (CoreOf(m) is null && model.Reinforcements.Any(x => x.Member == m.Id && x.Longitudinal is not null))
         {
             var automatic = model.WithMember(m);
             if (Passes(automatic, forces) && ColumnFrame(automatic, m.Id, forces)?.Detail.Bars is { } bars)
@@ -109,6 +110,6 @@ public sealed partial class ConcreteMemberDesigner
             return null;
         var hook = failing.Contains("ANCORAGEM_TOPO_PILAR") && failing.Count == 1 ? "já contando o gancho" : "e o gancho do pé não conta, porque a barra comprimida ancora reta (9.4.2.1)";
         return Note((others ? "" : $"Nenhuma bitola ou quantidade de barras resolve nesta seção, {hook}. ")
-            + $"Resolve: {string.Join("; ou ", ways)}. Mude {(ways.Count > 1 ? "uma delas" : "a peça")} e calcule de novo.");
+            + $"Resolve: {string.Join("; ou ", ways)}. Mude {(ways.Count > 1 ? "uma delas" : "a peça")} e calcule de novo para confirmar.");
     }
 }

@@ -239,6 +239,23 @@ public class ColumnRebarsTests
         public IDesignForces? WithLeverHeight(int foundation, double height) => foundation == 1 ? new LeverForces(moment * Math.Pow(0.35 / height, 3)) : null;
     }
 
+    [Theory]
+    [InlineData(0.20, "não ancoram")]
+    [InlineData(2.00, "")]
+    public void Least_section_says_whether_the_bars_anchor_with_it(double height, string expected)
+    {
+        // 20 × 20 que não passa na flexão: o texto fala da ancoragem com a seção proposta, mesmo que a de hoje não a tenha reprovado.
+        var model = Model(new RectangleSection(0.20, 0.20).ToCoreSection());
+        model.Foundations = [new Foundation(1, FoundationKind.Footing, [new FoundationColumn(1, 0.2, 0.2)], 1.0, 1.0, height, 0.05, 25_000) { SoilPressure = 300 }];
+        var forces = new LeverForces(120);
+        var r = ConcreteMemberDesigner.WithDetailing(new ConcreteMemberDesigner().Check(model, forces), model, forces, []).Single();
+        var text = r.Notes.Single(n => n.Id == "PILAR_SECAO_MINIMA").Message;
+        if (expected.Length > 0)
+            Assert.Contains(expected, text);
+        else
+            Assert.DoesNotContain("não ancoram", text);
+    }
+
     [Fact]
     public void Column_that_does_not_anchor_gets_the_least_footing_or_lever_height_that_solves_it()
     {

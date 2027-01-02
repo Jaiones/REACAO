@@ -39,6 +39,8 @@ public sealed partial class ConcreteMemberDesigner
     {
         public double Width => Parts.Max(p => p.Y1) - Parts.Min(p => p.Y0);
         public double Height => Parts.Max(p => p.Z1) - Parts.Min(p => p.Z0);
+        /// <summary>Lado do quadrado com a folga que a perna de uma barra tem no plano da lâmina mais curta: ela dobra para a ponta mais longe.</summary>
+        public double LegRoom => Walls.Min(w => w.Length) / 2;
         public double Thinnest => Walls.Min(w => w.Thickness);
         public bool Skew => Math.Abs(Iyz) > 1e-6 * Math.Max(Iy, Iz);
 
@@ -237,25 +239,26 @@ public sealed partial class ConcreteMemberDesigner
         if (cages.Count == 0)
             return Refuse(m, "PILAR_SEM_BARRAS", "Nenhum conjunto de barras do critério cabe nas lâminas do pilar entre a armadura mínima e 4 % de Ac: aumente a espessura ou reveja as bitolas e o cobrimento.");
 
-        RectangularColumnSection Section(CoreCage c, ConcreteDesignParameters? other = null) => RectangularColumnSection.Composite(core.Parts,
-            [.. c.Bars.Select(b => new ReinforcingBar(b.Y, b.Z, Math.Max(c.Area - shear.Asl, 1e-9) / c.Bars.Count))], other ?? concrete);
+        // share: parte do aço das barras que se conta (1 na verificação; menos na As pedida, para a ancoragem).
+        RectangularColumnSection Section(CoreCage c, ConcreteDesignParameters? other = null, double share = 1) => RectangularColumnSection.Composite(core.Parts,
+            [.. c.Bars.Select(b => new ReinforcingBar(b.Y, b.Z, Math.Max(share * c.Area - shear.Asl, 1e-9) / c.Bars.Count))], other ?? concrete);
         var thin = slender.Where(x => x.Lambda >= 35).Select(x => (x.Wall, x.Le, x.Lambda, Strip: WorstStrip(core, x.Wall, demands))).Where(x => x.Strip.Nd > 0).ToList();
-        (double U, double Md) Strip((CoreWall Wall, double Le, double Lambda, (double Nd, double Width, CoreDemand At) Strip) x, CoreCage c)
+        (double U, double Md) Strip((CoreWall Wall, double Le, double Lambda, (double Nd, double Width, CoreDemand At) Strip) x, CoreCage c, double share = 1)
         {
             var (t, a) = (x.Wall.Thickness, x.Strip.Width);
             var md = ColumnSecondOrder.Design(a, t, x.Le, x.Strip.Nd, 0, 0, concrete).MdTotal;
             var inset = CoreInset(cover, c.Diameter, c.Stirrups);
             var perFace = core.Lines(x.Wall, inset, c.Spacing).Count * c.One / x.Wall.Length * a;
-            var section = new RectangularColumnSection(a, t, [.. from i in new[] { -1, 1 } from j in new[] { -1, 1 } select new ReinforcingBar(i * a / 4, j * (t / 2 - inset), perFace / 2)], concrete);
+            var section = new RectangularColumnSection(a, t, [.. from i in new[] { -1, 1 } from j in new[] { -1, 1 } select new ReinforcingBar(i * a / 4, j * (t / 2 - inset), share * perFace / 2)], concrete);
             return (section.Utilization(x.Strip.Nd, md, 0), md);
         }
 
         var first = 0;
-        bool Resists(CoreCage c)
+        bool Resists(CoreCage c, double share = 1)
         {
-            if (thin.Any(x => Strip(x, c).U > 1))
+            if (thin.Any(x => Strip(x, c, share).U > 1))
                 return false;
-            var section = Section(c);
+            var section = Section(c, share: share);
             for (var i = 0; i < demands.Count; i++)
             {
                 // A que reprovou o conjunto anterior costuma reprovar o seguinte.
@@ -269,7 +272,28 @@ public sealed partial class ConcreteMemberDesigner
             return true;
         }
 
-        var cage = cages.FirstOrDefault(Resists) ?? cages[^1];
+        // Ancoragem nas pontas (fundação, viga em que nasce e vigas do topo): a As pedida é a menor parte das barras que ainda resiste.
+        var lastStorey = Above(model, m) is null;
+        List<DetailingCheck> Anchorages(CoreCage c, double required) => [.. ColumnAnchorage(model, m, false, core.LegRoom, core.LegRoom, cover, c.Stirrups.Diameter,
+            new AdoptedBars(c.Bars.Count, c.Diameter), required, lastStorey, c.Bars)];
+        var cage = cages.FirstOrDefault(c => Resists(c));
+        var resists = cage is not null;
+        cage ??= cages[^1];
+        var steel = cage.Area;
+        if (resists && Anchorages(cage, steel).Count > 0)
+        {
+            var (low, high) = (least / cage.Area, 1.0);
+            for (var i = 0; i < 6 && high - low > 0.01; i++)
+                if ((low + high) / 2 is var middle && Resists(cage, middle))
+                    high = middle;
+                else
+                    low = middle;
+            steel = Math.Max(least, high * cage.Area);
+            // Não ancora: a mais leve que ancora, com barras mais finas ou menos tensionadas.
+            if (Anchorages(cage, steel).Any(a => !a.Ok))
+                cage = cages.FirstOrDefault(c => c.Area >= steel - 1e-12 && Anchorages(c, steel).All(a => a.Ok) && Resists(c)) ?? cage;
+        }
+
         var final = Section(cage);
         var (worst, most) = (demands[0], double.NegativeInfinity);
         foreach (var d in demands)
@@ -315,6 +339,16 @@ public sealed partial class ConcreteMemberDesigner
             checks.Add(ProjectSteelRatio(cage.Area, ac, ratio, worst.Combination, worst.X, worst.F));
         if (ColumnOnBeam(model, m, concrete, cover) is { } onBeam)
             notes.Add(onBeam);
+        checks.AddRange(Anchorages(cage, steel).Where(a => a.Id != "DOBRA_NO_PORTICO").Select(a =>
+        {
+            var u = a.Provided > 0 ? a.Required / a.Provided : double.PositiveInfinity;
+            return new MemberCheck(a.Id, a.Title, Norm with { Item = a.Item }, worst.Combination, worst.X, u,
+                Step(a.Id, a.Title, "ℓb,nec ≤ ℓb,disp", u, Sym("limite", a.Required, a.Unit, "pedido pela norma"), Sym("adotado", a.Provided, a.Unit, "do detalhamento"))) { Forces = worst.F };
+        }));
+        // shortcut: barras de um lance não chegam às do outro quando a seção muda (também de L, T ou U para retangular); fazer como ColumnRebars se aparecer em projeto.
+        if (Neighbours(model, m).FirstOrDefault(o => o.Section.Name != m.Section.Name) is { } other)
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Error, "EMENDA_PILAR_COMPOSTO",
+                $"Emenda das barras não verificada entre este pilar ({m.Section.Name}) e o lance {other.Id} ({other.Section.Name}): em L, T ou U ela só é calculada entre lances de mesma seção.", Norm with { Item = "9.5.2" }));
         var (end, weak) = EndConcreteCheck(model, m, core.Width, core.Height, true, gammaN, concrete, c => Section(cage, c), forces, combinations);
         if (end is not null)
             checks.Add(end);
@@ -331,6 +365,10 @@ public sealed partial class ConcreteMemberDesigner
             notes.Add(FirePending(required, "pilar em L, T ou U"));
         return new MemberCheckResult(m.Id, null, checks, notes);
     }
+
+    // Lances de concreto logo acima e logo abaixo.
+    private static IEnumerable<Member> Neighbours(StructuralModel model, Member m) => model.Members
+        .Where(o => o.Id != m.Id && IsRole(model, o, MemberRole.Column) && (Above(model, o)?.Id == m.Id || Above(model, m)?.Id == o.Id));
 
     // Faixa mais comprimida da lâmina (15.9.3): largura até 3t ≤ 1 m, com a tensão elástica da seção inteira no meio dela.
     private static (double Nd, double Width, CoreDemand At) WorstStrip(CoreShape core, CoreWall w, List<CoreDemand> demands)
@@ -443,12 +481,16 @@ public sealed partial class ConcreteMemberDesigner
         var up = Above(model, m);
         var lap = up is not null && up.Section.Name == m.Section.Name && CoreOf(up) is { } same ? CoreLap(model, up, same, forces, phi) : 0;
         var list = new List<RebarPlacement>();
+        // Último lance sob vigas: a mesma conta de ANCORAGEM_TOPO_PILAR, com as barras cheias.
+        var head = up is null && Fck(m.Material) is { } fckTop
+            ? TopAnchor(model, m, core.LegRoom, core.LegRoom, cover, t, new AdoptedBars(cage.Bars.Count, phi), cage.Area, new ConcreteDesignParameters(fckTop), cage.Bars)?.Top : null;
         foreach (var b in cage.Bars)
         {
             var (from, to) = (At(bottom, (b.Y, b.Z)), At(top, (b.Y, b.Z)));
             // A emenda encosta na barra de cima dentro da cortina, com o desvio a 1:6.
             var shift = (ey * b.SideY + ez * b.SideZ) * phi;
-            list.Add(new("N1", RebarKind.Longitudinal, phi, lap > 0 ? [from, to - ex * (6 * phi), to + shift, to + shift + ex * lap] : [from, to], 0, 0, BeamDetailing.MandrelDiameter(phi)));
+            list.Add(new("N1", RebarKind.Longitudinal, phi, lap > 0 ? [from, to - ex * (6 * phi), to + shift, to + shift + ex * lap]
+                : head is { } ta ? LastStoreyBar(ta, from, to, ey * b.SideY + ez * b.SideZ, ex, cover, phi) : [from, to], 0, 0, head?.Bend ?? BeamDetailing.MandrelDiameter(phi)));
         }
 
         var e = cover + t / 2;
