@@ -190,13 +190,15 @@ public sealed partial class ConcreteMemberDesigner
                 list.AddRange(top.Bars.Where(b => IsNegative(b) && (system.TwoWay || Run(b) is var (a, c) && Math.Abs(Vector3.Dot((c - a).Normalized(), ex)) > 0.707)));
         }
 
-        if (ChooseLayer(criteria, SecondaryMinimum, hf, main: false) is { } mesh)
+        // Com força concentrada na capa, a malha é a dela (RibbedFlange).
+        var meshNeed = RibbedFlange(model, plate)?.As ?? SecondaryMinimum;
+        if (ChooseLayer(criteria, meshNeed, hf, main: false) is { } mesh)
         {
             var (z, e) = (h / 2 - hf / 2, cover + mesh.Diameter / 2);
             int Count(double width) => (int)Math.Floor((width - 2 * e) / mesh.Spacing + 1e-9) + 1;
             // Traspasse com a malha da vizinha (9.5.2.2), todas as barras na mesma seção; as duas não caem na mesma linha, e a distância
             // livre vai até meio passo. Cada laje entra metade na outra. Sem vizinha com capa, a barra para a um cobrimento da borda.
-            var lap = Fck(plate.Material) is { } fck ? Laps.Tension(mesh.Diameter, new ConcreteDesignParameters(fck), 100, SecondaryMinimum, mesh.AreaPerMeter, mesh.Spacing / 2) : 80 * mesh.Diameter;
+            var lap = Fck(plate.Material) is { } fck ? Laps.Tension(mesh.Diameter, new ConcreteDesignParameters(fck), 100, meshNeed, mesh.AreaPerMeter, mesh.Spacing / 2) : 80 * mesh.Diameter;
             var beside = model.Plates.Where(p => p.Id != plateId && p.Kind == PlateKind.Slab && IsConcrete(p.Material)
                 && p.System is { Type: SlabType.Ribbed or SlabType.Lattice or SlabType.PrecastJoist } && p.Outline.All(q => Math.Abs(Vector3.Dot(q - origin, ez)) < 1e-3))
                 .Select(p => Rect(frame, p.Outline)).ToList();

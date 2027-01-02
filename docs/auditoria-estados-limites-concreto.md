@@ -97,7 +97,7 @@ A auditoria começou em 26/12/2026, pela frente Concreto. Linhas marcadas **(cor
 | Punção sobre pilar sem viga | 19.5 | verificado na região maciça da bidirecional, como laje de altura total (PR 1649); sem região, ou com ela a menos de 2d da face, sai "não verificada" |
 | Punção sob viga-faixa | 19.5 | verificado, com os estribos da faixa (19.5.3.3); acima de τRd3 sai "não verificada" |
 | Flexão e cortante da região maciça | 17.2.2, 19.4.1 | verificado: momento médio da faixa do pilar na face dele (PR 1649); cortante fora do contorno C' da punção |
-| Flexão da mesa entre nervuras | 13.2.4.2 | verificado com entre-eixo acima de 65 cm, também sob parede lançada na laje, e sob força num nó da mesa com qualquer entre-eixo, com punção (19.5) e cortante (19.4.1) da mesa (`RibbedFlange`) e a malha no detalhamento; momento na mesa, força no contorno e vigotas, pendência `MESA_CARGA_CONCENTRADA` |
+| Flexão da mesa entre nervuras | 13.2.4.2 | verificado com entre-eixo acima de 65 cm, também sob parede lançada na laje, e sob força num nó da mesa com qualquer entre-eixo, com punção (19.5) e cortante (19.4.1) da mesa (`RibbedFlange`) e a malha no detalhamento; também na capa da treliçada e da de vigota; momento na mesa e força no contorno, pendência `MESA_CARGA_CONCENTRADA` |
 | Flecha e fissuras | 17.3 | verificado com a grelha das nervuras (`RibbedServiceOf`); quando a conta não sai, pendência `NERVURADA_SEM_ELS` |
 
 ## Laje protendida

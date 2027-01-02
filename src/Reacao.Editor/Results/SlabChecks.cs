@@ -721,15 +721,15 @@ public static partial class SlabChecks
             .. row.CoarseSolid is { } side
                 ? [("MACICO_MALHA_GROSSA", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"A malha da região maciça chega a {side:0.00} m, mais que a altura útil ({row.D:0.00} m): a cortante junto aos pilares sai abaixo da real, até a metade. Calcule de novo com a malha desta laje em até {Math.Floor(row.D * 20) / 20:0.00} m."))] : Array.Empty<(string, string)>(),
             .. LooseFlangeNodes(document, plate) is { Count: > 0 } points
-                ? [("MESA_CARGA_CONCENTRADA", $"Há força ou momento concentrado na mesa, entre as vigas ({(points.Count == 1 ? "nó" : "nós")} {string.Join(", ", points.Take(5).Select(n => n.Id))}{(points.Count > 5 ? " e outros" : "")}), que não entra na verificação da mesa (13.2.4.2 e 19.5): {(plate.System!.Type == SlabType.Ribbed ? "ela cobre força fora do contorno da laje e sem momento" : "ela só existe na laje nervurada moldada no local")}. Confira à mão ou ponha uma região maciça ou uma viga ali.")] : Array.Empty<(string, string)>(),
+                ? [("MESA_CARGA_CONCENTRADA", $"Há força ou momento concentrado na mesa, entre as vigas ({(points.Count == 1 ? "nó" : "nós")} {string.Join(", ", points.Take(5).Select(n => n.Id))}{(points.Count > 5 ? " e outros" : "")}), que não entra na verificação da mesa (13.2.4.2 e 19.5): ela cobre força fora do contorno da laje e sem momento. Confira à mão ou ponha uma região maciça ou uma viga ali.")] : Array.Empty<(string, string)>(),
             .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, PinnedRibs: false } ? [("VIGOTA_ENGASTADA", FixedJoistText)] : Array.Empty<(string, string)>(),
             .. plate.System is { Type: SlabType.Lattice or SlabType.PrecastJoist, Filler: null } open
                 ? [("ENCHIMENTO_SEM_PESO", string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), $"O enchimento desta laje não foi escolhido e o peso próprio conta só o concreto. Com lajota cerâmica faltam cerca de {SlabTypeDesign.FillerWeight(open with { Filler = "Lajota H8 30x20" }):0.00} kN/m²; com EPS, quase nada. Escolha o enchimento nas propriedades da laje."))] : Array.Empty<(string, string)>(),
             .. service.Error is { } e ? [("NERVURADA_SEM_ELS", $"{RibbedServiceText} {e}")] : Array.Empty<(string, string)>()];
 
-    // Nós carregados da mesa que RibbedFlange não cobre: todos na treliçada e na vigota; na nervurada, os com momento e os do contorno, onde a mesa é um balanço.
-    private static List<Node> LooseFlangeNodes(StructuralModel document, Plate plate) => [.. ConcreteMemberDesigner.FlangeNodes(document, plate).Where(n => plate.System!.Type != SlabType.Ribbed
-        || ConcreteMemberDesigner.OnOutline(plate, new(n.X, n.Y, n.Z)) || document.LoadCases.Any(c => c.NodalLoads.Any(l => l.Node == n && (l.Mx != 0 || l.My != 0 || l.Mz != 0))))];
+    // Nós carregados da mesa que RibbedFlange não cobre: os com momento e os do contorno, onde a mesa é um balanço.
+    private static List<Node> LooseFlangeNodes(StructuralModel document, Plate plate) => [.. ConcreteMemberDesigner.FlangeNodes(document, plate).Where(n =>
+        ConcreteMemberDesigner.OnOutline(plate, new(n.X, n.Y, n.Z)) || document.LoadCases.Any(c => c.NodalLoads.Any(l => l.Node == n && (l.Mx != 0 || l.My != 0 || l.Mz != 0))))];
 
     private static bool RibStirrupsFit(StructuralModel document, Plate plate, RibbedSlabRow row, double asw) =>
         (row.Ways is var (x, y) ? new[] { x.AsPositive, y.AsPositive } : [row.AsPositive]).All(a => ConcreteMemberDesigner.RibStirrups(plate,
