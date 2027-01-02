@@ -190,8 +190,13 @@ public sealed partial class OpenFoamViewModel : Document
         var first = Directions.Count == 0 || !Equals(d.Wind?.Directions, _document.Wind?.Directions);
         var tunnel = Results.Count == 0 && d.WindTunnel.Count > 0 || !ReferenceEquals(d.WindTunnel, _document.WindTunnel);
         var panels = !ReferenceEquals(d.LoadPanels, _document.LoadPanels) || Directions.Count == 0;
-        var changed = panels || tunnel || !Equals(d.Wind, _document.Wind);
+        var wind = !Equals(d.Wind, _document.Wind);
+        var changed = panels || tunnel || wind;
         _document = d;
+        // Outro arquivo ou outros panos e vento: o erro da tentativa anterior não vale mais (no galpão aberto depois do
+        // Superleste a tela ainda dizia "OpenFOAM não encontrado" antes de qualquer clique).
+        if (panels || wind)
+            Error = "";
         if (changed)
             Outdated = d.WindTunnel.Count == 0 ? "" : string.Join(Environment.NewLine, Stale(d));
         if (panels)
@@ -249,6 +254,13 @@ public sealed partial class OpenFoamViewModel : Document
     [RelayCommand(IncludeCancelCommand = true)]
     private async Task Run(CancellationToken token)
     {
+        // Projeto sem panos ou sem vento: diz isso antes de procurar o OpenFOAM, que o usuário talvez nem precise instalar ainda.
+        if (!IsReady)
+        {
+            Error = _l["openfoam.error.notReady"];
+            return;
+        }
+
         if (Installation is null)
             await Locate();
         if (Installation is not { } installation || Cases(installation.Line) is not { } cases)
