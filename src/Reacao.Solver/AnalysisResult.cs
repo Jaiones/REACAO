@@ -994,6 +994,12 @@ public sealed class AnalysisResult : IResultState
             // 1/(1 − N/N_e), Timoshenko e Gere, art. 1.11), e a cúbica basta. Com milhares de combinações, a maior parte
             // das barras (terças, longarinas, tirantes) cai aqui, e a verificação não refaz a grade de 256 trechos.
             var ends = stiffness.At(0);
+            // Cantoneira e Z (flexão acoplada nos eixos locais): fica a cúbica das pontas, coerente com a matriz da barra.
+            if (stiffness.EIyz != 0)
+            {
+                return null;
+            }
+
             if (stiffness.IsPrismatic && Math.Abs(second.Axial) * length * length < NegligibleAxial * Math.PI * Math.PI * Math.Min(ends[1], ends[2]))
             {
                 return null;

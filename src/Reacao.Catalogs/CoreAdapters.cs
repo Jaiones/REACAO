@@ -64,6 +64,8 @@ public static class CoreAdapters
                 ? new SectionBounds(left, right, bottom, top)
                 : new SectionBounds(-top, -bottom, left, right),
             AxisOnLocalY = axis == BendingAxis.X ? SectionAxis.X : SectionAxis.Y,
+            // Em pé, y local = x da seção e z local = y da seção; deitado, z local = x e y local = −y.
+            ProductOfInertia = axis == BendingAxis.X ? p.Ixy : -p.Ixy,
             Profile = shape is CatalogProfile profile && CatalogOf(profile) is { } catalog
                 ? new CatalogReference(catalog.Name, profile.Designation)
                 : null,

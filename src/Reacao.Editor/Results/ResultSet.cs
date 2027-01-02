@@ -506,18 +506,19 @@ public static class AnalysisRunner
     /// <summary>
     /// Perfis de catálogo com a deformação por cortante (viga de Timoshenko, decisão do João em 26/12): a seção que aponta
     /// para um perfil simples e não tem área de cisalhamento ganha a do catálogo (<see cref="Reacao.Catalogs.Sections.ShearAreas"/>,
-    /// pela energia do fluxo de cisalhamento). Perfil composto, seção variável e seção sem catálogo (concreto) ficam como estão.
+    /// pela energia do fluxo de cisalhamento), e o produto de inércia da cantoneira e do Z, que não vai ao arquivo. Perfil
+    /// composto, seção variável e seção sem catálogo (concreto) ficam como estão.
     /// </summary>
     private static StructuralModel WithShearAreas(StructuralModel model)
     {
         var known = new Dictionary<Section, Section>(ReferenceEqualityComparer.Instance);
         foreach (var m in model.Members.ToList())
         {
-            if (!m.IsPrismatic || m.Section is not { ShearAreaY: 0, ShearAreaZ: 0 } s)
+            if (!m.IsPrismatic || m.Section is not { } s || s is not { ShearAreaY: 0, ShearAreaZ: 0 } && s.ProductOfInertia != 0)
                 continue;
             if (!known.TryGetValue(s, out var full))
                 known[s] = full = Sheared(s);
-            if (!ReferenceEquals(full, s))
+            if (!ReferenceEquals(full, s) && !full.Equals(s))
                 model.ReplaceMember(m.With(section: full));
         }
 
@@ -533,7 +534,10 @@ public static class AnalysisRunner
                 return s;
             var axis = s.AxisOnLocalY ?? (s.InertiaY >= s.InertiaZ ? SectionAxis.X : SectionAxis.Y);
             var full = profile.ToCoreSection(axis == SectionAxis.Y ? BendingAxis.Y : BendingAxis.X, shearDeformation: true);
-            return s with { ShearAreaY = full.ShearAreaY, ShearAreaZ = full.ShearAreaZ };
+            // O produto de inércia (cantoneira, Z) não vai ao arquivo: volta do catálogo.
+            return s is { ShearAreaY: 0, ShearAreaZ: 0 }
+                ? s with { ShearAreaY = full.ShearAreaY, ShearAreaZ = full.ShearAreaZ, ProductOfInertia = full.ProductOfInertia }
+                : s with { ProductOfInertia = full.ProductOfInertia };
         }
     }
 
