@@ -6,8 +6,10 @@ using Reacao.App.Localization;
 using Reacao.Editor.Document;
 using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Core.Model;
 using Reacao.Editor.Editing;
+using Reacao.Editor.Results;
 using Reacao.Editor.Scene;
 
 namespace Reacao.App.ViewModels.Panes;
@@ -587,14 +589,27 @@ public sealed partial class PropertiesPaneViewModel : Tool
         }
 
         var id = ids.Min;
-        try
+        // A malha do prédio inteiro leva ~1 s num modelo grande: conta fora da tela, para escolher a laje (e desfazer) não travar.
+        var elements = new ReadOnlyField(_l["plate.elements"], "…");
+        Fields.Add(elements);
+        var (doc, ui) = (_document, SynchronizationContext.Current);
+        _ = Task.Run(() =>
         {
-            Fields.Add(new ReadOnlyField(_l["plate.elements"], PlateEdits.Mesh(_document, id).Shells.ToString(_l.Culture)));
-        }
-        catch (Exception)
-        {
-            // Malha que não fecha (contorno ruim) não impede mostrar o resto do inspetor.
-        }
+            string text;
+            try
+            {
+                text = PlateEdits.Mesh(doc, id).Shells.ToString(_l.Culture);
+            }
+            catch (Exception)
+            {
+                text = "—"; // malha que não fecha (contorno ruim) não impede mostrar o resto do inspetor
+            }
+
+            if (ui is null)
+                elements.Value = text;
+            else
+                ui.Post(_ => elements.Value = text, null);
+        });
 
         AddPlateCorners(id);
         AddPlateOpenings(id);
@@ -617,8 +632,14 @@ public sealed partial class PropertiesPaneViewModel : Tool
                     : value > 0 && Run(edit(value)) ? null : _l["properties.error.number"];
             }));
         Add("plate.soilModulus", p => p.FoundationModulus, v => PlateEdits.SetSoilModulus(ids, v));
-        if (plates.All(p => p.FoundationModulus is not null))
-            Add("plate.soilPressure", p => p.SoilPressure, v => PlateEdits.SetSoilPressure(ids, v));
+        // Na laje ainda sem solo, a tensão admissível já traz o coeficiente da tabela.
+        Add("plate.soilPressure", p => p.SoilPressure, v => PlateEdits.SetSoilPressure(ids, v));
+        if (plates.Select(p => p.SoilPressure).Distinct().ToList() is [{ } allowable] && SoilSubgrade.Modulus(allowable) is { } table && plates.Any(p => p.FoundationModulus != Math.Round(table)))
+            Fields.Add(new ActionField(_l["plate.soilTable"], _l.Format("plate.soilTable.value", table.ToString("0", _l.Culture)), _l["plate.soil.use"],
+                () => Run(PlateEdits.SetSoilPressure(ids, allowable, newModulus: true))));
+        if (plates.Count == 1 && SlabChecks.SoilFromBorings(_document.Foundations, plates[0]) is { } boring && plates[0].SoilPressure != Math.Round(boring.Allowable))
+            Fields.Add(new ActionField(_l["plate.soilSpt"], _l.Format("plate.soilSpt.value", boring.N.ToString("0.#", _l.Culture), boring.Allowable.ToString("0", _l.Culture)), _l["plate.soil.use"],
+                () => Run(PlateEdits.SetSoilPressure(ids, Math.Round(boring.Allowable), newModulus: true))));
     }
 
     /// <summary>Aberturas da laje: cantos e área, com o botão que tira a abertura.</summary>

@@ -342,6 +342,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Posições das barras das vigas de concreto achadas em cerca de metade do tempo em pavimento com vigas largas (43 para 22 s num prédio de 477 barras), com as mesmas posições.
 - Verificação de vigas, pilares e lajes nervuradas de concreto mais rápida em projetos com sapata de divisa e viga alavanca: numa casa de 1.484 combinações, as barras passam de 23 para 17 s e as nervuradas de 14 para 8 s, com os mesmos resultados.
 - Cálculo mais rápido em estrutura com contraventamento só de tração: prédio de aço de 8 pavimentos de 63 para 44 s, galpão de 899 combinações de 21 para 17 s, com os mesmos resultados.
+- Detalhamento do concreto mais rápido em projeto com pilar que não ancora: numa casa, de uns 20 para 9 a 14 s, com as mesmas notas.
+- Verificação de barras em 2ª ordem um pouco mais rápida: a curva de cada barra sai nos dois planos na mesma conta, com os mesmos números.
 - Sessões longas sem sobra na memória: fechar uma vista (planta, elevação, 3D dividido) solta o que ela ocupava e para de redesenhá-la, e o cálculo lido pela revisão do modelo sai da memória com o projeto (num galpão com mezanino ficavam mais de 100 MB).
 - A revisão do modelo aproveita o cálculo que já está na tela, em vez de calcular outra vez, quando o modelo e as opções são os mesmos.
 - Memorial conta as cargas de lajes, paredes e panos em cada caso e no resumo do modelo.
@@ -535,6 +537,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Lista de ferros e quantitativo com as barras do consolo, as do colarinho do cálice e o trecho do pilar dentro dele. (#1845)
 - Viga e pilar pré-moldados verificados no saque, no transporte e na montagem, com a posição das alças escolhida ou digitada. (#1875)
 - Consolo no critério da viga: ancoragem do tirante verificada na largura do pilar, com as barras escolhidas para caber. (#1875)
+- Peça pré-moldada solta: cortante, fissuração e alça de içamento, com o ângulo do cabo no critério. (#1894)
+- Torção da viga no consolo do pilar pré-moldado, com a torção acidental do apoio. (#1894)
 - Concreto pré-moldado (C30 a C50) na lista de materiais. (#1845)
 - As opções de norma digitadas para barras de concreto ou madeira sem tipo de barra passam a valer: antes o botão ficava desligado. (#1845)
 - Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1716)

@@ -29,7 +29,10 @@ public static class OpenSeesBridge
             return new BridgeRun(export, null, EngineResults.Failed(installation.Engine, export.Blocking.ToArray()));
         }
 
-        var run = await OpenSeesRunner.RunAsync(installation, export.Script!, options, cancellationToken).ConfigureAwait(false);
+        // Um prédio de 17 mil nós leva uns 10 minutos por combinação em 2ª ordem: o limite padrão cresce com o modelo.
+        options ??= new RunOptions();
+        var secondOrder = analyses.Count(a => a is StaticAnalysis { SecondOrder: true });
+        var run = await OpenSeesRunner.RunAsync(installation, export.Script!, options with { Timeout = options.Timeout ?? RunOptions.DefaultTimeout + TimeSpan.FromMinutes(secondOrder * model.Nodes.Count / 1000.0) }, cancellationToken).ConfigureAwait(false);
         if (!run.Succeeded)
         {
             return new BridgeRun(export, run, EngineResults.Failed(installation.Engine, run.Diagnostics.ToArray()));

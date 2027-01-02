@@ -482,6 +482,9 @@ public sealed class Nbr6120Annexes
         _ref = reference;
     }
 
+    /// <summary>Inclinação efetiva mínima, em %, que a equação 1 do Anexo D exige com a carga permanente.</summary>
+    public double PondingMinimumSlope => _ponding.InclinacaoMinima;
+
     /// <summary>
     /// Estimativa do peso próprio da ponte rolante, com o trole e os dispositivos de içamento (C.1), na unidade da
     /// norma: toneladas. Só para estimativas; o valor de projeto vem do fabricante.

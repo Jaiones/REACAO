@@ -240,6 +240,10 @@ namespace Reacao.Core.IO;
 /// <c>height</c>, m), omitida quando nula, e as barras dela em <c>foundations[].bars</c>, nas posições que começam com "viga".
 /// </para>
 /// <para>
+/// Versão 73 (ADR 0296): produto de inércia da seção nos eixos locais (<c>sections[].productOfInertia</c>, m⁴), omitido quando
+/// zero. Cantoneira e Z passam a fletir nos eixos principais; arquivo antigo tira o valor do catálogo no cálculo.
+/// </para>
+/// <para>
 /// Versão 71 (ADR 0292): radier, laje sobre o solo: coeficiente de reação (<c>plates[].foundationModulus</c>, kN/m³) e tensão
 /// admissível (<c>plates[].soilPressure</c>, kN/m²), omitidos quando nulos.
 /// </para>
@@ -276,7 +280,7 @@ namespace Reacao.Core.IO;
 public static class ModelFile
 {
     /// <summary>Versão atual do formato.</summary>
-    public const int FormatVersion = 72;
+    public const int FormatVersion = 73;
 
     /// <summary>Extensão dos arquivos de modelo.</summary>
     public const string Extension = ".reacao";
@@ -1713,6 +1717,9 @@ public static class ModelFile
         /// <summary>Pilar alongado com faixa efetiva (formato 58); omitido quando é falso.</summary>
         public bool? FlexibleWideColumns { get; set; }
 
+        /// <summary>Mola lateral da telha nas terças, kN/m por metro; omitida sem mola (campo opcional, sem número de formato).</summary>
+        public double? SheetingLateralStiffness { get; set; }
+
         public static AnalysisDto From(StructuralModel model)
         {
             var a = model.Analysis;
@@ -1763,6 +1770,7 @@ public static class ModelFile
                 LoadReduction = a.LoadReduction ? true : null,
                 RigidJoints = a.RigidJoints ? true : null,
                 FlexibleWideColumns = a.FlexibleWideColumns ? true : null,
+                SheetingLateralStiffness = a.SheetingLateralStiffness,
             };
         }
 
@@ -1776,6 +1784,7 @@ public static class ModelFile
                 Engine = engine, MemberDivisions = MemberDivisions ?? 1, Imperfection = Imperfection, ConstructionSequence = ConstructionSequence ?? false,
                 LoadReduction = LoadReduction ?? false,
                 RigidJoints = RigidJoints ?? false, FlexibleWideColumns = FlexibleWideColumns ?? false,
+                SheetingLateralStiffness = SheetingLateralStiffness,
             };
             if (PDelta is { } p)
             {

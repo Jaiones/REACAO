@@ -11,9 +11,10 @@ public abstract partial class InspectorField(string label) : ObservableObject
 }
 
 /// <summary>Valor só de leitura.</summary>
-public sealed class ReadOnlyField(string label, string value) : InspectorField(label)
+public sealed partial class ReadOnlyField(string label, string value) : InspectorField(label)
 {
-    public string Value { get; } = value;
+    /// <summary>Muda depois quando o valor é calculado fora da tela (elementos da laje).</summary>
+    [ObservableProperty] private string _value = value;
 }
 
 /// <summary>Aviso na largura toda, em destaque.</summary>

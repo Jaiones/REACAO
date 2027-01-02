@@ -242,10 +242,10 @@ public sealed partial class GeneratorsViewModel : Document
     private IReadOnlyList<double> SpansY => ReferenceGenerator.ParseSpacings(SpansYText).Spacings ?? [];
 
     // Galpão de duas águas (GeneratorEdits.Shed): vão, módulos, pilar, cumeeira e trechos entre terças por água.
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Spans), nameof(Summary), nameof(CanGenerate))] private string _shedSpanText = "20";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShedNeedsRain), nameof(Lines), nameof(Spans), nameof(Summary), nameof(CanGenerate))] private string _shedSpanText = "20";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedBaysText = "5x6";
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Heights), nameof(Summary), nameof(CanGenerate))] private string _shedEaveText = "6";
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedRidgeText = "7,5";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShedNeedsRain), nameof(Lines), nameof(Heights), nameof(Summary), nameof(CanGenerate))] private string _shedEaveText = "6";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShedNeedsRain), nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedRidgeText = "7,5";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private string _shedPurlinsText = "4";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasSagRods))] private string _shedSagRodsText = "1";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate), nameof(HasGirts))] private string _shedGirtsText = "3";
@@ -327,7 +327,16 @@ public sealed partial class GeneratorsViewModel : Document
     /// <summary>Pilaretes nos oitões (com longarinas de pilar a pilarete).</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private bool _shedGableEnds;
     /// <summary>Galpão de uma água: a "cumeeira" é o topo do pilar da direita (o beiral alto).</summary>
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Lines), nameof(Summary), nameof(CanGenerate))] private bool _shedMonoSlope;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShedNeedsRain), nameof(Lines), nameof(Summary), nameof(CanGenerate))] private bool _shedMonoSlope;
+
+    /// <summary>
+    /// Intensidade pluviométrica p do Anexo D da NBR 6120:2019 (mm/h, período de retorno de 100 anos e duração de 15 min), só
+    /// para o telhado abaixo da inclinação que dispensa o empoçamento. Sem valor padrão: vazio fica só o aviso.
+    /// </summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Summary))] private string _shedRainText = "";
+
+    /// <summary>O campo da chuva aparece só quando a inclinação pede a verificação de empoçamento.</summary>
+    public bool ShedNeedsRain => IsShed && ShedFlatRoof() is not null;
 
     // Mesma inclinação do galpão padrão de duas águas (1,5 m em meio vão de 10 m): a cumeeira da uma água sobe para 9 m, enquanto
     // o usuário não mexeu nela. A Tabela 8 da NBR 6123 vale de 5° a 30°; 7,5 m dariam 4,3°.
@@ -597,7 +606,10 @@ public sealed partial class GeneratorsViewModel : Document
             + (HasSagRods ? " " + L.Format("gen.shed.summary.sagRods", ShedLines.Count(l => l.SagRod)) : "")
             + (ShedBeyondGallery() ? " " + L["gen.shed.warn.defaults"] : "")
             + (ShedLongBay() is { } bay ? " " + L.Format("gen.shed.warn.longBay", bay.ToString("0.##", L.Culture)) : "")
-            + (ShedFlatRoof() is { } slope ? " " + L.Format("gen.shed.warn.flatRoof", slope.ToString("0.##", L.Culture), Nbr6120.Edition2019.Rules.PondingCheckExemptSlope.ToString("0.##", L.Culture)) : "")
+            + (ShedPonding() is { } pond ? " " + L.Format(pond.Passes ? "gen.shed.ponding.ok" : "gen.shed.ponding.fails", Num(ShedRainText)!.Value.ToString("0.#", L.Culture),
+                    pond.EffectiveSlopeDead.ToString("0.##", L.Culture), Nbr6120.Edition2019.Rules.Annexes.PondingMinimumSlope.ToString("0.##", L.Culture),
+                    pond.EffectiveSlopeDeadAndRain.ToString("0.##", L.Culture))
+                : ShedFlatRoof() is { } slope ? " " + L.Format("gen.shed.warn.flatRoof", slope.ToString("0.##", L.Culture), Nbr6120.Edition2019.Rules.PondingCheckExemptSlope.ToString("0.##", L.Culture)) : "")
         : IsSteel ? L.Format("gen.steel.summary", Spans.Count, SpansY.Count, Heights.Count, SteelCount(), SteelInput!.Value.Secondaries,
             ((SteelInput.Value.Deck.FormHeight + SteelInput.Value.Deck.TopThickness) * 100).ToString("0.#", L.Culture))
             + (BuildingBeyondGallery() ? " " + L["gen.warn.defaults"] : "")
@@ -636,6 +648,28 @@ public sealed partial class GeneratorsViewModel : Document
     private double? ShedFlatRoof() =>
         ShedInput is { } i && 100 * (i.Ridge - i.Eave) / (ShedMonoSlope ? i.Span : i.Span / 2) is var slope
         && slope < Nbr6120.Edition2019.Rules.PondingCheckExemptSlope - 1e-9 ? slope : null;
+
+    /// <summary>
+    /// Empoçamento da cobertura (NBR 6120:2019, Anexo D) com a intensidade de chuva digitada: a viga do pórtico é o elemento
+    /// perpendicular à borda (vão horizontal do beiral à cumeeira, inércia forte pela largura do maior módulo) e a terça, o
+    /// secundário paralelo a ela (equação 3: flecha biapoiada no módulo sob a permanente da faixa, à distância de um espaço de
+    /// terça da borda). Permanente: telhas (<see cref="GeneratorEdits.SheetingWeight"/>) mais o aço de terças e vigas por m².
+    /// Nula sem chuva, acima da inclinação de dispensa e na tesoura (a inércia da treliça fica para a conta à parte).
+    /// </summary>
+    // shortcut: viga tomada biapoiada do beiral à cumeeira, como na equação da norma; o pórtico contínuo gira menos no apoio.
+    private Reacao.Codes.Nbr.PondingCheck? ShedPonding()
+    {
+        if (ShedFlatRoof() is not { } slope || Num(ShedRainText) is not { } rain || !(rain > 0) || ShedTruss || ShedInput is not { } i
+            || BeamSection is not { } beam || PurlinSection is not { } purlin || Material is not { ElasticModulus: > 0 } m || i.Purlins <= 0)
+            return null;
+        var run = ShedMonoSlope ? i.Span : i.Span / 2;
+        var spacing = run / (ShedMonoSlope ? 2 * i.Purlins : i.Purlins);
+        var bay = i.Bays.Max();
+        var dead = GeneratorEdits.SheetingWeight + m.UnitWeight * (purlin.Area / spacing + beam.Area / bay);
+        var purlinDeflection = 5 * dead * spacing * Math.Pow(bay, 4) / (384 * m.ElasticModulus * Math.Max(purlin.InertiaY, purlin.InertiaZ));
+        return Nbr6120.Edition2019.Rules.Annexes.PondingCheck(slope, 0, run, dead, rain, m.ElasticModulus, Math.Max(beam.InertiaY, beam.InertiaZ) / bay,
+            secondaryDeflection: purlinDeflection, secondaryDistance: spacing);
+    }
 
     public bool CanGenerate => Lines.Count > 0 && (IsTruss || IsSpaceTruss || ColumnSection is not null) && BeamSection is not null && Material is not null
         && (!IsShed || (PurlinSection is not null && BraceSection is not null && (!ShedCrane || CraneInput is not null))) && (!(IsTruss || IsTower || IsSpaceTruss) || BraceSection is not null)
@@ -942,6 +976,7 @@ public sealed partial class GeneratorsViewModel : Document
         ApplyFrameDefaults();
         ApplyWalkwayDefaults();
         ApplySpaceTrussDefaults();
+        OnPropertyChanged(nameof(ShedNeedsRain));
     }
 
     // Prédio de aço com laje mista: perfis que atendem com os valores da galeria (vãos 3×6 8 por 2×5, pavimentos 4,5 e 3,5,

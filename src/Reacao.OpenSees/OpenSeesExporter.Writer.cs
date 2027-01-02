@@ -150,6 +150,9 @@ public static partial class OpenSeesExporter
             Line($"UNILATERAIS = {{{string.Join(", ", OneSidedTable().Select(x => $"{x.Member}: ({x.Tag}, {x.Sense})"))}}}");
             Line($"PARES = [{string.Join(", ", _model.BracingPairs.Select(x => $"({x.MemberA}, {x.MemberB})"))}]");
             Line("ESTADO = {}");
+            Line("# Base elástica de um só sentido: casca -> (nós, normal que se afasta da base); DESCOLADAS, as que saíram da base no caso.");
+            Line($"BASES = {{{string.Join(", ", OneSidedBases().Select(x => $"{x.Shell}: (({string.Join(", ", x.Nodes)}), ({string.Join(", ", x.Away.Select(F))}))"))}}}");
+            Line("DESCOLADAS = set()");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"TOLERANCIA = {F(1e-12 * ModelSize())}");
             Line(_lagrange ? "RESTRICOES = 'Lagrange'" : "RESTRICOES = 'Transformation'");
@@ -298,6 +301,9 @@ public static partial class OpenSeesExporter
             Line($"set UNILATERAIS [dict create {string.Join(" ", OneSidedTable().Select(x => $"{x.Member} {{{x.Tag} {x.Sense}}}"))}]");
             Line($"set PARES {{{string.Join(" ", _model.BracingPairs.Select(x => $"{{{x.MemberA} {x.MemberB}}}"))}}}");
             Line("set ESTADO [dict create]");
+            Line("# Base elástica de um só sentido: casca -> {nós, normal que se afasta da base}; DESCOLADAS, as que saíram da base no caso.");
+            Line($"set BASES [dict create {string.Join(" ", OneSidedBases().Select(x => $"{x.Shell} {{{{{string.Join(" ", x.Nodes)}}} {{{string.Join(" ", x.Away.Select(F))}}}}}"))}]");
+            Line("set DESCOLADAS {}");
             Line("# Tolerância do incremento de deslocamento: 1e-12 do tamanho do modelo.");
             Line($"set TOLERANCIA {F(1e-12 * ModelSize())}");
             Line(_lagrange ? "set RESTRICOES Lagrange" : "set RESTRICOES Transformation");

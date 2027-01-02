@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Core.Meshing;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
@@ -136,7 +137,7 @@ public static class PlateEdits
     /// <summary>A malha que o cálculo vai gerar para a laje: elementos, contornos (para mostrar) e se toca barra ou apoio.</summary>
     public static (int Shells, IReadOnlyList<IReadOnlyList<Vec3>> Elements, bool Connected) Mesh(ModelDocument d, int plateId)
     {
-        var analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(ModelBridge.ToModel(d));
+        var analysis = Analysis(d);
         if (!analysis.PlateShells.TryGetValue(plateId, out var ids))
             return (0, [], false);
         var shells = ids.Select(analysis.Model.GetShell).ToList();
@@ -148,12 +149,18 @@ public static class PlateEdits
         return (shells.Count, shells.Select(s => (IReadOnlyList<Vec3>)s.Nodes.Select(n => new Vec3(n.X, n.Y, n.Z)).ToList()).ToList(), connected);
     }
 
+    // Montar a malha do prédio inteiro leva ~1 s no Superleste: uma vez por versão do documento, para o inspetor e a malha.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelDocument, Reacao.Core.Preprocessing.AnalysisModel> Meshes = [];
+
+    private static Reacao.Core.Preprocessing.AnalysisModel Analysis(ModelDocument d) =>
+        Meshes.GetValue(d, doc => Reacao.Core.Preprocessing.AnalysisModel.Build(ModelBridge.ToModel(doc)));
+
     /// <summary>Contornos de todos os elementos que o cálculo gera para as lajes (para "mostrar malha").</summary>
     public static IReadOnlyList<IReadOnlyList<Vec3>> MeshAll(ModelDocument d)
     {
         if (d.Plates.IsEmpty)
             return [];
-        var analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(ModelBridge.ToModel(d));
+        var analysis = Analysis(d);
         return analysis.PlateShells.Values.SelectMany(ids => ids).Select(analysis.Model.GetShell)
             .Select(s => (IReadOnlyList<Vec3>)s.Nodes.Select(n => new Vec3(n.X, n.Y, n.Z)).ToList()).ToList();
     }
@@ -179,8 +186,16 @@ public static class PlateEdits
     public static EditCommand SetSoilModulus(IReadOnlyCollection<int> ids, double? modulus) =>
         SetSoil(ids, p => p with { FoundationModulus = modulus, SoilPressure = modulus is null ? null : p.SoilPressure });
 
-    /// <summary>Radier: tensão admissível do solo sob as lajes (kN/m²); nulo = não informada.</summary>
-    public static EditCommand SetSoilPressure(IReadOnlyCollection<int> ids, double? pressure) => SetSoil(ids, p => p with { SoilPressure = pressure });
+    /// <summary>
+    /// Radier: tensão admissível do solo sob as lajes (kN/m²); nulo = não informada. Na laje ainda sem coeficiente de reação, ou com
+    /// <paramref name="newModulus"/>, ele sai da tabela pela tensão (<see cref="SoilSubgrade"/>).
+    /// </summary>
+    public static EditCommand SetSoilPressure(IReadOnlyCollection<int> ids, double? pressure, bool newModulus = false) => SetSoil(ids, p => p with
+    {
+        SoilPressure = pressure,
+        FoundationModulus = pressure is not { } q || (p.FoundationModulus is not null && !newModulus) ? p.FoundationModulus
+            : SoilSubgrade.Modulus(q) is { } k ? Math.Round(k) : throw new InvalidOperationException("Tensão admissível fora da tabela do coeficiente de reação (25 a 390 kN/m²): digite o coeficiente."),
+    });
 
     private static EditCommand SetSoil(IReadOnlyCollection<int> ids, Func<Plate, Plate> change) =>
         new("edit.setPlates", d =>

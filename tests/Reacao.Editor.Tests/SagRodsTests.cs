@@ -103,9 +103,9 @@ public sealed class SagRodsTests
         var shed = Shed(2, girtSpaces: 3, gableEnds: true);
 
         // Sem número dado: o menor par com vão até o maior módulo (6 m) num vão de 20 m são 4 pilaretes, a cada 4 m;
-        // nenhum sob a cumeeira (x = 10 m), divididos nas longarinas de 2 e 4 m.
+        // nenhum sob a cumeeira (x = 10 m), divididos nas longarinas de 2 e 4 m; os dois do meio (topo a 7,2 m), também na de 6 m.
         var posts = shed.Members.Values.Where(m => m.Design?.Role == MemberRole.Column && m.RollAngle != 0).ToList();
-        Assert.Equal(2 * 4 * 3, posts.Count);
+        Assert.Equal(2 * (4 * 3 + 2), posts.Count);
         Assert.Equal(new[] { 4.0, 8.0, 12.0, 16.0 }, posts.Select(p => p.Start.X).Distinct().Order());
 
         // O topo fica na viga do pórtico da ponta, que se divide ali: 6 + 1,5 × (1 − 2/10) = 7,2 m em x = 8 m.
@@ -114,9 +114,10 @@ public sealed class SagRodsTests
         Assert.Contains(shed.Members.Values, m => m.Design?.Role == MemberRole.Beam && (m.Start.Id == top.End.Id || m.End.Id == top.End.Id));
         Assert.Equal(new EndConnection(Fx: 0, My: 0, Mz: 0), top.ConnectionAtEnd); // furo oblongo: só a reação horizontal
 
-        // Longarinas do oitão: 2 alturas × 5 vãos de 4 m × 2 oitões, de pilar a pilarete, sem correntes.
+        // Longarinas do oitão: 2 alturas × 5 vãos de 4 m × 2 oitões, de pilar a pilarete, sem correntes, e no triângulo uma a
+        // 6 m entre os dois pilaretes do meio de cada oitão.
         var gableGirts = shed.Members.Values.Where(m => m.RollAngle != 0 && m.Design?.Role == MemberRole.Purlin && m.Start.Y == m.End.Y).ToList();
-        Assert.Equal(20, gableGirts.Count);
+        Assert.Equal(20 + 2, gableGirts.Count);
         Assert.All(gableGirts, g => Assert.Equal(4.0, g.Length, 9));
 
         Assert.Equal(side.Pieces.Count + 8, shed.Pieces.Count);
