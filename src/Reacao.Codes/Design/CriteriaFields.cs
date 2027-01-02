@@ -11,6 +11,9 @@ public enum CriteriaFieldKind
 
     /// <summary>Sim ou não.</summary>
     Boolean,
+
+    /// <summary>Um dos textos de <see cref="CriteriaField.Choices"/>.</summary>
+    Choice,
 }
 
 /// <summary>
@@ -28,6 +31,9 @@ public sealed record CriteriaField(string Key, HelpText Label, CriteriaFieldKind
 {
     /// <summary>Menor valor aceito, exclusivo, para campos numéricos (todos os de hoje pedem valor maior que zero).</summary>
     public double ExclusiveMinimum => 0.0;
+
+    /// <summary>Valores aceitos no tipo <see cref="CriteriaFieldKind.Choice"/>.</summary>
+    public IReadOnlyList<string> Choices { get; init; } = [];
 }
 
 /// <summary>Chaves dos campos de critério, iguais às propriedades de <see cref="MemberDesign"/>.</summary>
@@ -223,9 +229,6 @@ public static class CriteriaFields
         CriteriaField[] filled = code == SteelDesignCode.Nbr8800
             ?
             [
-                new(DeflectionKeys.HorizontalRatio, new("Flecha horizontal: n de L/n", "Horizontal deflection: n of L/n", null), CriteriaFieldKind.Number, string.Empty, null,
-                    new("Viga de rolamento: separa a flecha em vertical (eixo local z, contra o limite total) e horizontal (eixo local y, contra L/n; 500 na Tabela B.1, 750 no regime severo), e o momento em y do perfil I fica só com a mesa superior (força transversal no topo do trilho). Vazio: só a flecha total.",
-                        "Crane runway beam: splits the deflection into vertical (local z, against the total limit) and horizontal (local y, against L/n; 500 in Table B.1, 750 for severe service). Empty: total deflection only.", Nbr8800.Ref("Anexo B", "Tabela B.1"))),
                 new(CompositeColumnKeys.Fck, new("Pilar misto: f_ck do concreto (MPa)", "Composite column: concrete f_ck (MPa)", null), CriteriaFieldKind.Number, "MPa", null,
                     new("Tubo de aço preenchido sem armadura ou perfil I revestido (Anexo M, modelo de cálculo I). Vazio: perfil de aço só.",
                         "Concrete-filled steel tube without rebar or encased I section (Annex M, design model I). Empty: steel section only.", Nbr8800.Ref("Anexo M"))),
@@ -233,6 +236,21 @@ public static class CriteriaFields
                 Encased(CompositeColumnKeys.Height, "h_c do concreto, paralela à alma", "h_c of the concrete, parallel to the web"),
                 Encased(CompositeColumnKeys.BarDiameter, "diâmetro das 4 barras de canto", "diameter of the 4 corner bars"),
                 Encased(CompositeColumnKeys.BarCover, "eixo das barras de canto à face", "corner bar axis to the face"),
+            ]
+            : [];
+        CriteriaField[] runway = code == SteelDesignCode.Nbr8800
+            ?
+            [
+                new(DeflectionKeys.HorizontalRatio, new("Flecha horizontal: n de L/n", "Horizontal deflection: n of L/n", null), CriteriaFieldKind.Number, string.Empty, null,
+                    new("Viga de rolamento: separa a flecha em vertical (eixo local z, contra o limite total) e horizontal (eixo local y, contra L/n; 500 na Tabela B.1, 750 no regime severo), e o momento em y do perfil I fica só com a mesa superior (força transversal no topo do trilho). Vazio: só a flecha total.",
+                        "Crane runway beam: splits the deflection into vertical (local z, against the total limit) and horizontal (local y, against L/n; 500 in Table B.1, 750 for severe service). Empty: total deflection only.", Nbr8800.Ref("Anexo B", "Tabela B.1"))),
+                new(FatigueKeys.Category, new("Fadiga: categoria do detalhe", "Fatigue: detail category", null), CriteriaFieldKind.Choice, string.Empty, null,
+                    new("Viga de ponte rolante ou apoio de máquina: categoria do metal-base no detalhe mais desfavorável (Tabela H.1). Vazio: fadiga não verificada.",
+                        "Crane runway or machine support: base metal category at the worst detail (Table H.1). Empty: fatigue not checked.", Nbr8800.Ref("Anexo H", "Tabela H.1")))
+                    { Choices = ["A", "B", "B'", "C", "D", "E", "E'"] },
+                new(FatigueKeys.Cycles, new("Fadiga: ciclos na vida útil N", "Fatigue: cycles in the service life N", null), CriteriaFieldKind.Number, string.Empty, null,
+                    new("Número de ciclos de variação de tensões, pela operação da ponte. Entram as posições da ponte que carregam a barra.",
+                        "Number of stress cycles, from the crane operation. The crane positions that load the member are used.", Nbr8800.Ref("Anexo H"))),
             ]
             : [];
         // Os limites de esbeltez da NBR 8800 são recomendações: 5.2.8.3 e 5.3.7.2 deixam outro limite ao responsável técnico.
@@ -264,11 +282,11 @@ public static class CriteriaFields
         return role switch
         {
             MemberRole.Column => [by, bz, skip, cb, top, topRare, .. filled, .. slender, .. net, checkOnly],
-            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. composite, .. bearing, .. net, checkOnly],
+            MemberRole.Beam => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 350, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. runway, .. composite, .. bearing, .. net, checkOnly],
             MemberRole.Purlin => [by, bz, cb, Deflection(CriteriaKeys.DeflectionTotal, 250, false), Deflection(CriteriaKeys.DeflectionActive, null, true), .. bearing, .. net, checkOnly],
             MemberRole.Brace => [by, bz, skip, .. slender, .. net, checkOnly],
             MemberRole.Tie => [pretensioned, .. slender, .. net, checkOnly],
-            _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, .. slender, .. net, checkOnly],
+            _ => [by, bz, skip, cb, Deflection(CriteriaKeys.DeflectionTotal, null, false), Deflection(CriteriaKeys.DeflectionActive, null, true), pretensioned, .. runway, .. slender, .. net, checkOnly],
         };
     }
 }
