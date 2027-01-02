@@ -751,6 +751,10 @@ public static class AnalysisRunner
         }
     }
 
+    /// <summary>Barra de um só sentido ou base que descola: a combinação só vale resolvida como caso único.</summary>
+    internal static bool OneWay(StructuralModel model) => model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both })
+        || model.Shells.Any(s => s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both);
+
     /// <param name="secondOrder">
     /// Combinações com P-Delta: cada combinação é resolvida como caso único pelo <c>PDeltaAnalysis</c>, com a tolerância do
     /// projeto. Os casos isolados continuam lineares. Nulo: o que o projeto pede em <c>Analysis.PDelta.Enabled</c>.
@@ -794,8 +798,7 @@ public static class AnalysisRunner
         var nonlinear = new HashSet<LoadCase>(ReferenceEqualityComparer.Instance);
         // Com barra de um só sentido (ou base que descola) o que vale é a combinação, resolvida como caso único: um caso
         // sozinho pode deixar as diagonais todas frouxas e virar mecanismo (o peso sem a protensão dos tirantes, por exemplo).
-        var oneWay = model.Members.Any(m => m.AxialLimit != AxialLimit.None || m.Foundation is { Contact: not FoundationContact.Both })
-            || model.Shells.Any(s => s.FoundationModulus > 0 && s.FoundationContact != FoundationContact.Both);
+        var oneWay = OneWay(model);
         // Rigidez geométrica única: as combinações saem da soma dos casos e não guardam um resultado inteiro cada.
         var summable = pDelta && model.Analysis.PDelta.SingleGeometricStiffness && !oneWay && model.Solids.Count == 0 && !model.Analysis.ConstructionSequence;
         if ((oneWay || pDelta) && !summable && model.Combinations.Count > 0 &&

@@ -92,6 +92,31 @@ public sealed class SecondOrderWarningTests
         Assert.Equal(soft, Ux(manual, "ELU"), 1e-6 * Math.Abs(soft));
     }
 
+    /// <summary>
+    /// Pórtico rotulado preso só por um X de tirantes: a carga vertical sozinha é mecanismo, e o u₁ vem da combinação inteira
+    /// como caso único. Sem isso o B2 saía do deslocamento de 2ª ordem.
+    /// </summary>
+    [Fact]
+    public void Tie_rods_measure_the_sway_against_the_whole_first_order_combination()
+    {
+        var m = ModelBridge.ToModel(Portal(300));
+        for (var i = 1; i <= 2; i++)
+            m.ReplaceMember(m.GetMember(i).WithConnections(EndConnection.Pinned, EndConnection.Pinned));
+        var rod = new Section("tirante", 3e-4, 1e-8, 1e-8, 1e-8);
+        m.AddMember(new Member(4, m.GetNode(1), m.GetNode(4), rod, m.GetMember(1).Material, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        m.AddMember(new Member(5, m.GetNode(2), m.GetNode(3), rod, m.GetMember(1).Material, MemberBehavior.Truss) { AxialLimit = AxialLimit.TensionOnly });
+        foreach (var n in new[] { 3, 4 })
+            m.AddSupport(new Support(m.GetNode(n), [false, true, false, true, false, true]));
+        var set = AnalysisRunner.Run(ModelBridge.FromModel(m), 1, TestContext.Current.CancellationToken, secondOrder: true);
+        var state = set.States.Single(s => s.Name == "ELU").State!;
+        var first = CombinationAnalysis.RunAsSingleCase(set.Model!, set.Model!.Combinations[0]);
+        // O andar anda com a viga, que encurta 0,7 % do deslocamento entre os dois topos.
+        var drift = Assert.Single(StoreyBuilder.For(set, 0)("ELU", state)!.Drifts);
+        Assert.Equal(first.Displacement(3).Ux, drift.Drift, 0.01 * first.Displacement(3).Ux);
+        Assert.Equal(state.Displacement(3).Ux, drift.SecondOrderDrift!.Value, 0.01 * state.Displacement(3).Ux);
+        Assert.Null(set.Reduced);
+    }
+
     [Fact]
     public void Small_sway_or_second_order_runs_stay_quiet()
     {

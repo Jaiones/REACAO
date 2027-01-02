@@ -373,16 +373,28 @@ public static class StoreyBuilder
             return (_, state) => build(state);
         var cases = FirstOrderCases.GetValue(set, s => new(s));
         var combinations = model.Combinations.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First());
+        var oneWay = AnalysisRunner.OneWay(model);
         return (name, state) =>
         {
             var second = build(state);
-            if (second is null || !combinations.TryGetValue(name, out var c) || c.Terms.Select(t => cases.Of(model, t.Case)).ToList() is var terms && terms.Any(t => t is null))
+            if (second is null || !combinations.TryGetValue(name, out var c))
                 return second;
-            var first = build(new FirstOrderState(state, [.. terms.Zip(c.Terms, (r, t) => (r!, t.Factor))]));
-            // As forças são as mesmas, e os andares também: a contagem diferente só viria de um estado sem forças.
-            if (first is null || first.Drifts.Count != second.Drifts.Count)
+            // Tirante que afrouxa não se soma: o caso isolado cai em mecanismo, e o B2 saía do deslocamento de 2ª ordem (1,91 no
+            // prédio de vãos de 12 m, com u₂/u₁ abaixo de 1,10). A 1ª ordem dessas é a combinação inteira, resolvida como caso único.
+            if (oneWay)
+                return cases.Whole(name) is { } whole ? With(new FirstOrderState(state, [(whole, 1.0)])) : second;
+            if (c.Terms.Select(t => cases.Of(model, t.Case)).ToList() is var terms && terms.Any(t => t is null))
                 return second;
-            return first with { Drifts = [.. first.Drifts.Zip(second.Drifts, (a, b) => a with { SecondOrderDrift = b.Drift })] };
+            return With(new FirstOrderState(state, [.. terms.Zip(c.Terms, (r, t) => (r!, t.Factor))]));
+
+            StoreyInput With(FirstOrderState linear)
+            {
+                var first = build(linear);
+                // As forças são as mesmas, e os andares também: a contagem diferente só viria de um estado sem forças.
+                if (first is null || first.Drifts.Count != second.Drifts.Count)
+                    return second;
+                return first with { Drifts = [.. first.Drifts.Zip(second.Drifts, (a, b) => a with { SecondOrderDrift = b.Drift })] };
+            }
         };
     }
 
@@ -400,6 +412,25 @@ public static class StoreyBuilder
             .GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First());
         private readonly System.Collections.Concurrent.ConcurrentDictionary<LoadCase, Lazy<IResultState?>> _solved = new(ReferenceEqualityComparer.Instance);
         private readonly LinearStaticAnalysis.FactorCache _factors = new();
+
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<IResultState?>> _whole = new(StringComparer.Ordinal);
+        private readonly StructuralModel _model = set.Reduced ?? set.Model!;
+
+        /// <summary>A combinação em 1ª ordem como caso único; nula se ela não tem solução.</summary>
+        public IResultState? Whole(string combination) => _whole.GetOrAdd(combination, name => new(() =>
+        {
+            try
+            {
+                var c = _model.Combinations.First(c => c.Name == name);
+                var r = CombinationAnalysis.RunAsSingleCase(_model, c, _factors);
+                CombinationAnalysis.ShareCaseLoads(r, c);
+                return r;
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                return null;
+            }
+        })).Value;
 
         public IResultState? Of(StructuralModel model, LoadCase loadCase) =>
             _reduced is null && _stored.TryGetValue(loadCase.Name, out var s) ? s
