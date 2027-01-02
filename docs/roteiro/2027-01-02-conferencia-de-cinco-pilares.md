@@ -3,4 +3,4 @@
 - [x] Pilar em L, T ou U: abertura de fissuras na combinação frequente (NBR 6118:2023, 17.3.3.2), com a seção real no estádio II; as barras automáticas já saem atendendo ao limite.
 - [x] Bloco com as estacas dentro do apoio do pilar sai como não verificado, com o motivo, em vez de parar a verificação.
 - [ ] Pilar em L, T ou U: armadura de cima da sapata entre as mesas do U largo e biela da estaca sob o vazio: pendência `PILAR_COMPOSTO_NA_FUNDACAO`.
-- [ ] Pilar em L, T ou U: emenda entre lances de seções diferentes: pendência `EMENDA_PILAR_COMPOSTO`.
+- [x] Pilar em L, T ou U: emenda entre lances de seções ou barras diferentes (NBR 6118:2023, 9.5.2 e 17.3.5.3.2), `EMENDA_LANCES`.

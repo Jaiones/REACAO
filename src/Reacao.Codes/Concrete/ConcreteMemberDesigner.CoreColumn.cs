@@ -414,10 +414,6 @@ public sealed partial class ConcreteMemberDesigner
             return new MemberCheck(a.Id, a.Title, Norm with { Item = a.Item }, worst.Combination, worst.X, u,
                 Step(a.Id, a.Title, "ℓb,nec ≤ ℓb,disp", u, Sym("limite", a.Required, a.Unit, "pedido pela norma"), Sym("adotado", a.Provided, a.Unit, "do detalhamento"))) { Forces = worst.F };
         }));
-        // shortcut: barras de um lance não chegam às do outro quando a seção muda (também de L, T ou U para retangular); fazer como ColumnRebars se aparecer em projeto.
-        if (Neighbours(model, m).FirstOrDefault(o => o.Section.Name != m.Section.Name) is { } other)
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Error, "EMENDA_PILAR_COMPOSTO",
-                $"Emenda das barras não verificada entre este pilar ({m.Section.Name}) e o lance {other.Id} ({other.Section.Name}): em L, T ou U ela só é calculada entre lances de mesma seção.", Norm with { Item = "9.5.2" }));
         var (end, weak) = EndConcreteCheck(model, m, core.Width, core.Height, true, gammaN, concrete, c => Section(cage, c), forces, combinations);
         if (end is not null)
             checks.Add(end);
@@ -532,8 +528,8 @@ public sealed partial class ConcreteMemberDesigner
 
     /// <summary>
     /// Barras do pilar em L, T ou U como vão para a lista de ferros e o Revit: verticais (N1) do pé ao topo, com o traspasse para o
-    /// lance de cima de mesma seção; um estribo fechado por lâmina (N2 na alma, N3 nas mesas), com o segundo apoiado no primeiro; e os
-    /// grampos de 18.2.4 através da espessura (N4). Null quando o pilar não passa na verificação das barras.
+    /// lance de cima; um estribo fechado por lâmina (N2 na alma, N3 nas mesas), com o segundo apoiado no primeiro; e os
+    /// grampos de 18.2.4 através da espessura (N4); e as esperas próprias do lance de cima de outra seção (N5). Null quando o pilar não passa na verificação das barras.
     /// </summary>
     private static MemberRebars? CoreRebars(StructuralModel model, Member m, CoreShape core, IDesignForces forces)
     {
@@ -546,19 +542,23 @@ public sealed partial class ConcreteMemberDesigner
         Vector3 At(Vector3 origin, (double Y, double Z) p) => origin + ey * p.Y + ez * p.Z;
         var (phi, t, s) = (cage.Diameter, cage.Stirrups.Diameter, cage.Stirrups.Spacing);
         var up = Above(model, m);
-        var lap = up is not null && up.Section.Name == m.Section.Name && CoreOf(up) is { } same ? CoreLap(model, up, same, forces, phi) : 0;
+        // Lance de cima de outra seção ou com outras barras: cada barra segue até a dele que emenda com ela, e as que faltam saem como espera (N5).
+        var joint = JointBars(model, m, forces);
+        var lap = joint is null && up is not null && up.Section.Name == m.Section.Name && CoreOf(up) is { } same ? CoreLap(model, up, same, forces, phi) : 0;
         var list = new List<RebarPlacement>();
         // Último lance sob vigas: a mesma conta de ANCORAGEM_TOPO_PILAR, com as barras cheias.
         var head = up is null && Fck(m.Material) is { } fckTop
             ? TopAnchor(model, m, core.LegRoom, core.LegRoom, cover, t, new AdoptedBars(cage.Bars.Count, phi), cage.Area, new ConcreteDesignParameters(fckTop), cage.Bars)?.Top : null;
-        foreach (var b in cage.Bars)
+        foreach (var (b, i) in cage.Bars.Select((b, i) => (b, i)))
         {
             var (from, to) = (At(bottom, (b.Y, b.Z)), At(top, (b.Y, b.Z)));
             // A emenda encosta na barra de cima dentro da cortina, com o desvio a 1:6.
             var shift = (ey * b.SideY + ez * b.SideZ) * phi;
             list.Add(new("N1", RebarKind.Longitudinal, phi, lap > 0 ? [from, to - ex * (6 * phi), to + shift, to + shift + ex * lap]
-                : head is { } ta ? LastStoreyBar(ta, from, to, ey * b.SideY + ez * b.SideZ, ex, cover, phi) : [from, to], 0, 0, head?.Bend ?? BeamDetailing.MandrelDiameter(phi)));
+                : joint is { } next ? next.Bar(i, from, to, ex) : head is { } ta ? LastStoreyBar(ta, from, to, ey * b.SideY + ez * b.SideZ, ex, cover, phi) : [from, to], 0, 0, head?.Bend ?? BeamDetailing.MandrelDiameter(phi)));
         }
+
+        list.AddRange((joint?.Starters ?? []).Select(x => new RebarPlacement("N5", RebarKind.Longitudinal, x.Phi, x.Points, 0, 0, BeamDetailing.MandrelDiameter(x.Phi))));
 
         var e = cover + t / 2;
         var count = ColumnDetailing.StirrupCount(m.Length, s);
@@ -599,7 +599,7 @@ public sealed partial class ConcreteMemberDesigner
     // As barras que a verificação escolheu, da trilha dela, e o cobrimento; nulo quando ela não passa.
     private static (CoreCage Cage, double Cover)? CoreCageOf(StructuralModel model, Member m, CoreShape core, IDesignForces forces)
     {
-        if (new ConcreteMemberDesigner().Check(model, forces, [m.Id]).FirstOrDefault()?.Checks.FirstOrDefault(c => c.Id == "PILAR_COMPOSTO") is not { Utilization: <= 1 } check)
+        if (CheckMember(model, m, forces, [.. forces.Combinations.Where(c => c.Ultimate).Select(c => c.Name)], joints: false).Checks.FirstOrDefault(c => c.Id == "PILAR_COMPOSTO") is not { Utilization: <= 1 } check)
             return null;
         double Of(string name) => check.Trail.Symbols.First(x => x.Name == name).Value;
         var cover = ConcreteCriteria.For(model, m).NominalCover(ConcreteKind.Reinforced, CoverElement.BeamOrColumn);
@@ -627,7 +627,7 @@ public sealed partial class ConcreteMemberDesigner
         var foot = m.Start.Z <= m.End.Z ? m.Start : m.End;
         var below = model.Members.FirstOrDefault(o => o.Id != m.Id && (o.Start.Id == foot.Id || o.End.Id == foot.Id) && IsConcrete(o.Material)
             && model.EffectiveDesign(o).Role == MemberRole.Column && Above(model, o)?.Id == m.Id);
-        return below is not null ? below.Section.Name == m.Section.Name ? CoreLap(model, m, core, forces, diameter) : 0
+        return below is not null ? below.Section.Name == m.Section.Name ? CoreLap(model, m, core, forces, diameter) : SplicesOf(model, below, m, forces)?.Lap ?? 0
             : model.Foundations.Any(f => f.Columns.Any(c => c.Node == foot.Id)) || model.Supports.Any(s => s.Node.Id == foot.Id) ? CoreLap(model, m, core, forces, diameter) : 0;
     }
 
