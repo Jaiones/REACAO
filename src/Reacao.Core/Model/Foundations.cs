@@ -42,6 +42,13 @@ public sealed record FoundationColumn(int Node, double Ap, double Bp)
     [System.Text.Json.Serialization.JsonIgnore]
     public (double Ap, double Bp, double Area, (double From, double To) EndsA, (double From, double To) EndsB)? Equal { get; init; }
 
+    /// <summary>
+    /// Pilar em U com as mesas atravessadas à direção a (<c>AlongA</c>) ou b: eixos das duas mesas a partir do nó e a espessura delas (m). Nulo nas outras seções e no U
+    /// girado em relação à base. Também não vai para o arquivo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public (bool AlongA, double First, double Second, double Thickness)? Flanges { get; init; }
+
     /// <summary>Pontas do contorno do pilar na direção a ou b, a partir do nó (m); só no L, T ou U ficam fora do meio.</summary>
     public (double From, double To) Ends(bool alongA) => Equal is { } q ? (alongA ? q.EndsA : q.EndsB) : (alongA ? Ap : Bp) / 2 is var half ? (-half, half) : default;
 }

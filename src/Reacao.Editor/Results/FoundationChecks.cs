@@ -71,9 +71,10 @@ public static class FoundationChecks
         var (cos, sin) = (Math.Cos(f.Rotation), Math.Sin(f.Rotation));
         var cap = f.Kind == FoundationKind.PileCap;
         var gap = ConcreteMemberDesigner.CompositeGap(column);
-        // shortcut: aba pela caixa do pilar no centro da base; com mesas de topo a topo da base, sempre sai pendente.
+        // Na isolada, alinhada com o pilar, a faixa entre as mesas tem conta própria (FLEXAO_ENTRE_MESAS).
+        // shortcut: na divisa e na associada, aba pela caixa do pilar no centro da base; com mesas de topo a topo da base, sempre sai pendente.
         if (!(cap ? f.Piles?.Any(p => ConcreteMemberDesigner.InCompositeNotch(column, f.OffsetX + p.X * cos - p.Y * sin, f.OffsetY + p.X * sin + p.Y * cos)) == true
-            : gap > Math.Min(f.A - at.Ap, f.B - at.Bp)))
+            : !(f.Kind == FoundationKind.Footing && Shaped(at, [column], f.Rotation).Flanges is not null) && gap > Math.Min(f.A - at.Ap, f.B - at.Bp)))
             return result;
         return result with { Notes = [.. result.Notes, new(CriteriaIssueKind.Note, "PILAR_COMPOSTO_NA_FUNDACAO",
             cap ? $"Há estaca sob o vazio do pilar {column.Id} ({column.Section.Name}), entre as lâminas: a biela dela vai às lâminas em volta, e o modelo do programa, com o pilar cheio no centro, não a representa. Confira o bloco à mão."
@@ -375,7 +376,7 @@ public static class FoundationChecks
         {
             var here = members.Where(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && ConcreteMemberDesigner.IsConcrete(m.Material)).ToList();
             var lift = here.FirstOrDefault(m => (m.Start.Id == c.Node ? m.End.Z - m.Start.Z : m.Start.Z - m.End.Z) > 0.7 * m.Length);
-            var known = c with { Round = false, Equal = null, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support,
+            var known = c with { Round = false, Equal = null, Flanges = null, Lift = lift is null ? null : (lift.Material.ElasticModulus, lift.Length), LeverSupport = support,
                 Fck = here.Count == 0 ? null : here.Min(m => ConcreteMemberDesigner.FckOf(m.Material) ?? double.PositiveInfinity) is var fck && double.IsFinite(fck) ? 1000 * fck : null };
             if (Shaped(known, here, f.Rotation) is { Equal: not null } shaped)
                 return shaped;
@@ -391,7 +392,7 @@ public static class FoundationChecks
         ArgumentNullException.ThrowIfNull(c);
         return members.FirstOrDefault(m => (m.Start.Id == c.Node || m.End.Id == c.Node) && ConcreteMemberDesigner.IsComposite(m)) is { } composite
             && Editing.PropertyEdits.ColumnSides(composite, rotation) is { } sides && Math.Abs(sides.Ap - c.Ap) < 0.005 && Math.Abs(sides.Bp - c.Bp) < 0.005
-            ? c with { Equal = ConcreteMemberDesigner.EqualColumn(composite, rotation) } : c;
+            ? c with { Equal = ConcreteMemberDesigner.EqualColumn(composite, rotation), Flanges = ConcreteMemberDesigner.CompositeFlanges(composite, rotation) } : c;
     }
 
     /// <summary>Critério do concreto do modelo (CAA do cobrimento); o padrão se não houver ou estiver inválido.</summary>

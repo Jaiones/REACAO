@@ -29,7 +29,7 @@ public static class PendingChecks
         "DESLIZAMENTO", // fundação com força horizontal sem o atrito do solo
         "ATERRO_NAO_INFORMADO", // fundação sem a altura do aterro: solo e arrancamento só com o peso do concreto
         "COBRIMENTO_PILAR_SOLO", // pilar enterrado no aterro: 45 mm de cobrimento nesse trecho, não conferido na barra do pilar
-        "PILAR_COMPOSTO_NA_FUNDACAO", // pilar em L, T ou U com estaca sob o vazio dele ou U largo sobre sapata curta
+        "PILAR_COMPOSTO_NA_FUNDACAO", // pilar em L, T ou U com estaca sob o vazio dele, ou U largo sobre sapata de divisa, associada ou girada
         "VIGA_ALAVANCA", // sapata de divisa: a viga alavanca tem os esforços, mas a seção não está na fundação
         "TRAVESSA_REACAO", // sapata corrida de divisa: a fundação interna que segura as travessas não é verificada
         "PILAR_LANCE_MAIOR", // lance de cima que sai do contorno do de baixo: o nó não é verificado
@@ -54,7 +54,7 @@ public static class PendingChecks
         "PECA_SOLTA_ESTABILIDADE", // viga pré-moldada esbelta demais para o saque e a montagem sem travamento
         "INSTABILIDADE_LATERAL", // viga sem laje no modelo e larga de menos para o critério aproximado da 15.10
         "MALHA_LAJE_GROSSA", // viga sob laje de triângulos acima de 0,5 m ou cascas à mão acima de 0,25 m: parte da carga desce direto no pilar
-        "SAPATA_FACE_SUPERIOR", // base que descola no ELU: aba com tração em cima, sem as posições de cima gravadas
+        "SAPATA_FACE_SUPERIOR", // base que descola no ELU ou entre as mesas de um pilar em U: tração em cima, sem as posições de cima gravadas
         "TIRANTE_DE_CIMA", // sapata com pilar tracionado, sem as barras de cima gravadas
         "VIGA_ALAVANCA_TRACAO", // viga alavanca com tração embaixo e sem a seção gravada: não verificada
         "FUNDACOES_COTAS", // sapatas vizinhas em cotas diferentes a menos de 60° (NBR 6122, 7.7.4): depende do solo

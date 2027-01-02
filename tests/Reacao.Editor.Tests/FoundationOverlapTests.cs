@@ -65,24 +65,49 @@ public sealed class FoundationOverlapTests
         Assert.Contains("87 cm", note.Message);
     }
 
-    private static MemberCheckResult UnderColumn(string name, Foundation foundation)
+    private static MemberCheckResult UnderColumn(string name, Foundation foundation, double nd = 500)
     {
         Assert.True(Reacao.Catalogs.Profiles.ConcreteSections.TryParse(name, out var profile));
         var m = Two(5);
         m.AddNode(3, 0, 0, 3);
         m.AddMember(new Member(1, m.GetNode(1), m.GetNode(3), profile!.ToCoreSection(), Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()));
-        return FoundationChecks.Check(m, foundation, _ => [new("1", true, 500), new("s", false, 350)]);
+        return FoundationChecks.Check(m, foundation, _ => [new("1", true, nd), new("s", false, 0.7 * nd)]);
     }
 
     [Fact]
-    public void A_wide_U_on_a_short_footing_and_a_pile_under_the_void_stay_pending()
+    public void A_wide_U_on_a_short_footing_asks_for_bars_on_top_between_the_flanges()
     {
-        // U 20 × 140 com mesas de 60 × 20: 1,00 m livre entre as mesas. Abas de 0,30 m: entre elas a base traciona em cima.
-        bool Pending(MemberCheckResult r) => r.Notes.Any(n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
-        var f = Two(5).Foundations[0] with { A = 2.0, B = 2.0, H = 0.6, Columns = [new(1, 1.4, 0.6)], SoilPressure = 300 };
-        Assert.True(Pending(UnderColumn("U 20x140 mesa 60x20", f)));
-        Assert.False(Pending(UnderColumn("U 20x140 mesa 60x20", f with { A = 2.6, B = 2.6, H = 0.8 })));
+        // U 20 × 300 com mesas de 120 × 20, mesas atravessadas a a: ℓ = 2,80 m entre eixos, abas c = (3,4 − 2,8)/2 = 0,30 m, 4,0 m de largura.
+        // Nd = 4 200 kN centrada: p = 4200/(3,4·4,0) = 308,8 kPa. Viga com balanços: Md = 308,8·(2,8²/8 − 0,3²/2) = 288,8 kN·m/m.
+        var f = Two(5).Foundations[0] with { A = 3.4, B = 4.0, H = 1.1, Columns = [new(1, 3.0, 1.2)], SoilPressure = 300 };
+        MemberCheckResult Of(Foundation g) => UnderColumn("U 20x300 mesa 120x20", g, 4200);
+        var r = Of(f);
+        Assert.DoesNotContain(r.Notes, n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
+        double Symbol(string id, string name) => r.Checks.Single(c => c.Id == id).Trail.Symbols.Single(s => s.Name == name).Value;
+        const double P = 4200 / (3.4 * 4.0), M = P * (2.8 * 2.8 / 8 - 0.3 * 0.3 / 2);
+        Assert.Equal(M, Symbol("FLEXAO_ENTRE_MESAS", "Md"), 4);
+        // Acima do concreto simples (0,85·0,7·fctm/1,68·h²/6 = 207 kN·m/m em C30), flexão simples por metro com d = 1,04 m, nos 4,0 m.
+        var (fcd, fyd, d) = (0.85 * 30_000 / 1.4, 500_000 / 1.15, 1.04);
+        var x = d / 0.8 * (1 - Math.Sqrt(1 - 2 * M / (fcd * d * d)));
+        var steel = Math.Max(M / (fyd * (d - 0.4 * x)), 0.0015 * 1.1);
+        Assert.Equal(4.0 * steel * 1e4, Symbol("FLEXAO_ENTRE_MESAS", "As,sup,a"), 1);
+        Assert.Equal(P * (1.4 - 0.1 - 0.52), Symbol("CORTANTE_ENTRE_MESAS", "VSd"), 4);
+        Assert.Contains(r.Notes, n => n.Id == "SAPATA_FACE_SUPERIOR" && n.Message.Contains("\"superior a\""));
 
+        // Com as barras gravadas a pendência sai e a área é conferida.
+        r = Of(f with { Bars = [new("superior a", 0.016, 40, 0.1)] });
+        Assert.DoesNotContain(r.Notes, n => n.Id == "SAPATA_FACE_SUPERIOR");
+        Assert.InRange(r.Checks.Single(c => c.Id == "ARMADURA_SUPERIOR_A").Utilization, 0.5, 1);
+        // Girada 90°, a mesma faixa fica na direção de b; com abas grandes não há tração em cima.
+        r = Of(f with { Rotation = Math.PI / 2, A = 4.0, B = 3.4, Columns = [new(1, 1.2, 3.0)] });
+        Assert.Equal(M, Symbol("FLEXAO_ENTRE_MESAS", "Md"), 4);
+        Assert.DoesNotContain(Of(f with { A = 6.0, B = 6.0 }).Checks, c => c.Id == "FLEXAO_ENTRE_MESAS");
+    }
+
+    [Fact]
+    public void A_pile_under_the_void_of_a_U_stays_pending()
+    {
+        bool Pending(MemberCheckResult r) => r.Notes.Any(n => n.Id == "PILAR_COMPOSTO_NA_FUNDACAO");
         // Bloco com duas estacas: no centroide do pilar, sob o vazio do U, ou fora da caixa dele. Mais perto que um quarto do lado não há biela.
         Foundation Cap(double at) => new(1, FoundationKind.PileCap, [new FoundationColumn(1, 1.4, 0.6)], 2.4, 2.4, 0.8, 0.05, 30_000)
             { Piles = [new(at, 0), new(-at, 0)], PileDiameter = 0.3, PileCapacity = 600 };
