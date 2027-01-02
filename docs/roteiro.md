@@ -1075,3 +1075,6 @@ Dois motores e três modos: Reação, OpenSees e comparação (ADR 0017). O Open
 - [x] Nós de tubo retangular e viga inclinada (01/01/2027): normal do banzo no afastamento, parede lateral e cisalhamento do nó X pela EN 1993-1-8; mesa da viga sob terça de tubo; joelho no lugar da chapa estendida na viga inclinada.
 - [x] Bloco sobre estacas: ancoragem dos tirantes na estaca (01/01/2027, NBR 6118:2023, 22.7.4.1.1): conferida com as barras gravadas, da face de dentro da estaca à ponta, e atendida por "Sugerir barras".
 - [x] Vigas de concreto, limitações (01/01/2027, #1792): comando Alinhar vigas, com o antes e o depois; a faixa de laje da viga paralela às vigotas biapoiadas entra no cálculo (ADR 00200, revisão); armadura da ponta da viga que passa sob a peça de apoio
+- [x] Vento na cobertura isolada de uma água (01/01/2027, #1770): a Tabela 24 em oito faixas ao longo do vento, em vez da média do pano
+- [x] Vento no shed (01/01/2027, #1797): com o vento pelas costas das faces verticais, a água de barlavento e a do último tramo levam ao menos a sucção do túnel virtual (−0,65 e −0,30, decisão do João)
+- [x] Cargas da NBR 6120 (01/01/2027, #1806): reservatório na laje pelo assistente (`reservatorio`, ψ = 1,0) e pano sobre laje com a resultante exata

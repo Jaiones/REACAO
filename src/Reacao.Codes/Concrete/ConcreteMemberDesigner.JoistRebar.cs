@@ -165,11 +165,11 @@ public sealed partial class ConcreteMemberDesigner
         // Nervuras transversais de travamento da treliçada, construtivas, apoiadas na base da vigota.
         if (CrossRibs(plate) is { Count: > 0 } cross)
         {
-            var (step, each, phi) = (cross.Spacing, cross.Bars / 2, cross.Diameter);
-            foreach (var (z, n) in new[] { (-h / 2 + JoistBase + phi / 2, cross.Bars == 2 ? 2 : each), (h / 2 - hf - phi / 2, cross.Bars == 2 ? 0 : each) })
-                for (var k = 0; k < n; k++)
-                    Add("N7", phi, false, _ => (rect.Y0 - SlabDetailing.SupportExtension, rect.Y1 + SlabDetailing.SupportExtension),
-                        rect.X0 + step + (k - 0.5) * (cross.Width - 2 * 0.015 - phi), z, cross.Count, step);
+            var (step, each, thin) = (cross.Spacing, cross.Bars / 2, cross.Diameter);
+            foreach (var (z, rows) in new[] { (-h / 2 + JoistBase + thin / 2, cross.Bars == 2 ? 2 : each), (h / 2 - hf - thin / 2, cross.Bars == 2 ? 0 : each) })
+                for (var k = 0; k < rows; k++)
+                    Add("N7", thin, false, _ => (rect.Y0 - SlabDetailing.SupportExtension, rect.Y1 + SlabDetailing.SupportExtension),
+                        rect.X0 + step + (k - 0.5) * (cross.Width - 2 * 0.015 - thin), z, cross.Count, step);
         }
 
         // Negativos como na maciça, só na direção das vigotas.
