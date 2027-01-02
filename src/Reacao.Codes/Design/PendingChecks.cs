@@ -143,7 +143,7 @@ public static class PendingChecks
             };
 
     /// <summary>
-    /// Viga de aço sob laje de malha grossa (triângulos acima de 0,5 m ou cascas à mão acima de 0,25 m):
+    /// Viga de aço sob laje de malha grossa (triângulos acima de 0,5 m, quadriláteros acima de 1 m ou cascas à mão acima de 0,25 m):
     /// a mesma pendência MALHA_LAJE_GROSSA da viga de concreto, porque parte da carga da laje desce direto no pilar e o
     /// momento e a cortante da viga saem abaixo do real (até 43% na cortante com 1 m).
     /// </summary>
