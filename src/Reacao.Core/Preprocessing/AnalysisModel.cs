@@ -273,7 +273,7 @@ public sealed class AnalysisModel
         }
     }
 
-    private static double HalfWidth(Member m, Vector3 side)
+    public static double HalfWidth(Member m, Vector3 side)
     {
         var axes = m.LocalAxes();
         double Across(int i) => Math.Abs(axes[i, 0] * side.X + axes[i, 1] * side.Y + axes[i, 2] * side.Z);
@@ -1918,7 +1918,7 @@ public sealed class AnalysisModel
 
     /// <summary>
     /// Viga no plano da laje fora das linhas da malha (torta em planta, ou com a borda da laje na face dela): os nós da malha mais
-    /// perto do eixo, um por fila, entram na barra com trecho rígido do nó ao eixo. Só nos trechos sem nó sobre o eixo por mais de um
+    /// perto do eixo (até meia malha ou a meia largura da viga), um por fila, entram na barra com trecho rígido do nó ao eixo. Só nos trechos sem nó sobre o eixo por mais de um
     /// lado da malha. Sem isso a viga passava solta por baixo da laje.
     /// </summary>
     private static IEnumerable<(double T, Node Node, Vector3? Offset)> Links(Member m, Surface surface, IReadOnlyList<(double T, Node Node, Vector3? Offset)> cuts)
@@ -1929,17 +1929,17 @@ public sealed class AnalysisModel
         if (length <= size || new[] { a, b }.Any(p => Math.Abs(Vector3.Dot(p - plate.Outline[0], normal)) > PanelLoadDistribution.PlaneTolerance))
             yield break;
         var dir = (b - a).Normalized();
+        var half = EdgeSnap + HalfWidth(m, Vector3.Cross(normal, dir));
         var mine = nodes.ToHashSet();
         var stations = cuts.Where(c => mine.Contains(c.Node)).Select(c => c.T * length).ToList();
         if (mine.Contains(m.Start)) stations.Add(0);
         if (mine.Contains(m.End)) stations.Add(length);
         bool Loose(double x) => stations.Where(s => s >= x).DefaultIfEmpty(length).Min() - stations.Where(s => s <= x).DefaultIfEmpty(0).Max() > 1.05 * size;
         var near = nodes.Except([m.Start, m.End, .. cuts.Select(c => c.Node)]).Select(n => (Node: n, At: new Vector3(n.X, n.Y, n.Z) - a)).Select(x => (x.Node, x.At, X: Vector3.Dot(x.At, dir)))
-            .Where(x => x.X > EdgeSnap && x.X < length - EdgeSnap).Select(x => (x.Node, x.X, Arm: dir * x.X - x.At)).Where(x => x.Arm.Length <= size / 2 && Loose(x.X))
+            .Where(x => x.X > EdgeSnap && x.X < length - EdgeSnap).Select(x => (x.Node, x.X, Arm: dir * x.X - x.At)).Where(x => x.Arm.Length <= Math.Max(size / 2, half) && Loose(x.X))
             .OrderBy(x => x.Arm.Length).ThenBy(x => x.X).ToList();
         if (near.Count == 0)
             yield break;
-        var half = EdgeSnap + HalfWidth(m, Vector3.Cross(normal, dir));
         // Um nó por fila; os da mesma linha da malha, quase paralela à viga, entram todos (malha refinada junto ao pilar).
         var taken = stations.Select(s => (X: s, Arm: Vector3.Zero)).ToList();
         foreach (var (node, x, arm) in near)

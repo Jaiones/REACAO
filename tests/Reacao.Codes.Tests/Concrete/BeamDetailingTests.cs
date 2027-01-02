@@ -1753,6 +1753,48 @@ public class ConcreteBeamDetailTests
         Assert.Empty(ConcreteMemberDesigner.SpacingIssues(m, forces));
     }
 
+    [Fact]
+    public void Wide_band_beam_of_many_thin_bars_is_arranged_in_reasonable_time()
+    {
+        // Viga-faixa de 60 cm com dois vãos de 8 m e só φ 12,5: as barras dos apoios enchem mais de uma camada. O tempo se compara com o da
+        // metade da largura, com metade do esforço, na mesma hora: refazer o custo de todas as barras a cada uma posta o levava a 14 vezes; hoje, 2.
+        _ = Arrange(0.5);
+        var (narrow, few) = Arrange(1.0);
+        var (wide, many) = Arrange(2.0);
+        Assert.True(many > 1.8 * few, $"{many} barras contra {few}");
+        Assert.True(wide < 7 * narrow + 1, $"{wide:0.0} s contra {narrow:0.0} s");
+
+        static (double Seconds, int Bars) Arrange(double width)
+        {
+            var m = new Reacao.Core.Model.StructuralModel();
+            var concrete = Reacao.Catalogs.CoreAdapters.ToCoreMaterial(Reacao.Catalogs.Materials.Concrete.FromFck(30));
+            Reacao.Core.Model.Section Rect(double b, double h) => Reacao.Catalogs.CoreAdapters.ToCoreSection(new Reacao.Catalogs.Sections.RectangleSection(b, h));
+            m.SetDesignCriterion(new("Viga", Reacao.Core.Model.MaterialKind.CastInPlaceConcrete, new() { Role = Reacao.Core.Model.MemberRole.Beam })
+            {
+                Options = new Dictionary<string, string> { ["concrete.barDiameters"] = "12.5" },
+            });
+            for (var i = 0; i < 3; i++)
+            {
+                m.AddNode(1 + i, 8 * i, 0, 3);
+                m.AddMember(new(11 + i, m.AddNode(11 + i, 8 * i, 0, 0), m.GetNode(1 + i), Rect(0.40, 0.40), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Column } });
+            }
+
+            for (var i = 1; i <= 2; i++)
+                m.AddMember(new(i, m.GetNode(i), m.GetNode(i + 1), Rect(width, 0.60), concrete) { Design = new() { Role = Reacao.Core.Model.MemberRole.Beam }, Criterion = new("Viga") });
+            m.Reinforcements = [.. Enumerable.Range(11, 3).Select(id => new Reacao.Core.Model.MemberReinforcement(id) { Longitudinal = new(8, 0.016) })];
+            var q = 170 * width;
+            var forces = new SpanForces((id, x) => id switch
+            {
+                1 => (3 * q - q * x, 3 * q * x - q * x * x / 2), // no apoio do meio, −q·8²/8
+                2 => (5 * q - q * x, -8 * q + 5 * q * x - q * x * x / 2),
+                _ => (0, 0),
+            }, id => id <= 2 ? 8 : 3);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            _ = ConcreteMemberDesigner.SpacingIssues(m, forces);
+            return (clock.Elapsed.TotalSeconds, new[] { 1, 2 }.Sum(id => ConcreteMemberDesigner.BeamRebars(m, id, forces)!.Bars.Where(b => b.Kind == RebarKind.Longitudinal).Sum(b => b.Count)));
+        }
+    }
+
     [Theory]
     [InlineData(0.010, 0.0125, null, true)] // Relação 1,56: um par só, de φ 12,5.
     [InlineData(0.0125, 0.020, null, true)] // 2,56.
