@@ -172,9 +172,8 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
                 deflection.Add(fatigue);
             // Barra carregada pelas posições de uma ponte (grupo de casos alternativos com cargas concentradas nela): a fadiga
             // é obrigatória e, sem as chaves fatigue.*, fica como pendência (achado da Interface B).
-            else if (result.Code == SteelDesignCode.Nbr8800 && model.LoadGroups.Any(g => g.Relation == LoadGroupRelation.Alternative && !g.IsArrangement
-                && g.Cases.Any(c => c.PointLoads.Any(l => l.Member.Id == member.Id))))
-                notes.Add(new(CriteriaIssueKind.Note, "FADIGA_PONTE_NAO_VERIFICADA", "Fadiga não verificada numa barra carregada pelas posições de uma ponte: informe a categoria, os ciclos e os grupos de cargas nos critérios (fatigue.*).", Nbr8800.Ref("Anexo H")));
+            else if (result.Code == SteelDesignCode.Nbr8800 && model.LoadGroups.Any(g => CranePositions(g, member)))
+                notes.Add(new(CriteriaIssueKind.Note, "FADIGA_PONTE_NAO_VERIFICADA", "Fadiga não verificada numa barra carregada pelas posições de uma ponte: informe a categoria do detalhe e os ciclos na aba Norma do tipo de barra (fatigue.category e fatigue.cycles).", Nbr8800.Ref("Anexo H")));
             // Fadiga sem ponte nem chaves fatigue.*: a nota genérica saía em todas as vigas de prédio e de cobertura, onde as
             // ações variáveis não se repetem a ponto de pedir o Anexo H; apoio de máquina fica com as chaves no critério.
             // Vibração de piso só em viga horizontal: viga inclinada é de cobertura.
@@ -1971,20 +1970,24 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
     /// A tensão máxima, com os casos permanentes somados ao alternativo, não passa de 0,66·f_y (H.6.2).
     /// Nula sem as chaves ou sem os esforços dos casos.
     /// </summary>
+    private static bool CranePositions(LoadGroup g, Member m) =>
+        g.Relation == LoadGroupRelation.Alternative && !g.IsArrangement && g.Cases.Any(c => c.PointLoads.Any(l => l.Member.Id == m.Id));
+
     private static MemberCheck? Fatigue(StructuralModel model, Member m, IDesignForces forces, double length)
     {
         var options = model.EffectiveDesignOptions(m);
         if (!options.TryGetValue(FatigueKeys.Category, out var cat) || string.IsNullOrWhiteSpace(cat)
-            || !options.TryGetValue(FatigueKeys.Cycles, out var cy) || !double.TryParse(cy, NumberStyles.Float, CultureInfo.InvariantCulture, out var cycles) || cycles <= 0
-            || !options.TryGetValue(FatigueKeys.LoadGroups, out var gs) || string.IsNullOrWhiteSpace(gs))
+            || !options.TryGetValue(FatigueKeys.Cycles, out var cy) || !double.TryParse(cy, NumberStyles.Float, CultureInfo.InvariantCulture, out var cycles) || cycles <= 0)
             return null;
+        var gs = options.GetValueOrDefault(FatigueKeys.LoadGroups) ?? string.Empty;
         FatigueCategory? category = cat.Trim().ToUpperInvariant() switch
         {
             "A" => FatigueCategory.A, "B" => FatigueCategory.B, "B'" => FatigueCategory.BPrime, "C" => FatigueCategory.C,
             "D" => FatigueCategory.D, "E" => FatigueCategory.E, "E'" => FatigueCategory.EPrime, _ => null,
         };
         var names = gs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var cases = model.LoadGroups.Where(g => names.Contains(g.Name, StringComparer.OrdinalIgnoreCase)).SelectMany(g => g.Cases).Select(c => c.Name).Distinct().ToList();
+        // Sem grupos no critério, as posições da ponte que carregam a barra.
+        var cases = model.LoadGroups.Where(g => names.Length == 0 ? CranePositions(g, m) : names.Contains(g.Name, StringComparer.OrdinalIgnoreCase)).SelectMany(g => g.Cases).Select(c => c.Name).Distinct().ToList();
         if (category is not { } c || cases.Count == 0 || Profile(m.Section) is not var (profile, _) || SteelGrades.Of(m.Material) is not { } grade
             || profile.Properties is not { Area: > 0, Wx: > 0, Wy: > 0 } p)
             return null;
@@ -2567,6 +2570,12 @@ public sealed class SteelMemberDesigner(INetSections? netSections = null) : IMem
         Profile(section) is ({ Shape: ProfileShape.ParallelFlangeI, Section: CatalogI ci } p, var f) && section.Profile?.Arrangement is null
             ? new ISection(ci.D, ci.Bf, ci.Tf, ci.Tw, ci.D - 2 * ci.Tf - 2 * ci.R, p.Properties.Area, p.Properties.Ix, p.Properties.Iy, p.Properties.J, p.Properties.Wx, p.Properties.Zx, f.Fabrication == Fabrication.Welded)
             : null;
+
+    /// <summary>A norma que verifica a barra de aço desta seção; nula sem perfil de catálogo.</summary>
+    public static SteelDesignCode? CodeOf(Section section) =>
+        Profile(section) is not var (profile, family) ? null
+        : family.Fabrication == Fabrication.ColdFormed && !(profile.Shape is ProfileShape.CircularTube or ProfileShape.RectangularTube && section.Profile?.Arrangement is null)
+            ? SteelDesignCode.Nbr14762 : SteelDesignCode.Nbr8800;
 
     private static (CatalogProfile Profile, ProfileFamily Family)? Profile(Section section)
     {
