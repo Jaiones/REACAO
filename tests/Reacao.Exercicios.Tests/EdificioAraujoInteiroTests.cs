@@ -149,7 +149,7 @@ public sealed class EdificioAraujoInteiroTests(ITestOutputHelper output)
         var d = ModelBridge.FromModel(Building(9, 0.5));
         d = ConcreteSettingsEdits.SetPhysicalNonlinearity(true).Apply(ConcreteSettingsEdits.SetReducedBeamTorsion(true).Apply(d));
         var set = LinearStaticAnalysis.Calculate(d);
-        Assert.Empty(set.Messages.Where(x => x.Severity != MessageSeverity.Note && x.Code != "CLASSE_PADRAO").Select(x => x.Text)); // G e Q do livro sem classe: o aviso é esperado
+        Assert.Empty(set.Messages.Where(x => x.Severity != MessageSeverity.Note).Select(x => x.Text));
         var m = ModelBridge.ToModel(d);
 
         var service = set.States.Single(x => x.Name == "SERV").State!;
@@ -255,7 +255,7 @@ public sealed class EdificioAraujoInteiroTests(ITestOutputHelper output)
         Dictionary<string, (double Mx, double My)> Middle(ModelDocument document)
         {
             var set = LinearStaticAnalysis.Calculate(document);
-            Assert.Empty(set.Messages.Where(x => x.Severity != MessageSeverity.Note && x.Code != "CLASSE_PADRAO").Select(x => x.Text)); // G e Q do livro sem classe: o aviso é esperado
+            Assert.Empty(set.Messages.Where(x => x.Severity != MessageSeverity.Note).Select(x => x.Text));
             Assert.All(SlabChecks.Flexure(ModelBridge.ToModel(document), set), r => Assert.Null(r.Error));
             Assert.All(SlabChecks.Serviceability(ModelBridge.ToModel(document), set), r => Assert.Null(r.Error));
             var state = set.States.Single(x => x.Name == "SERV").State!;
