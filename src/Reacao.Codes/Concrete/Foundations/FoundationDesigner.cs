@@ -557,10 +557,10 @@ public static partial class FoundationDesigner
             "Estacas a {0:0.##} m entre eixos, menos que {1:0.##} vezes o diâmetro ({2:0.##} m), o mínimo das configurações do concreto: afaste as estacas.", nearest, ratio, ratio * diameter));
     }
 
-    // shortcut: sem μ na fundação (formato 42), e no bloco sobre estacas, o deslizamento (NBR 6122) fica como nota; o esforço lateral nas estacas pede verificação própria.
+    // shortcut: sem μ na fundação (formato 42), e no bloco sobre estacas, o deslizamento (NBR 6122) fica como nota; o esforço lateral nas estacas só é calculado com a sondagem gravada.
     // O tombamento já aparece: TOMBAMENTO na sapata isolada; nas outras, resultante fora da base dá aproveitamento infinito.
     internal static MemberCheckResult WithSliding(MemberCheckResult r, IReadOnlyList<FoundationLoad> loads) =>
-        r.Notes.Any(n => n.Id == "DESLIZAMENTO") || r.Checks.Any(k => k.Id == "DESLIZAMENTO") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
+        r.Notes.Any(n => n.Id is "DESLIZAMENTO" or "ESTACA_HORIZONTAL") || r.Checks.Any(k => k.Id is "DESLIZAMENTO" or "FLEXAO_ESTACA") || loads.Where(l => Math.Abs(l.Ha) + Math.Abs(l.Hb) > 1e-9).MaxBy(l => Math.Sqrt(l.Ha * l.Ha + l.Hb * l.Hb)) is not { } h
             ? r
             : r with { Notes = [.. r.Notes, new(CriteriaIssueKind.Note, "DESLIZAMENTO",
                 $"Força horizontal na base (até {Math.Sqrt(h.Ha * h.Ha + h.Hb * h.Hb):0.##} kN em {h.Combination}): o deslizamento no solo e o esforço lateral nas estacas não foram verificados (NBR 6122).")] };
