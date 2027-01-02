@@ -419,6 +419,7 @@ public static class ModelFile
                 StiffnessFactor = x.StiffnessFactor == 1 ? null : x.StiffnessFactor,
                 TwistFactor = x.TwistFactor == 1 ? null : x.TwistFactor,
                 Hinged = x.Hinged ? true : null,
+                SoilModulus = x.SoilModulus,
                 Alignment = x.Alignment == PlateAlignment.Middle ? null : x.Alignment,
                 Tendons = x.Tendons is { Count: > 0 } tendons
                     ? tendons.Select(t => new SlabTendonDto
@@ -748,6 +749,7 @@ public static class ModelFile
                     StiffnessFactor = x.StiffnessFactor ?? 1,
                     TwistFactor = x.TwistFactor ?? 1,
                     Hinged = x.Hinged ?? false,
+                    SoilModulus = x.SoilModulus,
                     Alignment = x.Alignment ?? PlateAlignment.Middle,
                     Tendons = x.Tendons?.Select(t => new SlabTendon(t.Name ?? "", (t.Path ?? []).Select(Vector).ToList(), t.Eccentricities ?? [],
                         t.JackingForce, t.LoadCase ?? "")
@@ -1475,6 +1477,9 @@ public static class ModelFile
 
         /// <summary>Fator da rigidez à torção (formato 55); nulo = 1.</summary>
         public double? TwistFactor { get; set; }
+
+        /// <summary>Radier: coeficiente de reação do solo, kN/m³; nulo = sem solo.</summary>
+        public double? SoilModulus { get; set; }
 
         /// <summary>Laje apoiada sem continuidade (formato 56); nulo = contínua.</summary>
         public bool? Hinged { get; set; }
