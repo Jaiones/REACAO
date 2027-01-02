@@ -30,7 +30,9 @@ public sealed record BeamNotch(double Top, double Bottom, double Length)
         var clear = dg / 2 - tfg;
         double Depth(double over) => over > 1e-6 ? Math.Max(over, tf) + Clearance : 0;
         var (top, bottom) = (Depth(d / 2 + rise - clear), Depth(d / 2 - rise - clear));
-        return top + bottom > 0 ? new(top, bottom, (bfg - twg) / 2 + Clearance - ConnectionTemplates.Gap) : null;
+        // Na viga esconsa o recorte mede ao longo dela; a parcela da quina da mesa já está no recuo da ponta (BeamSkew).
+        var along = BeamSkew.Of(model, c) is { } skew ? Math.Cos(skew.Angle) : 1;
+        return top + bottom > 0 ? new(top, bottom, ((bfg - twg) / 2 + Clearance - ConnectionTemplates.Gap) / along) : null;
     }
 
     private static double Level(Member m, int node)
@@ -52,7 +54,8 @@ public sealed record BeamNotch(double Top, double Bottom, double Length)
     /// verificação da ligação, com a altura que sobra.
     /// </summary>
     /// <param name="bolts">Parafusos da alma da viga, com a <c>EndDistance</c> até a ponta dela e centrados na altura da viga.</param>
-    internal void Add(CalcStep root, double depth, double flange, double flangeThickness, double web, Codes.Nbr.SteelGrade steel, BoltGroup bolts, double shear)
+    /// <param name="gap">Da face do apoio à ponta da viga (m).</param>
+    internal void Add(CalcStep root, double depth, double flange, double flangeThickness, double web, Codes.Nbr.SteelGrade steel, BoltGroup bolts, double shear, double gap)
     {
         const string Prefix = "ligacao.recorte";
         static BookReference P358(string check) => new("sci-p358", check);
@@ -76,7 +79,7 @@ public sealed record BeamNotch(double Top, double Bottom, double Length)
         var vpl = 0.6 * steel.Fy * aw / Nbr8800.GammaA1;
         var reduce = shear <= 0.5 * vpl ? 1 : Math.Sqrt(Math.Max(0, 1 - Math.Pow(2 * shear / vpl - 1, 2)));
         var rd = modulus * steel.Fy / Nbr8800.GammaA1 * reduce;
-        var arm = ConnectionTemplates.Gap + Length;
+        var arm = gap + Length;
         root.Add(new CalcStep
         {
             Id = Prefix + ".flexao",
@@ -84,7 +87,7 @@ public sealed record BeamNotch(double Top, double Bottom, double Length)
             Formula = "V·(g + ℓ_n) ≤ W_n·f_y/γ_a1, vezes √[1 − (2V/V_pl − 1)²] com V > 0,5·V_pl",
             Symbols =
             [
-                new("V", shear, "kN", "cortante de cálculo"), new("g", ConnectionTemplates.Gap, "m", "folga da ponta à alma da principal"), new("ℓ_n", Length, "m", "comprimento do recorte"),
+                new("V", shear, "kN", "cortante de cálculo"), new("g", gap, "m", "folga da ponta à alma da principal"), new("ℓ_n", Length, "m", "comprimento do recorte"),
                 new("d_nt", Top, "m", "recorte de cima"), new("d_nb", Bottom, "m", "recorte de baixo"), new("h_n", height, "m", "altura que sobra"), new("W_n", modulus, "m³", "módulo elástico do que sobra"),
                 new("V_pl", vpl, "kN", "0,6·f_y·A_w/γ_a1 da alma que sobra"),
             ],

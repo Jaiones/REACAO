@@ -93,7 +93,7 @@ public class BeamNotchTests
         // Mesa grossa na principal e viga baixa: o recorte passa de d/5.
         var deep = new BeamNotch(0.10, 0.10, 0.10);
         var root = new CalcStep { Id = "x", Title = "x" };
-        deep.Add(root, 0.450, 0.200, 0.0095, 0.0063, new(250e3, 400e3, 200e6), Plate(Model("VS 450 x 51", "VS 450 x 51")).Bolts, 50);
+        deep.Add(root, 0.450, 0.200, 0.0095, 0.0063, new(250e3, 400e3, 200e6), Plate(Model("VS 450 x 51", "VS 450 x 51")).Bolts, 50, 0.010);
         Assert.False(root.Steps.Single(s => s.Id == "ligacao.recorte.estabilidade").Verdict!.Ok);
     }
 }

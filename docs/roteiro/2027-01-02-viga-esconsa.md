@@ -1,0 +1,1 @@
+- [x] Viga esconsa em planta: a chapa de cisalhamento até 30° da normal da face passa a ter o comprimento, a excentricidade e a garganta de solda reais (era calculada no esquadro e entrava no apoio); de 30° a 60° a proposta usa a cantoneira dobrada, dimensionada, agora também em pilar.

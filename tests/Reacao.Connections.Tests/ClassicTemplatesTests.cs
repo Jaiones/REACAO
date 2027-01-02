@@ -281,7 +281,7 @@ public class ClassicTemplatesTests
     public void Biblioteca_classica_na_mesa_do_pilar_continuo_tem_todos_os_tipos()
     {
         var model = ConnectionGeneratorTests.Model();
-        Assert.Equal(Enum.GetValues<ClassicKind>().Where(k => k != ClassicKind.WebContinuity).Order(), ClassicTemplates.Options(model, 1, 1, 1, 2, SupportFace.ColumnFlange).Select(o => o.Kind).Order());
+        Assert.Equal(Enum.GetValues<ClassicKind>().Where(k => k is not (ClassicKind.WebContinuity or ClassicKind.SkewedClipAngle)).Order(), ClassicTemplates.Options(model, 1, 1, 1, 2, SupportFace.ColumnFlange).Select(o => o.Kind).Order());
         Assert.Equal(new[] { ClassicKind.Tee, ClassicKind.WebContinuity }, ClassicTemplates.Options(model, 1, 1, 1, 3, SupportFace.ColumnWeb).Select(o => o.Kind));
     }
 

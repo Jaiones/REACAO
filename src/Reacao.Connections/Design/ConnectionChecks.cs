@@ -1059,6 +1059,11 @@ public static class ConnectionChecks
             return (null, $"Ligação {c.Id}: a peça de {Height(c) * 1000:0} mm não cabe na alma da viga {beam.Section.Name} ({free * 1000:0} mm entre as mesas ou os recortes); refaça a ligação.");
         }
 
+        if (BeamSkew.Problem(model, c) is { } slanted)
+        {
+            return (null, $"Ligação {c.Id}: {slanted}.");
+        }
+
         if (TooWide(model, c) is var (needed, room))
         {
             return (null, $"Ligação {c.Id}: a peça de {needed * 1000:0} mm não cabe entre as mesas do pilar {support.Section.Name} ({room * 1000:0} mm); use a chapa de cisalhamento.");
@@ -1066,14 +1071,15 @@ public static class ConnectionChecks
 
         // Viga recortada para passar pelas mesas da principal: a alma vale na altura que sobra, e a ponta ganha as contas do recorte.
         var notch = BeamNotch.Of(model, c);
+        var skew = BeamSkew.Of(model, c);
         var depth = Dimension(beam, "d") ?? 0;
         var web = depth - (notch?.Top ?? 0) - (notch?.Bottom ?? 0);
         CalcStep Notched(CalcStep root, BoltGroup bolts, double leg)
         {
             if (notch is null)
                 return root;
-            var end = leg - bolts.EndDistance - (bolts.Columns - 1) * bolts.Gauge - ConnectionTemplates.Gap;
-            notch.Add(root, depth, Dimension(beam, "bf") ?? 0, Dimension(beam, "tf") ?? 0, tw, ConnectionMaterials.Steel(beam.Material), bolts with { EndDistance = end }, shear);
+            var end = leg - bolts.EndDistance - (bolts.Columns - 1) * bolts.Gauge - (skew?.Gap ?? ConnectionTemplates.Gap);
+            notch.Add(root, depth, Dimension(beam, "bf") ?? 0, Dimension(beam, "tf") ?? 0, tw, ConnectionMaterials.Steel(beam.Material), bolts with { EndDistance = end }, shear, skew?.Gap ?? ConnectionTemplates.Gap);
             return Parts.Close(root);
         }
 
@@ -1082,7 +1088,7 @@ public static class ConnectionChecks
             return c switch
             {
                 DoubleAngleConnection a => (Notched(DoubleAngleDesign.Check(a, tw, beam.Material, ts, support.Material, shear, web), a.BeamBolts, a.Angles.LegOnBeam), null),
-                ShearPlateConnection p => (Notched(ShearPlateDesign.Check(p, tw, beam.Material, shear, web, ts, support.Material, axial, tube is not null), p.Bolts, p.Plate.Width), null),
+                ShearPlateConnection p => (Notched(ShearPlateDesign.Check(p, tw, beam.Material, shear, web, ts, support.Material, axial, tube is not null, skew), p.Bolts, p.Plate.Width), null),
                 EndPlateConnection p => (EndPlateDesign.Check(p, tw, beam.Material, ts, support.Material, shear), null),
                 GenericConnection g => (null, $"Ligação {c.Id}: {g.Template ?? "a genérica"} se verifica pelos elementos finitos, com os esforços da combinação (Run ou a análise da janela de Ligações)."),
                 _ => (null, $"Ligação {c.Id}: verificação de {c.GetType().Name} ainda não feita."),

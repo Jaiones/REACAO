@@ -136,7 +136,8 @@ public static class ConnectionGenerator
             // A ponta da viga no cálculo decide (João, 22/12): contínua → rígida, liberada → articulada.
             var rigid = Rigid(beam, node, preference.Rigid);
             var tube = ConnectionChecks.TubeColumn(support) is not null;
-            if (rigid && tube)
+            // As rígidas prontas são no esquadro em planta: com a viga esconsa entrariam no apoio.
+            if (rigid && (tube || BeamSkew.Of(model, node, support, beam, face) is not null))
                 return null;
             var sloped = Math.Abs(Direction(beam, node).Z) > Math.Sin(Math.PI / 180);
             // Rígida soldada na mesa do pilar contínuo: viga soldada direto, com o filete dimensionado pelos elementos finitos.
@@ -187,6 +188,16 @@ public static class ConnectionGenerator
             var candidates = kinds.Where(fits.Contains).Select(k => ConnectionSizing.Start(model, k, id, node, support.Id, beam.Id, face)).ToList();
             if (candidates.Count == 0)
             {
+                // Viga esconsa demais para a chapa: cantoneira dobrada no ângulo dela.
+                if (!preference.Welded && !rigid && BeamSkew.Of(model, node, support, beam, face) is not null)
+                {
+                    var angle = ClassicTemplates.SkewedClipAngle(model, id, node, support.Id, beam.Id, face);
+                    return forces is null || ConnectionSizing.GoverningLoads(model, forces, angle, byShear: true) is not { } angleLoads
+                        ? angle
+                        : Later(id, Group($"dobrada {BeamSkew.Degrees(BeamSkew.Of(model, angle)!)}", support, beam, face), angle, angleLoads, true,
+                            [.. ClassicTemplates.SkewedRungs.Select(r => (Func<GenericConnection>)(() => ClassicTemplates.SkewedClipAngle(model, id, node, support.Id, beam.Id, face, r.Thickness, diameter: r.Diameter)))]);
+                }
+
                 // Nada cabe na alma da viga (viga baixa): articulada parafusada na mesa do pilar vira cantoneira de assento.
                 if (preference.Welded || rigid || tube || top || face != SupportFace.ColumnFlange)
                 {
@@ -629,9 +640,17 @@ public static class ConnectionGenerator
                     continue;
                 }
 
+                var skew = BeamSkew.Of(model, node.Id, support, beam, face);
+                if (!anyWidth && skew is not null && BeamSkew.TooSteep(skew) is { } steep)
+                {
+                    skipped?.Invoke(new(node.Id, beam.Id, steep));
+                    continue;
+                }
+
                 if (choose(next, node.Id, support, beam, face, top) is not { } c)
                 {
-                    skipped?.Invoke(new(node.Id, beam.Id, $"nenhum modelo pronto cabe na alma da viga {beam.Section.Name}"));
+                    skipped?.Invoke(new(node.Id, beam.Id, skew is not null ? $"viga esconsa ({BeamSkew.Degrees(skew)} com a normal da face do apoio) sem modelo pronto para a ponta dela; modele a ligação"
+                        : $"nenhum modelo pronto cabe na alma da viga {beam.Section.Name}"));
                     continue;
                 }
 

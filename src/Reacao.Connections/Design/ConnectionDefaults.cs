@@ -20,8 +20,15 @@ public static class ConnectionDefaults
     {
         var bolts = Bolts(model, supportedMember, 1, 0);
         var height = Height(bolts);
-        return new(id, node, supportingMember, supportedMember, face, new ConnectionPlate(Plate, 0.090, height, Steel), bolts,
-            Weld with { Leg = Math.Max(Weld.Leg, ShearPlateDesign.MinLeg(new ConnectionPlate(Plate, 0.090, height, Steel))), Length = height });
+        ShearPlateConnection Make(double width, double throat)
+        {
+            var plate = new ConnectionPlate(Plate, width, height, Steel);
+            return new(id, node, supportingMember, supportedMember, face, plate, bolts, Weld with { Leg = Math.Max(Weld.Leg, ShearPlateDesign.MinLeg(plate, throat)), Length = height });
+        }
+
+        // Viga esconsa: a chapa cresce o que a ponta da viga recua, de 5 em 5 mm.
+        var square = Make(0.090, 1);
+        return BeamSkew.Of(model, square) is { } skew && skew.Angle <= BeamSkew.Limit + 1e-6 ? Make(0.090 + Math.Ceiling(skew.Extra / 0.005 - 1e-6) * 0.005, skew.Throat) : square;
     }
 
     /// <summary>
