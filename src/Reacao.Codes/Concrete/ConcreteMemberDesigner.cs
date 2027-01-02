@@ -276,13 +276,21 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
 
         // ELS de flecha e de fissuras: sem a combinação de serviço, pendência declarada em vez de sumir.
         if (BeamDeflectionCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { Count: > 0 } deflection)
+        {
             checks.AddRange(deflection);
+            // A correção viga a viga tira a fissuração de cada viga sozinha; a viga apoiada noutra ganha momento quando a de
+            // apoio fissura e desce (na grelha fissurada de uma casa de cliente, a flecha subiu até 1,75 vez).
+            if (deflection.FirstOrDefault(c => c.Id == "FLECHA") is { Utilization: >= NearDeflectionLimit } near
+                && near.Trail.Symbols.FirstOrDefault(y => y.Name == "nv") is { Value: var node } && double.IsFinite(node))
+                notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "FLECHA_APOIO_EM_VIGA", string.Create(CultureInfo.GetCultureInfo("pt-BR"),
+                    $"A viga se apoia noutra viga no nó {node:0} e a flecha usa {near.Utilization:P0} do limite: a correção viga a viga não conta a descida da viga de apoio fissurada, que pode levar a flecha até 1,75 vez. Ligue a grelha fissurada (concrete.crackedGrid) no critério do concreto para conferir.")));
+        }
         else
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação quase permanente calculada: a flecha (17.3.2) não foi verificada."));
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação quase permanente calculada: a flecha (17.3.2) não foi verificada." + UserCombinationsHint(model)));
         if (BeamCrackCheck(m, b, h, flange, d, edge, concrete, stations, model, forces, criteria) is { } crack)
             checks.Add(crack);
         else
-            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada."));
+            notes.Add(new CriteriaIssue(CriteriaIssueKind.Note, "SEM_SERVICO", "Sem combinação frequente calculada: a abertura de fissuras (17.3.3) não foi verificada." + UserCombinationsHint(model)));
 
         if (criteria.FireMinutes is { } burning && AboveFireScope(concrete))
             notes.Add(FirePending(burning, StrongConcrete));
@@ -420,6 +428,26 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
             Norm with { Item = "14.6.6.3" });
     }
 
+    /// <summary>Aproveitamento da flecha a partir do qual a viga apoiada noutra ganha o aviso FLECHA_APOIO_EM_VIGA (1/1,75).</summary>
+    private const double NearDeflectionLimit = 0.57;
+
+    /// <summary>Nó de ponta do vão sem pilar nem apoio (a viga se apoia noutra viga), ou nulo.</summary>
+    private static int? HangingEnd(StructuralModel model, IReadOnlyList<(int Member, double Length, bool Along)> span)
+    {
+        var (first, last) = (model.GetMember(span[0].Member), model.GetMember(span[^1].Member));
+        var supported = model.Supports.Select(x => x.Node.Id).ToHashSet();
+        bool Held(Node n) => supported.Contains(n.Id) || model.Members.Any(o => IsRole(model, o, MemberRole.Column) && (o.Start.Id == n.Id || o.End.Id == n.Id) && Holds(model, o, n));
+        return new[] { span[0].Along ? first.Start : first.End, span[^1].Along ? last.End : last.Start }.FirstOrDefault(n => !Held(n))?.Id;
+    }
+
+    /// <summary>
+    /// Combinação escrita à mão não tem tipo de serviço (quase permanente ou frequente), mesmo com nome "SERV" ou "ELS": a
+    /// flecha e a fissura não a usam. Frase para somar à pendência SEM_SERVICO quando o projeto tem alguma.
+    /// </summary>
+    public static string UserCombinationsHint(StructuralModel model) => model.Combinations.Any(c => c.Kind == CombinationKind.User)
+        ? " As combinações escritas à mão não contam como quase permanente nem como frequente: gere as da NBR 8681 em Carregamentos > Combinações."
+        : "";
+
     // Flecha total da viga retangular, T ou L (17.3.2.1): elástica do cálculo na quase permanente, corrigida pela rigidez de
     // Branson (ponderada na contínua, Figura 17.3) e pela fluência; As de cada trecho é a das barras adotadas (sem
     // detalhamento, a do ELU). Na T e na L o vão tem a mesa comprimida e os apoios, a alma.
@@ -529,6 +557,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
                     + (grid.Converged ? "convergiu" : $"sem convergir: mudança de {grid.Change:P1} na última") + ")"),
                 Sym("δel", grid is not null ? integral : whole, "m", bending < 1 ? $"flecha elástica com EcIc integral (a do cálculo, com {bending:0.##}·EcIc de 15.7.3, vezes {bending:0.##})" : "flecha elástica do cálculo (quase permanente)"),
                 Sym("δg", turn > 0 ? turn : double.NaN, "m", "parte da flecha elástica que vem do giro do apoio do balanço"),
+                Sym("nv", !overhang && grid is null && HangingEnd(model, span) is { } hanging ? hanging : double.NaN, "", "nó da ponta do vão apoiada em outra viga, sem pilar"),
                 Sym("kv", turn > 0 ? support.Factor : double.NaN, "", support.Member > 0 ? $"Ecs·Ic/(EI)eq do vão vizinho, barra {support.Member}" : "giro do apoio sem viga que continue o balanço"),
                 Sym("M1", m1, "kN·m", "momento no apoio inicial"), Sym("M0", m0, "kN·m", "maior momento positivo"), Sym("M2", m2, "kN·m", "momento no apoio final"),
                 Sym("Mr", middle.Mr, "kN·m", "momento de fissuração"),

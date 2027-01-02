@@ -82,7 +82,7 @@ public static partial class SlabChecks
         // Todas as quase permanentes e frequentes calculadas: governa a de maior flecha e a de maior fissura, não a primeira.
         var (quasi, frequent) = (ServiceStates(document, set, CombinationKind.ServiceQuasiPermanent), ServiceStates(document, set, CombinationKind.ServiceFrequent));
         if (quasi.Count == 0 || frequent.Count == 0)
-            return Fail(MissingService);
+            return Fail(MissingService + ConcreteMemberDesigner.UserCombinationsHint(document));
         var (bx, by, tx, ty) = ConcreteMemberDesigner.SlabLayers(document, plate.Id, (flexure.AsBottomX, flexure.AsBottomY, flexure.AsTopX, flexure.AsTopY));
         if (bx is null || by is null || tx is null || ty is null)
             return Fail(bx is null || by is null ? "Laje sem malha inferior adotada." : "Laje sem armadura superior adotada.");
@@ -440,7 +440,7 @@ public static partial class SlabChecks
             return Fail("Laje sem os dados da nervura.");
         var (qps, frs) = (ServiceStates(document, set, CombinationKind.ServiceQuasiPermanent), ServiceStates(document, set, CombinationKind.ServiceFrequent));
         if (qps.Count == 0 || frs.Count == 0)
-            return Fail(MissingService);
+            return Fail(MissingService + ConcreteMemberDesigner.UserCombinationsHint(document));
 
         var first = (long)plate.Id * AnalysisModel.PlateShellBlock;
         var shells = set.Plumb!.Shells.Where(x => x.Id > first && x.Id <= first + AnalysisModel.PlateShellBlock).ToList();
