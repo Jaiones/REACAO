@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Reacao.App.Localization;
 using Reacao.Codes.Design;
 using Reacao.Connections.Design;
+using Reacao.Connections.Model;
 using Reacao.Core.Model;
 using Reacao.Editor.Document;
 using Reacao.Editor.Editing;
@@ -112,9 +113,8 @@ public sealed partial class ConnectionsViewModel
     private string _projectStatus = "";
 
     /// <summary>
-    /// Nós com duas ou mais barras que o quadro não cobre (treliça e tubo, diagonal, terça, emenda): o quadro só propõe
-    /// encontros viga–apoio e bases; sem esta linha, uma passarela de tubo dava "0 ligações" sem dizer o porquê (percurso de
-    /// novato, 26/12).
+    /// Nós com duas ou mais barras de aço que saíram sem ligação e sem motivo na lista (a barra que segue reta não conta):
+    /// sem esta linha, o nó que nenhum modelo pronto liga passaria em silêncio.
     /// </summary>
     [ObservableProperty]
     private string _projectOutside = "";
@@ -137,6 +137,9 @@ public sealed partial class ConnectionsViewModel
 
     /// <summary>Seleção na janela principal (a estrutura do módulo mostra a mesma), para "Ver na estrutura".</summary>
     public Action<SelectionSet>? Select { get; set; }
+
+    /// <summary>Encontros sem ligação na proposta (a lista junta os de mesmo motivo).</summary>
+    private int _unresolved;
 
     private StructuralModel? _projectModel;
     private IDesignForces? _projectForces;
@@ -191,7 +194,8 @@ public sealed partial class ConnectionsViewModel
             Fill(model, proposal, checks);
             var covered = model.Connections.Concat(proposal.Connections).Select(c => c.Node).ToHashSet();
             covered.UnionWith(proposal.Unresolved.Select(u => u.Node));
-            var outside = model.Nodes.Count(n => !covered.Contains(n.Id) && model.Members.Count(m => m.Start == n || m.End == n) > 1);
+            var outside = model.Members.Where(m => m.Material.Kind == MaterialKind.Steel).SelectMany(m => new[] { (Node: m.Start, M: m), (Node: m.End, M: m) })
+                .GroupBy(t => t.Node).Count(g => !covered.Contains(g.Key.Id) && g.Select(t => t.M).ToList() is { Count: > 1 } at && !(at.Count == 2 && Straight(at[0], at[1])));
             ProjectOutside = redo || outside == 0 ? "" : _l.Format("connections.project.outside", outside);
             if (redo && proposal.Connections.Count + proposal.Unresolved.Count == 0)
             {
@@ -223,21 +227,31 @@ public sealed partial class ConnectionsViewModel
         ProjectUnresolved.Clear();
         var section = model.Members.ToDictionary(m => m.Id, m => m.Section.Name);
         foreach (var g in proposal.Connections.GroupBy(c => (Name: NameOf(c), Supporting: c.SupportingMember == 0 ? "" : section[c.SupportingMember],
-                     Supported: section[c.SupportedMember], c.Face)).OrderByDescending(g => g.Count()))
+                     Supported: section[c.SupportedMember], Face: Swappable(NameOf(c)) ? c.Face : default)).OrderByDescending(g => g.Count()))
         {
             var list = g.ToList();
+            var swappable = g.Key.Supporting.Length > 0 && Swappable(g.Key.Name);
             var detail = g.Key.Supporting.Length == 0
                 ? _l.Format("connections.project.baseDetail", g.Key.Supported, list.Count)
+                : !swappable ? _l.Format("connections.project.nodeDetail", g.Key.Supporting, g.Key.Supported, list.Count)
                 : _l.Format("connections.project.detail", g.Key.Supporting, g.Key.Supported, _l["connections.face." + g.Key.Face], list.Count);
-            var junctions = g.Key.Supporting.Length == 0 ? [] : list.Select(c => new Junction(c.Node, c.SupportingMember, c.SupportedMember, c.Face)).ToList();
+            var junctions = !swappable ? [] : list.Select(c => new Junction(c.Node, c.SupportingMember, c.SupportedMember, c.Face)).ToList();
             var group = new ProjectConnectionGroup(g.Key.Name, ProjectLabel(g.Key.Name), detail, junctions, list) { Loading = true, Swap = SwapGroup };
             Grade(group, checks);
             ProjectGroups.Add(group);
         }
 
-        foreach (var u in proposal.Unresolved)
-            ProjectUnresolved.Add(new ProjectUnresolvedRow(_l.Format("connections.project.unresolved", u.Node, u.Member, u.Reason)));
+        // Motivos iguais numa linha só: uma treliça espacial inteira daria centenas de linhas.
+        foreach (var g in proposal.Unresolved.GroupBy(u => u.Kind ?? u.Reason))
+        {
+            var (first, nodes) = (g.First(), g.Select(u => u.Node).Distinct().Order().ToList());
+            ProjectUnresolved.Add(new ProjectUnresolvedRow(g.Count() == 1
+                ? _l.Format("connections.project.unresolved", first.Node, first.Member, first.Reason)
+                : _l.Format("connections.project.unresolvedMany", g.Count(), string.Join(", ", nodes.Take(12)) + (nodes.Count > 12 ? "…" : ""), first.Reason)));
+        }
+
         ProjectStatus = _l.Format("connections.project.done", proposal.Connections.Count, ProjectGroups.Count, proposal.Unresolved.Count);
+        _unresolved = proposal.Unresolved.Count;
         OnPropertyChanged(nameof(HasProjectUnresolved));
         OnPropertyChanged(nameof(HasProjectProposal));
         _ = LoadAlternatives(model);
@@ -346,7 +360,7 @@ public sealed partial class ConnectionsViewModel
                 ? new EditCommand("edit.connection", d => numbered.Aggregate(d, (x, c) => ConnectionEdits.Replace(c).Apply(x)), numbered.Count)
                 : ConnectionEdits.AddAll(numbered)))
             return;
-        var left = ProjectUnresolved.Count;
+        var left = _unresolved;
         ClearProject();
         ProjectStatus = _l.Format("connections.project.approved", numbered.Count, left);
     }
@@ -379,6 +393,18 @@ public sealed partial class ConnectionsViewModel
         _ => c.GetType().Name,
     };
 
-    // Modelo sem rótulo traduzido (contraventamentos, terças) aparece com o nome do modelo.
-    private string ProjectLabel(string name) => name == "base" ? _l["connections.kind.columnBase"] : LabelOf(name) is var s && s.StartsWith('[') ? name : s;
+    // Modelo sem rótulo traduzido aparece com o nome do modelo.
+    private string ProjectLabel(string name) => name == "base" ? _l["connections.kind.columnBase"]
+        : _l.Has("connections.template." + name) ? _l["connections.template." + name]
+        : LabelOf(name) is var s && s.StartsWith('[') ? name : s;
+
+    /// <summary>Encontro viga–apoio, que tem outros tipos para trocar; treliça, diagonal, terça e cumeeira têm um só.</summary>
+    private static bool Swappable(string name) => Enum.TryParse<ConnectionKind>(name, out _) || Enum.TryParse<ClassicKind>(name, out _);
+
+    /// <summary>As duas barras são a mesma peça, reta, dividida no nó.</summary>
+    private static bool Straight(Member a, Member b)
+    {
+        var (u, v) = ((a.EndPoint - a.StartPoint).Normalized(), (b.EndPoint - b.StartPoint).Normalized());
+        return a.Section.Name == b.Section.Name && Math.Abs(Vector3.Dot(u, v)) > 0.999;
+    }
 }

@@ -142,6 +142,10 @@ public class CorbelTests
         // Alça com φ de 20 mm ou mais pede 5 φ (7.3.3.4 c); em 15 cm de largura o φ para em 1/8, 18,75 mm (7.3.3.6).
         Assert.Equal(0.03 + 5 * 0.020, CorbelLayout.Of(r with { TieSteel = 12.5e-4 }, 0.25, 0.20, 0.50, 0.45, 0.15, 0.03)!.EdgeDistance, 9);
         Assert.Null(CorbelLayout.Of(r with { TieSteel = 20e-4 }, 0.25, 0.15, 0.50, 0.45, 0.15, 0.03));
+        // Pilar que só dá 30 cm à ancoragem: mais alças, porque ℓb,nec cai com As,calc/As,ef; em 10 cm nada cabe e volta o de menor aço.
+        var held = CorbelLayout.Of(r, 0.25, 0.30, 0.50, 0.45, 0.15, 0.03, (C30, 0.30))!;
+        Assert.True(held.TieAnchorage(r, C30, true) <= 0.30 && held.Count * held.Diameter * held.Diameter > l.Count * l.Diameter * l.Diameter);
+        Assert.Equal(l, CorbelLayout.Of(r, 0.25, 0.30, 0.50, 0.45, 0.15, 0.03, (C30, 0.10)));
     }
 
     [Fact]

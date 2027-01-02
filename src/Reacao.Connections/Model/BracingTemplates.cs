@@ -2799,7 +2799,13 @@ public static partial class BracingTemplates
         var (ys, zs) = (new Vector3(r[1, 0], r[1, 1], r[1, 2]), new Vector3(r[2, 0], r[2, 1], r[2, 2]));
         // Aba no plano: a normal da chapa é a normal da aba. O vértice fica em (y_min, z_min) do contorno.
         // Faixa livre: depois da espessura da outra aba e da chapa encostada nela (folga de 2 mm).
-        var start = s.Thickness + plate + 0.002;
+        // Perna inclinada (torre afunilada): a borda da chapa acompanha a perna e a outra chapa fica no prumo, então elas se
+        // aproximam ao longo da altura da chapa; no topo, onde a perna acaba, a chapa fica inteira para um lado do nó.
+        // shortcut: altura da chapa de 170 mm (3 parafusos); ler a altura real se pernas com mais parafusos no topo se cruzarem.
+        var leg = Direction(support, node);
+        var across = Vector3.Cross(f.N, new Vector3(0, 0, 1));
+        var slope = Math.Abs(leg.Z) > 0.9 && across.Length > 0.9 ? Math.Abs(Vector3.Dot(leg, across)) / across.Length / Math.Abs(leg.Z) : 0;
+        var start = s.Thickness + plate + 0.002 + slope * (ColumnThrough(model, node) ? 0.085 : 0.170);
         (double Lo, double Hi, double Sign, double Inner, double Out)? range = Math.Abs(Vector3.Dot(f.N, zs)) > 0.99
             ? (b.YMin + start, b.YMax, Math.Sign(Vector3.Dot(n3, ys)), b.ZMin + s.Thickness, Math.Sign(Vector3.Dot(f.N, zs)))
             : Math.Abs(Vector3.Dot(f.N, ys)) > 0.99 ? (b.ZMin + start, b.ZMax, Math.Sign(Vector3.Dot(n3, zs)), b.YMin + s.Thickness, Math.Sign(Vector3.Dot(f.N, ys)))

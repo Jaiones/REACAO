@@ -244,9 +244,13 @@ public sealed class NoviceWalkthroughTests
         Pump(c.ProposeProjectCommand.ExecuteAsync(null), 600);
         Assert.Equal("", c.Error);
         Assert.True(c.ShowProjectBoard);
-        // Treliças de tubo: o quadro diz que os nós ficaram fora e aponta "Gerar ligações em todo o modelo".
-        if (kind != "shed")
-            Assert.Contains("Gerar ligações em todo o modelo", c.ProjectOutside, StringComparison.Ordinal);
+        // O quadro cobre a estrutura inteira: nó de tubo, contraventamento, terça e cumeeira também saem propostos ou com o motivo.
+        Assert.Equal("", c.ProjectOutside);
+        if (kind == "spacetruss")
+            Assert.Contains("vários planos", Assert.Single(c.ProjectUnresolved).Text, StringComparison.Ordinal); // 272 encontros numa linha
+        else
+            Assert.Contains(c.ProjectGroups, x => x.Name == (kind == "shed" ? "Cleat" : "TubeJoint"));
+        Assert.All(c.ProjectGroups, x => Assert.True(x.Ok, x.Label));
         Shot(w, vm, $"{kind}-03-quadro-ligacoes");
         var dir = Environment.GetEnvironmentVariable("REACAO_SCREENSHOTS");
         if (!string.IsNullOrEmpty(dir))

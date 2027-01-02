@@ -63,6 +63,20 @@ public class SpliceDesignTests
     }
 
     /// <summary>
+    /// Tala larga com poucos furos: A_e fica em 0,85·A_g (NBR 8800:2024, 6.5.3). Tala de 12,5 x 400 mm em A572 grau 50 com
+    /// 2 parafusos de 19 mm por seção: A_n/A_g = 0,88.
+    /// </summary>
+    [Fact]
+    public void Tala_larga_tem_a_area_efetiva_limitada_a_85_por_cento()
+    {
+        var steel = ConnectionMaterials.Steel("ASTM A572 Gr 50");
+        var r = SpliceDesign.Core(1, 0.6, 0.4, 0.0125, 0.008, steel,
+            new ConnectionPlate(0.0125, 0.44, 0.40, "ASTM A572 Gr 50"), new BoltGroup(0.019, "ASTM F3125 A325", 2, 3, 0.150, 0.070, 0.125, 0.040),
+            new ConnectionPlate(0.0063, 0.16, 0.51, "ASTM A572 Gr 50"), new BoltGroup(0.019, "ASTM F3125 A325", 4, 1, 0.140, 0, 0.045, 0.040), 0, 100, 300);
+        Assert.Equal(0.85 * 0.0125 * 0.40 * steel.Fu / 1.35, Step(r, "Tração na tala da mesa").Value, 6);
+    }
+
+    /// <summary>
     /// Pfeil, 8. ed., problema resolvido 9.10.1 (p. 253-255): VS 600 × 95 em MR250, V_d = 168 kN, M_d = 328 kN·m, 8 parafusos
     /// de 16 mm de cada lado em duas talas de 6,3 × 510 mm. O livro confere a flexão das talas com 66,1 kN·m, pelo módulo
     /// plástico bruto (186 kN·m); aqui pelo elástico líquido, como nas outras chapas: 98,8 kN·m.
