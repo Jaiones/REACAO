@@ -50,6 +50,40 @@ public class WebContinuityTests
         }
     }
 
+    [Fact]
+    public void Chapa_de_continuidade_comum_entra_uma_vez_no_quantitativo()
+    {
+        // As vigas 2 e 3 chegam às duas faces da alma na mesma altura: as quatro meias chapas são das duas ligações.
+        var model = Cross(top: false);
+        var pair = new[] { ClassicTemplates.WebContinuity(model, 1, 1, 1, 2), ClassicTemplates.WebContinuity(model, 2, 1, 1, 3) };
+        ConnectionTakeoff Of(params SteelConnection[] list)
+        {
+            model.Connections = [.. list];
+            return ConnectionQuantities.Of(model);
+        }
+
+        var (one, other, both) = (Of(pair[0]), Of(pair[1]), Of(pair));
+        Assert.Empty(both.Skipped);
+        double D(string n) => ConnectionChecks.Dimension(model.Members.First(m => m.Id == 1), n)!.Value;
+        var stiffeners = pair[0].Operations.OfType<StiffenerOperation>().ToList();
+        Assert.Equal(2, stiffeners.Count);
+        Assert.Equal(one.Plates.Sum(p => p.Count) + other.Plates.Sum(p => p.Count) - 4, both.Plates.Sum(p => p.Count));
+        var mass = stiffeners.Sum(x => ((D("bf") - D("tw")) * (D("d") - 2 * D("tf")) - 4 * x.Chamfer * x.Chamfer) * x.Thickness * 7850); // quatro cantos chanfrados, c²/2 cada, em cada lado
+        Assert.InRange(one.Plates.Sum(p => p.Mass) + other.Plates.Sum(p => p.Mass) - both.Plates.Sum(p => p.Mass), 0.99 * mass, 1.01 * mass);
+    }
+
+    [Fact]
+    public void Metodo_dos_componentes_leva_a_forca_minima()
+    {
+        // NBR 8800:2024, 6.1.5.2: 5 kN de cortante sem momento sobem a 45 kN, como nas cargas da malha.
+        var model = Cross(top: false);
+        var g = ClassicTemplates.ExtendedEndPlate(model, 1, 1, 1, 4, SupportFace.ColumnFlange);
+        double U(double shear) => EndPlateMomentDesign.Governing(model, new Ends(0, 0, shear), g)!.All().Single(x => x.Id.EndsWith(".cortante", StringComparison.Ordinal)).Verdict!.Utilization;
+        Assert.True(U(45) > 0);
+        Assert.Equal(U(45), U(5), 9);
+        Assert.Equal(2 * U(45), U(90), 9);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

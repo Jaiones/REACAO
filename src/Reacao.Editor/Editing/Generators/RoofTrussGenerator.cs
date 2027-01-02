@@ -15,7 +15,7 @@ public static partial class GeneratorEdits
     /// tesoura e os pilares fazem o pórtico) e montantes e diagonais rotulados (<paramref name="web"/>) em cada terça, no desenho
     /// <paramref name="pattern"/>, uma tesoura por nave. O oitão com pilaretes fica com a viga, sem tesoura: o topo do pilarete corre na
     /// vertical (só leva o vento), e a viga vence a nave inteira. O banzo inferior, que comprime na sucção do vento, fica travado fora do plano por escoras ao
-    /// longo de Y em nós alternados, presas nos módulos das pontas por diagonais verticais (do nó de baixo da tesoura da ponta ao
+    /// longo de Y em nós alternados (em todos, se o banzo passaria da esbeltez 200 entre elas), presas nos módulos das pontas por diagonais verticais (do nó de baixo da tesoura da ponta ao
     /// de cima do pórtico vizinho), na seção do banzo, ou na da alma, ou num tubo do catálogo, a primeira que não passa da esbeltez 200 (<see cref="Strut"/>).
     /// Medidas em m.
     /// </summary>
@@ -111,6 +111,11 @@ public static partial class GeneratorEdits
                 var interior = d.Nodes.Values.Where(p => Math.Abs(p.Y - trussed[0]) < tol && !AtColumn(p) && bottomZ.TryGetValue(Key(p.X), out var z) && Math.Abs(p.Z - z) < tol)
                     .Select(p => p.X).Order().ToList();
                 var stations = Enumerable.Range(0, naves).SelectMany(k => interior.Where(x => x > lines[k] && x < lines[k + 1]).Where((_, i) => i % 2 == 1)).ToList();
+                // Banzo esbelto, que passa da esbeltez 200 entre escoras em nós alternados: escora em todos os nós.
+                var stops = lines.Concat(stations).Order().ToList();
+                if (stops.Zip(stops.Skip(1)).Any(p => bottomZ.TryGetValue(Key(p.First), out var za) && bottomZ.TryGetValue(Key(p.Second), out var zb)
+                        && Math.Sqrt(Math.Pow(p.Second - p.First, 2) + Math.Pow(zb - za, 2)) > 200 * R(chord)))
+                    stations = interior.Where(x => lines.Any(l => x > l) && lines.Any(l => x < l)).ToList();
                 var braces = new List<(Vec3 From, Vec3 To)>();
                 foreach (var x in stations)
                 {
@@ -128,7 +133,7 @@ public static partial class GeneratorEdits
                 var strut = braces.Count == 0 ? chord : Strut(braces.Max(b => (b.To - b.From).Length), chord, web);
                 foreach (var (from, to) in braces)
                     d = DrawEdits.AddMember(from, to, strut, material, MemberKind.Truss, MemberRole.Brace).Apply(d);
-                return d;
+                return OutOfPlaneLength(d, chord, trussed, lines, stations, bottomZ, tol);
 
                 // Da tesoura da ponta ao pórtico vizinho de dentro; com uma tesoura só (dois módulos e pilaretes nos dois oitões), ao
                 // oitão. Para o oitão de pilaretes ela empurrava o banzo de cima dele e as terças do módulo da ponta (a 111 %).
@@ -143,13 +148,44 @@ public static partial class GeneratorEdits
     }
 
     /// <summary>
+    /// Fora do plano da tesoura o banzo inferior só fica preso nas escoras e nos pilares (nós alternados): o comprimento de
+    /// flambagem fora do plano de cada trecho vai de uma escora à outra, não só de nó a nó (NBR 8800:2008, Anexo E, E.2, K = 1 entre
+    /// pontos contidos). O eixo é o local (y ou z) que fica ao longo de Y global.
+    /// </summary>
+    internal static ModelDocument OutOfPlaneLength(ModelDocument d, Section chord, IReadOnlyList<double> trussed, IReadOnlyList<double> lines,
+        IReadOnlyList<double> stations, IReadOnlyDictionary<long, double> bottomZ, double tol)
+    {
+        var stops = lines.Concat(stations).Order().ToList();
+        var changes = new Dictionary<int, (MemberDesign, SectionPlacement)>();
+        foreach (var m in d.Members.Values.Where(m => m.Section == chord && trussed.Any(y => Math.Abs(m.Start.Y - y) < tol && Math.Abs(m.End.Y - y) < tol)))
+        {
+            var (x0, x1) = (Math.Min(m.Start.X, m.End.X), Math.Max(m.Start.X, m.End.X));
+            if (x1 - x0 < tol || !bottomZ.TryGetValue((long)Math.Round(x0 * 1e4), out var z0) || Math.Abs(m.Start.X < m.End.X ? m.Start.Z - z0 : m.End.Z - z0) > tol)
+                continue;
+            var from = stops.LastOrDefault(x => x <= x0 + tol);
+            var to = stops.FirstOrDefault(x => x >= x1 - tol);
+            var length = (to - from) * m.Length / (x1 - x0);
+            if (to - from <= x1 - x0 + tol)
+                continue;
+            var e = m.LocalAxes();
+            var design = CriterionEdits.Effective(d, m);
+            design = Math.Abs(e[1, 1]) >= Math.Abs(e[2, 1])
+                ? design with { BucklingZ = BucklingAxis.WithLength(length) }
+                : design with { BucklingY = BucklingAxis.WithLength(length) };
+            changes[m.Id] = (design, m.Placement ?? new SectionPlacement());
+        }
+        return changes.Count == 0 ? d : MemberDesignEdits.Set(changes).Apply(d);
+    }
+
+    private static double R(Section s) => Math.Sqrt(Math.Min(s.InertiaY, s.InertiaZ) / s.Area);
+
+    /// <summary>
     /// Seção das escoras e diagonais do banzo inferior, de comprimento <paramref name="length"/>: o banzo, se passar da esbeltez
     /// 200 (NBR 8800 5.3.4); senão a alma; senão o tubo circular mais leve do catálogo que passa. Banzo em U de 50 mm de aba
     /// (IBLab) tem r ≈ 1,5 cm: com 5 m daria esbeltez 346.
     /// </summary>
     internal static Section Strut(double length, Section chord, Section web)
     {
-        static double R(Section s) => Math.Sqrt(Math.Min(s.InertiaY, s.InertiaZ) / s.Area);
         var need = length / 200;
         if (R(chord) >= need)
             return chord;
