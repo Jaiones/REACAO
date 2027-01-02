@@ -1,6 +1,7 @@
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Concrete.Stairs;
 using Reacao.Codes.Concrete.Walls;
 
@@ -14,14 +15,15 @@ public static partial class AssistantReports
         ["muro"] = ["altura", "fuste", "ponta", "talao", "base", "peso_solo", "atrito_solo", "atrito_base", "solo_admissivel", "sobrecarga?", "fck"],
         ["consolo"] = ["fd", "hd", "a", "b", "h", "d", "apoio", "fck", "carga_indireta?", "gama_n?", "tipo_apoio?", "cobrimento?"],
         ["dente_gerber"] = ["fd", "hd", "a", "suspensao", "b", "h", "d", "apoio", "fck", "gama_n?", "tipo_apoio?", "cobrimento?"],
+        ["calice"] = ["nd", "md", "vd", "h", "b", "embutimento", "altura_colarinho?", "espessura", "folga", "interface", "fck", "gama_n?"],
         ["furo_viga"] = ["tamanho", "ate_face", "ate_apoio", "ate_proximo?", "zona_tracionada", "h", "cobrimento"],
         ["escada"] = ["vao", "espelho", "piso", "h", "revestimento", "uso", "fck", "patamar_inicio?", "patamar_fim?"],
     };
 
     /// <summary>
     /// Elementos de concreto calculados à parte do modelo, com as mesmas contas do módulo Concreto: muro de arrimo em
-    /// balanço (<see cref="RetainingWall"/>), consolo e dente Gerber (<see cref="Corbel"/>, NBR 6118, 22.5), furo
-    /// em viga (<see cref="BeamHoles"/>, 13.2.5.1) e escada biapoiada com patamares (<see cref="Stair"/>). A situação
+    /// balanço (<see cref="RetainingWall"/>), consolo e dente Gerber (<see cref="Corbel"/>, NBR 6118, 22.5), cálice
+    /// de fundação (<see cref="SocketFoundation"/>, NBR 9062, 7.7), furo em viga (<see cref="BeamHoles"/>, 13.2.5.1) e escada biapoiada com patamares (<see cref="Stair"/>). A situação
     /// nunca é só "atende" quando a conta deixa parte da norma de fora: a lista NaoVerificado diz o quê.
     /// </summary>
     public static ElementReport ConcreteElement(string tipo, IReadOnlyDictionary<string, double> dados)
@@ -40,6 +42,7 @@ public static partial class AssistantReports
                 "muro" => Wall(V),
                 "consolo" => CorbelReport("consolo", V, gerber: false),
                 "dente_gerber" => CorbelReport("dente Gerber", V, gerber: true),
+                "calice" => Socket(V),
                 "furo_viga" => Hole(V),
                 _ => StairReport(V),
             };
@@ -114,6 +117,34 @@ public static partial class AssistantReports
                 new($"Estribos horizontais de costura, φ {layout.StitchDiameter * 1000:0.#} mm", layout.StitchCount, ""), new("Estribos verticais (NBR 9062, 7.3.7.2)", Cm2(layout.VerticalSteel), "cm²"),
                 new("a2 mínimo, do aparelho à ponta (7.3.3.4)", R(layout.EdgeDistance), "m"), new("Comprimento mínimo do consolo", R(layout.Length), "m"), new("Altura mínima na ponta (7.3.3.1)", R(layout.TipHeight), "m")]],
             outside);
+    }
+
+    private static ElementReport Socket(Func<string, double, double> v)
+    {
+        double X(string k) => v(k, double.NaN);
+        if (X("interface") is not (1 or 2 or 3))
+            throw new ArgumentException("interface é 1 (lisa), 2 (rugosa) ou 3 (com chaves de cisalhamento).");
+        var (kind, embedment, gn) = ((SocketInterface)((int)X("interface") - 1), X("embutimento"), v("gama_n", SocketFoundation.AdditionalFactor));
+        var r = SocketFoundation.Design(X("nd"), X("md"), X("vd"), X("h"), X("b"), embedment, X("espessura"), X("folga"), kind, new ConcreteDesignParameters(X("fck")), gammaN: gn,
+            collar: v("altura_colarinho", embedment));
+        var keyed = kind == SocketInterface.Keyed;
+        var checks = new List<ElementCheck>
+        {
+            new("Embutimento mínimo, m (NBR 9062, Tabela 15 e 7.7.2.4)", R(r.MinimumEmbedment), embedment >= r.MinimumEmbedment - 1e-9),
+            new(keyed ? "Compressão na parede do colarinho como seção vazada (7.7.4.2), aproveitamento" : "Compressão do pilar na parede, até 0,4·fcd (7.7.3.6), aproveitamento", R(r.WallStress / r.WallLimit), r.WallOk),
+        };
+        if (!keyed)
+            checks.AddRange([new("Parede longitudinal como consolo, tg β até 2 (22.3.1)", R(r.TanBeta), r.AngleOk), new("Biela da parede longitudinal contra fcd1 (22.3.2), aproveitamento", R(r.StrutStress / r.StrutLimit), r.StrutOk)]);
+        return Element("cálice de fundação", checks,
+            [new("Md/(Nd·h)", R(r.Eccentricity), ""), new("γn aplicado ao colarinho (7.7.1.2)", R(gn), ""), new("Força na parede frontal, Hsfd, com γn", R(r.Front), "kN"),
+             .. keyed ? [new ElementValue("Força na parede posterior, Hspd, com γn", R(r.Rear), "kN")] : Array.Empty<ElementValue>(),
+             new("Armadura horizontal principal em cada parede, soma dos dois ramos, no terço de cima", Cm2(r.HorizontalSteel), "cm²"),
+             new(keyed ? "Armadura vertical em cada parede transversal" : "Armadura vertical principal em cada canto", Cm2(r.VerticalSteel), "cm²"),
+             new("Estribos horizontais em cada parede, abaixo do terço de cima", Cm2(r.HorizontalStirrups), "cm²"), new("Estribos verticais em cada parede longitudinal", Cm2(r.VerticalStirrups), "cm²"),
+             new(keyed ? "Comprimento para emendar a armadura do pilar com a do colarinho (7.7.5.4)" : "Comprimento para ancorar a armadura do pilar (7.7.5.4)", R(r.Anchorage), "m"),
+             new(keyed ? "Força na fundação, pela área de fora do colarinho" : "Força na fundação sob o pilar, Nbd", R(r.Base), "kN")],
+            ["flexão oblíqua: um plano por vez; calcule os dois e some as armaduras", "ancoragem ou emenda da armadura do pilar no comprimento dado", "punção e flexão da fundação (fundo de 20 cm no mínimo)",
+             "montagem, com o pilar preso por cunhas (7.7.6)", "escolha das barras"]);
     }
 
     private static ElementReport Hole(Func<string, double, double> v)

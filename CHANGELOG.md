@@ -482,6 +482,7 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Nervura de travamento da laje treliçada, com o número, a largura e as barras pelo vão e pela altura da treliça, na planta e na lista de ferros. (#1782)
 - Consolo e dente Gerber: força horizontal mínima pelo tipo de apoio (NBR 9062, 7.3.9), barras do tirante e da costura e as medidas mínimas da peça. (#NNNN)
 - Viga pré-moldada: aviso quando a peça solta é esbelta demais para o saque, o transporte e a montagem (NBR 9062, 6.1.6). (#NNNN)
+- Cálice de fundação com colarinho: embutimento, pressões e armaduras pela NBR 9062 (7.7), na janela Concreto e no assistente. (#NNNN)
 - Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1716)
 
 ### Assistente de IA

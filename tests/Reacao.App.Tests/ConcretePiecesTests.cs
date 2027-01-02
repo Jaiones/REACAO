@@ -2,6 +2,7 @@ using Reacao.App.Localization;
 using Reacao.App.Modules.Concreto;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Concrete.Walls;
 using Xunit;
 
@@ -87,5 +88,19 @@ public sealed class ConcretePiecesTests
         vm.HoleCover = "3";
         vm.CheckHoleCommand.Execute(null);
         Assert.StartsWith("Furo perto demais", vm.HoleResult, StringComparison.Ordinal); // mínimo 2·3 = 6 cm
+    }
+
+    [Fact]
+    public void Socket_tab_runs_the_collar_checks()
+    {
+        var vm = new ConcreteModuleViewModel(new Localizer()) { CalcFck = "30" };
+        vm.DesignSocketCommand.Execute(null);
+        var r = SocketFoundation.Design(600, 90, 30, 0.40, 0.40, 0.80, 0.20, 0.05, SocketInterface.Smooth, new ConcreteDesignParameters(30));
+        Assert.Contains($"com γn: {N(r.Front)} kN", vm.SocketText, StringComparison.Ordinal);
+        Assert.Contains($"{N(r.VerticalSteel * 1e4)} cm² em cada canto", vm.SocketText, StringComparison.Ordinal);
+        Assert.Contains("40 cm para ancorar", vm.SocketText, StringComparison.Ordinal);
+        vm.SocketInterfaceIndex = (int)SocketInterface.Keyed;
+        vm.DesignSocketCommand.Execute(null);
+        Assert.Contains("se emendam nos 80 cm", vm.SocketText, StringComparison.Ordinal);
     }
 }

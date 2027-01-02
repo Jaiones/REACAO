@@ -3,13 +3,14 @@ using CommunityToolkit.Mvvm.Input;
 using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Corbels;
+using Reacao.Codes.Concrete.Foundations;
 using Reacao.Codes.Concrete.Walls;
 
 namespace Reacao.App.Modules.Concreto;
 
 /// <summary>
 /// Abas Muros e Consolos e furos do módulo Concreto: calculadoras avulsas, sem o modelo, sobre
-/// <see cref="RetainingWall"/>, <see cref="Corbel"/> e <see cref="BeamHoles"/> (contas e fontes nos testes do Codes).
+/// <see cref="RetainingWall"/>, <see cref="Corbel"/>, <see cref="SocketFoundation"/> e <see cref="BeamHoles"/> (contas e fontes nos testes do Codes).
 /// O fck é um só para as contas avulsas.
 /// </summary>
 public sealed partial class ConcreteModuleViewModel
@@ -42,6 +43,20 @@ public sealed partial class ConcreteModuleViewModel
     [ObservableProperty] private bool _corbelGerber;
     [ObservableProperty] private bool _corbelIndirect;
     [ObservableProperty] private string _corbelResult = "";
+
+    [ObservableProperty] private string _socketNd = "600";
+    [ObservableProperty] private string _socketMd = "90";
+    [ObservableProperty] private string _socketVd = "30";
+    [ObservableProperty] private string _socketH = "40";
+    [ObservableProperty] private string _socketB = "40";
+    [ObservableProperty] private string _socketEmbedment = "80";
+    [ObservableProperty] private string _socketCollar = "80";
+    [ObservableProperty] private string _socketWall = "20";
+    [ObservableProperty] private string _socketGap = "5";
+    [ObservableProperty] private string _socketGammaN = "1.2";
+    /// <summary>Na ordem de <see cref="SocketInterface"/>.</summary>
+    [ObservableProperty] private int _socketInterfaceIndex;
+    [ObservableProperty] private string _socketText = "";
     [ObservableProperty] private string _holeSize = "10";
     [ObservableProperty] private string _holeToFace = "8";
     [ObservableProperty] private string _holeToSupport = "1.5";
@@ -113,6 +128,28 @@ public sealed partial class ConcreteModuleViewModel
         catch (Exception e) when (e is FormatException or ArgumentException)
         {
             CorbelResult = e.Message;
+        }
+    }
+
+    [RelayCommand]
+    private void DesignSocket()
+    {
+        try
+        {
+            var (kind, embedment) = ((SocketInterface)SocketInterfaceIndex, Read(SocketEmbedment) / 100);
+            var r = SocketFoundation.Design(Read(SocketNd), Read(SocketMd, true), Read(SocketVd, true), Read(SocketH) / 100, Read(SocketB) / 100, embedment, Read(SocketWall) / 100,
+                Read(SocketGap, true) / 100, kind, new ConcreteDesignParameters(Read(CalcFck)), gammaN: Read(SocketGammaN), collar: Read(SocketCollar) / 100);
+            var keyed = kind == SocketInterface.Keyed;
+            SocketText = _l.Format("concreteModule.socket.result", N(r.Eccentricity), N(r.MinimumEmbedment * 100, "0.#"), Verdict(embedment >= r.MinimumEmbedment - 1e-9),
+                    N(r.WallStress / 1000, "0.#"), N(r.WallLimit / 1000, "0.#"), Verdict(r.WallOk))
+                + (keyed ? "" : " " + _l.Format("concreteModule.socket.strut", N(r.TanBeta), Verdict(r.AngleOk), N(r.StrutStress / 1000, "0.#"), N(r.StrutLimit / 1000, "0.#"), Verdict(r.StrutOk)))
+                + "\n" + _l.Format("concreteModule.socket.steel", N(Math.Max(r.Front, r.Rear)), N(r.HorizontalSteel * 1e4), N(embedment / 3 * 100, "0"), N(r.VerticalSteel * 1e4),
+                    _l[keyed ? "concreteModule.socket.perWall" : "concreteModule.socket.perCorner"], N(r.HorizontalStirrups * 1e4), N(r.VerticalStirrups * 1e4))
+                + "\n" + _l.Format(keyed ? "concreteModule.socket.lap" : "concreteModule.socket.anchorage", N(r.Anchorage * 100, "0"), N(r.Base));
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            SocketText = e.Message;
         }
     }
 
