@@ -109,6 +109,9 @@ public static class LiveLoadArrangements
         var cases = model.LoadCases.Where(c => CanArrange(model, c)).ToList();
         if (cases.Count == 0 || model.Plates.Count == 0)
             return [];
+        // Sem laje que possa entrar na lista, as regiões não precisam ser montadas (prédio de aço com steel deck: 13 s).
+        if (!model.Plates.Any(Candidate))
+            return [];
         var beams = model.Members.Where(m => Math.Abs(m.EndPoint.Z - m.StartPoint.Z) < 0.5 * m.Length && m.Length > 0.05).ToList();
         var columns = model.Members.Where(m => Math.Abs(m.EndPoint.Z - m.StartPoint.Z) > 0.8 * m.Length).Select(m => m.StartPoint.Z > m.EndPoint.Z ? m.StartPoint : m.EndPoint)
             .Concat(model.Supports.Where(s => s.Fixes[2]).Select(s => At(s.Node))).Distinct().ToList();
@@ -119,8 +122,7 @@ public static class LiveLoadArrangements
         var found = new List<(Plate, bool)>();
         for (var i = 0; i < regions.Count; i++)
         {
-            if (regions[i].Plate is not { } plate || !Exceeds(regions[i]) || !ConcreteMemberDesigner.IsConcrete(plate.Material)
-                || plate.System is { PinnedRibs: true } or { Type: SlabType.PrestressedJoist or SlabType.HollowCore or SlabType.SteelDeck })
+            if (regions[i].Plate is not { } plate || !Exceeds(regions[i]) || !Candidate(plate))
                 continue;
             // Apoio dentro da placa, a mais de 30 cm das bordas: viga pelo meio dela, pilar pelo topo. Mola (radier) não conta.
             bool Within(Vector3 p) => plate.Outline.Any(v => Math.Abs(v.Z - p.Z) < 0.5) && WindIsopleths.Inside((p.X, p.Y), [.. plate.Outline.Select(v => (v.X, v.Y))])
@@ -133,6 +135,9 @@ public static class LiveLoadArrangements
 
         return found;
     }
+
+    private static bool Candidate(Plate plate) => plate.Kind == PlateKind.Slab && ConcreteMemberDesigner.IsConcrete(plate.Material)
+        && plate.System is not ({ PinnedRibs: true } or { Type: SlabType.PrestressedJoist or SlabType.HollowCore or SlabType.SteelDeck });
 
     // A norma não dispensa a alternância com mais de 5 kN/m² ou mais da metade da carga total. O pano só reparte carga: a metade se
     // confere nas vigas que o recebem, que têm o peso próprio delas.
