@@ -827,13 +827,14 @@ public static partial class ProjectMemorial
                 flexure.Select(r => (IReadOnlyList<string>)[Slab(r.Plate, r.Name), N(r.Thickness * 100, "0.#"),
                     $"{N(r.MdBottomX)} / {N(r.MdBottomY)}", $"{N(-r.MdTopX)} / {N(-r.MdTopY)}",
                     $"{Cm2(r.AsBottomX)} / {Cm2(r.AsBottomY)}", $"{Cm2(r.AsTopX)} / {Cm2(r.AsTopY)}", $"{Cm2(r.AsMinBottom)} / {Cm2(r.AsMinTop)}",
-                    r.Error ?? (r.MeshOk ? "atende" + (r.RoofOnly ? " só como cobertura: piso pede 8 cm (13.2.4.1)" : "") : !r.ThicknessOk ? $"NÃO ATENDE: espessura mínima de {N(r.MinimumThickness * 100, "0.#")} cm (13.2.4.1)" : r.NeedsCompressionSteel ? "NÃO ATENDE: pede armadura de compressão (14.6.4.3)"
+                    r.Error ?? (r.MeshOk ? (r.Pending.Count > 0 ? "atende com pendência: " + string.Join(" ", r.Pending.Select(x => x.Message)) : "atende") + (r.RoofOnly ? " só como cobertura: piso pede 8 cm (13.2.4.1)" : "") : !r.ThicknessOk ? $"NÃO ATENDE: espessura mínima de {N(r.MinimumThickness * 100, "0.#")} cm (13.2.4.1)" : r.NeedsCompressionSteel ? "NÃO ATENDE: pede armadura de compressão (14.6.4.3)"
                         : r.NoBars ? "NÃO ATENDE: nenhuma bitola até h/8 cobre a armadura (20.1)"
                         : r.ShearUtilization > 1 + 1e-9 ? $"NÃO ATENDE: cortante sem estribos ({N(r.ShearUtilization, "0.00")} em {r.ShearCombination}, 19.4.1)"
                         : r.InterfaceUtilization > 1 + 1e-9 ? $"NÃO ATENDE: contato da pré-laje com a capa ({N(r.InterfaceUtilization, "0.00")} em {r.InterfaceCombination}, NBR 9062:2017, 6.3.3)" : $"NÃO ATENDE: malha gravada ({N(r.MeshUtilization, "0.00")})")
                         + (r.GammaN > 1 ? $"; esforços com γn = {N(r.GammaN, "0.00")} de laje em balanço (Tabela 13.2)" : "")]).ToList())
             {
                 Failing = flexure.Select((r, i) => (r, i)).Where(t => !t.r.MeshOk).Select(t => t.i).ToHashSet(),
+                Pending = flexure.Select((r, i) => (r, i)).Where(t => t.r.Pending.Count > 0).Select(t => t.i).ToHashSet(),
             });
         }
 
