@@ -145,8 +145,9 @@ public sealed class OpenFoamFlowScreenTests : IDisposable
             Assert.True(g.CanApply);
             g.ApplyCommand.Execute(null);
             Assert.Equal("", g.Error);
+            // Sem o caso alternativo "(OpenFOAM, tabela)", que o falso provoca a 0° (sinal contrário ao da tabela no barlavento).
             var wind = other.Vm.Session.Document.LoadCases.Where(c => c.WindOrigin is not null).ToList();
-            Assert.Equal(new[] { 0.0, 90 }, wind.Select(c => c.WindOrigin!.Direction));
+            Assert.Equal(new[] { 0.0, 90 }, wind.Where(c => c.Name.EndsWith("(OpenFOAM)", StringComparison.Ordinal)).Select(c => c.WindOrigin!.Direction));
             Assert.All(wind, c => Assert.Contains("OpenFOAM v2506 (OpenCfd)", c.Description));
         }
         finally

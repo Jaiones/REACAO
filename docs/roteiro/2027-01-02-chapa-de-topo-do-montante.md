@@ -1,0 +1,1 @@
+- [x] Montante da tesoura sobre o pilar: a chapa de topo é verificada à flexão entre as paredes dos dois perfis, na tração e na compressão, e a alma do pilar I recebe a força até o escoamento; o gerador engrossa a chapa quando ela não passa.

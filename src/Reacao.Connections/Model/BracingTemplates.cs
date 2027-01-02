@@ -2037,7 +2037,9 @@ public static partial class BracingTemplates
                     .ToList() is [var rafter, _])
             {
                 var start = ConnectionDefaults.ShearPlate(model, next, node.Id, rafter.Id, post.Id);
-                var top = forces is null ? start : ConnectionSizing.Size(model, [start], ConnectionChecks.GoverningShear(model, forces, start, post).V);
+                // Cortante e normal da ponta, com a força mínima, como a verificação: só com o cortante ela saía reprovando.
+                var (shear, axial, _) = forces is null ? (0, 0, 1) : ConnectionChecks.ShearAndAxial(model, forces, start, post);
+                var top = forces is null ? start : ConnectionSizing.Size(model, [start], shear, axial);
                 created.Add(top);
                 keys[next++] = $"pilarete|{post.Section.Name}|{rafter.Section.Name}|{(top as ShearPlateConnection)?.Plate}|{(top as ShearPlateConnection)?.Bolts}";
                 existing.Add((node.Id, post.Id));
@@ -2350,7 +2352,7 @@ public static partial class BracingTemplates
             {
                 var (cs, ps) = (BracingDesign.Footprint(lower)!, BracingDesign.Section(upper)!);
                 var f = forces is null ? null : TubeBaseDesign.Governing(forces, upper, node.Id);
-                var layout = TubeCapDesign.Size(cs, ps, f?.Tension ?? 0, f?.Shear ?? 0);
+                var layout = TubeCapDesign.Size(cs, ps, f?.Tension ?? 0, f?.Compression ?? 0, f?.Shear ?? 0);
                 created.Add(TubeCap(model, next, node.Id, lower.Id, upper.Id, layout));
                 keys[next++] = $"topo-tubo|{lower.Section.Name}|{upper.Section.Name}|{layout}";
                 existing.Add((node.Id, upper.Id));
@@ -2359,7 +2361,7 @@ public static partial class BracingTemplates
             // Banzo de cantoneira emendado no nó: as duas pontas vão para a chapa de nó, como as diagonais.
             var braces = here.Where(m => IsBrace(m, node.Id, model) || (IsStrut(m, node.Id, here) && !continuous.Contains(m.Id))
                 || (chordSplices.TryGetValue(node.Id, out var cut) && (m.Id == cut.A || m.Id == cut.B) && BracingDesign.Section(m) is { Tube: false })).ToList();
-            BraceLayout SizeAt(Member brace, GussetPlane plane)
+            BraceLayout SizeAt(Member brace, GussetPlane plane, Member? support = null)
             {
                 var s = BracingDesign.Section(brace)!;
                 if (forces is null)
@@ -2368,7 +2370,8 @@ public static partial class BracingTemplates
                 }
 
                 var (_, tension, compression) = level(brace);
-                return BracingDesign.Size(s, l => Geometry(plane, s, l), brace.Material, tension, compression, preference.Welded);
+                return BracingDesign.Size(s, l => Geometry(plane, s, l), brace.Material, tension, compression, preference.Welded,
+                    support is null ? default : BracingDesign.EndForces(forces, brace, node.Id, GussetNormal(model, node.Id, brace, support)));
             }
 
             // Cruzamento em X: só quatro diagonais no nó, em duas retas, no mesmo plano.
@@ -2376,6 +2379,7 @@ public static partial class BracingTemplates
             {
                 var ids = braces.Select(b => b.Id).ToList();
                 var x = braces.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
+                x = ThickerPlate(model, forces, next, node.Id, x);
                 created.Add(Crossing(model, next, node.Id, x));
                 keys[next++] = $"cruzamento|{string.Join("|", braces.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
                 continue;
@@ -2394,6 +2398,7 @@ public static partial class BracingTemplates
             {
                 var ids = plate.Select(b => b.Id).ToList();
                 var x = plate.Select(b => (b.Id, Layout: SizeAt(b, PlaneOf(model, node.Id, b, model.Members.First(m => m.Id == Reference(model, node.Id, b.Id, ids)))!))).ToList();
+                x = ThickerPlate(model, forces, next, node.Id, x);
                 created.Add(Crossing(model, next, node.Id, x));
                 keys[next++] = $"chapa-no|{string.Join("|", plate.Zip(x).Select(z => $"{z.First.Section.Name}|{z.Second.Layout}"))}";
                 if (plate.Count == braces.Count)
@@ -2455,7 +2460,7 @@ public static partial class BracingTemplates
                     }
                 }
 
-                sized.Add((brace, choice.Member, SizeAt(brace, choice.Plane!)));
+                sized.Add((brace, choice.Member, SizeAt(brace, choice.Plane!, choice.Member)));
             }
 
             // Diagonais no mesmo apoio, no mesmo plano e do mesmo lado dele dividem uma cartela (o sinal da normal diz o lado).
@@ -2623,6 +2628,31 @@ public static partial class BracingTemplates
 
         // Nenhuma passa: fica a mais longa, que deixa a saída proposta (reforço, tubo mais grosso) mais leve.
         return longest;
+    }
+
+    /// <summary>
+    /// Chapa de nó sem apoio cuja seção entre as barras em linha não passa (<see cref="BracingDesign.PlateSection"/>): engrossa
+    /// até 25 mm; se nem assim, fica a de partida, e a verificação mostra a falha.
+    /// </summary>
+    private static List<(int Id, BraceLayout Layout)> ThickerPlate(StructuralModel model, IDesignForces? forces, int id, int node, List<(int Id, BraceLayout Layout)> bars)
+    {
+        if (forces is null)
+        {
+            return bars;
+        }
+
+        var members = bars.Select(b => model.Members.First(m => m.Id == b.Id)).ToList();
+        var t0 = bars.Max(b => b.Layout.Gusset);
+        foreach (var t in new[] { t0, 0.0095, 0.0125, 0.016, 0.019, 0.0224, 0.025 }.Where(t => t >= t0).Distinct())
+        {
+            var trial = bars.Select(b => (b.Id, b.Layout with { Gusset = t })).ToList();
+            if (BracingDesign.PlateSection(model, forces, Crossing(model, id, node, trial), members) is not { Verdict.Ok: false })
+            {
+                return t == t0 ? bars : trial;
+            }
+        }
+
+        return bars;
     }
 
     /// <summary>
@@ -2799,7 +2829,13 @@ public static partial class BracingTemplates
         var (ys, zs) = (new Vector3(r[1, 0], r[1, 1], r[1, 2]), new Vector3(r[2, 0], r[2, 1], r[2, 2]));
         // Aba no plano: a normal da chapa é a normal da aba. O vértice fica em (y_min, z_min) do contorno.
         // Faixa livre: depois da espessura da outra aba e da chapa encostada nela (folga de 2 mm).
-        var start = s.Thickness + plate + 0.002;
+        // Perna inclinada (torre afunilada): a borda da chapa acompanha a perna e a outra chapa fica no prumo, então elas se
+        // aproximam ao longo da altura da chapa; no topo, onde a perna acaba, a chapa fica inteira para um lado do nó.
+        // shortcut: altura da chapa de 170 mm (3 parafusos); ler a altura real se pernas com mais parafusos no topo se cruzarem.
+        var leg = Direction(support, node);
+        var across = Vector3.Cross(f.N, new Vector3(0, 0, 1));
+        var slope = Math.Abs(leg.Z) > 0.9 && across.Length > 0.9 ? Math.Abs(Vector3.Dot(leg, across)) / across.Length / Math.Abs(leg.Z) : 0;
+        var start = s.Thickness + plate + 0.002 + slope * (ColumnThrough(model, node) ? 0.085 : 0.170);
         (double Lo, double Hi, double Sign, double Inner, double Out)? range = Math.Abs(Vector3.Dot(f.N, zs)) > 0.99
             ? (b.YMin + start, b.YMax, Math.Sign(Vector3.Dot(n3, ys)), b.ZMin + s.Thickness, Math.Sign(Vector3.Dot(f.N, zs)))
             : Math.Abs(Vector3.Dot(f.N, ys)) > 0.99 ? (b.ZMin + start, b.ZMax, Math.Sign(Vector3.Dot(n3, zs)), b.YMin + s.Thickness, Math.Sign(Vector3.Dot(f.N, ys)))

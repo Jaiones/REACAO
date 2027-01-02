@@ -637,6 +637,7 @@
   "delete.done": "{0} elemento(s) apagado(s). Ctrl+Z desfaz.",
   "delete.doneWith": "{0} elemento(s) apagado(s), e junto: {1}. Ctrl+Z desfaz.",
   "delete.with.connections": "{0} ligação(ões)",
+  "delete.with.supports": "{0} apoio(s) que ficaram sem barra",
   "delete.with.foundations": "{0} fundação(ões)",
   "delete.with.loads": "{0} carga(s)",
   "delete.with.reinforcements": "{0} armadura(s)",

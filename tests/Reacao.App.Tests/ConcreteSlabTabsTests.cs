@@ -93,5 +93,20 @@ public sealed class ConcreteSlabTabsTests : IDisposable
         Assert.Equal("atende", (await Row("30")).Status);
         Write("plate.soilModulus", "");
         Assert.Null(_s.Vm.Session.Document.Plates[1].SoilPressure);
+
+        // Só com a tensão admissível, o coeficiente vem da tabela; digitado outro, o botão traz o da tabela de volta.
+        Write("plate.soilPressure", "196,133");
+        Assert.Equal(4 * 9806.65, _s.Vm.Session.Document.Plates[1].FoundationModulus!.Value, 1.0);
+        Write("plate.soilModulus", "20000");
+        _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single(f => f.Label == _s.L["plate.soilTable"]).RunCommand.Execute(null);
+        Assert.Equal(4 * 9806.65, _s.Vm.Session.Document.Plates[1].FoundationModulus!.Value, 1.0);
+
+        // Sondagem guardada num bloco sobre estacas: N médio 9 dá 180 kN/m² (L. C. C. Pires, UFMG, 2023, p. 22).
+        _s.Vm.Session.History.Execute(new EditCommand("edit.setPlates", d => d with { Foundations = d.Foundations.Add(new Foundation(1, FoundationKind.PileCap, [], 1, 1, 0.6, 0.05, 25_000)
+        {
+            Pile = new PileDesign(PileType.Bored, 8, [.. Enumerable.Repeat(new SptReading(9, SoilType.SiltySand), 10)]),
+        }) }));
+        _s.Vm.Dock.Properties.Fields.OfType<ActionField>().Single(f => f.Label == _s.L["plate.soilSpt"]).RunCommand.Execute(null);
+        Assert.Equal(180, _s.Vm.Session.Document.Plates[1].SoilPressure);
     }
 }

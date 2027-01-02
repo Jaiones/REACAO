@@ -1,0 +1,2 @@
+- [x] Fundação interna das travessas (02/01/2027, formato 72, ADR 0295): informada na aba Sapata corrida, a sapata ou o bloco do pilar, ou a outra sapata corrida, é verificada com o alívio e com a carga a mais das travessas; sem ela, a pendência continua.
+- [x] Sapata corrida sob parede de concreto (02/01/2027): esperas da parede ancoradas na altura da sapata e área comum com outras fundações descontada na tensão do solo.

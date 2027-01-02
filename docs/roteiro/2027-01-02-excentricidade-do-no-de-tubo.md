@@ -1,0 +1,1 @@
+- [x] Nó soldado de tubo: o momento da excentricidade (diagonais afastadas para os pés não se sobreporem) entra no banzo comprimido, pela EN 1993-1-8, 5.1.5. A trilha dizia que a verificação da barra o recebia, e ela não recebia.
