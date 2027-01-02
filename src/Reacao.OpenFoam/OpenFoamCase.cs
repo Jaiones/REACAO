@@ -151,17 +151,18 @@ public static class OpenFoamCaseBuilder
         var solids = outlines.SelectMany(o => free.Contains(o.Id) ? Plate(o.Id, o.Points, thickness) : [(OpenFoamCase.PatchName(o.Id), o.Points)]).ToList();
         solids.AddRange(Neighbors(model, ToCase, domain, warnings));
         if (free.Count > 0)
-            warnings.Add($"{OpenFoamCase.FreePanelsNote} (ar dos dois lados: platibanda, marquise ou edificação aberta): {string.Join(", ", free)}. " +
-                         $"Na malha ganham {thickness:0.##} m de espessura, e o Cp é o líquido, frente menos verso, sem Cpi.");
+            warnings.Add(string.Create(PtBr, $"{OpenFoamCase.FreePanelsNote} (ar dos dois lados: platibanda, marquise ou edificação aberta): {string.Join(", ", free)}. " +
+                         $"Na malha ganham {thickness:0.##} m de espessura, e o Cp é o líquido, frente menos verso, sem Cpi."));
         var cells = (double)domain.Nx * domain.Ny * domain.Nz;
-        if (cells > 5e6) warnings.Add($"Malha de fundo com {cells:0} células: confira a memória da máquina.");
+        if (cells > 5e6) warnings.Add(string.Create(PtBr, $"Malha de fundo com {cells:#,0} células: confira a memória da máquina."));
 
         var cls = buildingClass ?? code.ClassFor(Math.Max(Math.Max(bx1 - bx0, by1 - by0), h));
         var inlet = InletProfile.FromNbr6123(code, v0, s1, category, cls, s3Group, h, domain.ZTop);
-        warnings.Add(
+        // Texto para quem lê (a tela e o memorial): vírgula decimal sempre, qualquer que seja a língua da máquina.
+        warnings.Add(string.Create(PtBr,
             $"Entrada: Vk(z) = V0·S1·S2(z)·S3 da {code.Designation}:{code.Edition}, categoria {category}, classe {cls}; " +
             $"Vk(h = {h:0.##} m) = {inlet.ReferenceSpeed:0.##} m/s; turbulência pela lei logarítmica (Richards e Hoxey) com u* = {inlet.FrictionVelocity:0.###} m/s, " +
-            $"z0 = {inlet.RoughnessLength:0.####} m.");
+            $"z0 = {inlet.RoughnessLength:0.####} m."));
 
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {

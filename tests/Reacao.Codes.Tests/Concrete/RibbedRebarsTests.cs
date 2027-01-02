@@ -53,6 +53,25 @@ public class RibbedRebarsTests
         Assert.All(n7.Points, p => Assert.InRange(p.X, 0, 1.2));
     }
 
+    [Fact]
+    public void Bars_stop_at_the_opening()
+    {
+        // Abertura de 1,2 × 1,2 m: corta as nervuras de x em y = 2,10 e 2,70 e as de y em x = 2,70 e 3,30, duas barras em cada.
+        var m = Model();
+        m.SetPlate(m.Plates.Single() with { Openings = [[new(2.4, 1.8, 3), new(3.6, 1.8, 3), new(3.6, 3.0, 3), new(2.4, 3.0, 3)]] });
+        double Total(MemberRebars r, string mark) => r.Bars.Where(b => b.Mark.Split('-')[0] == mark).Sum(b => b.Count * b.Points.Zip(b.Points.Skip(1), (p, q) => (q - p).Length).Sum());
+        var (whole, cut) = (ConcreteMemberDesigner.RibbedRebars(Model(), 1, 1.4e-4, 1.0e-4, 10e-4)!, ConcreteMemberDesigner.RibbedRebars(m, 1, 1.4e-4, 1.0e-4, 10e-4)!);
+        foreach (var mark in new[] { "N1", "N2" })
+            Assert.Equal(Total(whole, mark) - 2 * 2 * (1.2 + 2 * cut.Cover), Total(cut, mark), 6);
+        foreach (var b in cut.Bars.Where(b => b.Mark[..2] is "N1" or "N2" or "N5" or "N6"))
+            for (var k = 0; k < b.Count; k++)
+                for (var t = 0.0; t <= 1; t += 0.02)
+                {
+                    var p = b.Points[0] + (b.Points[^1] - b.Points[0]) * t + b.Direction * (k * b.Spacing);
+                    Assert.False(p.X is > 2.4 and < 3.6 && p.Y is > 1.8 and < 3.0, $"{b.Mark} em {p}");
+                }
+    }
+
     [Theory]
     [InlineData(1.2e-4, 0.4e-4)]
     [InlineData(0.4e-4, 1.2e-4)]
@@ -87,6 +106,31 @@ public class RibbedRebarsTests
         Assert.True(n9.Points.All(p => p.Z < 3)); // embaixo
         Assert.Contains(r.Bars, b => b.Mark == "N10");
         Assert.DoesNotContain(ConcreteMemberDesigner.RibbedRebars(Model(), 1, 1.2e-4, 1.0e-4, 10e-4)!.Bars, b => b.Mark == "N9");
+    }
+
+    /// <summary>
+    /// Ponta da barra da nervura na viga de borda (18.3.2.4, 9.4.2.5), vão de 6 m: φ10 em C30 pede ℓb·16,2·d/ℓ, uns 21 cm a partir da face
+    /// de dentro. Numa viga de 20 cm não cabe reta (20 − c): vai à face de fora com gancho para cima. Numa de 40 cm cabe, e ficam os 4 cm
+    /// além do eixo. Antes eram 4 cm sempre, também na viga estreita.
+    /// </summary>
+    [Theory]
+    [InlineData(0.20, true)]
+    [InlineData(0.40, false)]
+    public void Rib_bars_anchor_in_the_edge_beam(double width, bool hooked)
+    {
+        var m = Model();
+        var section = new Reacao.Catalogs.Sections.RectangleSection(width, 0.50).ToCoreSection();
+        m.AddMember(new Member(1, m.AddNode(1, 0, 0, 3), m.AddNode(2, 0, 4.8, 3), section, Reacao.Catalogs.Materials.Concrete.FromFck(30).ToCoreMaterial()) { Design = new MemberDesign { Role = MemberRole.Beam } });
+        var r = ConcreteMemberDesigner.RibbedRebars(m, 1, 1.4e-4, 1.0e-4)!;
+        foreach (var bar in r.Bars.Where(b => b.Mark == "N1"))
+        {
+            Assert.Equal(hooked ? -(width / 2 - r.Cover - 0.005) : -0.04, bar.Points.Min(p => p.X), 9);
+            Assert.Equal(6.04, bar.Points.Max(p => p.X), 9); // a outra borda não tem viga
+            Assert.Equal(hooked ? 3 : 2, bar.Points.Count);
+            Assert.True(bar.Points.Max(p => p.Z) <= 3 + 0.13 - r.Cover + 1e-9);
+            if (hooked)
+                Assert.Equal(BeamDetailing.MandrelDiameter(0.010) / 2 + 8.5 * 0.010, bar.Points[0].Z - bar.Points[1].Z, 9);
+        }
     }
 
     [Fact]

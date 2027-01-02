@@ -64,6 +64,7 @@ public sealed record ProposalChange(string Alvo, string Antes, string Depois);
 [JsonDerivedType(typeof(OpeningOp), "abertura")]
 [JsonDerivedType(typeof(PlateLoadOp), "carga_laje")]
 [JsonDerivedType(typeof(PanelOp), "acrescentar_pano")]
+[JsonDerivedType(typeof(ReservoirLoadOp), "reservatorio")]
 [JsonDerivedType(typeof(SlabReinforcementOp), "armadura_laje")]
 [JsonDerivedType(typeof(OptimizeOp), "dimensionar_aco")]
 [JsonDerivedType(typeof(DynamicWindOp), "vento_dinamico")]

@@ -10,7 +10,7 @@ public partial class MainWindowViewModel
         var model = Session.BuildModel();
         return Session.SafetyRedo.Select(f => (Fix: f, Severity: Reacao.Editor.Results.MessageSeverity.Warning))
             .Concat(Session.SafetyMaybe.Select(f => (Fix: f, Severity: Reacao.Editor.Results.MessageSeverity.Note)))
-            .Select(x => new Reacao.Editor.Results.ResultMessage(x.Severity, $"CORRECAO_SEGURANCA_{x.Fix.Level}",
+            .Select(x => new Reacao.Editor.Results.ResultMessage(x.Severity, $"CORRECAO_SEGURANCA_{x.Fix.Name}",
                 _l.Format(x.Severity == Reacao.Editor.Results.MessageSeverity.Warning ? "open.safetyRedo.row" : "open.safetyMaybe.row", $"{x.Fix.Redo} (#{x.Fix.Pr})"),
                 x.Fix.Targets(model).ToList()))
             .ToList();

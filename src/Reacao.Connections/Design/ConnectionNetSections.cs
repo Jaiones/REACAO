@@ -234,13 +234,13 @@ public sealed class ConnectionNetSections(StructuralModel model) : INetSections,
                 Drilled: true, Tube: true);
         }
 
-        double? ec = s.Shape == BraceShape.Flat ? null : s.Eccentricity;
+        double? ec = s.Shape is BraceShape.Flat or BraceShape.RoundBar ? null : s.Eccentricity;
         // Torre: as barras do nó em mais de um plano (as duas faces da perna de cantoneira).
         var here = model.Members.Where(x => x.Start.Id == c.Node || x.End.Id == c.Node).ToList();
         var space = here.Count > 2 && !BracingTemplates.Coplanar(here, c.Node);
         if (l.Welded)
         {
-            return new NetSectionData(0, [], l.WeldLength, ec, s.Width * s.Thickness, Welded: true) { SpaceTruss = space };
+            return new NetSectionData(0, [], l.WeldLength, ec, Math.Min(s.Area, s.Width * s.Thickness), Welded: true) { SpaceTruss = space };
         }
 
         var chains = Enumerable.Repeat(new NetChain([s.Thickness], []), l.Bolts).ToList();

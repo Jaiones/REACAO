@@ -1,6 +1,6 @@
 # ADR 0274 — Formato 50: nível das correções contra a segurança
 
-- Status: aceita
+- Status: aceita; numeração fechada pela ADR 0291
 - Data: 26/12/2026
 - Frente: Formato (pedido da Interface B, aviso ao abrir projeto)
 

@@ -594,6 +594,34 @@ public class SteelMemberDesignerTests
     }
 
     /// <summary>
+    /// Viga de rolamento: a força transversal da ponte age no topo do trilho e o modelo não tem essa torção, então a mesa
+    /// superior leva sozinha o momento em y (Fisher, AISC Steel Design Guide 7, 2. ed., vigas de rolamento). Mesa compacta:
+    /// M_y,Rd = (b_f²·t_f/4)·f_y/γ_a1 (NBR 8800:2024, 5.4.2 e Anexo G, M_pl = Z·f_y). Sem o limite horizontal no critério,
+    /// vale a seção inteira.
+    /// </summary>
+    [Fact]
+    public void Viga_de_rolamento_leva_o_momento_em_y_so_na_mesa_superior()
+    {
+        var forces = new Forces(new() { [(1, "ELU")] = [new(0, 0, 0, 0, 0, 0, 0), new(3, 0, 0, 0, 0, 0, 12)] }, new DesignCombination("ELU", true));
+        StructuralModel Model(Dictionary<string, string>? options)
+        {
+            var model = new StructuralModel();
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 0), model.AddNode(2, 6, 0, 0), W460.ToCoreSection(), SteelGrades.A572Grade50.ToCoreMaterial())
+            {
+                Design = new MemberDesign { Role = MemberRole.Beam },
+                Criterion = options is null ? null : new CriterionLink("rolamento") { Options = options },
+            });
+            return model;
+        }
+        var i = (Reacao.Catalogs.Sections.ISection)W460.Section;
+        var flange = i.Bf * i.Bf * i.Tf / 4 * 345_000 / 1.10;
+        var runway = new SteelMemberDesigner().Check(Model(new() { [DeflectionKeys.HorizontalRatio] = "500" }), forces).Single().Checks.Single(c => c.Id == "nbr8800.flexao.y");
+        Assert.Equal(12 / flange, runway.Utilization, 6);
+        var plain = new SteelMemberDesigner().Check(Model(null), forces).Single().Checks.Single(c => c.Id == "nbr8800.flexao.y");
+        Assert.True(plain.Utilization < 0.6 * runway.Utilization, $"{plain.Utilization:0.000} contra {runway.Utilization:0.000}");
+    }
+
+    /// <summary>
     /// Fadiga da viga de rolamento (NBR 8800:2024, Anexo H): duas posições da ponte num grupo alternativo, uma com
     /// M = +90 kN·m e outra com −30 kN·m. Faixa no canto: Δσ = (90 + 30)/W_x (H.6.3, com inversão de sinal); categoria C
     /// com N = 2·10⁶, σ_SR = (329·44·10⁸/N)^0,333 MPa (H.8-a, Tabela H.1).
