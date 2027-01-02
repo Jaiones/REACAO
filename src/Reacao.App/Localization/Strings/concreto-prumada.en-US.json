@@ -41,7 +41,7 @@
   "concreteTabs.stairs": "Stairs",
   "concreteTabs.walls": "Walls",
   "concreteTabs.tanks": "Tanks",
-  "concreteTabs.pieces": "Corbels and holes",
+  "concreteTabs.pieces": "Corbels, sockets and holes",
   "concreteTabs.foundations": "Foundations...",
   "concreteTabs.columns.none": "The model has no concrete column.",
   "concreteTabs.beams.none": "The model has no concrete beam.",

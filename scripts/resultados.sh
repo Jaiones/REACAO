@@ -33,6 +33,9 @@ compila
 dotnet build-server shutdown > /dev/null 2>&1 || true
 echo "Antes ($(git log -1 --format='%h %s' "$antes")):"
 (cd "$pasta/antes" && calcula) || true # modelo que o programa de antes não calcula sai na lista e fica sem comparação
-ls "$pasta"/modelos/*.csv > /dev/null
+if ! compgen -G "$pasta/modelos/*.csv" > /dev/null; then
+  echo "O programa de antes não calculou nenhum modelo, então não há com o que comparar. O motivo está acima; se for falta de memória, feche outros programas e rode de novo."
+  exit 1
+fi
 echo "Agora:"
 calcula

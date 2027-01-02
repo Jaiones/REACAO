@@ -22,7 +22,7 @@ public static partial class ModelValidator
     }
 
     /// <summary>Elementos por vão com que o erro da barra excêntrica cai para 2% a 4% (Cook, 3ª ed., p. 221).</summary>
-    private const int MinimumEccentricPieces = 8;
+    public const int MinimumEccentricPieces = 8;
 
     /// <summary>Duas barras entre os mesmos nós com eixos afastados por trecho rígido transversal.</summary>
     private static bool OnDifferentAxes(Member a, Member b)
@@ -46,12 +46,31 @@ public static partial class ModelValidator
     private static void CoarseEccentricMembers(
         StructuralModel model, Dictionary<(int, int), List<Member>> byNodes, List<ModelIssue> issues)
     {
+        foreach (var span in CompositeSpans(model, byNodes).Where(s => s.Count < MinimumEccentricPieces))
+        {
+            var ids = span.SelectMany(g => g).Select(m => m.Id).Order().ToList();
+            var shown = string.Join(", ", ids.Take(ListedEntities)) + (ids.Count > ListedEntities ? $" e mais {ids.Count - ListedEntities}" : "");
+            issues.Add(Issue(IssueSeverity.Warning, "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS", "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS",
+                $"As barras {shown} trabalham coladas, em eixos diferentes, com {span.Count} trecho(s) no vão: a flecha sai exagerada e o esforço normal, baixo. Divida o vão em pelo menos {MinimumEccentricPieces} trechos, com nós comuns a todas elas.",
+                [.. ids.Take(ListedEntities).Select(id => (DiagnosticPart)EntityRef.Member(id)), ("trechos", span.Count)]));
+        }
+    }
+
+    /// <summary>
+    /// Vãos de barras coladas em eixos diferentes: cada vão é a lista dos seus trechos, e cada trecho, as barras entre o mesmo
+    /// par de nós. O vão vai de apoio a apoio ou até um nó onde chega um pilar (barra mais em pé que deitada).
+    /// </summary>
+    internal static List<List<List<Member>>> CompositeSpans(StructuralModel model, Dictionary<(int, int), List<Member>>? byNodes = null)
+    {
+        byNodes ??= model.Members.GroupBy(m => m.Start.Id < m.End.Id ? (m.Start.Id, m.End.Id) : (m.End.Id, m.Start.Id))
+            .ToDictionary(g => g.Key, g => g.ToList());
         var composite = byNodes
             .Where(g => g.Value.Count > 1 && g.Value.All(m => m.Behavior != MemberBehavior.Truss) && g.Value.Skip(1).Any(m => OnDifferentAxes(g.Value[0], m)))
             .ToDictionary(g => g.Key, g => g.Value);
+        var spans = new List<List<List<Member>>>();
         if (composite.Count == 0)
         {
-            return;
+            return spans;
         }
 
         var ends = model.Supports.Select(s => s.Node.Id).ToHashSet();
@@ -83,17 +102,22 @@ public static partial class ModelValidator
                 }
             }
 
-            if (span.Count >= MinimumEccentricPieces)
-            {
-                continue;
-            }
-
-            var ids = span.SelectMany(k => composite[k]).Select(m => m.Id).Order().ToList();
-            var shown = string.Join(", ", ids.Take(ListedEntities)) + (ids.Count > ListedEntities ? $" e mais {ids.Count - ListedEntities}" : "");
-            issues.Add(Issue(IssueSeverity.Warning, "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS", "BARRAS_COMPOSTAS_POUCO_DIVIDIDAS",
-                $"As barras {shown} trabalham coladas, em eixos diferentes, com {span.Count} trecho(s) no vão: a flecha sai exagerada e o esforço normal, baixo. Divida o vão em pelo menos {MinimumEccentricPieces} trechos, com nós comuns a todas elas.",
-                [.. ids.Take(ListedEntities).Select(id => (DiagnosticPart)EntityRef.Member(id)), ("trechos", span.Count)]));
+            spans.Add([.. span.Select(k => composite[k])]);
         }
+
+        return spans;
+    }
+
+    /// <summary>
+    /// Vãos de barras coladas em eixos diferentes com menos de <see cref="MinimumEccentricPieces"/> trechos: o modelo de
+    /// análise divide cada trecho em partes iguais, com nós comuns a todas as barras dele, até o vão ter ao menos esse
+    /// número. Devolve os grupos de barras de cada trecho e em quantas partes dividi-lo.
+    /// </summary>
+    public static IReadOnlyList<(IReadOnlyList<Member> Members, int Parts)> CoarseCompositePieces(StructuralModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        return [.. CompositeSpans(model).Where(s => s.Count < MinimumEccentricPieces)
+            .SelectMany(s => s.Select(g => ((IReadOnlyList<Member>)g, (MinimumEccentricPieces + s.Count - 1) / s.Count)))];
     }
 
     private static void NodesOnMembers(StructuralModel model, HashSet<int> connected, List<ModelIssue> issues)
