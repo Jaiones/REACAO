@@ -28,6 +28,9 @@ public sealed record GroupChoice(string Name, IReadOnlyList<int> Members, string
     /// da última análise, e em qual barra; ou que o cálculo não fechou.
     /// </summary>
     public string? Reason { get; init; }
+
+    /// <summary>Com <see cref="Ok"/> falso, as terças que nenhum perfil da família atende sozinhas (a do beiral com vento forte).</summary>
+    internal IReadOnlyList<int> Unmet { get; init; } = [];
 }
 
 /// <summary>Proposta da troca pelo mais leve: um passo de desfazer em <see cref="Edit"/>.</summary>
@@ -194,10 +197,46 @@ public static class GroupOptimizer
     /// <summary>Verificação padrão (NBR 8800 ou NBR 14762, com a área líquida das ligações).</summary>
     public static IMemberDesigner Steel(StructuralModel model) => new SteelMemberDesigner(new ConnectionNetSections(model));
 
+    // A W de onde a troca parte (a mesma terça do módulo longo); a família vai a I_y que nenhuma Ue do catálogo alcança (até uns 360 cm⁴).
+    private const string PurlinW = "W 150 x 22,5";
+
     public static OptimizeResult Run(ModelDocument document, IReadOnlyList<OptimizeGroup> groups,
         Func<ModelDocument, IDesignForces?>? analyze = null, Func<StructuralModel, IMemberDesigner>? designer = null,
         int maxAnalyses = 6, IProgress<string>? progress = null, CancellationToken cancellationToken = default, double? driftRatio = null,
         bool secondOrder = false)
+    {
+        var result = Solve(document, groups, analyze, designer, maxAnalyses, progress, cancellationToken, driftRatio, secondOrder);
+        // Terça Ue que nenhuma do catálogo atende em poucas linhas (o beiral com vento forte leva a parede no eixo fraco): só
+        // essas linhas passam a W, e as outras seguem na Ue. Com ligação já gravada nelas, fica a recusa com o motivo.
+        using var profileScope = ProfileScope.For(document);
+        var bolted = document.Connections.SelectMany(c => new[] { c.SupportedMember, c.SupportingMember }.Concat((c as GenericConnection)?.OtherMembers ?? [])).ToHashSet();
+        var lines = result.Groups.Where(g => g.Unmet.Count > 0).Select(g => (Group: g, Lines: Aligned(document, g.Members, g.Unmet)))
+            .Where(x => x.Lines.Count < x.Group.Members.Count && !x.Lines.Any(bolted.Contains)).ToList();
+        if (result.Blocked is not null || lines.Count == 0 || !ProfileCatalogs.Gerdau.TryFind(PurlinW, out var w))
+            return result;
+        var start = lines.Aggregate(document, (d, x) => Apply(d, x.Lines, w, BendingAxis.X));
+        var split = groups.SelectMany(g => lines.Find(x => x.Group.Name == g.Name && x.Group.Members.SequenceEqual(g.Members)) is { Lines: { } moved }
+            ? new[] { new OptimizeGroup(g.Name, g.Members.Except(moved).ToList()), new OptimizeGroup($"{g.Name} · linhas em W", moved) } : [g]).ToList();
+        var mixed = Solve(start, split, analyze, designer, maxAnalyses, progress, cancellationToken, driftRatio, secondOrder);
+        if (mixed.Blocked is not null || mixed.Groups.Count(g => !g.Ok) >= result.Groups.Count(g => !g.Ok))
+            return result;
+        // O antes é o do documento, não o da W posta para começar.
+        var choices = mixed.Groups.Select(g => lines.Any(x => x.Lines.SequenceEqual(g.Members))
+            ? g with { Before = MixedName(document, new OptimizeGroup(g.Name, g.Members)), MassBefore = Mass(document, g.Members) } : g).ToList();
+        return mixed with { Groups = choices, Analyses = result.Analyses + mixed.Analyses, Edit = Accept(choices.Where(g => g.Ok && g.Before != g.After).ToList()) };
+    }
+
+    /// <summary>As barras do grupo nas mesmas retas de <paramref name="seeds"/>: a terça inteira, de ponta a ponta do galpão.</summary>
+    private static IReadOnlyList<int> Aligned(ModelDocument d, IReadOnlyList<int> group, IReadOnlyList<int> seeds)
+    {
+        static Vector3 At(Node n) => new(n.X, n.Y, n.Z);
+        var axes = seeds.Select(id => d.Members[id]).Select(m => (P: At(m.Start), U: (At(m.End) - At(m.Start)).Normalized())).ToList();
+        return group.Where(id => axes.Any(a => new[] { d.Members[id].Start, d.Members[id].End }.All(n => Vector3.Cross(At(n) - a.P, a.U).Length < 1e-3))).ToList();
+    }
+
+    private static OptimizeResult Solve(ModelDocument document, IReadOnlyList<OptimizeGroup> groups,
+        Func<ModelDocument, IDesignForces?>? analyze, Func<StructuralModel, IMemberDesigner>? designer,
+        int maxAnalyses, IProgress<string>? progress, CancellationToken cancellationToken, double? driftRatio, bool secondOrder)
     {
         using var profileScope = ProfileScope.For(document);
         // Com secondOrder, cada análise é a P-Delta: o perfil mais leve é escolhido com os efeitos de 2ª ordem (a verificação
@@ -537,6 +576,11 @@ public static class GroupOptimizer
             {
                 Section = document.Members[w.Group.Members[0]].Section,
                 Reason = blocked ?? Why(current, w.Group.Members, w.Profiles[^1], w.Axis, lastForces, designer, cancellationToken),
+                // Só a terça Ue em pé: a longarina deitada tem o eixo forte no vento.
+                Unmet = blocked is null && lastForces is { } f && w.Before.Shape == ProfileShape.ColdFormedLippedChannel && w.Axis == BendingAxis.X
+                    && w.Group.Members.All(id => document.Members[id] is { Design.Role: MemberRole.Purlin } m && Math.Abs(Math.Sin(m.RollAngle)) <= 0.5)
+                    ? w.Group.Members.Except(w.Profiles.AsParallel().WithCancellation(cancellationToken)
+                        .SelectMany(p => Trial(current, w.Group.Members, p, w.Axis, f, designer, cancellationToken).Where(Passes).Select(x => x.MemberId))).ToList() : [],
             }).ToList();
         var changed = choices.Where(g => g.Ok && g.Before != g.After).ToList();
         var edit = Accept(changed);

@@ -191,7 +191,7 @@ public sealed class IfcToPdfConversationTests
                 // verificada" ("a barra apoiada não chega ao nó"); agora as ligações olham as barras inteiras.
                 Assert.DoesNotContain(l.Ligacoes, x => x.Problema?.Contains("não chega ao nó", StringComparison.Ordinal) == true);
                 Assert.DoesNotContain(l.Ligacoes, x => x.Problema?.Contains("sem combinação última", StringComparison.Ordinal) == true);
-                // "Refaça as que não passam": o quadro Ligações do projeto escolhe pelo cálculo
+                // "Refaça as que não passam": o quadro Ligações do projeto escolhe pelo cálculo; se todas passam, ele diz que não há o que refazer.
                 try
                 {
                     var redo = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"ligacoes_projeto","modo":"refazer"}]"""));
@@ -200,14 +200,23 @@ public sealed class IfcToPdfConversationTests
                 }
                 catch (ProposalException e)
                 {
-                    Assert.Fail(e.Message);
+                    Assert.Contains("não há o que refazer", e.Message, StringComparison.Ordinal);
+                    Assert.DoesNotContain(l.Ligacoes, x => x.Situacao == "não atende");
                 }
                 // O usuário decide: "as vigas são articuladas nos pilares".
                 var hinged = s.Document.Members.Values.Where(m => m.Start.Z == m.End.Z).Select(m => m.Id).ToList();
                 Approve(s, $$"""[{"tipo":"alterar_barras","barras":[{{string.Join(",", hinged)}}],"rotulas":"ambas"}]""");
-                var redo2 = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"ligacoes_projeto","modo":"refazer"}]"""));
-                log.Add($"refazer com as vigas articuladas: {redo2.Changes.Single().Count} trocas, {redo2.Changes.Single().Count(c => c.Depois.StartsWith("fica sem ligação", StringComparison.Ordinal))} sem ligação");
-                Assert.True(redo2.Apply(s.History, [0]));
+                try
+                {
+                    var redo2 = Proposal.Create(s.Document, "conversa", "", ProposalTools.Read("""[{"tipo":"ligacoes_projeto","modo":"refazer"}]"""));
+                    log.Add($"refazer com as vigas articuladas: {redo2.Changes.Single().Count} trocas, {redo2.Changes.Single().Count(c => c.Depois.StartsWith("fica sem ligação", StringComparison.Ordinal))} sem ligação");
+                    Assert.True(redo2.Apply(s.History, [0]));
+                }
+                catch (ProposalException e)
+                {
+                    // Sem reprovada, nada a refazer; as situações são cobradas logo abaixo.
+                    Assert.Contains("não há o que refazer", e.Message, StringComparison.Ordinal);
+                }
                 var after = Read(p => DesignTools.Checks(p, limite: 1000));
                 log.Add($"verificações com as vigas articuladas: {Summary(after)}");
                 foreach (var id in after.Barras.Where(b => b.Situacao == "não atende").Select(b => b.No))
