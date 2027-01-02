@@ -1356,11 +1356,13 @@ public static partial class SlabChecks
         var (axes, across, _) = plate.DesignAxes();
         var columns = ColumnsOn(document, plate);
         var rows = RowsAt(plate, shells, columns);
-        // Pilar com viga: com a malha fina, a casca que fica dentro da seção dele lê o pico do nó; vale a média na face, como na laje lisa.
+        // Pilar com viga: com a malha fina, as cascas de dentro da seção dele e as encostadas nela leem o pico do nó. Vale a média na
+        // faixa do pilar, na face dele, como na laje lisa; com casca maior que 2d, a de fora segue com o valor dela.
+        bool Fine(ShellElement x) => Math.Sqrt(x.Area) < 2 * d;
         var framed = ColumnsOn(document, plate, framed: true);
-        var within = framed.Count == 0 ? [] : Inside(shells, framed).Select(x => x.Id).ToHashSet();
-        foreach (var (id, face) in within.Count == 0 ? [] : RowsAt(plate, shells, framed))
-            if (within.Contains(id))
+        var within = Inside(shells, framed).Select(x => x.Id).ToHashSet();
+        foreach (var (id, face) in framed.Count == 0 ? [] : RowsAt(plate, shells, framed))
+            if (within.Contains(id) || shells.First(x => x.Id == id) is var near && Fine(near))
                 rows.TryAdd(id, face);
         var corners = CornerStrips(plate, shells, columns, toFace);
         // Momentos de cálculo de cada casca na faixa dos pilares, por combinação, e o piso da transferência de momento em cada pilar.
@@ -1449,14 +1451,14 @@ public static partial class SlabChecks
         // shortcut: a face de maior armadura conta como a tracionada; trocar se aparecer laje que passa por pouco.
         var (shearU, shearCombination) = (0.0, "");
         var punched = Punched(shells, columns, axes, across, d - Bar / 2);
-        // Sobre o pilar com viga a cortante também é o pico do nó: vale a partir de d da face (19.4.1), com cascas menores que isso.
-        punched.UnionWith(Inside(shells.Where(x => Math.Sqrt(x.Area) < d), framed, d).Select(x => x.Id));
+        // Sobre o pilar com viga a cortante também é o pico do nó: vale a partir da face dele e, com cascas de até 2d, de d da face (19.4.1).
+        punched.UnionWith(Inside(shells, framed).Concat(Inside(shells.Where(Fine), framed, d)).Select(x => x.Id));
         var toD = toFace.Where(x => !inside.ContainsKey(x.Key)).ToDictionary(x => x.Key, x => x.Value.Where(v => v.Length > d).Select(v => v * (1 - d / v.Length)).ToList());
         var nearFace = new Dictionary<(string Combination, int Shell), List<(double Qx, double Qy)>>();
         var q = EquilibriumShear(shells, states.Select(st => st.Name).ToList(), all, punched, toD, nearFace);
         // Logo ao lado desse pilar, a média em 4d, como na região maciça da nervurada: a malha fina mostra o pico que a laje reparte.
-        var loose = framed.Count == 0 ? [] : Inside(shells.Where(x => !inside.ContainsKey(x.Id) && !punched.Contains(x.Id)), framed, 8 * d).ToList();
-        var beside = Inside(loose.Where(x => Math.Sqrt(x.Area) < 2 * d), framed, 4 * d).Select(x => x.Id).ToHashSet();
+        var loose = framed.Count == 0 ? [] : Inside(shells.Where(x => !inside.ContainsKey(x.Id) && !punched.Contains(x.Id)), framed, 10 * d).ToList();
+        var beside = Inside(loose.Where(Fine), framed, 6 * d).Select(x => x.Id).ToHashSet();
         var spread = beside.Count == 0 ? [] : RibStrips(loose, axes, across, 4 * d, shift: true);
         foreach (var sh in shells.Where(sh => !inside.ContainsKey(sh.Id) && !punched.Contains(sh.Id)))
         {

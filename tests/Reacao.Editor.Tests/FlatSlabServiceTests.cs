@@ -303,7 +303,12 @@ public sealed class FlatSlabServiceTests
             return Assert.Single(SlabChecks.Flexure(m, Solve(m, 5)));
         }
 
-        foreach (var r in new[] { 1, 0.5, 0.25 }.Select(Row)) TestContext.Current.TestOutputHelper?.WriteLine($"T {r.MdTopX:0.0} {r.MdTopY:0.0} {r.ShearUtilization:0.00} {r.Error}");
+// Antes: 81 kN·m/m e cortante de 1,02 com malha de 0,5 m, e 1,08 com 0,25 m. Com 0,125 m, o momento converge em 44.
+        foreach (var r in new[] { 1, 0.5, 0.25 }.Select(Row))
+        {
+            Assert.InRange(-r.MdTopX, 40, 53);
+            Assert.InRange(r.ShearUtilization, 0.5, 0.9);
+        }
     }
 
     private static StructuralModel LShape(double mesh, SlabSystem? system)
