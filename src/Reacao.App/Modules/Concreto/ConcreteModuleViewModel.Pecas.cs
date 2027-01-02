@@ -4,6 +4,7 @@ using Reacao.Codes.Concrete;
 using Reacao.Codes.Concrete.Beams;
 using Reacao.Codes.Concrete.Corbels;
 using Reacao.Codes.Concrete.Foundations;
+using Reacao.Core.Model;
 using Reacao.Codes.Concrete.Walls;
 
 namespace Reacao.App.Modules.Concreto;
@@ -54,6 +55,10 @@ public sealed partial class ConcreteModuleViewModel
     [ObservableProperty] private string _socketWall = "20";
     [ObservableProperty] private string _socketGap = "5";
     [ObservableProperty] private string _socketGammaN = "1.2";
+    [ObservableProperty] private string _socketCover = "3";
+    [ObservableProperty] private string _socketFootingA = "200";
+    [ObservableProperty] private string _socketFootingB = "200";
+    [ObservableProperty] private string _socketBottom = "40";
     /// <summary>Na ordem de <see cref="SocketInterface"/>.</summary>
     [ObservableProperty] private int _socketInterfaceIndex;
     [ObservableProperty] private string _socketText = "";
@@ -138,16 +143,25 @@ public sealed partial class ConcreteModuleViewModel
     {
         try
         {
-            var (kind, embedment) = ((SocketInterface)SocketInterfaceIndex, Read(SocketEmbedment) / 100);
-            var r = SocketFoundation.Design(Read(SocketNd), Read(SocketMd, true), Read(SocketVd, true), Read(SocketH) / 100, Read(SocketB) / 100, embedment, Read(SocketWall) / 100,
-                Read(SocketGap, true) / 100, kind, new ConcreteDesignParameters(Read(CalcFck)), gammaN: Read(SocketGammaN), collar: Read(SocketCollar) / 100);
+            var (kind, embedment, collar) = ((SocketInterface)SocketInterfaceIndex, Read(SocketEmbedment) / 100, Read(SocketCollar) / 100);
+            var (nd, md, vd, h, b) = (Read(SocketNd), Read(SocketMd, true), Read(SocketVd, true), Read(SocketH) / 100, Read(SocketB) / 100);
+            var (wall, gap, cover, concrete) = (Read(SocketWall) / 100, Read(SocketGap, true) / 100, Read(SocketCover) / 100, new ConcreteDesignParameters(Read(CalcFck)));
+            var r = SocketFoundation.Design(nd, md, vd, h, b, embedment, wall, gap, kind, concrete, gammaN: Read(SocketGammaN), collar: collar);
+            var bars = SocketBars.Of(r, h, b, embedment, wall, gap, cover, kind, collar);
+            var punching = SocketFoundation.Punching(r, nd, md, vd, h, b, embedment, wall, gap, kind, Read(SocketFootingA) / 100, Read(SocketFootingB) / 100, Read(SocketBottom) / 100, cover,
+                SocketFoundation.LeastSlabSteel, concrete);
             var keyed = kind == SocketInterface.Keyed;
             SocketText = _l.Format("concreteModule.socket.result", N(r.Eccentricity), N(r.MinimumEmbedment * 100, "0.#"), Verdict(embedment >= r.MinimumEmbedment - 1e-9),
                     N(r.WallStress / 1000, "0.#"), N(r.WallLimit / 1000, "0.#"), Verdict(r.WallOk))
                 + (keyed ? "" : " " + _l.Format("concreteModule.socket.strut", N(r.TanBeta), Verdict(r.AngleOk), N(r.StrutStress / 1000, "0.#"), N(r.StrutLimit / 1000, "0.#"), Verdict(r.StrutOk)))
                 + "\n" + _l.Format("concreteModule.socket.steel", N(Math.Max(r.Front, r.Rear)), N(r.HorizontalSteel * 1e4), N(embedment / 3 * 100, "0"), N(r.VerticalSteel * 1e4),
                     _l[keyed ? "concreteModule.socket.perWall" : "concreteModule.socket.perCorner"], N(r.HorizontalStirrups * 1e4), N(r.VerticalStirrups * 1e4))
-                + "\n" + _l.Format(keyed ? "concreteModule.socket.lap" : "concreteModule.socket.anchorage", N(r.Anchorage * 100, "0"), N(r.Base));
+                + "\n" + _l.Format(keyed ? "concreteModule.socket.lap" : "concreteModule.socket.anchorage", N(r.Anchorage * 100, "0"))
+                + "\n" + (bars is null ? _l["concreteModule.socket.noBars"] : _l.Format("concreteModule.socket.bars",
+                    bars.TopPairs, N(bars.TopDiameter * 1000, "0.#"), N(bars.TopSpacing * 100, "0.#"), bars.LowPairs, N(bars.LowDiameter * 1000, "0.#"), N(bars.LowSpacing * 100, "0.#"),
+                    bars.MainPerCorner, N(bars.MainDiameter * 1000, "0.#"), N(bars.MainAnchorage(r, concrete, kind) * 100, "0"), bars.WallBars, N(bars.WallDiameter * 1000, "0.#"), N(bars.WallSpacing * 100, "0.#")))
+                + "\n" + _l.Format("concreteModule.socket.punching", N(punching.Distance * 100, "0"), N(punching.Force), N(punching.TauSd / 1000), N(punching.TauRd / 1000),
+                    Verdict(punching.Utilization <= 1 + 1e-9));
         }
         catch (Exception e) when (e is FormatException or ArgumentException)
         {
