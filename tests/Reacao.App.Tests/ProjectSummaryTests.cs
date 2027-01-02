@@ -31,7 +31,9 @@ public sealed class ProjectSummaryTests : IDisposable
 
         var steel = Assert.Single(vm.Groups);
         Assert.Equal((1, 1), (steel.Ok + steel.Pending, steel.Fails));
-        var item = Assert.Single(vm.Items);
+        // A barra 2 atende, mas sai "com pendência": o modelo não tem combinação de serviço (flecha não verificada).
+        Assert.Equal(["com pendência", "não atende"], vm.Items.Select(i => i.Status).Order());
+        var item = Assert.Single(vm.Items, i => i.Status == "não atende");
         Assert.Equal(1, item.Member);
         Assert.Equal("não atende", item.Status);
 
