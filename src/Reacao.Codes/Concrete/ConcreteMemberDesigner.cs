@@ -174,7 +174,7 @@ public sealed partial class ConcreteMemberDesigner : IMemberDesigner
         if (design.Role != MemberRole.Column && criteria.Corbel is { } seat)
         {
             var (corbel, notes) = CorbelCheck(model, m, forces, combinations, seat, b);
-            result = result with { Checks = corbel is null ? result.Checks : [.. result.Checks, corbel], Notes = [.. result.Notes, .. notes] };
+            result = result with { Checks = [.. result.Checks, .. corbel], Notes = [.. result.Notes, .. notes] };
         }
 
         return WithAdopted(model, m, result, flexures);

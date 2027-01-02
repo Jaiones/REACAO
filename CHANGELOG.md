@@ -524,6 +524,8 @@ Ao abrir um projeto gravado antes de uma destas correções, o Reação diz o qu
 - Cálice gravado na sapata ou no bloco, verificado com as reações do cálculo, com as barras do colarinho e a punção da sapata, na tela, no assistente e no memorial. (#1845)
 - Consolo nas opções de norma da viga pré-moldada, verificado com a reação do cálculo, e o botão Apoiar em consolo em Liberações, que leva o momento da excentricidade ao pilar. (#1845)
 - Lista de ferros e quantitativo com as barras do consolo, as do colarinho do cálice e o trecho do pilar dentro dele. (#1845)
+- Viga e pilar pré-moldados verificados no saque, no transporte e na montagem, com a posição das alças escolhida ou digitada. (#PRNUM)
+- Consolo no critério da viga: ancoragem do tirante verificada na largura do pilar, com as barras escolhidas para caber. (#PRNUM)
 - Concreto pré-moldado (C30 a C50) na lista de materiais. (#1845)
 - As opções de norma digitadas para barras de concreto ou madeira sem tipo de barra passam a valer: antes o botão ficava desligado. (#1845)
 - Aviso no pilar de concreto que só recebe vigas rotuladas: 0,4·EcIc no lugar de 0,8 (El Debs, 2000, 3.7). (#1716)
