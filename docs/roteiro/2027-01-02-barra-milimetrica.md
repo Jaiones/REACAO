@@ -1,0 +1,1 @@
+- Motor: barra de pórtico de até 2 mm vira ligação rígida só no cálculo, em vez de parar com mecanismo falso (#PR).

@@ -84,7 +84,8 @@ public sealed class AnalysisModel
         || model.Members.Any(m => m.Placement is { AffectsAnalysis: true, IsNeutral: false })
         || model.LoadCases.Any(c => c.PlatePressures.Count > 0 || c.PlateLineLoads.Count > 0 || c.PanelLoads.Count > 0 || c.StairLoads.Count > 0)
         || model.Analysis.MemberDivisions > 1 || model.Analysis.RigidJoints || model.Analysis.FlexibleWideColumns
-        || ModelValidator.CoarseCompositePieces(model).Count > 0;
+        || ModelValidator.CoarseCompositePieces(model).Count > 0
+        || model.Members.Any(m => m.Behavior == MemberBehavior.Frame && m.Length is > 0 and <= ShortPiece);
 
     /// <summary>Monta o modelo de análise.</summary>
     /// <param name="model">Modelo do usuário (não é alterado).</param>
@@ -119,6 +120,7 @@ public sealed class AnalysisModel
         var plateRibs = new Dictionary<int, IReadOnlyList<int>>();
         var plateSolid = new Dictionary<int, IReadOnlyList<int>>();
         var pieces = new Dictionary<int, IReadOnlyList<MemberPiece>>();
+        TieTinyMembers(copy, pieces, notes);
         // Pela geometria antes da malha; os nós do trecho rígido entram depois dela, para não mexer na malha da laje.
         var joints = copy.Analysis.RigidJoints || copy.Analysis.FlexibleWideColumns ? BeamColumnJoints.Ends(copy) : [];
         if (copy.Plates.Count > 0)
@@ -2139,6 +2141,36 @@ public sealed class AnalysisModel
         if (linked.Count > 0)
             notes.Add(string.Create(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"),
                 $"Vigas fora das linhas da malha da laje, ligadas aos nós mais próximos por trechos rígidos de até {reach * 100:0.#} cm: {string.Join(", ", linked)}."));
+    }
+
+    /// <summary>
+    /// Barra de pórtico lançada com até <see cref="ShortPiece"/> (nó de ponta de viga a 1 mm do pilar): rigidez 10⁹ vezes a
+    /// das vizinhas, que tira a precisão da solução e dava mecanismo falso. Vira ligação rígida entre os dois nós, só no
+    /// cálculo, quando um dos nós está livre de apoio e de outra restrição e a barra não tem carga; senão fica como está.
+    /// </summary>
+    private static void TieTinyMembers(StructuralModel model, Dictionary<int, IReadOnlyList<MemberPiece>> pieces, List<string> notes)
+    {
+        var constrained = model.RigidBodies.SelectMany(b => b.Nodes).Concat(model.EqualConstraints.SelectMany(e => e.Nodes)).Concat(model.Diaphragms.SelectMany(d => d.Nodes))
+            .Concat(model.Supports.Select(x => x.Node)).Select(n => n.Id).ToHashSet();
+        var loaded = model.LoadCases.SelectMany(c => c.UniformLoads.Select(l => l.Member.Id).Concat(c.DistributedLoads.Select(l => l.Member.Id))
+            .Concat(c.PointLoads.Select(l => l.Member.Id)).Concat(c.TemperatureLoads.Select(l => l.Member.Id)).Concat(c.PointMoments.Select(l => l.Member.Id))
+            .Concat(c.DistributedMoments.Select(l => l.Member.Id)).Concat(c.Elongations.Select(l => l.Member.Id))).ToHashSet();
+        var tied = new List<int>();
+        foreach (var m in model.Members.Where(m => m.Behavior == MemberBehavior.Frame && !loaded.Contains(m.Id)
+            && (new Vector3(m.End.X, m.End.Y, m.End.Z) - new Vector3(m.Start.X, m.Start.Y, m.Start.Z)).Length is > 0 and <= ShortPiece).ToList())
+        {
+            var (master, slave) = !constrained.Contains(m.End.Id) ? (m.Start, m.End) : !constrained.Contains(m.Start.Id) ? (m.End, m.Start) : (null, null);
+            if (master is null || slave is null)
+                continue;
+            model.RemoveMember(m.Id);
+            model.AddRigidBody($"barra {m.Id} de milímetros, nós {master.Id} e {slave.Id}", master, slave);
+            constrained.Add(slave.Id);
+            pieces[m.Id] = [];
+            tied.Add(m.Id);
+        }
+
+        if (tied.Count > 0)
+            notes.Add($"Barras de até {ShortPiece * 1000:0} mm viraram ligação rígida entre os dois nós, só no cálculo: {string.Join(", ", tied)}.");
     }
 
     /// <summary>Comprimento até o qual um trecho de barra entre dois nós vira ligação rígida, m.</summary>
