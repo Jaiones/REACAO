@@ -677,6 +677,9 @@ public sealed partial class UnderlaysViewModel : Document
         var why = preSize
             ? L.Format("underlays.structure.whyPre", layout.Columns.Count, layout.Beams.Count, slabCount, StructureMaterial, MaxSpan)
             : L.Format("underlays.structure.why", layout.Columns.Count, layout.Beams.Count, slabCount, ColumnSection, BeamSection, StructureMaterial, MaxSpan);
+        // pilares em porta ou janela sem saída ficam no quadro da proposta, para o usuário decidir cada um ao aprovar
+        if (layout.InOpeningsText() is { } stuck)
+            why += "\n\n" + stuck;
         var error = Propose(Reacao.Editor.Assistant.IfcStructureProposal.Client, ops, why, tags);
         Error = error ?? "";
         if (error is null)
