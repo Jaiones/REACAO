@@ -8,4 +8,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <!-- Nomes das correções contra a segurança, um arquivo por correção (ADR 0291): o núcleo grava no projeto as que ele já tem. -->
+  <ItemGroup>
+    <_Correcao Include="../Reacao.Editor/Session/Correcoes/Correcao*.cs" />
+    <AssemblyMetadata Include="@(_Correcao->'%(Filename)')" Value="correcao" />
+  </ItemGroup>
+
 </Project>
