@@ -223,7 +223,9 @@ public sealed class OpenFoamScreenTests : IDisposable
         Assert.All(f.Results, r => Assert.Matches(@"^[+-]\d,\d\d$", r.Ce));
         // O falso dá −0,40 em todo pano menos o 1; a cobertura do galpão a 90° tem Ce de sucção maior que isso na tabela.
         Assert.Contains(f.Results, r => r.BelowTable);
-        Assert.DoesNotContain(f.Results, r => r.BelowTable && r.Cp.StartsWith('+'));
+        // Sinal trocado também marca: o pano 3 (barlavento a 0°, Ce +0,70) com −0,40 perde a pressão da tabela.
+        Assert.Contains(f.Results, r => r.BelowTable && r.Panel == 3 && r.Direction == "0°");
+        Assert.DoesNotContain(f.Results, r => r.BelowTable && r.Cp == r.Ce);
     }
 
     /// <summary>Só 0° foi ao túnel: 90° segue com os casos da tabela, em vez de o vento dessa direção sumir.</summary>
@@ -279,6 +281,10 @@ public sealed class OpenFoamScreenTests : IDisposable
 
         f.CaseFolder = _dir;
         f.Path = "/opt/of";
+        Assert.True(f.CloseGaps); // fresta achada: a caixa já vem marcada
+        Assert.Equal("", f.FreeWarning); // fechada a fresta, a casca fecha
+        f.CloseGaps = false;
+        Assert.StartsWith("Panos soltos no túnel", f.FreeWarning, StringComparison.Ordinal);
         f.CloseGaps = true;
         await f.RunCommand.ExecuteAsync(null);
 
