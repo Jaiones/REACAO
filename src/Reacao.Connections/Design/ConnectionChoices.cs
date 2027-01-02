@@ -46,17 +46,20 @@ public static class ConnectionChoices
         if (candidates.Count == 0)
             return [];
         var shear = ConnectionChecks.GoverningShear(model, forces, candidates[0].Connection, beam).V;
-        shear *= MinimumForce.Scale(model, forces, beam, shear);
+        // A chapa de cisalhamento lê também a maior normal, como na verificação.
+        var axial = ConnectionForces.At(model, forces, candidates[0].Connection, ForceFilter.All).Where(e => e.Member == beam.Id).Select(e => Math.Abs(e.Forces.N)).DefaultIfEmpty(0).Max();
+        var scale = MinimumForce.Scale(model, forces, beam, Math.Sqrt(shear * shear + axial * axial));
+        (shear, axial) = (shear * scale, axial * scale);
         RankedConnection Check((string Name, SteelConnection Connection, bool Rigid, string? Reason) x, bool withMesh)
         {
             if (x.Reason is null && x.Connection is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection)
-                x = x with { Connection = ConnectionSizing.Size(model, [x.Connection], shear) };
+                x = x with { Connection = ConnectionSizing.Size(model, [x.Connection], shear, axial) };
             // Chapa estendida e joelho sobem os degraus de chapa e parafuso do gerador pela conta fechada (rápida); a
             // proposta confirma pela malha e sobe mais se ela pedir.
             var top = false;
             if (x.Reason is null && ConnectionGenerator.Rigid(beam, j.Node, x.Rigid) == x.Rigid && Rungs(model, x.Connection) is { } rungs)
             {
-                var first = rungs.FirstOrDefault(r => ConnectionChecks.Run(model.WithConnections([r]), forces, closedFormFirst: true).Single().Trail?.Verdict is { Ok: true });
+                var first = rungs.FirstOrDefault(r => ConnectionChecks.Alone(model, r, forces, closedFormFirst: true).Trail?.Verdict is { Ok: true });
                 (x, top) = (x with { Connection = first ?? rungs[^1] }, first is null);
             }
 
@@ -69,7 +72,7 @@ public static class ConnectionChoices
                     x.Rigid ? "a ponta da viga é articulada no cálculo; esta ligação é rígida" : "a ponta da viga é contínua no cálculo; esta ligação é articulada", mass);
             if (!withMesh && meshOnly.Contains(x.Name))
                 return new RankedConnection(x.Name, x.Connection, false, null, "só pelos elementos finitos: não verificado na escolha rápida", mass);
-            var check = ConnectionChecks.Run(model.WithConnections([x.Connection]), forces, closedFormFirst: true).Single();
+            var check = ConnectionChecks.Alone(model, x.Connection, forces, closedFormFirst: true);
             var verdict = check.Trail?.Verdict;
             var reason = check.Problem ?? (verdict is null ? "sem verificação" : verdict.Ok ? null : top
                 ? $"não atende nem com a chapa e os parafusos mais pesados ({verdict.Utilization:0.00}, governa: {Governing(check.Trail!)}); troque o perfil da viga ou do pilar"
@@ -105,7 +108,10 @@ public static class ConnectionChoices
         // A escolha rápida aprova chapa estendida, joelho e cumeeira só pela conta fechada; os elementos finitos podem dar
         // mais (galpão com cargas ×4: joelho 0,77 na conta e 0,82 na malha), então o tipo escolhido passa pela verificação
         // completa antes de entrar na proposta, e o próximo da lista entra se ele não passar.
-        bool Passes(SteelConnection c) => ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is { Problem: null, Trail.Verdict.Ok: true };
+        // A diagonal presa na viga junto ao pilar passa a força dela pela ligação da viga: a proposta já conta com ela,
+        // mesmo antes de o contraventamento ter ligação.
+        var loaded = model.WithConnections([.. model.Connections, .. Model.BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections]);
+        bool Passes(SteelConnection c) => ConnectionChecks.Alone(loaded, c, forces) is { Problem: null, Trail.Verdict.Ok: true };
         // O escolhido e, se a malha reprovar, até três degraus acima dele.
         // 'floor': degrau já confirmado num encontro de mesma geometria, de onde a subida começa se for acima deste.
         SteelConnection? Confirmed(SteelConnection c, SteelConnection? floor = null)
@@ -121,7 +127,7 @@ public static class ConnectionChoices
         // confirmado pela verificação completa (galpão com cargas ×3: 241 s antes, cada degrau reprovado custa 20 a 30 s).
         // Um irmão com menos esforço pode ficar um degrau acima do mínimo dele, como na padronização.
         var done = 0;
-        var results = junctions.AsParallel().WithCancellation(cancel).Select(j => (j, Ranked: Rank(model, forces, j))).ToList()
+        var results = junctions.AsParallel().WithCancellation(cancel).Select(j => (j, Ranked: Rank(loaded, forces, j))).ToList()
             .GroupBy(x => Twin(model, x.j)).AsParallel().WithCancellation(cancel).SelectMany(group =>
             {
                 var members = group.OrderByDescending(x => Height(model, x.Ranked)).ToList();
@@ -275,7 +281,7 @@ public static class ConnectionChoices
             if (passes.TryGetValue((i, detail), out var c))
                 return c;
             c = Transplant(list[i], donors[detail]);
-            if (c is not null && ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is not { Problem: null, Trail.Verdict.Ok: true })
+            if (c is not null && ConnectionChecks.Alone(model, c, forces) is not { Problem: null, Trail.Verdict.Ok: true })
                 c = null;
             return passes[(i, detail)] = c;
         }

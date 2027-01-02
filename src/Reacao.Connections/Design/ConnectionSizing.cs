@@ -27,8 +27,8 @@ public static class ConnectionSizing
             _ => ConnectionDefaults.ShearPlate(model, id, node, supportingMember, supportedMember, face),
         };
 
-    /// <summary>A primeira ligação da escada que passa na cortante (kN), na ordem dos tipos dados.</summary>
-    public static SteelConnection Size(StructuralModel model, IReadOnlyList<SteelConnection> kinds, double shear)
+    /// <summary>A primeira ligação da escada que passa na cortante e na normal (kN; a normal só a chapa de cisalhamento lê), na ordem dos tipos dados.</summary>
+    public static SteelConnection Size(StructuralModel model, IReadOnlyList<SteelConnection> kinds, double shear, double axial = 0)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(kinds);
@@ -36,7 +36,7 @@ public static class ConnectionSizing
         var lowest = double.MaxValue;
         foreach (var c in kinds.SelectMany(Ladder))
         {
-            var (trail, _) = ConnectionChecks.Check(model, c, shear);
+            var (trail, _) = ConnectionChecks.Check(model, c, shear, axial);
             if (trail?.Verdict is not { } verdict)
             {
                 continue;
@@ -57,7 +57,7 @@ public static class ConnectionSizing
         // cantoneira couber na alma (até 0,8 da altura livre entre as mesas).
         if (best is not null && kinds.Count > 0 && Taller(model, best) is { } taller)
         {
-            return Size(model, [taller], shear) is var t && ConnectionChecks.Check(model, t, shear).Trail?.Verdict is { } v && v.Utilization < lowest ? t : best;
+            return Size(model, [taller], shear, axial) is var t && ConnectionChecks.Check(model, t, shear, axial).Trail?.Verdict is { } v && v.Utilization < lowest ? t : best;
         }
 
         return best ?? kinds[0];

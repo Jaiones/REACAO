@@ -179,9 +179,8 @@ public static class ConnectionGenerator
                         [.. new[] { 0.0095, 0.0125, 0.016, 0.019 }.Select(t => (Func<GenericConnection>)(() => ClassicTemplates.SeatedAngle(model, id, node, support.Id, beam.Id, t)))]);
             }
 
-            var shear = forces is null ? 0 : ConnectionChecks.GoverningShear(model, forces, candidates[0], beam).V;
-            shear *= forces is null ? 1 : MinimumForce.Scale(model, forces, beam, shear);
-            var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, shear);
+            var (shear, axial, _) = forces is null ? (0, 0, 1) : ConnectionChecks.ShearAndAxial(model, forces, candidates[0], beam);
+            var c = forces is null ? candidates[0] : ConnectionSizing.Size(model, candidates, shear, axial);
             // Topo do pilar: a chapa de extremidade com a chapa de topo também pelos elementos finitos (a alavanca na mesa
             // da ponta do pilar tracionava os parafusos além da conta da norma, que só lê a cortante). Sobe na escada da
             // norma (chapa, depois diâmetro) e devolve o registro.
@@ -245,6 +244,11 @@ public static class ConnectionGenerator
             && new[] { a.SupportingMember, a.SupportedMember }.Order().SequenceEqual(new[] { b.SupportingMember, b.SupportedMember }.Order());
         braces = braces with { Connections = [.. braces.Connections.Where(c => !made.Connections.Any(m => Same(m, c)))] };
         braces = braces with { Groups = [.. braces.Groups.Select(g => (IReadOnlyList<int>)[.. g.Where(id => braces.Connections.Any(c => c.Id == id))]).Where(g => g.Count > 0)] };
+        if (forces is not null)
+        {
+            made = Carrying(model, forces, made, braces.Connections);
+        }
+
         // Chapa de apoio de terça que cruza a chapa de topo do pilar no beiral: sobe para cima dela.
         IReadOnlyList<SteelConnection> beams = [.. model.Connections, .. made.Connections];
         braces = braces with { Connections = [.. braces.Connections.Select(c => c is GenericConnection g ? Model.PurlinTemplates.Clear(model, g, beams) : c)] };
@@ -263,6 +267,36 @@ public static class ConnectionGenerator
         IReadOnlyList<SteelConnection> before = [.. made.Connections, .. braces.Connections, .. apexes.Connections];
         var stairs = Stairs(model, nodes, before, model.Connections.Concat(before).Select(c => c.Id).DefaultIfEmpty(0).Max() + 1);
         return new GeneratedConnections([.. before, .. stairs.Connections], [.. made.Groups, .. braces.Groups, .. apexes.Groups, .. stairs.Groups]);
+    }
+
+    /// <summary>
+    /// A viga com a diagonal presa nela junto ao pilar passa a força das duas pela ligação dela: a que não atende com as duas
+    /// juntas é dimensionada de novo, e as iguais ficam com um detalhe só, separadas das vigas sem diagonal.
+    /// </summary>
+    /// <remarks>shortcut: só chapa de cisalhamento, cantoneiras e chapa de extremidade; a rígida ou soldada sai pela verificação se não atender.</remarks>
+    private static GeneratedConnections Carrying(StructuralModel model, IDesignForces forces, GeneratedConnections made, IReadOnlyList<SteelConnection> braces)
+    {
+        var full = model.WithConnections([.. model.Connections, .. made.Connections, .. braces]);
+        var resized = made.Connections.Where(c => c is ShearPlateConnection or DoubleAngleConnection or EndPlateConnection && ConnectionForces.Carried(full, c).Count > 0)
+            .AsParallel().Where(c => ConnectionChecks.Alone(full, c, forces) is not { Problem: null, Trail.Verdict.Ok: true })
+            .Select(c =>
+            {
+                var beam = model.Members.First(m => m.Id == c.SupportedMember);
+                var (v, n, _) = ConnectionChecks.ShearAndAxial(full, forces, c, beam);
+                var kind = c switch { DoubleAngleConnection => ConnectionKind.DoubleAngle, EndPlateConnection => ConnectionKind.EndPlate, _ => ConnectionKind.ShearPlate };
+                return ConnectionSizing.Size(full, [ConnectionSizing.Start(model, kind, c.Id, c.Node, c.SupportingMember, c.SupportedMember, c.Face)], v, n);
+            }).ToDictionary(c => c.Id);
+        if (resized.Count == 0)
+        {
+            return made;
+        }
+
+        string Section(int id) => model.Members.First(m => m.Id == id).Section.Name;
+        var list = made.Connections.Select(c => resized.GetValueOrDefault(c.Id, c)).ToList();
+        var groups = made.Groups.Select(g => (IReadOnlyList<int>)[.. g.Where(id => !resized.ContainsKey(id))]).Where(g => g.Count > 0)
+            .Concat(resized.Values.GroupBy(c => (Section(c.SupportingMember), Section(c.SupportedMember), c.Face, ConnectionChoices.Detail(c)))
+                .Select(g => (IReadOnlyList<int>)[.. g.Select(c => c.Id).Order()])).ToList();
+        return ConnectionGroups.Level(full, forces, new GeneratedConnections(list, groups), made.Connections.Select(c => c.Id).Where(id => !resized.ContainsKey(id)).ToHashSet());
     }
 
     /// <summary>

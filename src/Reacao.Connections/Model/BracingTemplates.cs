@@ -2478,9 +2478,9 @@ public static partial class BracingTemplates
                 }
 
                 var gusset = Gusset(model, next, node.Id, g[0].Support.Id, g.Select(x => (x.Brace.Id, x.Layout)).ToList(), legBolts);
-                if (forces is not null && legBolts is null && ConnectionGenerator.Bearing(model).Contains(node.Id) && Direction(g[0].Support, node.Id).Z >= Math.Cos(25 * Math.PI / 180))
+                if (forces is not null && legBolts is null)
                 {
-                    gusset = WeldAtBase(model, forces, gusset, next, node.Id, g);
+                    gusset = StrongerWeld(model, forces, gusset, next, node.Id, g);
                 }
 
                 if (forces is not null && legBolts is null && BracingDesign.Section(g[0].Support) is { Tube: true })
@@ -2644,11 +2644,11 @@ public static partial class BracingTemplates
     }
 
     /// <summary>
-    /// Cartela no pé do pilar: ela é dimensionada inteira e depois cortada no nível do nó, sobre a placa de base, e a solda
-    /// no pilar fica só com o trecho de cima. Se essa solda não passar, a perna cresce de 1 em 1 mm até a espessura da
+    /// Solda da cartela montada no apoio: no pé do pilar a cartela é cortada no nível do nó e a solda fica só com o trecho de
+    /// cima; na viga com a diagonal de um lado só, ela leva também o momento N·e. Se essa solda não passar, a perna cresce de 1 em 1 mm até a espessura da
     /// cartela e, depois, a cartela engrossa (até 25 mm), na ligação já cortada.
     /// </summary>
-    private static GenericConnection WeldAtBase(StructuralModel model, IDesignForces forces, GenericConnection gusset, int id, int node,
+    private static GenericConnection StrongerWeld(StructuralModel model, IDesignForces forces, GenericConnection gusset, int id, int node,
         IReadOnlyList<(Member Brace, Member Support, BraceLayout Layout)> g)
     {
         static bool WeldOk(Reacao.Codes.Trail.CalcStep? trail) => trail is not null && trail.All().Where(x => x.Title.StartsWith("Solda da cartela no apoio", StringComparison.Ordinal)).All(x => x.Verdict is not { Ok: false });

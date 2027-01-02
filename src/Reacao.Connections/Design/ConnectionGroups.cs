@@ -43,7 +43,7 @@ public static class ConnectionGroups
     {
         var sections = model.Members.ToDictionary(m => m.Id, m => (m.Section.Name, m.Material.Name));
         object Key(SteelConnection c) => (c.GetType(), c.Face, sections.GetValueOrDefault(c.SupportingMember), sections.GetValueOrDefault(c.SupportedMember));
-        bool Passes(SteelConnection c) => ConnectionChecks.Run(model.WithConnections([c]), forces).Single() is { Problem: null, Trail.Verdict.Ok: true };
+        bool Passes(SteelConnection c) => ConnectionChecks.Alone(model, c, forces) is { Problem: null, Trail.Verdict.Ok: true };
         var leveled = new Dictionary<int, SteelConnection>();
         foreach (var group in made.Connections.Where(c => !skip.Contains(c.Id) && ConnectionChoices.Detail(c) is not null).GroupBy(Key))
         {
