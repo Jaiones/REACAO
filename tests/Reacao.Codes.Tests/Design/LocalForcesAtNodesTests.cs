@@ -207,6 +207,31 @@ public sealed class LocalForcesAtNodesTests
         Assert.DoesNotContain(through.Checks, x => x.Id == "nbr8800.local.compressao");
         Assert.Contains(through.Checks, x => x.Id == "nbr8800.local.enrijecedor");
         Assert.Contains(through.Notes, n => n.Id == "ENRIJECEDOR_NECESSARIO" && n.Message.Contains("vigas dos dois lados", StringComparison.Ordinal));
+
+        // Par já modelado na ligação, nas duas mesas da viga (a de cima na continuação do pilar, posição negativa): vale ele,
+        // N_c,Rd de 5.7.9 com a largura até a borda da mesa, e a barra deixa de pedir outro. Um só nível não basta.
+        IReadOnlyList<MemberCheckResult> With(params double[] positions)
+        {
+            model.Connections = [new GenericConnection(1, 2, 1, 3, SupportFace.ColumnFlange,
+                [.. positions.Select((p, i) => new StiffenerOperation(i + 1, 1, p, 0.0125, 0.015, "ASTM A36", PartSide.Front, true))])];
+            return new SteelMemberDesigner().Check(model, new Forces(new()
+            {
+                [1] = [new(0, -200, 0, 0, 0, 0, 0), new(10, -200, 0, 0, 0, 0, 0)],
+                [2] = [new(0, 0, 0, 60, 0, 0, 0), new(6, 0, 0, -100, 0, -60, 0)],
+                [3] = [new(0, 0, 0, 100, 0, -60, 0), new(6, 0, 0, -60, 0, 0, 0)],
+                [4] = [new(0, -100, 0, 0, 0, 0, 0), new(4, -100, 0, 0, 0, 0, 0)],
+            }), [1, 4]);
+        }
+
+        var level = (bi.D - bi.Tf) / 2;
+        Assert.All(With(level, -level), m =>
+        {
+            Assert.DoesNotContain(m.Notes, n => n.Id == "ENRIJECEDOR_NECESSARIO");
+            var own = m.Checks.Where(x => x.Id == "nbr8800.local.enrijecedor").ToList();
+            Assert.NotEmpty(own);
+            Assert.All(own, x => Assert.Equal(f / Nbr8800LocalForces.Stiffener(c, Mr250, (c.Bf - c.Tw) / 2, 0.0125, false).Value, x.Utilization, 6));
+        });
+        Assert.All(With(level), m => Assert.Contains(m.Notes, n => n.Id == "ENRIJECEDOR_NECESSARIO"));
     }
 
     /// <summary>

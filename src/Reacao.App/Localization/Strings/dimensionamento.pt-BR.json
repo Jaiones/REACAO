@@ -42,6 +42,7 @@
   "design.applied": "Aplicado em {0} barra(s).",
   "design.unchanged": "Nada mudou.",
   "design.error.number": "Número inválido em \"{0}\".",
+  "design.error.choice": "Valor fora da lista em \"{0}\".",
   "design.placement.noOutline": "Seção sem desenho no catálogo: as cruzes aparecem quando a seção tem contorno.",
   "design.group.analysis": "Análise",
   "design.group.roll": "Ângulo de giro",
