@@ -1903,9 +1903,7 @@ public static class BracingDesign
         {
             var lp = Math.Max(plateLength, h1);
             var h0 = Math.Min(cs.Width, BracingTemplates.Breadth(cs));
-            var lambda = 3.46 * (h0 / t0 - 2) / (Math.PI * Math.Sqrt(ConnectionMaterials.Steel(chord.Material).E / fy0));
-            var phi = 0.5 * (1 + 0.49 * (lambda - 0.2) + lambda * lambda);
-            var fb = Math.Min(1, 1 / (phi + Math.Sqrt(Math.Max(0, phi * phi - lambda * lambda)))) * fy0;
+            var fb = SideWall(h0, t0, chord.Material);
             (sideN, sideM) = (fb * t0 * (2 * lp + 10 * t0) / Nbr8800.GammaA1, 0.5 * fb * t0 * Math.Pow(lp + 5 * t0, 2) / Nbr8800.GammaA1);
             (nRd, mRd) = (Math.Min(nRd, sideN), Math.Min(mRd, sideM));
         }
@@ -1955,6 +1953,15 @@ public static class BracingDesign
             Comment = slender > limit ? "Banzo esbelto demais para receber chapa: fora do domínio da tabela." : null,
             Verdict = new TrailVerdict(u <= 1, u),
         };
+    }
+
+    /// <summary>f_b = χ·f_y0 da parede lateral do tubo retangular (EN 1993-1-8, tabela 7.11, β = 1): flambagem na altura da face reta, curva c.</summary>
+    internal static double SideWall(double h0, double t0, Material material)
+    {
+        var steel = ConnectionMaterials.Steel(material);
+        var lambda = 3.46 * (h0 / t0 - 2) / (Math.PI * Math.Sqrt(steel.E / steel.Fy));
+        var phi = 0.5 * (1 + 0.49 * (lambda - 0.2) + lambda * lambda);
+        return Math.Min(1, 1 / (phi + Math.Sqrt(Math.Max(0, phi * phi - lambda * lambda)))) * steel.Fy;
     }
 
     /// <summary>

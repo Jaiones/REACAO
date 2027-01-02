@@ -603,7 +603,7 @@ public static partial class BracingTemplates
         var legLap = legBolts is not null && support is { } lapOn
             ? LegLap(model, node, model.Members.First(m => m.Id == first.Id), model.Members.First(m => m.Id == lapOn), t)
             : null;
-        var o0 = legLap?.Offset ?? GussetOffset(first.Section, first.Layout, model.Members.First(m => m.Id == first.Id), first.Plane.Kind);
+        var o0 = legLap?.Offset ?? GussetOffset(model, node, first.Section, first.Layout, model.Members.First(m => m.Id == first.Id), first.Plane.Kind);
         (double U, double V) InFirst(Vector3 point) => (Vector3.Dot(point - first.Frame.Origin, first.Frame.U), Vector3.Dot(point - first.Frame.Origin, first.Frame.V));
         var corners = new List<(double U, double V)>();
         foreach (var x in items)
@@ -752,7 +752,7 @@ public static partial class BracingTemplates
                 baseUp is { } b ? Clip(r, Vector3.Dot(b, x.Frame.U), Vector3.Dot(b, x.Frame.V)) : r;
             // Leva o empilhamento próprio da diagonal (cartela em GussetOffset) para a cartela comum; espelha se a normal vira.
             var flip = Vector3.Dot(x.Frame.N, first.Frame.N) < 0;
-            var shift = o0 - GussetOffset(s, l, model.Members.First(m => m.Id == brace), p.Kind);
+            var shift = o0 - GussetOffset(model, node, s, l, model.Members.First(m => m.Id == brace), p.Kind);
             double Off(double o, double thickness) => flip ? -o - thickness - shift : o + shift;
             var spliced = s.Shape == BraceShape.ISection;
             var tabbed = (s.Tube || spliced) && !l.Welded;
@@ -893,7 +893,7 @@ public static partial class BracingTemplates
 
     /// <summary>Onde a cartela fica ao longo da normal, no empilhamento próprio de cada tipo de diagonal.</summary>
     // shortcut: a cartela fica do lado −normal do elemento ligado, sem olhar para que lado o catálogo vira a aba de fora; ler o giro da seção quando o desenho pedir.
-    private static double GussetOffset(BraceSection s, BraceLayout l, Member? brace = null, PartPlane kind = PartPlane.XY)
+    private static double GussetOffset(StructuralModel model, int node, BraceSection s, BraceLayout l, Member brace, PartPlane kind)
     {
         var tabbed = (s.Tube || s.Shape == BraceShape.ISection) && !l.Welded;
         if (tabbed || s.Tube || s.Shape == BraceShape.DoubleAngle)
@@ -901,10 +901,16 @@ public static partial class BracingTemplates
             return tabbed && l.Sandwich ? -l.Gusset / 2 : tabbed ? l.Tab / 2 : -l.Gusset / 2;
         }
 
+        // Barra redonda do X da cobertura: a chapa vai por cima dela, longe da cartela da diagonal vertical entre tesouras, que desce do mesmo nó.
+        if (s.Shape == BraceShape.RoundBar && Axes(ConnectionGeometry.Frame(model, node, new PartPlacement(brace.Id, 0, 0, 0, PartPlane.XY)), kind).N.Z is var up && Math.Abs(up) > 0.5)
+        {
+            return up > 0 ? s.Width / 2 : -s.Width / 2 - l.Gusset;
+        }
+
         // Cantoneira ou U: a chapa encosta no dorso da aba (ou da alma) no plano dela, do lado oposto à outra aba. O dorso é o
         // lado da envolvente mais perto do centro, ao longo da normal da cartela (z local no plano XY, −y no XZ). Achado da
         // Testes, 26/12: no XZ a chapa saía do lado da outra aba, 24 mm afastada dos parafusos.
-        if (brace?.Section.Bounds is { } b)
+        if (brace.Section.Bounds is { } b)
         {
             var (lo, hi) = kind == PartPlane.XZ ? (-b.YMax, -b.YMin) : (b.ZMin, b.ZMax);
             return Math.Abs(lo) <= Math.Abs(hi) ? lo - l.Gusset : hi;
@@ -2345,12 +2351,16 @@ public static partial class BracingTemplates
                 // Contravento de tubo fora do plano da treliça, com o pé cruzando o das diagonais dela na parede do banzo: nenhuma
                 // tabela cobre o nó soldado. Vai para a cartela (adiante), e ficam soldadas as do plano mais em pé.
                 // Na treliça espacial os planos são igualmente inclinados, nenhum é contravento do outro: seguem soldados, com a pendência.
-                // shortcut: só no banzo circular, como BracingDesign.FeetCross.
+                // No banzo retangular, também a que fica a menos de 60° do plano de outra barra do nó (fora das tabelas 7.9 e 7.20 da EN 1993-1-8) e a
+                // que divide o lado do nó com a barra redonda do X da cobertura, cuja cartela cortava o tubo soldado na face.
+                bool Aside(List<Member> g) => chordSection.Shape == BraceShape.RectangularTube
+                    && (webs.Any(w => Math.Abs(Vector3.Dot(Side(g[0]), Side(w))) is > 0.5001 and < 0.99)
+                        || here.Any(m => SagRodDesign.Diameter(m) is not null && Vector3.Dot(Side(m), Side(g[0])) > 0.5));
                 sides = [.. sides.OrderByDescending(x => Math.Abs(Side(x[0]).Z))];
                 for (var i = sides.Count - 1; i > 0; i--)
                 {
                     if (Math.Abs(Side(sides[0][0]).Z) - Math.Abs(Side(sides[i][0]).Z) > 0.3 && sides[i].All(m => m.Design?.Role is MemberRole.Brace or MemberRole.Tie)
-                        && sides.Take(i).SelectMany(x => x).Any(a => sides[i].Any(b => BracingDesign.FeetCross(model, node.Id, pair.A, a, b) is not null)))
+                        && (sides.Take(i).SelectMany(x => x).Any(a => sides[i].Any(b => BracingDesign.FeetCross(model, node.Id, pair.A, a, b) is not null)) || Aside(sides[i])))
                     {
                         sides.RemoveAt(i);
                     }

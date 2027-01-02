@@ -1,0 +1,2 @@
+- [x] Parede do banzo de tubo retangular sob a chapa de apoio da terça, que não era verificada (Packer, Steel Tube Institute, 2015; AISC 360-10, Tabela K1.2; EN 1993-1-8, Tabela 7.11), e assento em tê da terça em perfil I também nesse tubo.
+- [x] Tesoura de tubo quadrado: contravento a menos de 60° do plano de outra barra do nó, ou ao lado da barra redonda da cobertura, vai em cartela em vez de solda fora da norma; a cartela da barra redonda fica por cima dela, longe da cartela da diagonal entre tesouras.
