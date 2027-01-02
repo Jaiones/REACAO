@@ -239,6 +239,62 @@ public class PurlinDesignTests
     }
 
     /// <summary>
+    /// Parede do banzo de tubo sob a chapa de apoio (chapa transversal, EN 1993-1-8:2005, tabela 7.5). Ø 114,3 × 3,35, f_y = 250 MPa,
+    /// sem compressão (k_p = 1), chapa mais larga que o tubo (β = 1): N_Rd = 250·3,35²·24/1,1 = 61,21 kN. Duas terças com V_alma = 6
+    /// e V_lat = 0,5 kN cada, N igual dos dois lados (M_op = 0): N = 12 kN e M_ip = 2·0,5·h sobre t₁·N_Rd.
+    /// </summary>
+    [Fact]
+    public void Parede_do_banzo_de_tubo_sob_a_chapa_da_terca_em_conta_fechada()
+    {
+        var steel = SteelGrades.MR250.ToCoreMaterial();
+        var all = ProfileCatalogs.All.SelectMany(c => c.Profiles).ToList();
+        var tube = all.First(x => x.Shape == ProfileShape.CircularTube && Math.Abs(x.Dimensions["d"] - 114.3) < 0.01 && Math.Abs(x.Dimensions["t"] - 3.35) < 0.01).ToCoreSection();
+        var ue = all.First(x => x.Shape == ProfileShape.ColdFormedLippedChannel && x.Dimensions.GetValueOrDefault("bw") >= 150 && x.Dimensions["t"] <= 3).ToCoreSection();
+        StructuralModel Model()
+        {
+            var model = new StructuralModel();
+            var mid = model.AddNode(2, 3, 0, 4);
+            model.AddMember(new Member(1, model.AddNode(1, 0, 0, 4), mid, tube, steel));
+            model.AddMember(new Member(2, mid, model.AddNode(3, 6, 0, 4), tube, steel));
+            var role = new MemberDesign { Role = MemberRole.Purlin };
+            model.AddMember(new Member(3, model.AddNode(4, 3, -5, 4), mid, ue, steel) { Design = role });
+            model.AddMember(new Member(4, mid, model.AddNode(5, 3, 5, 4), ue, steel) { Design = role });
+            return model;
+        }
+
+        var model = Model();
+        var forces = new PurlinsOnly(4, 0.5, 6);
+        var c = Assert.IsType<GenericConnection>(Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference(), forces).Connections));
+        Assert.Equal(nameof(PurlinTemplates.Cleat), c.Template);
+        var read = PurlinTemplates.Read(model, c)[0];
+        Assert.True(read.Layout.Width > 0.1143);
+        var trail = Assert.Single(ConnectionChecks.Run(model.WithConnections([c]), forces)).Trail!;
+        var wall = Assert.Single(trail.All(), s => s.Id == "ligacao.terca.parede-banzo");
+        var nRd = 250e3 * 0.00335 * 0.00335 * 24 / 1.1;
+        Assert.Equal(61.21, nRd, 2);
+        Assert.Equal(12 / nRd + 2 * 0.5 * PurlinLayout.BoltHeight(read.Section) / (read.Layout.Cleat * nRd), wall.Value, 6);
+        Assert.True(trail.Verdict!.Ok);
+
+        // Lateral maior: a chapa engrossa até a parede passar, porque M_ip,Rd cresce com a espessura dela.
+        var tilted = new PurlinsOnly(0, 3, 2);
+        var thick = Assert.IsType<GenericConnection>(Assert.Single(BracingTemplates.Generate(model, new ConnectionPreference(), tilted).Connections));
+        Assert.True(PurlinTemplates.Read(model, thick)[0].Layout.Cleat > read.Layout.Cleat);
+        Assert.True(Assert.Single(ConnectionChecks.Run(model.WithConnections([thick]), tilted)).Trail!.Verdict!.Ok);
+
+        // Apoio de 70 kN nas duas somadas: a parede não leva, e a ligação reprova.
+        Assert.False(Assert.Single(ConnectionChecks.Run(model.WithConnections([c]), new PurlinsOnly(4, 0.5, 35))).Trail!.All().Single(s => s.Id == wall.Id).Verdict!.Ok);
+    }
+
+    private sealed class PurlinsOnly(double n, double vy, double vz) : IDesignForces
+    {
+        public IReadOnlyList<DesignCombination> Combinations { get; } = new[] { new DesignCombination("ELU1", true) };
+
+        public IReadOnlyList<SectionForces> Stations(int memberId, string combination) => memberId < 3
+            ? new[] { new SectionForces(0, 0, 0, 0, 0, 0, 0), new SectionForces(1, 0, 0, 0, 0, 0, 0) }
+            : new[] { new SectionForces(0, n, vy, vz, 0, 0, 0), new SectionForces(1, n, -vy, -vz, 0, 0, 0) };
+    }
+
+    /// <summary>
     /// Emenda por chapa na alma, conta fechada do grupo elástico: 2 × 2 parafusos de 12 mm, passo 40 mm, e = 25 mm.
     /// I_p = 4·0,02² + 2·(0,02² + 0,02²) = 0,0032 m²; braço 0,010 + 0,025 + 0,020 = 0,055 m; N = 4, V = 3, M = 1:
     /// M_t = 1 + 3·0,055 = 1,165 kN·m e F = √[(1 + 1,165·0,02/0,0032)² + (0,75 + 1,165·0,02/0,0032)²] = 11,536 kN.
