@@ -136,7 +136,7 @@ public static class PlateEdits
     /// <summary>A malha que o cálculo vai gerar para a laje: elementos, contornos (para mostrar) e se toca barra ou apoio.</summary>
     public static (int Shells, IReadOnlyList<IReadOnlyList<Vec3>> Elements, bool Connected) Mesh(ModelDocument d, int plateId)
     {
-        var analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(ModelBridge.ToModel(d));
+        var analysis = Analysis(d);
         if (!analysis.PlateShells.TryGetValue(plateId, out var ids))
             return (0, [], false);
         var shells = ids.Select(analysis.Model.GetShell).ToList();
@@ -148,12 +148,18 @@ public static class PlateEdits
         return (shells.Count, shells.Select(s => (IReadOnlyList<Vec3>)s.Nodes.Select(n => new Vec3(n.X, n.Y, n.Z)).ToList()).ToList(), connected);
     }
 
+    // Montar a malha do prédio inteiro leva ~1 s no Superleste: uma vez por versão do documento, para o inspetor e a malha.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelDocument, Reacao.Core.Preprocessing.AnalysisModel> Meshes = [];
+
+    private static Reacao.Core.Preprocessing.AnalysisModel Analysis(ModelDocument d) =>
+        Meshes.GetValue(d, doc => Reacao.Core.Preprocessing.AnalysisModel.Build(ModelBridge.ToModel(doc)));
+
     /// <summary>Contornos de todos os elementos que o cálculo gera para as lajes (para "mostrar malha").</summary>
     public static IReadOnlyList<IReadOnlyList<Vec3>> MeshAll(ModelDocument d)
     {
         if (d.Plates.IsEmpty)
             return [];
-        var analysis = Reacao.Core.Preprocessing.AnalysisModel.Build(ModelBridge.ToModel(d));
+        var analysis = Analysis(d);
         return analysis.PlateShells.Values.SelectMany(ids => ids).Select(analysis.Model.GetShell)
             .Select(s => (IReadOnlyList<Vec3>)s.Nodes.Select(n => new Vec3(n.X, n.Y, n.Z)).ToList()).ToList();
     }

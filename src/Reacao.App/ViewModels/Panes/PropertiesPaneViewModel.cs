@@ -587,14 +587,27 @@ public sealed partial class PropertiesPaneViewModel : Tool
         }
 
         var id = ids.Min;
-        try
+        // A malha do prédio inteiro leva ~1 s num modelo grande: conta fora da tela, para escolher a laje (e desfazer) não travar.
+        var elements = new ReadOnlyField(_l["plate.elements"], "…");
+        Fields.Add(elements);
+        var (doc, ui) = (_document, SynchronizationContext.Current);
+        _ = Task.Run(() =>
         {
-            Fields.Add(new ReadOnlyField(_l["plate.elements"], PlateEdits.Mesh(_document, id).Shells.ToString(_l.Culture)));
-        }
-        catch (Exception)
-        {
-            // Malha que não fecha (contorno ruim) não impede mostrar o resto do inspetor.
-        }
+            string text;
+            try
+            {
+                text = PlateEdits.Mesh(doc, id).Shells.ToString(_l.Culture);
+            }
+            catch (Exception)
+            {
+                text = "—"; // malha que não fecha (contorno ruim) não impede mostrar o resto do inspetor
+            }
+
+            if (ui is null)
+                elements.Value = text;
+            else
+                ui.Post(_ => elements.Value = text, null);
+        });
 
         AddPlateCorners(id);
         AddPlateOpenings(id);
