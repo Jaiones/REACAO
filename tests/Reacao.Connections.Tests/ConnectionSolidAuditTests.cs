@@ -18,7 +18,6 @@ public class ConnectionSolidAuditTests
 {
     private const string SeatPastEnd = "na ponta da tesoura, a chapa vai no dorso da alma da terça, que fica para fora do fim da tesoura: a solda não encosta";
     private const string ChordRoll = "banzo de cima com as abas para fora: a diagonal atravessa a alma, e não há aba onde soldar";
-    private const string FlushPurlin = "terça na altura do eixo da tesoura (o desenho da mão-francesa supõe isso): a chapa da mesa inferior, com 80 mm, sobe 4 mm na mesa de baixo da terça (limitação)";
     private const string Skewed = "diagonal a 34° do pilar: as mesas do toco fazem 56° e 124° com a face, fora dos 60° a 120° do filete (limitação)";
 
     /// <summary>Estrutura | modelo pronto | tipo de defeito, e a causa.</summary>
@@ -28,7 +27,6 @@ public class ConnectionSolidAuditTests
         ["treliça de U | ChannelJoint | peças se cruzam"] = ChordRoll,
         ["mão-francesa | Cleat | solda"] = SeatPastEnd,
         ["toco da diagonal I | IStub | solda"] = Skewed,
-        ["mão-francesa | FlyBrace | peças se cruzam"] = FlushPurlin,
     };
 
     private static readonly Material Steel = SteelGrades.MR250.ToCoreMaterial();

@@ -3,6 +3,7 @@ using Reacao.Catalogs;
 using Reacao.Catalogs.Materials;
 using Reacao.Catalogs.Profiles;
 using Reacao.Codes.Design;
+using Reacao.Codes.Trail;
 using Reacao.Connections.Design;
 using Reacao.Connections.Model;
 using Reacao.Core.Model;
@@ -181,5 +182,44 @@ public class FlyBraceTests
         var layout = FlyBraceDesign.Size(0.5, 0.35, 0.246, 1e-6, 4, 0.00225, "MR250", purlinDepth: 0.150, finEdge: 0.034);
         Assert.NotEqual("L 38,10 x 4,76", layout.Angle);
         Assert.True(FlyBraceDesign.Check(layout, 0.5, 0.35, 0.246, 20, 4, 0.00225, "MR250", purlinDepth: 0.150, finEdge: 0.034).Verdict!.Ok);
+    }
+
+    /// <summary>
+    /// A terça apoia sobre a mesa de cima, então a cantoneira a 45° sobe do furo da chapa (55 mm acima da mesa inferior) até a
+    /// meia altura da terça: a = d − t_f − 0,055 + 0,150/2. Gravada curta, só até o eixo da tesoura (antes de 02/01/2027), é
+    /// verificada com o comprimento que precisa ter.
+    /// </summary>
+    [Fact]
+    public void Cantoneira_vai_ate_a_meia_altura_da_terca_sobre_a_mesa()
+    {
+        var model = Shed();
+        var made = BracingTemplates.Generate(model, new ConnectionPreference(false, false), new Hogging(-20)).Connections.OfType<GenericConnection>()
+            .First(c => c.Template == nameof(PurlinTemplates.FlyBrace) && c.Node == 2);
+        var (d, tf) = (ConnectionChecks.Dimension(model.GetMember(1), "d")!.Value, ConnectionChecks.Dimension(model.GetMember(1), "tf")!.Value);
+        var length = (d - tf - 0.055 + 0.075) * Math.Sqrt(2);
+        var fly = PurlinTemplates.ReadFlyBrace(model, made)!.Value;
+        Assert.Equal(length, fly.Length, 1e-6);
+        Assert.Equal(length + 2 * fly.Layout.Edge, made.Operations.OfType<ProfileOperation>().Single().Length, 1e-6);
+
+        var old = new GenericConnection(made.Id, made.Node, made.SupportingMember, made.SupportedMember, made.Face,
+            made.Operations.Select(o => o is ProfileOperation p ? p with { Length = 0.10 + 2 * fly.Layout.Edge } : o).ToList(), made.OtherMembers) { Template = made.Template };
+        Assert.Equal(length, PurlinTemplates.ReadFlyBrace(model, old)!.Value.Length, 1e-6);
+    }
+
+    /// <summary>
+    /// Rigidez com a terça: a cantoneira em série com a viga biapoiada sob carga no ponto a, δ = P·a²·b²/(3·E·I·L) (tabelas de
+    /// flechas, por exemplo Hibbeler, Resistência dos Materiais, 7. ed., Apêndice C); os lados com cantoneira somam.
+    /// E·I = 500 kN·m², L = 6 m, a = 0,35 m: 3·500·6/(0,35·5,65)² = 2301,5 kN/m.
+    /// </summary>
+    [Fact]
+    public void Rigidez_conta_a_flexao_da_terca()
+    {
+        CalcStep Stiffness(params (double, double)[] purlins) => FlyBraceDesign.Check(new FlyBraceLayout("L 50,80 x 4,76", 0.016), 0.5, 0.35, 0.246, 20, 4, 0.00225, "MR250", purlins: purlins)
+            .All().Single(s => s.Title == "Rigidez do travamento nodal");
+        var bar = Stiffness().Value;
+        var one = 1 / (1 / bar + 1 / 2301.5);
+        Assert.Equal(one, Stiffness((500, 6)).Value, one * 1e-4);
+        Assert.Equal(2 * one, Stiffness((500, 6), (500, 6)).Value, one * 2e-4);
+        Assert.Equal((Steel.ElasticModulus * S("Ue 150 x 60 x 20 x 2,25").InertiaY, 6.0), FlyBraceDesign.Purlins(Shed(), [Shed().GetMember(4)], 2).Single());
     }
 }

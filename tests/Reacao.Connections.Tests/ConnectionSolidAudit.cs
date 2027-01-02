@@ -187,7 +187,7 @@ internal static class ConnectionSolidAudit
     /// <summary>A terça na chapa de apoio, no eixo do nó no modelo de barras, sobe até assentar no apoio, como é montada.</summary>
     private static IEnumerable<PartSolid> Seated(StructuralModel model, GenericConnection c, IReadOnlyList<PartSolid> members)
     {
-        if (c.Template is not (nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangeSeat) or nameof(PurlinTemplates.FlangeInfill)) || members.FirstOrDefault(m => m.Part == -c.SupportingMember) is not { } support)
+        if (c.Template is not (nameof(PurlinTemplates.Cleat) or nameof(PurlinTemplates.Lap) or nameof(PurlinTemplates.FlangeSeat) or nameof(PurlinTemplates.FlangeInfill) or nameof(PurlinTemplates.FlyBrace)) || members.FirstOrDefault(m => m.Part == -c.SupportingMember) is not { } support)
         {
             return members;
         }
@@ -199,6 +199,12 @@ internal static class ConnectionSolidAudit
             // Chapa rente às pontas das mesas: para fora é do nó para ela.
             up = ConnectionGeometry.Frame(model, c.Node, plate.At).Origin - ConnectionGeometry.Frame(model, c.Node, plate.At with { Y = 0, Z = 0 }).Origin;
             up *= 1 / up.Length;
+        }
+
+        if (c.Template == nameof(PurlinTemplates.FlyBrace))
+        {
+            // A chapa fica embaixo, na tesoura: para cima é da chapa para o nó.
+            up *= -1;
         }
 
         double Reach(PartSolid s, int sign)
