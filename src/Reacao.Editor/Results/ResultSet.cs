@@ -1375,6 +1375,10 @@ public static class AnalysisRunner
             if (HasCurvedShell(model))
                 messages.Add(new ResultMessage(MessageSeverity.Warning, "FLAMBAGEM_CASCA_CURVA",
                     "Flambagem de casca curva: o fator vale para a casca de forma perfeita. Com as imperfeições da obra a carga real pode ser bem menor, sobretudo em cilindro comprimido e em cúpula sob pressão. Reduza o fator pela norma do tipo de estrutura ou refaça a conta com a forma imperfeita.", []));
+            if (AsymmetricFrames(ModelBridge.ToModel(document)) is { Count: > 0 } odd)
+                messages.Add(new ResultMessage(MessageSeverity.Warning, "FLAMBAGEM_SECAO_ASSIMETRICA",
+                    $"Flambagem com barras de pórtico de seção sem dois eixos de simetria (cantoneira, Z, U, cartola): o modelo usa os eixos da seção, e não os principais, e não acopla a torção pelo centro de torção. Se o modo for de uma dessas barras, o fator sai alto, até 3 vezes na cantoneira e no Z e até 6 na cartola (pilar biapoiado de 3 m, perfis do catálogo). A verificação da barra pela norma faz essa conta. Barras: {string.Join(", ", odd.Take(10))}{(odd.Count > 10 ? $" e mais {odd.Count - 10}" : "")}.",
+                    [.. odd.Select(id => new EntityRef(EntityKind.Member, id))]));
             var states = r.Modes.Select(m => new ResultState($"Flambagem {m.Number}", ResultKind.Buckling, new ModeShapeState(m.Shape, model))
             {
                 Mode = new ModeInfo(m.Number, m.Factor),
@@ -1386,6 +1390,28 @@ public static class AnalysisRunner
             messages.Add(FromException(e, loadCase.Name));
             return new ResultSet(version, model, [], messages);
         }
+    }
+
+    /// <summary>
+    /// Barras de pórtico (as de treliça não flambam sozinhas no modelo) com perfil de catálogo de eixos não principais
+    /// (produto de inércia) ou centro de torção fora do centroide (mais de 2% da maior cota): números do documento.
+    /// </summary>
+    private static List<int> AsymmetricFrames(StructuralModel model)
+    {
+        var odd = new Dictionary<string, bool>();
+        bool Odd(Section section)
+        {
+            if ((section.Profile?.Designation ?? section.Name) is not { } key)
+                return false;
+            if (odd.TryGetValue(key, out var known))
+                return known;
+            var p = ProfileCatalogs.FindAll(key).FirstOrDefault()?.Section.Properties;
+            var size = p is null ? 0 : Math.Max(p.Width, p.Height);
+            return odd[key] = p is not null && (Math.Abs(p.Ixy) > 1e-3 * (p.Ix + p.Iy)
+                || Math.Abs((p.ShearCenterX ?? p.CentroidX) - p.CentroidX) > 0.02 * size || Math.Abs((p.ShearCenterY ?? p.CentroidY) - p.CentroidY) > 0.02 * size);
+        }
+
+        return [.. model.Members.Where(m => m.Behavior == MemberBehavior.Frame && Odd(m.Section)).Select(m => m.Id).Distinct().Order()];
     }
 
     /// <summary>
